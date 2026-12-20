@@ -16,5 +16,5 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/K0I05/signals
 
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=server /signalsmesh /signalsmesh
-EXPOSE 8080
+EXPOSE 8080 1883
 ENTRYPOINT ["/signalsmesh"]

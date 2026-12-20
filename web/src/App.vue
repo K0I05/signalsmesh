@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { api } from './api'
+import { useRouter } from 'vue-router'
+import { api, auth } from './api'
 
+const router = useRouter()
 const version = ref('')
 onMounted(async () => {
   try {
@@ -10,6 +12,10 @@ onMounted(async () => {
     version.value = 'offline'
   }
 })
+function signOut() {
+  auth.clear()
+  router.push('/sign-in')
+}
 </script>
 
 <template>
@@ -18,11 +24,14 @@ onMounted(async () => {
       <div class="brand">SignalsMesh</div>
       <RouterLink to="/">Overview</RouterLink>
       <RouterLink to="/workspaces">Workspaces</RouterLink>
-      <span class="soon">Devices</span>
+      <RouterLink to="/devices">Devices</RouterLink>
+      <RouterLink to="/sharing">Sharing</RouterLink>
       <span class="soon">Dashboards</span>
       <span class="soon">Flows</span>
-      <span class="soon">Sharing</span>
-      <div class="version">Server {{ version }}</div>
+      <div class="foot">
+        <button class="link" @click="signOut">Sign out</button>
+        <div class="version">Server {{ version }}</div>
+      </div>
     </aside>
     <main class="main"><RouterView /></main>
   </div>

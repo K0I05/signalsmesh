@@ -18,8 +18,8 @@ Summary of decisions so far (2026-12-20):
 
 ## Roadmap
 
-0. Foundations: repo, CI, schema, workspaces, auth, audit log. *(in progress)*
-1. MVP: MQTT/HTTP ingest, device types, labels, smart groups, streams, grants, alarms, flows with
+0. Foundations: repo, CI, schema, workspaces, auth, audit log. *(done)*
+1. MVP *(in progress: auth, devices, labels, smart groups, grants, HTTP/MQTT ingest, grant-aware queries done)*: MQTT/HTTP ingest, device types, labels, smart groups, streams, grants, alarms, flows with
    aggregation, core widgets, dashboard templates, CLI.
 2. Migration and scale: ThingsBoard importer (public REST API), NATS cluster mode, Helm, bulk actions,
    Git sync.

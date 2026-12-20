@@ -3,28 +3,22 @@ package store
 import (
 	"context"
 	"errors"
-	"os"
 	"testing"
 
 	"github.com/K0I05/signalsmesh/internal/model"
+	"github.com/K0I05/signalsmesh/internal/testdb"
 )
 
 // Integration test: runs only when SIGNALSMESH_TEST_DATABASE_URL points at a
-// disposable Postgres (CI provides one).
+// Postgres server where test databases may be created (CI provides one).
 func TestWorkspacesIntegration(t *testing.T) {
-	url := os.Getenv("SIGNALSMESH_TEST_DATABASE_URL")
-	if url == "" {
-		t.Skip("SIGNALSMESH_TEST_DATABASE_URL not set")
-	}
+	url := testdb.URL(t, "store")
 	ctx := context.Background()
 	s, err := Open(ctx, url)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if _, err := s.db.Exec(ctx, `DROP SCHEMA public CASCADE; CREATE SCHEMA public`); err != nil {
-		t.Fatal(err)
-	}
 	for i := 0; i < 2; i++ { // second run must be a no-op
 		if err := s.Migrate(ctx); err != nil {
 			t.Fatalf("migrate run %d: %v", i+1, err)

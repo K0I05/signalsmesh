@@ -62,15 +62,16 @@ onMounted(load)
   </form>
 
   <table class="card">
-    <thead><tr><th>Name</th><th>Slug</th><th>Parent</th><th>Created</th></tr></thead>
+    <thead><tr><th>Name</th><th>Slug</th><th>Parent</th><th>Your role</th><th>Created</th></tr></thead>
     <tbody>
       <tr v-for="w in items" :key="w.id">
         <td>{{ w.name }}</td>
         <td><code>{{ w.slug }}</code></td>
         <td>{{ nameOf(w.parentId) }}</td>
+        <td>{{ w.role }}</td>
         <td>{{ new Date(w.createdAt).toLocaleString() }}</td>
       </tr>
-      <tr v-if="!items.length"><td colspan="4" class="empty">No workspaces yet.</td></tr>
+      <tr v-if="!items.length"><td colspan="5" class="empty">No workspaces yet.</td></tr>
     </tbody>
   </table>
 </template>
