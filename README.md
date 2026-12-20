@@ -84,13 +84,16 @@ All `/api/v1` routes except ingest need `Authorization: Bearer <api-token>`.
 | GET, POST | `/api/v1/workspaces/{id}/members` | List members, add or change a member's role |
 | GET, POST | `/api/v1/workspaces/{id}/groups` | Smart groups (saved label selectors) |
 | GET | `/api/v1/groups/{id}/devices` | Devices a smart group matches now |
+| GET | `/api/v1/latest` | Latest values of many devices (`?label=`, `?device=`, `?stream=`), grant-filtered |
+| GET, POST | `/api/v1/dashboards` | List owned and shared dashboards, create one |
+| GET, PUT, DELETE | `/api/v1/dashboards/{id}` | Read, save (`ifUpdatedAt` refuses stale saves), delete |
 | GET | `/api/v1/workspaces/{id}/grants` | Shares this workspace has given |
 | GET | `/api/v1/workspaces/{id}/audit` | Audit log |
 | GET, POST | `/api/v1/devices` | List owned and shared devices (`?label=site=hangar-7`), create a device |
 | GET, PATCH, DELETE | `/api/v1/devices/{id}` | Read, rename or relabel, delete |
 | POST | `/api/v1/devices/{id}/token` | Rotate the device access token |
 | GET | `/api/v1/devices/{id}/latest` | Latest value of each stream you may read |
-| GET | `/api/v1/devices/{id}/streams/{stream}` | History (`from`, `to`, `limit`), clamped to your grant |
+| GET | `/api/v1/devices/{id}/streams/{stream}` | History (`from`, `to`, `limit`; `bucket=5m&fn=avg` downsamples), clamped to your grant |
 | GET, POST | `/api/v1/workspaces/{id}/device-types` | Device types (streams, units, strict mode), including inherited ones |
 | GET, PUT, DELETE | `/api/v1/device-types/{id}` | Read, change, delete a device type |
 | POST | `/api/v1/assets` | Create an asset (for example to hold group results) |
@@ -109,6 +112,16 @@ All `/api/v1` routes except ingest need `Authorization: Bearer <api-token>`.
 
 Roles: `viewer` reads, `editor` manages devices and groups, `admin` shares and manages members,
 `owner` can add owners. Roles on a workspace apply to all its child workspaces.
+
+## Dashboards
+
+A dashboard is a set of tiles on a 12-column grid: latest values, line charts, a table of every
+device matching labels, open alarms, and notes. Instead of copying a dashboard per device, add a
+device picker (a variable with labels): viewers choose the device, and the choice is kept in the URL
+so links point at one device. Dashboards are shared with grants like devices (selector kind
+`dashboard`); each tile still reads data through the viewer's own device grants, so sharing a
+dashboard never reveals data that was not shared. Charts ask the server for about 200 buckets over the
+chosen range, so a 30-day chart stays light.
 
 ## Flows and alarms
 

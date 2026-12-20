@@ -20,7 +20,7 @@ Summary of decisions so far (2026-12-20):
 
 0. Foundations: repo, CI, schema, workspaces, auth, audit log. *(done)*
 1. MVP *(in progress: auth, devices, labels, smart groups, grants and re-sharing, HTTP/MQTT ingest,
-   grant-aware queries, device types, flows with aggregation, alarms with webhook/email done)*: MQTT/HTTP ingest, device types, labels, smart groups, streams, grants, alarms, flows with
+   grant-aware queries, device types, flows with aggregation, alarms with webhook/email, dashboards with device pickers done)*: MQTT/HTTP ingest, device types, labels, smart groups, streams, grants, alarms, flows with
    aggregation, core widgets, dashboard templates, CLI.
 2. Migration and scale: ThingsBoard importer (public REST API), NATS cluster mode, Helm, bulk actions,
    Git sync.

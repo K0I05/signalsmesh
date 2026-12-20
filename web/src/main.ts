@@ -9,6 +9,8 @@ import Sharing from './views/Sharing.vue'
 import DeviceTypes from './views/DeviceTypes.vue'
 import Flows from './views/Flows.vue'
 import Alarms from './views/Alarms.vue'
+import Dashboards from './views/Dashboards.vue'
+import DashboardView from './views/Dashboard.vue'
 import { auth } from './api'
 import './style.css'
 
@@ -23,6 +25,8 @@ const router = createRouter({
     { path: '/device-types', component: DeviceTypes },
     { path: '/flows', component: Flows },
     { path: '/alarms', component: Alarms },
+    { path: '/dashboards', component: Dashboards },
+    { path: '/dashboards/:id', component: DashboardView },
   ],
 })
 router.beforeEach((to) => {

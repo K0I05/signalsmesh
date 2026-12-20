@@ -78,6 +78,52 @@ export interface Flow {
   lastError: string
 }
 
+export type WidgetType = 'value' | 'chart' | 'table' | 'alarms' | 'text'
+export interface Widget {
+  id: string
+  type: WidgetType
+  title?: string
+  x: number
+  y: number
+  w: number
+  h: number
+  source: { deviceId?: string; variable?: string; labels?: Record<string, string> }
+  streams?: string[]
+  options?: { unit?: string; decimals?: number; fn?: string; text?: string }
+}
+export interface DashboardVariable {
+  name: string
+  title?: string
+  labels: Record<string, string>
+}
+export interface DashboardSpec {
+  range?: string
+  variables?: DashboardVariable[]
+  widgets: Widget[]
+}
+export interface Dashboard {
+  id: string
+  ownerWorkspace: string
+  name: string
+  labels: Record<string, string>
+  spec: DashboardSpec
+  updatedAt: string
+  access: 'owner' | 'shared'
+  canEdit: boolean
+}
+export interface LatestRow {
+  device: Device
+  access: 'owner' | 'shared'
+  streams: Record<string, Point>
+}
+export interface Bucket {
+  ts: string
+  value: number
+  min: number
+  max: number
+  count: number
+}
+
 export interface AlarmSpec {
   source: Source
   condition: { op: string; value: number }
@@ -195,6 +241,27 @@ export const api = {
   deleteAlarmRule: (id: string) => del(`/api/v1/alarm-rules/${id}`),
   alarms: (ws: string, open = false) => items<Alarm>(`/api/v1/workspaces/${ws}/alarms?open=${open}`),
   ackAlarm: (id: string) => post<Alarm>(`/api/v1/alarms/${id}/ack`),
+
+  dashboards: () => items<Dashboard>('/api/v1/dashboards'),
+  dashboard: (id: string) => request<Dashboard>(`/api/v1/dashboards/${id}`),
+  createDashboard: (d: { workspaceId: string; name: string; labels?: Record<string, string>; spec: DashboardSpec }) =>
+    post<Dashboard>('/api/v1/dashboards', d),
+  saveDashboard: (d: Dashboard) =>
+    put<Dashboard>(`/api/v1/dashboards/${d.id}`, { name: d.name, labels: d.labels, spec: d.spec, ifUpdatedAt: d.updatedAt }),
+  deleteDashboard: (id: string) => del(`/api/v1/dashboards/${id}`),
+
+  latestMany: (q: { labels?: Record<string, string>; devices?: string[]; streams?: string[] }) => {
+    const p = new URLSearchParams()
+    for (const [k, v] of Object.entries(q.labels ?? {})) p.append('label', `${k}=${v}`)
+    for (const d of q.devices ?? []) p.append('device', d)
+    for (const s of q.streams ?? []) p.append('stream', s)
+    return items<LatestRow>(`/api/v1/latest?${p}`)
+  },
+  buckets: (device: string, stream: string, from: Date, bucket: string, fn = 'avg') =>
+    request<{ buckets: Bucket[]; clamped: boolean }>(
+      `/api/v1/devices/${device}/streams/${encodeURIComponent(stream)}?` +
+        new URLSearchParams({ from: from.toISOString().replace(/\.\d+Z$/, 'Z'), bucket, fn }),
+    ),
 }
 
 // "site=hangar-7, model=th-200" <-> { site: 'hangar-7', model: 'th-200' }

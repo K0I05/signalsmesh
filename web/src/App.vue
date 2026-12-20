@@ -24,12 +24,12 @@ function signOut() {
       <div class="brand">SignalsMesh</div>
       <RouterLink to="/">Overview</RouterLink>
       <RouterLink to="/workspaces">Workspaces</RouterLink>
+      <RouterLink to="/dashboards">Dashboards</RouterLink>
       <RouterLink to="/devices">Devices</RouterLink>
       <RouterLink to="/device-types">Device types</RouterLink>
       <RouterLink to="/flows">Flows</RouterLink>
       <RouterLink to="/alarms">Alarms</RouterLink>
       <RouterLink to="/sharing">Sharing</RouterLink>
-      <span class="soon">Dashboards</span>
       <div class="foot">
         <button class="link" @click="signOut">Sign out</button>
         <div class="version">Server {{ version }}</div>
