@@ -26,6 +26,9 @@ var ErrNotFound = errors.New("not found")
 // ErrConflict is returned when a unique constraint is violated.
 var ErrConflict = errors.New("already exists")
 
+// ErrStale reports an update based on an outdated copy.
+var ErrStale = errors.New("changed since it was loaded")
+
 // Store wraps a connection pool.
 type Store struct{ db *pgxpool.Pool }
 

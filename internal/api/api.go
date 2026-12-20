@@ -73,6 +73,13 @@ func New(db *store.Store, eng *engine.Engine, web fs.FS) http.Handler {
 	auth("GET /api/v1/devices/{id}/streams/{stream}", s.points)
 
 	auth("GET /api/v1/groups/{id}/devices", s.groupDevices)
+	auth("GET /api/v1/latest", s.latestMany)
+
+	auth("GET /api/v1/dashboards", s.listDashboards)
+	auth("POST /api/v1/dashboards", s.createDashboard)
+	auth("GET /api/v1/dashboards/{id}", s.getDashboard)
+	auth("PUT /api/v1/dashboards/{id}", s.updateDashboard)
+	auth("DELETE /api/v1/dashboards/{id}", s.deleteDashboard)
 
 	auth("GET /api/v1/workspaces/{id}/device-types", s.listDeviceTypes)
 	auth("POST /api/v1/workspaces/{id}/device-types", s.createDeviceType)

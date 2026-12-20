@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -112,52 +113,7 @@ func (s *Server) listDevices(w http.ResponseWriter, r *http.Request, c *caller) 
 		return
 	}
 	onlyWS := r.URL.Query().Get("workspace")
-
-	f := store.DeviceFilter{Labels: labels, Workspaces: []string{}}
-	all, err := s.db.ListWorkspaces(ctx)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	for _, ws := range all {
-		if c.visibleWorkspace(ws.ID) && (onlyWS == "" || onlyWS == ws.ID) {
-			f.Workspaces = append(f.Workspaces, ws.ID)
-		}
-	}
-
-	// Devices shared through grants.
-	sharedBy := map[string]string{} // device ID -> grant ID
-	if !c.user.IsAdmin {
-		grants, err := s.db.GrantsFor(ctx, c.principal(), onlyWS, s.now())
-		if err != nil {
-			s.fail(w, r, err)
-			return
-		}
-		for _, g := range grants {
-			if g.ResourceID != "" {
-				sharedBy[g.ResourceID] = g.ID
-				continue
-			}
-			if g.Selector == nil || (g.Selector.Kind != "" && g.Selector.Kind != model.KindDevice) {
-				continue
-			}
-			matches, err := s.db.ListDevices(ctx, store.DeviceFilter{Workspaces: []string{g.OwnerWorkspace}, Labels: g.Selector.Labels})
-			if err != nil {
-				s.fail(w, r, err)
-				return
-			}
-			for _, d := range matches {
-				if g.Selector.Matches(d) {
-					sharedBy[d.ID] = g.ID
-				}
-			}
-		}
-		for id := range sharedBy {
-			f.IDs = append(f.IDs, id)
-		}
-	}
-
-	devices, err := s.db.ListDevices(ctx, f)
+	devices, sharedBy, err := s.visibleDevices(ctx, c, labels, onlyWS)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -171,6 +127,82 @@ func (s *Server) listDevices(w http.ResponseWriter, r *http.Request, c *caller) 
 		out = append(out, v)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": out})
+}
+
+// visibleWorkspaces lists the workspaces the caller sees (one, if onlyWS is set).
+func (s *Server) visibleWorkspaces(ctx context.Context, c *caller, onlyWS string) ([]string, error) {
+	all, err := s.db.ListWorkspaces(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := []string{}
+	for _, ws := range all {
+		if c.visibleWorkspace(ws.ID) && (onlyWS == "" || onlyWS == ws.ID) {
+			out = append(out, ws.ID)
+		}
+	}
+	return out, nil
+}
+
+// sharedWith maps resources of a kind shared with the caller to the grant
+// that shares them. Selector grants are resolved against current labels.
+func (s *Server) sharedWith(ctx context.Context, c *caller, onlyWS string, kind model.Kind) (map[string]string, error) {
+	out := map[string]string{}
+	if c.user.IsAdmin {
+		return out, nil
+	}
+	grants, err := s.db.GrantsFor(ctx, c.principal(), onlyWS, s.now())
+	if err != nil {
+		return nil, err
+	}
+	for _, g := range grants {
+		if g.ResourceID != "" {
+			out[g.ResourceID] = g.ID // other kinds are dropped by the kind filter of the caller's query
+			continue
+		}
+		if g.Selector == nil || (g.Selector.Kind != "" && g.Selector.Kind != kind) {
+			continue
+		}
+		var matches []model.Resource
+		switch kind {
+		case model.KindDevice:
+			matches, err = s.db.ListDevices(ctx, store.DeviceFilter{Workspaces: []string{g.OwnerWorkspace}, Labels: g.Selector.Labels})
+		case model.KindDashboard:
+			var ds []model.Dashboard
+			ds, err = s.db.ListDashboards(ctx, []string{g.OwnerWorkspace}, nil)
+			for _, d := range ds {
+				matches = append(matches, d.Resource)
+			}
+		}
+		if err != nil {
+			return nil, err
+		}
+		for _, m := range matches {
+			if g.Selector.Matches(m) {
+				out[m.ID] = g.ID
+			}
+		}
+	}
+	return out, nil
+}
+
+// visibleDevices lists devices the caller owns through workspaces or that
+// are shared with them, filtered by labels.
+func (s *Server) visibleDevices(ctx context.Context, c *caller, labels map[string]string, onlyWS string) ([]model.Resource, map[string]string, error) {
+	wss, err := s.visibleWorkspaces(ctx, c, onlyWS)
+	if err != nil {
+		return nil, nil, err
+	}
+	sharedBy, err := s.sharedWith(ctx, c, onlyWS, model.KindDevice)
+	if err != nil {
+		return nil, nil, err
+	}
+	f := store.DeviceFilter{Labels: labels, Workspaces: wss}
+	for id := range sharedBy {
+		f.IDs = append(f.IDs, id)
+	}
+	devices, err := s.db.ListDevices(ctx, f)
+	return devices, sharedBy, err
 }
 
 func (s *Server) getDevice(w http.ResponseWriter, r *http.Request, c *caller) {
@@ -333,6 +365,31 @@ func (s *Server) points(w http.ResponseWriter, r *http.Request, c *caller) {
 	clamped := false
 	if from.Before(dec.DataFrom) {
 		from, clamped = dec.DataFrom, true
+	}
+	if v := q.Get("bucket"); v != "" {
+		every, err := time.ParseDuration(v)
+		fn := q.Get("fn")
+		if fn == "" {
+			fn = "avg"
+		}
+		if _, ok := store.BucketFns[fn]; err != nil || !ok || every < time.Second || to.Sub(from)/every > 10000 {
+			writeError(w, http.StatusBadRequest, "bucket is a duration of at least 1s and at most 10000 buckets; fn is avg, min, max, sum, count or last")
+			return
+		}
+		bs, err := s.db.Buckets(r.Context(), d.ID, stream, from, to, every, fn)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if dec.Reason == "grant" {
+			gid := dec.GrantID
+			s.audit(r, c, d.OwnerWorkspace, "data.read", "device:"+d.ID, &gid, map[string]any{"stream": stream, "buckets": len(bs)})
+		}
+		if bs == nil {
+			bs = []store.Bucket{}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"stream": stream, "from": from, "to": to, "clamped": clamped, "bucket": v, "fn": fn, "buckets": bs})
+		return
 	}
 	pts, err := s.db.Points(r.Context(), d.ID, stream, from, to, limit)
 	if err != nil {
