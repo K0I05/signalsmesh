@@ -6,6 +6,8 @@
 package access
 
 import (
+	"errors"
+	"fmt"
 	"slices"
 	"time"
 
@@ -70,6 +72,10 @@ type Grant struct {
 	ExpiresAt      *time.Time   `json:"expiresAt,omitempty"`
 	RevokedAt      *time.Time   `json:"revokedAt,omitempty"`
 	Reshare        bool         `json:"reshare"`
+	// ParentGrantID is set when a grantee passed a grant on; GrantedBy is
+	// the workspace that made the grant (the owner, or that grantee).
+	ParentGrantID string `json:"parentGrantId,omitempty"`
+	GrantedBy     string `json:"grantedBy,omitempty"`
 }
 
 // Live reports whether the grant is in force at time now.
@@ -193,4 +199,60 @@ func allows(have []Permission, want Permission) bool {
 		return true
 	}
 	return slices.Contains(have, want)
+}
+
+// CheckNarrower returns an error unless child gives no more than parent:
+// the same or a narrower target, a subset of permissions and streams, no
+// earlier data and no later expiry. It is used when a grantee re-shares.
+func CheckNarrower(child, parent Grant, target func(id string) (model.Resource, bool)) error {
+	if !parent.Reshare {
+		return errors.New("this share does not allow passing it on")
+	}
+	if child.OwnerWorkspace != parent.OwnerWorkspace {
+		return errors.New("a re-share must keep the original owner")
+	}
+	switch {
+	case parent.ResourceID != "":
+		if child.ResourceID != parent.ResourceID {
+			return errors.New("a re-share can only cover the shared resource")
+		}
+	case child.ResourceID != "":
+		r, ok := target(child.ResourceID)
+		if !ok || !parent.Covers(r) {
+			return errors.New("that resource is not covered by the share")
+		}
+	case child.Selector != nil && parent.Selector != nil:
+		if parent.Selector.Kind != "" && child.Selector.Kind != parent.Selector.Kind {
+			return errors.New("a re-share cannot widen the resource kind")
+		}
+		for k, v := range parent.Selector.Labels {
+			if child.Selector.Labels[k] != v {
+				return fmt.Errorf("a re-share must keep the label %s=%s", k, v)
+			}
+		}
+	default:
+		return errors.New("a re-share needs a resource or selector")
+	}
+	for _, p := range child.Permissions {
+		if !allows(parent.Permissions, p) {
+			return fmt.Errorf("permission %s is not in the share", p)
+		}
+	}
+	if len(parent.Streams) > 0 {
+		if len(child.Streams) == 0 {
+			return errors.New("a re-share must list streams from the share")
+		}
+		for _, s := range child.Streams {
+			if !slices.Contains(parent.Streams, s) {
+				return fmt.Errorf("stream %s is not in the share", s)
+			}
+		}
+	}
+	if parent.DataFrom != nil && (child.DataFrom == nil || child.DataFrom.Before(*parent.DataFrom)) {
+		return errors.New("a re-share cannot show earlier data than the share")
+	}
+	if parent.ExpiresAt != nil && (child.ExpiresAt == nil || child.ExpiresAt.After(*parent.ExpiresAt)) {
+		return errors.New("a re-share cannot outlast the share")
+	}
+	return nil
 }

@@ -52,6 +52,7 @@ func New(db *store.Store, web fs.FS) http.Handler {
 
 	auth("GET /api/v1/workspaces", s.listWorkspaces)
 	auth("POST /api/v1/workspaces", s.createWorkspace)
+	auth("GET /api/v1/workspaces/lookup", s.lookupWorkspace)
 	auth("GET /api/v1/workspaces/{id}", s.getWorkspace)
 	auth("GET /api/v1/workspaces/{id}/members", s.listMembers)
 	auth("POST /api/v1/workspaces/{id}/members", s.setMember)

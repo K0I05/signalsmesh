@@ -102,6 +102,15 @@ func TestSharingScenario(t *testing.T) {
 	}
 	tech := newUser("tech@installer", installer, "admin")
 	acme := newUser("ops@acme", acmeWS, "viewer")
+	acmeAdmin := newUser("boss@acme", acmeWS, "admin")
+	betaWS := root.must(201, "POST", "/api/v1/workspaces", map[string]any{"name": "Beta Services", "slug": "beta"})["id"].(string)
+	beta := newUser("ops@beta", betaWS, "viewer")
+
+	// Workspace picker: find a workspace by slug without listing them all.
+	if got := tech.must(200, "GET", "/api/v1/workspaces/lookup?slug=acme", nil); got["id"] != acmeWS || got["name"] != "Acme" {
+		t.Fatalf("lookup: %v", got)
+	}
+	tech.must(404, "GET", "/api/v1/workspaces/lookup?slug=nope", nil)
 
 	// Parent-workspace members see and manage the child site.
 	dev := func(name, label string) (string, string) {
@@ -132,7 +141,7 @@ func TestSharingScenario(t *testing.T) {
 	grant := tech.must(201, "POST", "/api/v1/grants", map[string]any{
 		"ownerWorkspace": site, "selector": map[string]any{"kind": "device", "labels": map[string]string{"site": "hangar-7"}},
 		"granteeKind": "workspace", "granteeId": acmeWS, "permissions": []string{"read_data"},
-		"streams": []string{"temperature"}, "dataFrom": from, "expiresAt": time.Now().AddDate(1, 0, 0),
+		"streams": []string{"temperature"}, "dataFrom": from, "expiresAt": time.Now().AddDate(1, 0, 0), "reshare": true,
 	})
 	gid := grant["id"].(string)
 	acme.must(403, "POST", "/api/v1/grants", map[string]any{"ownerWorkspace": site, "resourceId": th1, "granteeKind": "public", "permissions": []string{"view"}})
@@ -159,8 +168,37 @@ func TestSharingScenario(t *testing.T) {
 		t.Fatalf("acme should have one received grant: %v", got)
 	}
 
+	// Acme passes the share on to Beta, but only narrower than it received.
+	reshare := map[string]any{
+		"parentGrantId": gid, "selector": map[string]any{"kind": "device", "labels": map[string]string{"site": "hangar-7"}},
+		"granteeKind": "workspace", "granteeId": betaWS, "permissions": []string{"read_data"},
+		"streams": []string{"temperature"}, "dataFrom": from, "expiresAt": time.Now().AddDate(0, 6, 0),
+	}
+	acme.must(403, "POST", "/api/v1/grants", reshare) // viewers cannot share
+	wider := map[string]any{}
+	for k, v := range reshare {
+		wider[k] = v
+	}
+	wider["permissions"] = []string{"command"}
+	acmeAdmin.must(400, "POST", "/api/v1/grants", wider)
+	wider["permissions"], wider["streams"] = []string{"read_data"}, []string{"door_code"}
+	acmeAdmin.must(400, "POST", "/api/v1/grants", wider)
+	child := acmeAdmin.must(201, "POST", "/api/v1/grants", reshare)
+	if child["grantedBy"] != acmeWS || child["ownerWorkspace"] != site {
+		t.Fatalf("re-share should keep the owner and record who passed it on: %v", child)
+	}
+	if got := names(beta.must(200, "GET", "/api/v1/devices", nil)); fmt.Sprint(got) != "[th-1]" {
+		t.Fatalf("beta should see th-1 through the re-share: %v", got)
+	}
+	if got := items(acmeAdmin.must(200, "GET", "/api/v1/workspaces/"+acmeWS+"/grants", nil)); len(got) != 1 {
+		t.Fatalf("acme should list the share it passed on: %v", got)
+	}
+
 	// A new device with the label joins the share on its own.
 	dev("th-3", "hangar-7")
+	if got := names(beta.must(200, "GET", "/api/v1/devices", nil)); fmt.Sprint(got) != "[th-1 th-3]" {
+		t.Fatalf("new matching device should reach the re-share too: %v", got)
+	}
 	if got := names(acme.must(200, "GET", "/api/v1/devices", nil)); fmt.Sprint(got) != "[th-1 th-3]" {
 		t.Fatalf("new matching device should be shared: %v", got)
 	}
@@ -177,14 +215,17 @@ func TestSharingScenario(t *testing.T) {
 		t.Fatalf("after revoke acme should see nothing: %v", got)
 	}
 	acme.must(404, "GET", "/api/v1/devices/"+th1+"/latest", nil)
+	if got := names(beta.must(200, "GET", "/api/v1/devices", nil)); len(got) != 0 {
+		t.Fatalf("revoking the original share must end the re-share too: %v", got)
+	}
 
-	// Audit trail has the share, the reads and the revoke.
+	// Audit trail has the share, the re-share, the reads and the revoke.
 	audit := map[string]int{}
 	for _, e := range items(tech.must(200, "GET", "/api/v1/workspaces/"+site+"/audit", nil)) {
 		audit[e["action"].(string)]++
 	}
 	acme.must(403, "GET", "/api/v1/workspaces/"+site+"/audit", nil)
-	if audit["grant.create"] != 1 || audit["grant.revoke"] != 1 || audit["data.read"] < 1 {
+	if audit["grant.create"] != 2 || audit["grant.revoke"] != 1 || audit["data.read"] < 1 {
 		t.Fatalf("audit log incomplete: %v", audit)
 	}
 }

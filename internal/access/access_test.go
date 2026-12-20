@@ -86,3 +86,48 @@ func TestAncestors(t *testing.T) {
 		t.Fatalf("got %v", got)
 	}
 }
+
+func TestCheckNarrower(t *testing.T) {
+	parent := siteGrant()
+	parent.Reshare = true
+	ok := siteGrant()
+	ok.Selector = &Selector{Kind: model.KindDevice, Labels: map[string]string{"site": "hangar-7", "zone": "a"}}
+	lookup := func(id string) (model.Resource, bool) {
+		if id == thermo.ID {
+			return thermo, true
+		}
+		return model.Resource{}, false
+	}
+	if err := CheckNarrower(ok, parent, lookup); err != nil {
+		t.Fatalf("narrower selector should pass: %v", err)
+	}
+	one := siteGrant()
+	one.Selector, one.ResourceID = nil, thermo.ID
+	if err := CheckNarrower(one, parent, lookup); err != nil {
+		t.Fatalf("covered resource should pass: %v", err)
+	}
+	bad := map[string]func(g *Grant){
+		"not reshareable": func(g *Grant) {},
+		"wider selector": func(g *Grant) {
+			g.Selector = &Selector{Kind: model.KindDevice, Labels: map[string]string{"model": "th-200"}}
+		},
+		"extra permission": func(g *Grant) { g.Permissions = []Permission{PermCommand} },
+		"extra stream":     func(g *Grant) { g.Streams = []string{"door_code"} },
+		"all streams":      func(g *Grant) { g.Streams = nil },
+		"earlier data":     func(g *Grant) { g.DataFrom = tp(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)) },
+		"no expiry":        func(g *Grant) { g.ExpiresAt = nil },
+		"uncovered device": func(g *Grant) { g.Selector, g.ResourceID = nil, elsewhr.ID },
+		"different owner":  func(g *Grant) { g.OwnerWorkspace = "other" },
+	}
+	for name, mutate := range bad {
+		g := siteGrant()
+		mutate(&g)
+		p := parent
+		if name == "not reshareable" {
+			p.Reshare = false
+		}
+		if err := CheckNarrower(g, p, lookup); err == nil {
+			t.Errorf("%s: expected an error", name)
+		}
+	}
+}

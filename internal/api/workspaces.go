@@ -204,3 +204,22 @@ func (s *Server) setMember(w http.ResponseWriter, r *http.Request, c *caller) {
 	s.audit(r, c, id, "member.set", "user:"+u.ID, nil, map[string]any{"role": in.Role})
 	writeJSON(w, http.StatusOK, m)
 }
+
+// lookupWorkspace finds a workspace by its exact slug, so a user can pick a
+// workspace to share with without seeing every workspace on the install.
+func (s *Server) lookupWorkspace(w http.ResponseWriter, r *http.Request, c *caller) {
+	slug := r.URL.Query().Get("slug")
+	if !slugRe.MatchString(slug) {
+		writeError(w, http.StatusBadRequest, "slug is required")
+		return
+	}
+	ws, err := s.db.WorkspaceBySlug(r.Context(), slug)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "no workspace with that slug")
+		return
+	} else if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"id": ws.ID, "name": ws.Name, "slug": ws.Slug})
+}

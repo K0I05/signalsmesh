@@ -20,9 +20,30 @@ func (s *Server) createGrant(w http.ResponseWriter, r *http.Request, c *caller) 
 	if !decode(w, r, &in) {
 		return
 	}
-	in.ID, in.RevokedAt = "", nil
+	in.ID, in.RevokedAt, in.GrantedBy = "", nil, ""
 	ctx := r.Context()
-	if !c.can(in.OwnerWorkspace, "admin") {
+	var parent *access.Grant
+	if in.ParentGrantID != "" {
+		// Re-share: the caller passes on a grant their workspace received.
+		p, err := s.db.GetGrant(ctx, in.ParentGrantID)
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusBadRequest, "the share to pass on was not found")
+			return
+		} else if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if p.GranteeKind != access.GranteeWorkspace || !c.can(p.GranteeID, "admin") {
+			writeError(w, http.StatusForbidden, "you need the admin role on the workspace that received this share")
+			return
+		}
+		if !p.Live(s.now()) {
+			writeError(w, http.StatusBadRequest, "that share has ended")
+			return
+		}
+		parent = &p
+		in.OwnerWorkspace, in.GrantedBy = p.OwnerWorkspace, p.GranteeID
+	} else if !c.can(in.OwnerWorkspace, "admin") {
 		writeError(w, http.StatusForbidden, "you need the admin role on the owner workspace to share")
 		return
 	}
@@ -31,6 +52,8 @@ func (s *Server) createGrant(w http.ResponseWriter, r *http.Request, c *caller) 
 	case in.ResourceID != "" && in.Selector != nil:
 		writeError(w, http.StatusBadRequest, "give either resourceId or selector, not both")
 		return
+	case in.ResourceID != "" && parent != nil:
+		// Checked against the parent share below.
 	case in.ResourceID != "":
 		res, err := s.db.GetResource(ctx, in.ResourceID)
 		if errors.Is(err, store.ErrNotFound) || (err == nil && res.OwnerWorkspace != in.OwnerWorkspace) {
@@ -66,8 +89,8 @@ func (s *Server) createGrant(w http.ResponseWriter, r *http.Request, c *caller) 
 			writeError(w, http.StatusBadRequest, "grantee workspace not found")
 			return
 		}
-		if in.GranteeID == in.OwnerWorkspace {
-			writeError(w, http.StatusBadRequest, "a workspace already owns its own resources")
+		if in.GranteeID == in.OwnerWorkspace || in.GranteeID == in.GrantedBy {
+			writeError(w, http.StatusBadRequest, "a workspace cannot share with itself")
 			return
 		}
 	case access.GranteeUser:
@@ -113,9 +136,15 @@ func (s *Server) createGrant(w http.ResponseWriter, r *http.Request, c *caller) 
 		writeError(w, http.StatusBadRequest, "expiresAt must be in the future")
 		return
 	}
-	if in.Reshare {
-		writeError(w, http.StatusBadRequest, "re-sharing is not available yet")
-		return
+	if parent != nil {
+		lookup := func(id string) (model.Resource, bool) {
+			res, err := s.db.GetResource(ctx, id)
+			return res, err == nil
+		}
+		if err := access.CheckNarrower(in, *parent, lookup); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 	}
 	g, err := s.db.CreateGrant(ctx, in, c.user.ID)
 	if errors.Is(err, store.ErrNotFound) {
@@ -127,6 +156,9 @@ func (s *Server) createGrant(w http.ResponseWriter, r *http.Request, c *caller) 
 	}
 	gid := g.ID
 	s.audit(r, c, g.OwnerWorkspace, "grant.create", "grant:"+g.ID, &gid, g)
+	if g.GrantedBy != g.OwnerWorkspace {
+		s.audit(r, c, g.GrantedBy, "grant.create", "grant:"+g.ID, &gid, g)
+	}
 	writeJSON(w, http.StatusCreated, g)
 }
 
@@ -162,7 +194,7 @@ func (s *Server) listGrantsReceived(w http.ResponseWriter, r *http.Request, c *c
 
 func (s *Server) revokeGrant(w http.ResponseWriter, r *http.Request, c *caller) {
 	g, err := s.db.GetGrant(r.Context(), r.PathValue("id"))
-	if errors.Is(err, store.ErrNotFound) || (err == nil && !c.can(g.OwnerWorkspace, "admin")) {
+	if errors.Is(err, store.ErrNotFound) || (err == nil && !c.can(g.OwnerWorkspace, "admin") && !c.can(g.GrantedBy, "admin")) {
 		writeError(w, http.StatusNotFound, "grant not found")
 		return
 	} else if err != nil {
@@ -176,6 +208,9 @@ func (s *Server) revokeGrant(w http.ResponseWriter, r *http.Request, c *caller) 
 	}
 	gid := g.ID
 	s.audit(r, c, g.OwnerWorkspace, "grant.revoke", "grant:"+g.ID, &gid, nil)
+	if g.GrantedBy != g.OwnerWorkspace {
+		s.audit(r, c, g.GrantedBy, "grant.revoke", "grant:"+g.ID, &gid, nil)
+	}
 	writeJSON(w, http.StatusOK, g)
 }
 

@@ -126,3 +126,14 @@ func (s *Store) GetWorkspace(ctx context.Context, id string) (model.Workspace, e
 	}
 	return w, err
 }
+
+// WorkspaceBySlug returns one workspace by slug.
+func (s *Store) WorkspaceBySlug(ctx context.Context, slug string) (model.Workspace, error) {
+	var w model.Workspace
+	err := s.db.QueryRow(ctx, `SELECT id, parent_id, name, slug, created_at FROM workspaces WHERE slug = $1`, slug).
+		Scan(&w.ID, &w.ParentID, &w.Name, &w.Slug, &w.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return w, ErrNotFound
+	}
+	return w, err
+}
