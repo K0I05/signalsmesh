@@ -42,9 +42,9 @@ func (s *Store) GetDeviceType(ctx context.Context, id string) (model.DeviceType,
 	return scanType(s.db.QueryRow(ctx, `SELECT `+typeCols+` FROM device_types WHERE id::text = $1`, id))
 }
 
-// DeviceTypes lists a workspace's device types.
-func (s *Store) DeviceTypes(ctx context.Context, workspaceID string) ([]model.DeviceType, error) {
-	rows, err := s.db.Query(ctx, `SELECT `+typeCols+` FROM device_types WHERE workspace_id::text = $1 ORDER BY name`, workspaceID)
+// DeviceTypes lists the device types of the given workspaces.
+func (s *Store) DeviceTypes(ctx context.Context, workspaceIDs ...string) ([]model.DeviceType, error) {
+	rows, err := s.db.Query(ctx, `SELECT `+typeCols+` FROM device_types WHERE workspace_id::text = ANY($1) ORDER BY name`, workspaceIDs)
 	if err != nil {
 		return nil, err
 	}

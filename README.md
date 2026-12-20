@@ -65,6 +65,8 @@ Unix milliseconds or RFC 3339.
 | `SIGNALSMESH_MQTT_ADDR` | `:1883` (`off` disables the broker) |
 | `SIGNALSMESH_DATABASE_URL` | `postgres://signalsmesh:signalsmesh@localhost:5432/signalsmesh?sslmode=disable` |
 | `SIGNALSMESH_ADMIN_EMAIL` | `admin@localhost` |
+| `SIGNALSMESH_ENGINE_EVERY` | `10s` (how often flows and alarm rules run) |
+| `SIGNALSMESH_SMTP_URL` | unset; `smtp://user:pass@host:587?from=alerts@example.com` sends alarm emails |
 
 ## API
 
@@ -77,6 +79,7 @@ All `/api/v1` routes except ingest need `Authorization: Bearer <api-token>`.
 | POST | `/api/v1/me/tokens` | Issue another API token |
 | POST | `/api/v1/users` | Create a user and their first token (install admins) |
 | GET, POST | `/api/v1/workspaces` | List visible workspaces, create one |
+| GET | `/api/v1/workspaces/lookup?slug=` | Find a workspace by its slug (to share with it) |
 | GET | `/api/v1/workspaces/{id}` | Get one workspace |
 | GET, POST | `/api/v1/workspaces/{id}/members` | List members, add or change a member's role |
 | GET, POST | `/api/v1/workspaces/{id}/groups` | Smart groups (saved label selectors) |
@@ -88,7 +91,18 @@ All `/api/v1` routes except ingest need `Authorization: Bearer <api-token>`.
 | POST | `/api/v1/devices/{id}/token` | Rotate the device access token |
 | GET | `/api/v1/devices/{id}/latest` | Latest value of each stream you may read |
 | GET | `/api/v1/devices/{id}/streams/{stream}` | History (`from`, `to`, `limit`), clamped to your grant |
-| POST | `/api/v1/grants` | Share a device or a label selector with a workspace, user or public link |
+| GET, POST | `/api/v1/workspaces/{id}/device-types` | Device types (streams, units, strict mode), including inherited ones |
+| GET, PUT, DELETE | `/api/v1/device-types/{id}` | Read, change, delete a device type |
+| POST | `/api/v1/assets` | Create an asset (for example to hold group results) |
+| GET, POST | `/api/v1/workspaces/{id}/flows` | Flows: windowed aggregation per device or across a group |
+| GET, PUT, DELETE | `/api/v1/flows/{id}` | Read, change, pause (`enabled`), delete a flow |
+| POST | `/api/v1/flows/{id}/backfill` | Recompute windows from `{"from": time}` |
+| POST | `/api/v1/flows/{id}/run` | Compute due windows now |
+| GET, POST | `/api/v1/workspaces/{id}/alarm-rules` | Alarm rules on raw or aggregated streams |
+| GET, PUT, DELETE | `/api/v1/alarm-rules/{id}` | Read, change, delete an alarm rule |
+| GET | `/api/v1/workspaces/{id}/alarms` | Alarms, newest first (`?open=true`) |
+| POST | `/api/v1/alarms/{id}/ack` | Acknowledge an alarm |
+| POST | `/api/v1/grants` | Share a device or a label selector; pass on a received share with `parentGrantId` |
 | GET | `/api/v1/grants/received` | Shares you have received |
 | POST | `/api/v1/grants/{id}/revoke` | End a share now |
 | POST | `/api/v1/ingest` | Device data (`Authorization: Device <device-token>`) |
@@ -96,10 +110,51 @@ All `/api/v1` routes except ingest need `Authorization: Bearer <api-token>`.
 Roles: `viewer` reads, `editor` manages devices and groups, `admin` shares and manages members,
 `owner` can add owners. Roles on a workspace apply to all its child workspaces.
 
+## Flows and alarms
+
+A flow reads one stream from one device or every device matching labels, and writes one value per
+fixed window as a new stream:
+
+```json
+{
+  "name": "Line 1 energy per hour",
+  "spec": {
+    "source": { "labels": { "line": "1" }, "stream": "energy" },
+    "aggregate": { "fn": "delta", "window": "1h", "across": "group", "grace": "2m" },
+    "output": { "stream": "energy_1h", "resourceId": "<asset id>" }
+  }
+}
+```
+
+Functions: `avg`, `min`, `max`, `sum`, `count`, `first`, `last`, `stddev`, `delta` (counter increase,
+reset-safe), `rate`, `twa` (time-weighted average), `integral` (value × hours), `time_in_state`.
+`across: "device"` (the default) writes each device's result back to that device. Windows divide a
+day (`1m`, `15m`, `1h`) or are whole days. Windows inside the grace period are recomputed on every
+run, so late samples count.
+
+An alarm rule raises an alarm when the latest value meets a condition for a while, and clears it
+when it stops:
+
+```json
+{
+  "name": "Freezer too warm",
+  "spec": {
+    "source": { "labels": { "room": "cold" }, "stream": "temp" },
+    "condition": { "op": "gt", "value": -10 },
+    "for": "5m",
+    "severity": "major",
+    "notify": { "webhook": "https://hooks.example.com/alarms", "emails": ["ops@example.com"] }
+  }
+}
+```
+
+Point a rule at a flow's output stream to alarm on aggregates, such as an hourly average.
+
 ## Layout
 
 ```
 cmd/signalsmesh        server entry point
+internal/engine      flow runner, aggregation functions, alarm rules and notifications
 internal/access      grant evaluation: who may do what, on which stream, from when
 internal/ingest      device payload parsing shared by HTTP and MQTT
 internal/mqtt        embedded MQTT broker for device ingest

@@ -33,7 +33,8 @@ func (s *Server) listDeviceTypes(w http.ResponseWriter, r *http.Request, c *call
 		writeError(w, http.StatusNotFound, "workspace not found")
 		return
 	}
-	ts, err := s.db.DeviceTypes(r.Context(), id)
+	// Types from parent workspaces can be used here too, so list them.
+	ts, err := s.db.DeviceTypes(r.Context(), c.chain(id)...)
 	if err != nil {
 		s.fail(w, r, err)
 		return

@@ -43,3 +43,13 @@ legend { font-size: 13px; }
 .check { flex-direction: row !important; align-items: center; }
 tr.revoked td { color: #9aa5b1; text-decoration: line-through; }
 h2 { margin-top: 32px; }
+.picker { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.pill { margin-left: 6px; }
+.sev-critical, .sev-major { background: #ffe3e3; color: #8a1c1c; }
+.sev-minor, .sev-warning { background: #fff3c4; color: #8d2b0b; }
+.sev-info { background: #e0e8f9; color: #19216c; }
+textarea { padding: 6px 8px; border: 1px solid #bcccdc; border-radius: 6px; font: 13px ui-monospace, monospace; }
+.actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.actions button { margin: 0; }
+.muted { color: #829ab1; }
+.section-head { display: flex; justify-content: space-between; align-items: center; }

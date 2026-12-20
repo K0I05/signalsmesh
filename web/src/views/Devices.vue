@@ -1,13 +1,21 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { api, formatLabels, parseLabels, type Device, type Point, type Workspace } from '../api'
+import { computed, onMounted, ref, watch } from 'vue'
+import { api, formatLabels, parseLabels, type Device, type DeviceType, type Point, type Workspace } from '../api'
 
 const devices = ref<Device[]>([])
 const workspaces = ref<Workspace[]>([])
 const filter = ref('')
 const error = ref('')
 
-const form = ref({ workspaceId: '', name: '', labels: '' })
+const form = ref({ workspaceId: '', name: '', labels: '', deviceTypeId: '' })
+const types = ref<DeviceType[]>([])
+watch(
+  () => form.value.workspaceId,
+  async (ws) => {
+    form.value.deviceTypeId = ''
+    types.value = ws ? await api.deviceTypes(ws).catch(() => []) : []
+  },
+)
 const newToken = ref<{ name: string; token: string } | null>(null)
 const selected = ref<Device | null>(null)
 const latest = ref<Record<string, Point>>({})
@@ -28,7 +36,8 @@ async function load() {
 async function create() {
   error.value = ''
   try {
-    const out = await api.createDevice({ ...form.value, labels: parseLabels(form.value.labels) })
+    const f = form.value
+    const out = await api.createDevice({ workspaceId: f.workspaceId, name: f.name, labels: parseLabels(f.labels), deviceTypeId: f.deviceTypeId || undefined })
     newToken.value = { name: out.device.name, token: out.token }
     form.value.name = ''
     await load()
@@ -74,6 +83,13 @@ onMounted(load)
     </label>
     <label>Name <input v-model="form.name" required maxlength="200" placeholder="th-101" /></label>
     <label class="wide">Labels <input v-model="form.labels" placeholder="site=hangar-7, model=th-200" /></label>
+    <label v-if="types.length">
+      Type
+      <select v-model="form.deviceTypeId">
+        <option value="">None</option>
+        <option v-for="t in types" :key="t.id" :value="t.id">{{ t.name }}</option>
+      </select>
+    </label>
     <button type="submit" :disabled="!form.name">Add device</button>
   </form>
 

@@ -16,6 +16,7 @@ export interface Device {
   createdAt: string
   access?: 'owner' | 'shared'
   grantId?: string
+  deviceTypeId?: string
 }
 
 export interface Selector {
@@ -35,6 +36,73 @@ export interface Grant {
   dataFrom?: string
   expiresAt?: string
   revokedAt?: string
+  reshare?: boolean
+  parentGrantId?: string
+  grantedBy?: string
+}
+
+export type ValueType = 'number' | 'bool' | 'string' | 'json'
+export interface StreamSpec {
+  name: string
+  type: ValueType
+  unit?: string
+  description?: string
+}
+export interface DeviceType {
+  id: string
+  workspaceId: string
+  name: string
+  description: string
+  spec: { streams: StreamSpec[]; attributes?: unknown[]; commands?: unknown[]; strict: boolean }
+  createdAt: string
+}
+
+export interface Source {
+  deviceId?: string
+  labels?: Record<string, string>
+  stream: string
+}
+export interface FlowSpec {
+  source: Source
+  aggregate: { fn: string; window: string; across?: 'device' | 'group'; grace?: string; state?: unknown }
+  output: { stream: string; resourceId?: string }
+}
+export interface Flow {
+  id: string
+  workspaceId: string
+  name: string
+  spec: FlowSpec
+  enabled: boolean
+  watermark?: string
+  lastRunAt?: string
+  lastError: string
+}
+
+export interface AlarmSpec {
+  source: Source
+  condition: { op: string; value: number }
+  for?: string
+  severity: string
+  notify: { webhook?: string; emails?: string[] }
+}
+export interface AlarmRule {
+  id: string
+  workspaceId: string
+  name: string
+  spec: AlarmSpec
+  enabled: boolean
+}
+export interface Alarm {
+  id: string
+  ruleId: string
+  ruleName: string
+  resourceId: string
+  resourceName: string
+  severity: string
+  raisedAt: string
+  raiseValue?: number
+  clearedAt?: string
+  ackedAt?: string
 }
 
 export interface Point {
@@ -74,6 +142,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return body as T
 }
 
+const put = <T>(path: string, body: unknown) => request<T>(path, { method: 'PUT', body: JSON.stringify(body) })
+const del = (path: string) => request<void>(path, { method: 'DELETE' })
+const items = <T>(path: string) => request<{ items: T[] }>(path).then((r) => r.items)
+
 const post = <T>(path: string, body?: unknown) =>
   request<T>(path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) })
 
@@ -89,7 +161,9 @@ export const api = {
     for (const [k, v] of Object.entries(labels)) q.append('label', `${k}=${v}`)
     return request<{ items: Device[] }>(`/api/v1/devices?${q}`).then((r) => r.items)
   },
-  createDevice: (d: { workspaceId: string; name: string; labels: Record<string, string> }) =>
+  lookupWorkspace: (slug: string) =>
+    request<{ id: string; name: string; slug: string }>(`/api/v1/workspaces/lookup?slug=${encodeURIComponent(slug)}`),
+  createDevice: (d: { workspaceId: string; name: string; labels: Record<string, string>; deviceTypeId?: string }) =>
     post<{ device: Device; token: string }>('/api/v1/devices', d),
   deleteDevice: (id: string) => request<void>(`/api/v1/devices/${id}`, { method: 'DELETE' }),
   latest: (id: string) =>
@@ -99,6 +173,28 @@ export const api = {
   grantsReceived: () => request<{ items: Grant[] }>('/api/v1/grants/received').then((r) => r.items),
   createGrant: (g: Partial<Grant>) => post<Grant>('/api/v1/grants', g),
   revokeGrant: (id: string) => post<Grant>(`/api/v1/grants/${id}/revoke`),
+
+  createAsset: (a: { workspaceId: string; name: string; labels?: Record<string, string> }) => post<Device>('/api/v1/assets', a),
+
+  deviceTypes: (ws: string) => items<DeviceType>(`/api/v1/workspaces/${ws}/device-types`),
+  createDeviceType: (ws: string, t: Pick<DeviceType, 'name' | 'description' | 'spec'>) =>
+    post<DeviceType>(`/api/v1/workspaces/${ws}/device-types`, t),
+  deleteDeviceType: (id: string) => del(`/api/v1/device-types/${id}`),
+
+  flows: (ws: string) => items<Flow>(`/api/v1/workspaces/${ws}/flows`),
+  createFlow: (ws: string, f: { name: string; spec: FlowSpec; enabled?: boolean }) => post<Flow>(`/api/v1/workspaces/${ws}/flows`, f),
+  updateFlow: (f: Flow) => put<Flow>(`/api/v1/flows/${f.id}`, { name: f.name, spec: f.spec, enabled: f.enabled }),
+  deleteFlow: (id: string) => del(`/api/v1/flows/${id}`),
+  runFlow: (id: string) => post<Flow>(`/api/v1/flows/${id}/run`),
+  backfillFlow: (id: string, from: string) => post<Flow>(`/api/v1/flows/${id}/backfill`, { from }),
+
+  alarmRules: (ws: string) => items<AlarmRule>(`/api/v1/workspaces/${ws}/alarm-rules`),
+  createAlarmRule: (ws: string, r: { name: string; spec: AlarmSpec; enabled?: boolean }) =>
+    post<AlarmRule>(`/api/v1/workspaces/${ws}/alarm-rules`, r),
+  updateAlarmRule: (r: AlarmRule) => put<AlarmRule>(`/api/v1/alarm-rules/${r.id}`, { name: r.name, spec: r.spec, enabled: r.enabled }),
+  deleteAlarmRule: (id: string) => del(`/api/v1/alarm-rules/${id}`),
+  alarms: (ws: string, open = false) => items<Alarm>(`/api/v1/workspaces/${ws}/alarms?open=${open}`),
+  ackAlarm: (id: string) => post<Alarm>(`/api/v1/alarms/${id}/ack`),
 }
 
 // "site=hangar-7, model=th-200" <-> { site: 'hangar-7', model: 'th-200' }
