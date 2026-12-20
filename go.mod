@@ -1,4 +1,4 @@
-module github.com/K0I05/thingsvue
+module github.com/K0I05/signalsmesh
 
 go 1.25.0
 

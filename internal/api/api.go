@@ -1,4 +1,4 @@
-// Package api serves the ThingsVue REST API and the web app.
+// Package api serves the SignalsMesh REST API and the web app.
 package api
 
 import (
@@ -10,8 +10,8 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/K0I05/thingsvue/internal/model"
-	"github.com/K0I05/thingsvue/internal/store"
+	"github.com/K0I05/signalsmesh/internal/model"
+	"github.com/K0I05/signalsmesh/internal/store"
 )
 
 // Workspaces is the storage the API needs; *store.Store satisfies it.

@@ -1,4 +1,4 @@
-// Command thingsvue runs the ThingsVue server.
+// Command signalsmesh runs the SignalsMesh server.
 package main
 
 import (
@@ -11,15 +11,15 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/K0I05/thingsvue/internal/api"
-	"github.com/K0I05/thingsvue/internal/config"
-	"github.com/K0I05/thingsvue/internal/store"
-	"github.com/K0I05/thingsvue/web"
+	"github.com/K0I05/signalsmesh/internal/api"
+	"github.com/K0I05/signalsmesh/internal/config"
+	"github.com/K0I05/signalsmesh/internal/store"
+	"github.com/K0I05/signalsmesh/web"
 )
 
 func main() {
 	if err := run(); err != nil {
-		slog.Error("thingsvue stopped", "err", err)
+		slog.Error("signalsmesh stopped", "err", err)
 		os.Exit(1)
 	}
 }
@@ -49,7 +49,7 @@ func run() error {
 		defer cancel()
 		_ = srv.Shutdown(shutdown)
 	}()
-	slog.Info("thingsvue listening", "addr", cfg.HTTPAddr, "version", api.Version)
+	slog.Info("signalsmesh listening", "addr", cfg.HTTPAddr, "version", api.Version)
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}

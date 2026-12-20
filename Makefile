@@ -1,5 +1,5 @@
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
-LDFLAGS := -X github.com/K0I05/thingsvue/internal/api.Version=$(VERSION)
+LDFLAGS := -X github.com/K0I05/signalsmesh/internal/api.Version=$(VERSION)
 
 .PHONY: all web build test db run up down
 
@@ -9,7 +9,7 @@ web:
 	cd web && npm ci && npm run build
 
 build:
-	go build -ldflags "$(LDFLAGS)" -o bin/thingsvue ./cmd/thingsvue
+	go build -ldflags "$(LDFLAGS)" -o bin/signalsmesh ./cmd/signalsmesh
 
 test:
 	go vet ./...
@@ -19,7 +19,7 @@ db:
 	docker compose -f deploy/docker-compose.yml up -d db
 
 run: build
-	./bin/thingsvue
+	./bin/signalsmesh
 
 up:
 	docker compose -f deploy/docker-compose.yml up --build

@@ -5,15 +5,15 @@ import "os"
 
 // Config holds runtime settings.
 type Config struct {
-	HTTPAddr    string // THINGSVUE_HTTP_ADDR, default ":8080"
-	DatabaseURL string // THINGSVUE_DATABASE_URL
+	HTTPAddr    string // SIGNALSMESH_HTTP_ADDR, default ":8080"
+	DatabaseURL string // SIGNALSMESH_DATABASE_URL
 }
 
 // FromEnv builds a Config from environment variables with defaults.
 func FromEnv() Config {
 	return Config{
-		HTTPAddr:    env("THINGSVUE_HTTP_ADDR", ":8080"),
-		DatabaseURL: env("THINGSVUE_DATABASE_URL", "postgres://thingsvue:thingsvue@localhost:5432/thingsvue?sslmode=disable"),
+		HTTPAddr:    env("SIGNALSMESH_HTTP_ADDR", ":8080"),
+		DatabaseURL: env("SIGNALSMESH_DATABASE_URL", "postgres://signalsmesh:signalsmesh@localhost:5432/signalsmesh?sslmode=disable"),
 	}
 }
 

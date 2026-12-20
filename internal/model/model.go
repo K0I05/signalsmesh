@@ -1,4 +1,4 @@
-// Package model holds the core ThingsVue domain types.
+// Package model holds the core SignalsMesh domain types.
 package model
 
 import "time"

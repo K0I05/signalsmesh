@@ -12,9 +12,9 @@ RUN go mod download
 COPY . .
 COPY --from=web /src/web/dist ./web/dist
 ARG VERSION=dev
-RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/K0I05/thingsvue/internal/api.Version=${VERSION}" -o /thingsvue ./cmd/thingsvue
+RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/K0I05/signalsmesh/internal/api.Version=${VERSION}" -o /signalsmesh ./cmd/signalsmesh
 
 FROM gcr.io/distroless/static-debian12:nonroot
-COPY --from=server /thingsvue /thingsvue
+COPY --from=server /signalsmesh /signalsmesh
 EXPOSE 8080
-ENTRYPOINT ["/thingsvue"]
+ENTRYPOINT ["/signalsmesh"]

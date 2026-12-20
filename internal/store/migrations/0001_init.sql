@@ -1,4 +1,4 @@
--- ThingsVue core schema, Phase 0.
+-- SignalsMesh core schema, Phase 0.
 -- Every resource has one owner workspace; grants share it with others.
 
 CREATE TABLE workspaces (

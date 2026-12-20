@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/K0I05/thingsvue/internal/model"
-	"github.com/K0I05/thingsvue/internal/store"
+	"github.com/K0I05/signalsmesh/internal/model"
+	"github.com/K0I05/signalsmesh/internal/store"
 )
 
 type fakeStore struct{ items []model.Workspace }

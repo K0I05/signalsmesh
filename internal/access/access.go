@@ -9,7 +9,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/K0I05/thingsvue/internal/model"
+	"github.com/K0I05/signalsmesh/internal/model"
 )
 
 // Permission is one action a grant can allow.

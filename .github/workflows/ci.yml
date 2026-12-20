@@ -11,12 +11,12 @@ jobs:
       db:
         image: timescale/timescaledb:latest-pg17
         env:
-          POSTGRES_USER: thingsvue
-          POSTGRES_PASSWORD: thingsvue
-          POSTGRES_DB: thingsvue
+          POSTGRES_USER: signalsmesh
+          POSTGRES_PASSWORD: signalsmesh
+          POSTGRES_DB: signalsmesh
         ports: ["5432:5432"]
         options: >-
-          --health-cmd "pg_isready -U thingsvue" --health-interval 2s --health-retries 30
+          --health-cmd "pg_isready -U signalsmesh" --health-interval 2s --health-retries 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -27,4 +27,4 @@ jobs:
       - run: go vet ./...
       - run: go test ./...
         env:
-          THINGSVUE_TEST_DATABASE_URL: postgres://thingsvue:thingsvue@localhost:5432/thingsvue?sslmode=disable
+          SIGNALSMESH_TEST_DATABASE_URL: postgres://signalsmesh:signalsmesh@localhost:5432/signalsmesh?sslmode=disable

@@ -1,4 +1,4 @@
-// Package store persists ThingsVue data in PostgreSQL.
+// Package store persists SignalsMesh data in PostgreSQL.
 package store
 
 import (
@@ -14,7 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/K0I05/thingsvue/internal/model"
+	"github.com/K0I05/signalsmesh/internal/model"
 )
 
 //go:embed migrations/*.sql

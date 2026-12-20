@@ -1,6 +1,6 @@
-# ThingsVue
+# SignalsMesh
 
-ThingsVue is an open-source (Apache 2.0) IoT platform for collecting, processing, visualizing and
+SignalsMesh is an open-source (Apache 2.0) IoT platform for collecting, processing, visualizing and
 acting on device data, on-premise or in the cloud. It is built for operators who run hundreds to
 tens of thousands of devices and dashboards across many organizations.
 
@@ -38,8 +38,8 @@ Web development with hot reload: run the server, then `cd web && npm run dev` (p
 
 | Variable | Default |
 | --- | --- |
-| `THINGSVUE_HTTP_ADDR` | `:8080` |
-| `THINGSVUE_DATABASE_URL` | `postgres://thingsvue:thingsvue@localhost:5432/thingsvue?sslmode=disable` |
+| `SIGNALSMESH_HTTP_ADDR` | `:8080` |
+| `SIGNALSMESH_DATABASE_URL` | `postgres://signalsmesh:signalsmesh@localhost:5432/signalsmesh?sslmode=disable` |
 
 ## API (Phase 0)
 
@@ -53,7 +53,7 @@ Web development with hot reload: run the server, then `cd web && npm run dev` (p
 ## Layout
 
 ```
-cmd/thingsvue        server entry point
+cmd/signalsmesh        server entry point
 internal/access      grant evaluation: who may do what, on which stream, from when
 internal/api         REST handlers and web app serving
 internal/store       PostgreSQL access and embedded SQL migrations
@@ -67,7 +67,7 @@ deploy/              Dockerfile and Docker Compose
 ```sh
 make test
 # with a disposable database for integration tests:
-THINGSVUE_TEST_DATABASE_URL=postgres://thingsvue:thingsvue@localhost:5432/thingsvue?sslmode=disable make test
+SIGNALSMESH_TEST_DATABASE_URL=postgres://signalsmesh:signalsmesh@localhost:5432/signalsmesh?sslmode=disable make test
 ```
 
 ## License

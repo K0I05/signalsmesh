@@ -6,15 +6,15 @@ import (
 	"os"
 	"testing"
 
-	"github.com/K0I05/thingsvue/internal/model"
+	"github.com/K0I05/signalsmesh/internal/model"
 )
 
-// Integration test: runs only when THINGSVUE_TEST_DATABASE_URL points at a
+// Integration test: runs only when SIGNALSMESH_TEST_DATABASE_URL points at a
 // disposable Postgres (CI provides one).
 func TestWorkspacesIntegration(t *testing.T) {
-	url := os.Getenv("THINGSVUE_TEST_DATABASE_URL")
+	url := os.Getenv("SIGNALSMESH_TEST_DATABASE_URL")
 	if url == "" {
-		t.Skip("THINGSVUE_TEST_DATABASE_URL not set")
+		t.Skip("SIGNALSMESH_TEST_DATABASE_URL not set")
 	}
 	ctx := context.Background()
 	s, err := Open(ctx, url)

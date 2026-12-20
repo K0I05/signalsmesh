@@ -15,7 +15,7 @@ onMounted(async () => {
 <template>
   <div class="shell">
     <aside class="nav">
-      <div class="brand">ThingsVue</div>
+      <div class="brand">SignalsMesh</div>
       <RouterLink to="/">Overview</RouterLink>
       <RouterLink to="/workspaces">Workspaces</RouterLink>
       <span class="soon">Devices</span>

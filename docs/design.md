@@ -1,4 +1,4 @@
-# ThingsVue design
+# SignalsMesh design
 
 The living design proposal is kept as a shared document:
 https://claude.ai/artifact/1MDA1hEs3xgAZbJyuW2C9s

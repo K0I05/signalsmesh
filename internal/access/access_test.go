@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/K0I05/thingsvue/internal/model"
+	"github.com/K0I05/signalsmesh/internal/model"
 )
 
 var (

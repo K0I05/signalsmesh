@@ -1,6 +1,6 @@
-# Contributing to ThingsVue
+# Contributing to SignalsMesh
 
-Thanks for helping build ThingsVue.
+Thanks for helping build SignalsMesh.
 
 ## Sign your commits (DCO)
 
@@ -13,7 +13,7 @@ Signed-off-by: Your Name <you@example.com>
 
 ## Clean-room rule
 
-ThingsVue is an original design. Work only from public documentation, public APIs and observed
+SignalsMesh is an original design. Work only from public documentation, public APIs and observed
 behavior of other products. Do not copy code, database schemas, widget definitions, UI assets or
 text from ThingsBoard or any other platform, whatever its license. If you have worked on such code,
 say so in your pull request so a reviewer can check the change.
