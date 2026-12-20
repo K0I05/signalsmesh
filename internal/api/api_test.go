@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/K0I05/signalsmesh/internal/engine"
 	"github.com/K0I05/signalsmesh/internal/store"
 	"github.com/K0I05/signalsmesh/internal/testdb"
 )
@@ -83,7 +84,7 @@ func TestSharingScenario(t *testing.T) {
 	admin, _ := db.CreateUser(ctx, store.User{Email: "admin@test", IsAdmin: true})
 	adminToken, _ := db.CreateAPIToken(ctx, admin.ID, "t")
 
-	srv := httptest.NewServer(New(db, nil))
+	srv := httptest.NewServer(New(db, engine.New(db), nil))
 	defer srv.Close()
 	anon := client{t: t, base: srv.URL}
 	root := client{t: t, base: srv.URL, auth: "Bearer " + adminToken}

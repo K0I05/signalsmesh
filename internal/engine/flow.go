@@ -1,0 +1,115 @@
+package engine
+
+import (
+	"errors"
+	"fmt"
+	"regexp"
+	"slices"
+	"time"
+)
+
+var streamName = regexp.MustCompile(`^[A-Za-z0-9_.\-]{1,64}$`)
+
+// Duration is a time.Duration written as text in JSON, such as "10m".
+type Duration time.Duration
+
+// MarshalText writes the duration as text.
+func (d Duration) MarshalText() ([]byte, error) { return []byte(time.Duration(d).String()), nil }
+
+// UnmarshalText reads text such as "90s", "10m" or "1h".
+func (d *Duration) UnmarshalText(b []byte) error {
+	v, err := time.ParseDuration(string(b))
+	if err != nil {
+		return fmt.Errorf("invalid duration %q", b)
+	}
+	*d = Duration(v)
+	return nil
+}
+
+// D returns the time.Duration.
+func (d Duration) D() time.Duration { return time.Duration(d) }
+
+// FlowSource picks the input: one device, or every device matching labels,
+// in the flow's workspace and its child workspaces.
+type FlowSource struct {
+	DeviceID string            `json:"deviceId,omitempty"`
+	Labels   map[string]string `json:"labels,omitempty"`
+	Stream   string            `json:"stream"`
+}
+
+// FlowAggregate is the aggregation step.
+type FlowAggregate struct {
+	Fn     Fn       `json:"fn"`
+	Window Duration `json:"window"`
+	// Across is "device" (one result per device, written back to it) or
+	// "group" (one result for all devices, written to Output.ResourceID).
+	Across string `json:"across"`
+	// Grace waits for late data before a window is final; windows inside
+	// the grace period are recomputed on every run.
+	Grace Duration `json:"grace,omitempty"`
+	// State is the value counted by time_in_state.
+	State any `json:"state,omitempty"`
+}
+
+// FlowOutput says where results go.
+type FlowOutput struct {
+	Stream     string `json:"stream"`
+	ResourceID string `json:"resourceId,omitempty"`
+}
+
+// FlowSpec is a flow's definition.
+type FlowSpec struct {
+	Source    FlowSource    `json:"source"`
+	Aggregate FlowAggregate `json:"aggregate"`
+	Output    FlowOutput    `json:"output"`
+}
+
+// Validate checks a spec before it is saved.
+func (s *FlowSpec) Validate() error {
+	src, agg, out := s.Source, &s.Aggregate, s.Output
+	if (src.DeviceID == "") == (len(src.Labels) == 0) {
+		return errors.New("source needs either deviceId or labels")
+	}
+	if !streamName.MatchString(src.Stream) || !streamName.MatchString(out.Stream) {
+		return errors.New("source and output streams use letters, digits, _ . - (max 64)")
+	}
+	if !slices.Contains(Fns, agg.Fn) {
+		return fmt.Errorf("unknown function %q", agg.Fn)
+	}
+	if agg.Window.D() < 10*time.Second || agg.Window.D() > 7*24*time.Hour {
+		return errors.New("window must be between 10s and 7 days")
+	}
+	if (24*time.Hour)%agg.Window.D() != 0 && agg.Window.D()%(24*time.Hour) != 0 {
+		return errors.New("window must divide a day evenly (for example 1m, 15m, 1h) or be whole days")
+	}
+	if agg.Grace.D() < 0 || agg.Grace.D() > 24*time.Hour {
+		return errors.New("grace must be between 0 and 24h")
+	}
+	if agg.Grace == 0 {
+		agg.Grace = Duration(min(agg.Window.D(), time.Minute))
+	}
+	switch agg.Across {
+	case "", "device":
+		agg.Across = "device"
+		if out.ResourceID != "" {
+			return errors.New("per-device results are written back to each device; leave output.resourceId empty")
+		}
+		if out.Stream == src.Stream {
+			return errors.New("output stream must differ from the source stream")
+		}
+	case "group":
+		if out.ResourceID == "" {
+			return errors.New("group results need output.resourceId (an asset or device)")
+		}
+	default:
+		return errors.New(`across must be "device" or "group"`)
+	}
+	if agg.Fn == FnTimeInState {
+		switch agg.State.(type) {
+		case string, float64, bool:
+		default:
+			return errors.New("time_in_state needs a state (text, number or true/false)")
+		}
+	}
+	return nil
+}

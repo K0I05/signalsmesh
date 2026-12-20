@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/K0I05/signalsmesh/internal/engine"
 	"github.com/K0I05/signalsmesh/internal/store"
 	"github.com/K0I05/signalsmesh/internal/testdb"
 )
@@ -29,7 +30,7 @@ func newEnv(t *testing.T, name string) *env {
 	}
 	admin, _ := db.CreateUser(ctx, store.User{Email: "admin@test", IsAdmin: true})
 	token, _ := db.CreateAPIToken(ctx, admin.ID, "t")
-	srv := httptest.NewServer(New(db, nil))
+	srv := httptest.NewServer(New(db, engine.New(db), nil))
 	t.Cleanup(srv.Close)
 	return &env{t: t, db: db, srv: srv, root: client{t: t, base: srv.URL, auth: "Bearer " + token}}
 }

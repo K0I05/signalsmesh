@@ -1,0 +1,190 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// AlarmRule is a stored alarm rule; Spec is decoded by the engine.
+type AlarmRule struct {
+	ID          string          `json:"id"`
+	WorkspaceID string          `json:"workspaceId"`
+	Name        string          `json:"name"`
+	Spec        json.RawMessage `json:"spec"`
+	Enabled     bool            `json:"enabled"`
+	CreatedAt   time.Time       `json:"createdAt"`
+}
+
+const ruleCols = `id::text, workspace_id::text, name, spec, enabled, created_at`
+
+func scanRule(r pgx.Row) (AlarmRule, error) {
+	var a AlarmRule
+	err := r.Scan(&a.ID, &a.WorkspaceID, &a.Name, &a.Spec, &a.Enabled, &a.CreatedAt)
+	return a, mapErr(err)
+}
+
+func collectRules(rows pgx.Rows, err error) ([]AlarmRule, error) {
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (AlarmRule, error) { return scanRule(r) })
+}
+
+// CreateAlarmRule inserts a rule.
+func (s *Store) CreateAlarmRule(ctx context.Context, a AlarmRule) (AlarmRule, error) {
+	return scanRule(s.db.QueryRow(ctx, `INSERT INTO alarm_rules (workspace_id, name, spec, enabled) VALUES ($1, $2, $3, $4)
+		RETURNING `+ruleCols, a.WorkspaceID, a.Name, a.Spec, a.Enabled))
+}
+
+// UpdateAlarmRule replaces a rule's name, spec and enabled flag, and forgets
+// pending conditions so the new spec starts fresh.
+func (s *Store) UpdateAlarmRule(ctx context.Context, a AlarmRule) (AlarmRule, error) {
+	out, err := scanRule(s.db.QueryRow(ctx, `UPDATE alarm_rules SET name = $2, spec = $3, enabled = $4 WHERE id::text = $1
+		RETURNING `+ruleCols, a.ID, a.Name, a.Spec, a.Enabled))
+	if err == nil {
+		_, err = s.db.Exec(ctx, `DELETE FROM alarm_pending WHERE rule_id::text = $1`, a.ID)
+	}
+	return out, err
+}
+
+// GetAlarmRule returns one rule.
+func (s *Store) GetAlarmRule(ctx context.Context, id string) (AlarmRule, error) {
+	return scanRule(s.db.QueryRow(ctx, `SELECT `+ruleCols+` FROM alarm_rules WHERE id::text = $1`, id))
+}
+
+// DeleteAlarmRule removes a rule and its alarms.
+func (s *Store) DeleteAlarmRule(ctx context.Context, id string) error {
+	tag, err := s.db.Exec(ctx, `DELETE FROM alarm_rules WHERE id::text = $1`, id)
+	if err == nil && tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return err
+}
+
+// AlarmRules lists a workspace's rules.
+func (s *Store) AlarmRules(ctx context.Context, workspaceID string) ([]AlarmRule, error) {
+	return collectRules(s.db.Query(ctx, `SELECT `+ruleCols+` FROM alarm_rules WHERE workspace_id::text = $1 ORDER BY name`, workspaceID))
+}
+
+// EnabledAlarmRules lists every enabled rule on the install.
+func (s *Store) EnabledAlarmRules(ctx context.Context) ([]AlarmRule, error) {
+	return collectRules(s.db.Query(ctx, `SELECT `+ruleCols+` FROM alarm_rules WHERE enabled ORDER BY created_at`))
+}
+
+// Pending returns, per resource, when the rule's condition started holding.
+func (s *Store) Pending(ctx context.Context, ruleID string) (map[string]time.Time, error) {
+	rows, err := s.db.Query(ctx, `SELECT resource_id::text, since FROM alarm_pending WHERE rule_id::text = $1`, ruleID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]time.Time{}
+	for rows.Next() {
+		var id string
+		var t time.Time
+		if err := rows.Scan(&id, &t); err != nil {
+			return nil, err
+		}
+		out[id] = t
+	}
+	return out, rows.Err()
+}
+
+// SetPending records when a condition started holding (kept if already set).
+func (s *Store) SetPending(ctx context.Context, ruleID, resourceID string, since time.Time) error {
+	_, err := s.db.Exec(ctx, `INSERT INTO alarm_pending (rule_id, resource_id, since) VALUES ($1, $2, $3)
+		ON CONFLICT DO NOTHING`, ruleID, resourceID, since)
+	return err
+}
+
+// ClearPending forgets a pending condition.
+func (s *Store) ClearPending(ctx context.Context, ruleID, resourceID string) error {
+	_, err := s.db.Exec(ctx, `DELETE FROM alarm_pending WHERE rule_id::text = $1 AND resource_id::text = $2`, ruleID, resourceID)
+	return err
+}
+
+// Alarm is one raised alarm.
+type Alarm struct {
+	ID           string     `json:"id"`
+	RuleID       string     `json:"ruleId"`
+	RuleName     string     `json:"ruleName"`
+	WorkspaceID  string     `json:"workspaceId"`
+	ResourceID   string     `json:"resourceId"`
+	ResourceName string     `json:"resourceName"`
+	Severity     string     `json:"severity"`
+	RaisedAt     time.Time  `json:"raisedAt"`
+	RaiseValue   *float64   `json:"raiseValue"`
+	ClearedAt    *time.Time `json:"clearedAt"`
+	AckedAt      *time.Time `json:"ackedAt"`
+	AckedBy      *string    `json:"ackedBy"`
+}
+
+const alarmSelect = `SELECT a.id::text, a.rule_id::text, r.name, a.workspace_id::text, a.resource_id::text, res.name,
+	a.severity, a.raised_at, a.raise_value, a.cleared_at, a.acked_at, a.acked_by::text
+	FROM alarms a JOIN alarm_rules r ON r.id = a.rule_id JOIN resources res ON res.id = a.resource_id `
+
+func scanAlarm(r pgx.Row) (Alarm, error) {
+	var a Alarm
+	err := r.Scan(&a.ID, &a.RuleID, &a.RuleName, &a.WorkspaceID, &a.ResourceID, &a.ResourceName,
+		&a.Severity, &a.RaisedAt, &a.RaiseValue, &a.ClearedAt, &a.AckedAt, &a.AckedBy)
+	return a, mapErr(err)
+}
+
+// OpenAlarms returns a rule's uncleared alarms by resource.
+func (s *Store) OpenAlarms(ctx context.Context, ruleID string) (map[string]Alarm, error) {
+	rows, err := s.db.Query(ctx, alarmSelect+`WHERE a.rule_id::text = $1 AND a.cleared_at IS NULL`, ruleID)
+	if err != nil {
+		return nil, err
+	}
+	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Alarm, error) { return scanAlarm(r) })
+	out := map[string]Alarm{}
+	for _, a := range list {
+		out[a.ResourceID] = a
+	}
+	return out, err
+}
+
+// RaiseAlarm opens an alarm; ErrConflict if one is already open.
+func (s *Store) RaiseAlarm(ctx context.Context, rule AlarmRule, resourceID, severity string, at time.Time, value *float64) (Alarm, error) {
+	var id string
+	err := s.db.QueryRow(ctx, `INSERT INTO alarms (rule_id, workspace_id, resource_id, severity, raised_at, raise_value)
+		VALUES ($1, $2, $3, $4, $5, $6) RETURNING id::text`, rule.ID, rule.WorkspaceID, resourceID, severity, at, value).Scan(&id)
+	if err != nil {
+		return Alarm{}, mapErr(err)
+	}
+	return s.GetAlarm(ctx, id)
+}
+
+// ClearAlarm closes an alarm.
+func (s *Store) ClearAlarm(ctx context.Context, id string, at time.Time) (Alarm, error) {
+	if _, err := s.db.Exec(ctx, `UPDATE alarms SET cleared_at = $2 WHERE id::text = $1 AND cleared_at IS NULL`, id, at); err != nil {
+		return Alarm{}, err
+	}
+	return s.GetAlarm(ctx, id)
+}
+
+// AckAlarm records who acknowledged an alarm (first ack wins).
+func (s *Store) AckAlarm(ctx context.Context, id, userID string, at time.Time) (Alarm, error) {
+	if _, err := s.db.Exec(ctx, `UPDATE alarms SET acked_at = $3, acked_by = $2 WHERE id::text = $1 AND acked_at IS NULL`, id, userID, at); err != nil {
+		return Alarm{}, mapErr(err)
+	}
+	return s.GetAlarm(ctx, id)
+}
+
+// GetAlarm returns one alarm.
+func (s *Store) GetAlarm(ctx context.Context, id string) (Alarm, error) {
+	return scanAlarm(s.db.QueryRow(ctx, alarmSelect+`WHERE a.id::text = $1`, id))
+}
+
+// Alarms lists a workspace's alarms, newest first; open only if openOnly.
+func (s *Store) Alarms(ctx context.Context, workspaceID string, openOnly bool, limit int) ([]Alarm, error) {
+	rows, err := s.db.Query(ctx, alarmSelect+`WHERE a.workspace_id::text = $1 AND (NOT $2 OR a.cleared_at IS NULL)
+		ORDER BY a.raised_at DESC LIMIT $3`, workspaceID, openOnly, limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Alarm, error) { return scanAlarm(r) })
+}

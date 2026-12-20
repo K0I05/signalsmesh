@@ -1,0 +1,120 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// Flow is a stored flow; Spec is kept as raw JSON for the engine to decode.
+type Flow struct {
+	ID          string          `json:"id"`
+	WorkspaceID string          `json:"workspaceId"`
+	Name        string          `json:"name"`
+	Spec        json.RawMessage `json:"spec"`
+	Enabled     bool            `json:"enabled"`
+	Watermark   *time.Time      `json:"watermark"`
+	LastRunAt   *time.Time      `json:"lastRunAt"`
+	LastError   string          `json:"lastError"`
+	CreatedAt   time.Time       `json:"createdAt"`
+}
+
+const flowCols = `id::text, workspace_id::text, name, spec, enabled, watermark, last_run_at, last_error, created_at`
+
+func scanFlow(r pgx.Row) (Flow, error) {
+	var f Flow
+	err := r.Scan(&f.ID, &f.WorkspaceID, &f.Name, &f.Spec, &f.Enabled, &f.Watermark, &f.LastRunAt, &f.LastError, &f.CreatedAt)
+	return f, mapErr(err)
+}
+
+func collectFlows(rows pgx.Rows, err error) ([]Flow, error) {
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Flow, error) { return scanFlow(r) })
+}
+
+// CreateFlow inserts a flow starting at watermark.
+func (s *Store) CreateFlow(ctx context.Context, f Flow) (Flow, error) {
+	return scanFlow(s.db.QueryRow(ctx, `
+		INSERT INTO flows (workspace_id, name, spec, enabled, watermark) VALUES ($1, $2, $3, $4, $5)
+		RETURNING `+flowCols, f.WorkspaceID, f.Name, f.Spec, f.Enabled, f.Watermark))
+}
+
+// UpdateFlow replaces a flow's name, spec and enabled flag.
+func (s *Store) UpdateFlow(ctx context.Context, f Flow) (Flow, error) {
+	return scanFlow(s.db.QueryRow(ctx, `
+		UPDATE flows SET name = $2, spec = $3, enabled = $4, last_error = '', updated_at = now() WHERE id::text = $1
+		RETURNING `+flowCols, f.ID, f.Name, f.Spec, f.Enabled))
+}
+
+// GetFlow returns one flow.
+func (s *Store) GetFlow(ctx context.Context, id string) (Flow, error) {
+	return scanFlow(s.db.QueryRow(ctx, `SELECT `+flowCols+` FROM flows WHERE id::text = $1`, id))
+}
+
+// DeleteFlow removes a flow (its output data stays).
+func (s *Store) DeleteFlow(ctx context.Context, id string) error {
+	tag, err := s.db.Exec(ctx, `DELETE FROM flows WHERE id::text = $1`, id)
+	if err == nil && tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return err
+}
+
+// Flows lists a workspace's flows.
+func (s *Store) Flows(ctx context.Context, workspaceID string) ([]Flow, error) {
+	return collectFlows(s.db.Query(ctx, `SELECT `+flowCols+` FROM flows WHERE workspace_id::text = $1 ORDER BY name`, workspaceID))
+}
+
+// EnabledFlows lists every enabled flow on the install.
+func (s *Store) EnabledFlows(ctx context.Context) ([]Flow, error) {
+	return collectFlows(s.db.Query(ctx, `SELECT `+flowCols+` FROM flows WHERE enabled ORDER BY created_at`))
+}
+
+// SetFlowProgress records a run.
+func (s *Store) SetFlowProgress(ctx context.Context, id string, watermark *time.Time, ranAt time.Time, runErr string) error {
+	_, err := s.db.Exec(ctx, `UPDATE flows SET watermark = COALESCE($2, watermark), last_run_at = $3, last_error = $4 WHERE id::text = $1`,
+		id, watermark, ranAt, runErr)
+	return err
+}
+
+// SetFlowWatermark moves a flow's watermark, for backfills.
+func (s *Store) SetFlowWatermark(ctx context.Context, id string, watermark time.Time) error {
+	_, err := s.db.Exec(ctx, `UPDATE flows SET watermark = $2 WHERE id::text = $1`, id, watermark)
+	return err
+}
+
+// RawPoint is a stored sample with both value columns.
+type RawPoint struct {
+	TS  time.Time
+	Num *float64
+	Txt *string
+}
+
+// RawPoints returns samples of a stream in [from, to) plus the last sample
+// before from (nil if none).
+func (s *Store) RawPoints(ctx context.Context, resourceID, stream string, from, to time.Time) ([]RawPoint, *RawPoint, error) {
+	var prev *RawPoint
+	var p RawPoint
+	err := s.db.QueryRow(ctx, `SELECT ts, num, txt FROM stream_points WHERE resource_id::text = $1 AND stream = $2 AND ts < $3
+		ORDER BY ts DESC LIMIT 1`, resourceID, stream, from).Scan(&p.TS, &p.Num, &p.Txt)
+	if err == nil {
+		prev = &p
+	} else if err != pgx.ErrNoRows {
+		return nil, nil, err
+	}
+	rows, err := s.db.Query(ctx, `SELECT ts, num, txt FROM stream_points WHERE resource_id::text = $1 AND stream = $2
+		AND ts >= $3 AND ts < $4 ORDER BY ts LIMIT 1000000`, resourceID, stream, from, to)
+	if err != nil {
+		return nil, nil, err
+	}
+	pts, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (RawPoint, error) {
+		var x RawPoint
+		err := r.Scan(&x.TS, &x.Num, &x.Txt)
+		return x, err
+	})
+	return pts, prev, err
+}

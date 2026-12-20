@@ -1,0 +1,237 @@
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"time"
+
+	"github.com/K0I05/signalsmesh/internal/model"
+	"github.com/K0I05/signalsmesh/internal/store"
+)
+
+// Engine runs flows and alarm rules on a schedule.
+type Engine struct {
+	db         *store.Store
+	Now        func() time.Time
+	MaxWindows int // windows computed per flow per run, bounds backfills
+	Notify     Notifier
+}
+
+// New returns an engine using the wall clock.
+func New(db *store.Store) *Engine {
+	return &Engine{db: db, Now: time.Now, MaxWindows: 2000, Notify: &DefaultNotifier{}}
+}
+
+// Run calls RunOnce every interval until ctx ends.
+func (e *Engine) Run(ctx context.Context, every time.Duration) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		if err := e.RunOnce(ctx); err != nil && ctx.Err() == nil {
+			slog.Error("engine run failed", "err", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// RunOnce runs every enabled flow, then every enabled alarm rule.
+func (e *Engine) RunOnce(ctx context.Context) error {
+	flows, err := e.db.EnabledFlows(ctx)
+	if err != nil {
+		return err
+	}
+	for _, f := range flows {
+		if err := e.RunFlow(ctx, f); err != nil {
+			slog.Warn("flow run failed", "flow", f.ID, "err", err)
+		}
+	}
+	return e.RunAlarms(ctx)
+}
+
+// DecodeFlowSpec parses and validates a stored spec, filling defaults.
+func DecodeFlowSpec(raw json.RawMessage) (FlowSpec, error) {
+	var s FlowSpec
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return s, fmt.Errorf("invalid flow spec: %w", err)
+	}
+	return s, s.Validate()
+}
+
+// workspaceTree returns ws and all its descendants.
+func (e *Engine) workspaceTree(ctx context.Context, ws string) ([]string, error) {
+	parents, err := e.db.WorkspaceParents(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := []string{ws}
+	for i := 0; i < len(out); i++ {
+		for child, parent := range parents {
+			if parent == out[i] && !slices.Contains(out, child) {
+				out = append(out, child)
+			}
+		}
+	}
+	return out, nil
+}
+
+// sources resolves the devices a flow or rule reads.
+func (e *Engine) sources(ctx context.Context, ws, deviceID string, labels map[string]string) ([]model.Resource, error) {
+	tree, err := e.workspaceTree(ctx, ws)
+	if err != nil {
+		return nil, err
+	}
+	if deviceID != "" {
+		d, err := e.db.GetResource(ctx, deviceID)
+		if err != nil || !slices.Contains(tree, d.OwnerWorkspace) {
+			return nil, errors.New("source device not found in this workspace")
+		}
+		return []model.Resource{d}, nil
+	}
+	return e.db.ListDevices(ctx, store.DeviceFilter{Workspaces: tree, Labels: labels})
+}
+
+func toSamples(raw []store.RawPoint) []Sample {
+	out := make([]Sample, len(raw))
+	for i, p := range raw {
+		out[i] = rawSample(p)
+	}
+	return out
+}
+
+func rawSample(p store.RawPoint) Sample {
+	s := Sample{TS: p.TS}
+	if p.Num != nil {
+		s.Num, s.IsN = *p.Num, true
+	} else if p.Txt != nil {
+		s.Txt = *p.Txt
+	}
+	return s
+}
+
+// RunFlow computes every closed window since the flow's watermark, plus the
+// windows still inside the grace period so late data is picked up.
+func (e *Engine) RunFlow(ctx context.Context, f store.Flow) error {
+	now := e.Now().UTC()
+	spec, err := DecodeFlowSpec(f.Spec)
+	if err != nil {
+		_ = e.db.SetFlowProgress(ctx, f.ID, nil, now, err.Error())
+		return err
+	}
+	w, grace := spec.Aggregate.Window.D(), spec.Aggregate.Grace.D()
+	wm := f.CreatedAt.Truncate(w)
+	if f.Watermark != nil {
+		wm = *f.Watermark
+	}
+	start := wm.Add(-grace).Truncate(w)
+	end := now.Add(-grace).Truncate(w)
+	if limit := start.Add(time.Duration(e.MaxWindows) * w); end.After(limit) {
+		end = limit
+	}
+	if !end.After(start) {
+		return e.db.SetFlowProgress(ctx, f.ID, nil, now, "")
+	}
+	err = e.computeWindows(ctx, f, spec, start, end)
+	msg := ""
+	if err != nil {
+		msg = err.Error()
+	}
+	var newWM *time.Time
+	if err == nil && end.After(wm) {
+		newWM = &end
+	}
+	if perr := e.db.SetFlowProgress(ctx, f.ID, newWM, now, msg); perr != nil {
+		return perr
+	}
+	return err
+}
+
+func (e *Engine) computeWindows(ctx context.Context, f store.Flow, spec FlowSpec, start, end time.Time) error {
+	devs, err := e.sources(ctx, f.WorkspaceID, spec.Source.DeviceID, spec.Source.Labels)
+	if err != nil {
+		return err
+	}
+	agg, w := spec.Aggregate, spec.Aggregate.Window.D()
+	type series struct {
+		samples []Sample
+		prev    *Sample
+		i       int
+	}
+	all := map[string]*series{}
+	for _, d := range devs {
+		raw, prev, err := e.db.RawPoints(ctx, d.ID, spec.Source.Stream, start, end)
+		if err != nil {
+			return err
+		}
+		s := &series{samples: toSamples(raw)}
+		if prev != nil {
+			p := rawSample(*prev)
+			s.prev = &p
+		}
+		all[d.ID] = s
+	}
+	for t := start; t.Before(end); t = t.Add(w) {
+		wend := t.Add(w)
+		perDev := map[string][]Sample{}
+		prevs := map[string]*Sample{}
+		for id, s := range all {
+			j := s.i
+			for j < len(s.samples) && s.samples[j].TS.Before(wend) {
+				j++
+			}
+			if j > s.i {
+				perDev[id] = s.samples[s.i:j]
+			}
+			prevs[id] = s.prev
+			if j > 0 {
+				last := s.samples[j-1]
+				s.prev = &last
+			}
+			s.i = j
+		}
+		if agg.Across == "group" {
+			if v, ok := Group(agg.Fn, perDev, prevs, t, wend, agg.State); ok {
+				if err := e.db.WritePoints(ctx, spec.Output.ResourceID, t, map[string]any{spec.Output.Stream: v}); err != nil {
+					return err
+				}
+			}
+			continue
+		}
+		for id := range all {
+			if v, ok := Window(agg.Fn, perDev[id], prevs[id], t, wend, agg.State); ok {
+				if err := e.db.WritePoints(ctx, id, t, map[string]any{spec.Output.Stream: v}); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// CheckScope checks that a source device and an output resource belong to
+// workspace ws or one of its children. Empty IDs are skipped.
+func (e *Engine) CheckScope(ctx context.Context, ws string, ids ...string) error {
+	tree, err := e.workspaceTree(ctx, ws)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if id == "" {
+			continue
+		}
+		r, err := e.db.GetResource(ctx, id)
+		if errors.Is(err, store.ErrNotFound) || (err == nil && !slices.Contains(tree, r.OwnerWorkspace)) {
+			return &store.InvalidError{Msg: "resource " + id + " is not in this workspace or its children"}
+		} else if err != nil {
+			return err
+		}
+	}
+	return nil
+}

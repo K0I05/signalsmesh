@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/K0I05/signalsmesh/internal/access"
+	"github.com/K0I05/signalsmesh/internal/engine"
 	"github.com/K0I05/signalsmesh/internal/model"
 	"github.com/K0I05/signalsmesh/internal/store"
 )
@@ -23,6 +24,7 @@ var Version = "dev"
 // Server holds what the handlers need.
 type Server struct {
 	db  *store.Store
+	eng *engine.Engine
 	now func() time.Time
 }
 
@@ -37,8 +39,8 @@ type caller struct {
 }
 
 // New returns the HTTP handler. web may be nil when the UI is not embedded.
-func New(db *store.Store, web fs.FS) http.Handler {
-	s := &Server{db: db, now: time.Now}
+func New(db *store.Store, eng *engine.Engine, web fs.FS) http.Handler {
+	s := &Server{db: db, eng: eng, now: time.Now}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.health)
 	mux.HandleFunc("POST /api/v1/ingest", s.ingestHTTP)
@@ -79,6 +81,22 @@ func New(db *store.Store, web fs.FS) http.Handler {
 	auth("DELETE /api/v1/device-types/{id}", s.deleteDeviceType)
 
 	auth("POST /api/v1/assets", s.createAsset)
+
+	auth("GET /api/v1/workspaces/{id}/flows", s.listFlows)
+	auth("POST /api/v1/workspaces/{id}/flows", s.createFlow)
+	auth("GET /api/v1/flows/{id}", s.getFlow)
+	auth("PUT /api/v1/flows/{id}", s.updateFlow)
+	auth("DELETE /api/v1/flows/{id}", s.deleteFlow)
+	auth("POST /api/v1/flows/{id}/backfill", s.backfillFlow)
+	auth("POST /api/v1/flows/{id}/run", s.runFlow)
+
+	auth("GET /api/v1/workspaces/{id}/alarm-rules", s.listAlarmRules)
+	auth("POST /api/v1/workspaces/{id}/alarm-rules", s.createAlarmRule)
+	auth("GET /api/v1/alarm-rules/{id}", s.getAlarmRule)
+	auth("PUT /api/v1/alarm-rules/{id}", s.updateAlarmRule)
+	auth("DELETE /api/v1/alarm-rules/{id}", s.deleteAlarmRule)
+	auth("GET /api/v1/workspaces/{id}/alarms", s.listAlarms)
+	auth("POST /api/v1/alarms/{id}/ack", s.ackAlarm)
 
 	auth("POST /api/v1/grants", s.createGrant)
 	auth("GET /api/v1/grants/received", s.listGrantsReceived)

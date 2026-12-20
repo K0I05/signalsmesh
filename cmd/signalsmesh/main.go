@@ -13,6 +13,7 @@ import (
 
 	"github.com/K0I05/signalsmesh/internal/api"
 	"github.com/K0I05/signalsmesh/internal/config"
+	"github.com/K0I05/signalsmesh/internal/engine"
 	"github.com/K0I05/signalsmesh/internal/mqtt"
 	"github.com/K0I05/signalsmesh/internal/store"
 	"github.com/K0I05/signalsmesh/web"
@@ -50,11 +51,15 @@ func run() error {
 		slog.Info("mqtt broker listening", "addr", cfg.MQTTAddr, "topic", mqtt.StreamsTopic)
 	}
 
+	eng := engine.New(db)
+	go eng.Run(ctx, cfg.EngineEvery)
+	slog.Info("flow and alarm engine started", "every", cfg.EngineEvery)
+
 	ui := web.Dist()
 	if ui == nil {
 		slog.Warn("web app not built; serving API only (run `make web`)")
 	}
-	srv := &http.Server{Addr: cfg.HTTPAddr, Handler: api.New(db, ui), ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Addr: cfg.HTTPAddr, Handler: api.New(db, eng, ui), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
