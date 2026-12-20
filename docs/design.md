@@ -1,0 +1,29 @@
+# ThingsVue design
+
+The living design proposal is kept as a shared document:
+https://claude.ai/artifact/1MDA1hEs3xgAZbJyuW2C9s
+
+Summary of decisions so far (2026-12-20):
+
+- **Scope:** feature parity with ThingsBoard Cloud / Professional Edition, each area improved, all in
+  the open-source core.
+- **Core model:** one owner workspace per resource; revocable grants (target resource or smart-group
+  selector, grantee, permissions, stream scope, data window, expiry, re-share flag) checked at query
+  time, so data is never copied between workspaces. Nested workspaces: a parent sees its children.
+- **Aggregation:** a built-in flow step (time windows, counters and rates, time-weighted, across a
+  group, group-by label, hierarchy rollups, state duration), results written as new streams.
+- **Stack:** Go backend, Vue 3 + TypeScript frontend, PostgreSQL + TimescaleDB, in-process bus on one
+  node and NATS JetStream on a cluster, embedded MQTT broker.
+- **License:** Apache 2.0 with DCO sign-off.
+
+## Roadmap
+
+0. Foundations: repo, CI, schema, workspaces, auth, audit log. *(in progress)*
+1. MVP: MQTT/HTTP ingest, device types, labels, smart groups, streams, grants, alarms, flows with
+   aggregation, core widgets, dashboard templates, CLI.
+2. Migration and scale: ThingsBoard importer (public REST API), NATS cluster mode, Helm, bulk actions,
+   Git sync.
+3. Enterprise without a paywall: SSO, 2FA, secrets, scheduler, reports, white-labeling, integrations
+   and converters, template packs, self-registration, quotas and metering.
+4. Field: edge node, OTA rollouts, gateway (Modbus, OPC UA, BACnet), LoRaWAN, SCADA editor,
+   analytics, AI assistant, mobile app.

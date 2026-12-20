@@ -1,0 +1,128 @@
+// Package store persists ThingsVue data in PostgreSQL.
+package store
+
+import (
+	"context"
+	"embed"
+	"errors"
+	"fmt"
+	"io/fs"
+	"sort"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/K0I05/thingsvue/internal/model"
+)
+
+//go:embed migrations/*.sql
+var migrations embed.FS
+
+// ErrNotFound is returned when a row does not exist.
+var ErrNotFound = errors.New("not found")
+
+// ErrConflict is returned when a unique constraint is violated.
+var ErrConflict = errors.New("already exists")
+
+// Store wraps a connection pool.
+type Store struct{ db *pgxpool.Pool }
+
+// Open connects to Postgres and checks the connection.
+func Open(ctx context.Context, url string) (*Store, error) {
+	db, err := pgxpool.New(ctx, url)
+	if err != nil {
+		return nil, err
+	}
+	if err := db.Ping(ctx); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("connect to database: %w", err)
+	}
+	return &Store{db: db}, nil
+}
+
+// Close releases the pool.
+func (s *Store) Close() { s.db.Close() }
+
+// Ping checks the database is reachable.
+func (s *Store) Ping(ctx context.Context) error { return s.db.Ping(ctx) }
+
+// Migrate applies every embedded migration that has not run yet, in name order.
+func (s *Store) Migrate(ctx context.Context) error {
+	if _, err := s.db.Exec(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
+		name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())`); err != nil {
+		return err
+	}
+	names, err := fs.Glob(migrations, "migrations/*.sql")
+	if err != nil {
+		return err
+	}
+	sort.Strings(names)
+	for _, path := range names {
+		name := strings.TrimPrefix(path, "migrations/")
+		var done bool
+		if err := s.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE name = $1)`, name).Scan(&done); err != nil {
+			return err
+		}
+		if done {
+			continue
+		}
+		sql, err := migrations.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+			if _, err := tx.Exec(ctx, string(sql)); err != nil {
+				return err
+			}
+			_, err := tx.Exec(ctx, `INSERT INTO schema_migrations (name) VALUES ($1)`, name)
+			return err
+		})
+		if err != nil {
+			return fmt.Errorf("migration %s: %w", name, err)
+		}
+	}
+	return nil
+}
+
+// CreateWorkspace inserts a workspace.
+func (s *Store) CreateWorkspace(ctx context.Context, w model.Workspace) (model.Workspace, error) {
+	err := s.db.QueryRow(ctx,
+		`INSERT INTO workspaces (parent_id, name, slug) VALUES ($1, $2, $3) RETURNING id, created_at`,
+		w.ParentID, w.Name, w.Slug).Scan(&w.ID, &w.CreatedAt)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		switch pgErr.Code {
+		case "23505":
+			return w, ErrConflict
+		case "23503", "22P02":
+			return w, ErrNotFound // unknown or malformed parent
+		}
+	}
+	return w, err
+}
+
+// ListWorkspaces returns all workspaces ordered by name.
+func (s *Store) ListWorkspaces(ctx context.Context) ([]model.Workspace, error) {
+	rows, err := s.db.Query(ctx, `SELECT id, parent_id, name, slug, created_at FROM workspaces ORDER BY name`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (model.Workspace, error) {
+		var w model.Workspace
+		err := r.Scan(&w.ID, &w.ParentID, &w.Name, &w.Slug, &w.CreatedAt)
+		return w, err
+	})
+}
+
+// GetWorkspace returns one workspace by ID.
+func (s *Store) GetWorkspace(ctx context.Context, id string) (model.Workspace, error) {
+	var w model.Workspace
+	err := s.db.QueryRow(ctx, `SELECT id, parent_id, name, slug, created_at FROM workspaces WHERE id::text = $1`, id).
+		Scan(&w.ID, &w.ParentID, &w.Name, &w.Slug, &w.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return w, ErrNotFound
+	}
+	return w, err
+}

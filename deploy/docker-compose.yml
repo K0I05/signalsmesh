@@ -1,0 +1,24 @@
+# Local stack: TimescaleDB plus the ThingsVue server.
+#   docker compose -f deploy/docker-compose.yml up --build
+services:
+  db:
+    image: timescale/timescaledb:latest-pg17
+    environment:
+      POSTGRES_USER: thingsvue
+      POSTGRES_PASSWORD: thingsvue
+      POSTGRES_DB: thingsvue
+    ports: ["5432:5432"]
+    volumes: [db-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U thingsvue"]
+      interval: 2s
+      retries: 30
+  thingsvue:
+    build: { context: .., dockerfile: deploy/Dockerfile }
+    environment:
+      THINGSVUE_DATABASE_URL: postgres://thingsvue:thingsvue@db:5432/thingsvue?sslmode=disable
+    ports: ["8080:8080"]
+    depends_on:
+      db: { condition: service_healthy }
+volumes:
+  db-data:
