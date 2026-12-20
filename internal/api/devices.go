@@ -46,18 +46,23 @@ func parseLabelQuery(r *http.Request) (map[string]string, bool) {
 
 type deviceView struct {
 	model.Resource
-	Access  string `json:"access"` // "owner" or "shared"
-	GrantID string `json:"grantId,omitempty"`
+	Access     string            `json:"access"` // "owner" or "shared"
+	GrantID    string            `json:"grantId,omitempty"`
+	DeviceType *model.DeviceType `json:"deviceType,omitempty"`
 }
 
 func (s *Server) createDevice(w http.ResponseWriter, r *http.Request, c *caller) {
 	var in struct {
-		WorkspaceID string            `json:"workspaceId"`
-		Name        string            `json:"name"`
-		Labels      map[string]string `json:"labels"`
+		WorkspaceID  string            `json:"workspaceId"`
+		Name         string            `json:"name"`
+		Labels       map[string]string `json:"labels"`
+		DeviceTypeID *string           `json:"deviceTypeId"`
 	}
 	if !decode(w, r, &in) {
 		return
+	}
+	if in.DeviceTypeID != nil && *in.DeviceTypeID == "" {
+		in.DeviceTypeID = nil
 	}
 	in.Name = strings.TrimSpace(in.Name)
 	if in.Name == "" || len(in.Name) > 200 {
@@ -72,7 +77,16 @@ func (s *Server) createDevice(w http.ResponseWriter, r *http.Request, c *caller)
 		writeError(w, http.StatusForbidden, "you need the editor role on this workspace")
 		return
 	}
-	d, token, err := s.db.CreateDevice(r.Context(), model.Resource{OwnerWorkspace: in.WorkspaceID, Name: in.Name, Labels: in.Labels})
+	if in.DeviceTypeID != nil {
+		if msg, err := s.typeUsableBy(r, c, *in.DeviceTypeID, in.WorkspaceID); err != nil {
+			s.fail(w, r, err)
+			return
+		} else if msg != "" {
+			writeError(w, http.StatusBadRequest, msg)
+			return
+		}
+	}
+	d, token, err := s.db.CreateDevice(r.Context(), model.Resource{OwnerWorkspace: in.WorkspaceID, Name: in.Name, Labels: in.Labels, DeviceTypeID: in.DeviceTypeID})
 	switch {
 	case errors.Is(err, store.ErrConflict):
 		writeError(w, http.StatusConflict, "a device with that name already exists in this workspace")
@@ -168,6 +182,14 @@ func (s *Server) getDevice(w http.ResponseWriter, r *http.Request, c *caller) {
 	if dec.Reason == "grant" {
 		v.Access, v.GrantID = "shared", dec.GrantID
 	}
+	if d.DeviceTypeID != nil {
+		t, err := s.db.GetDeviceType(r.Context(), *d.DeviceTypeID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		v.DeviceType = &t
+	}
 	writeJSON(w, http.StatusOK, v)
 }
 
@@ -177,11 +199,25 @@ func (s *Server) updateDevice(w http.ResponseWriter, r *http.Request, c *caller)
 		return
 	}
 	var in struct {
-		Name   *string            `json:"name"`
-		Labels *map[string]string `json:"labels"`
+		Name         *string            `json:"name"`
+		Labels       *map[string]string `json:"labels"`
+		DeviceTypeID *string            `json:"deviceTypeId"`
 	}
 	if !decode(w, r, &in) {
 		return
+	}
+	if in.DeviceTypeID != nil {
+		if *in.DeviceTypeID == "" {
+			d.DeviceTypeID = nil
+		} else if msg, err := s.typeUsableBy(r, c, *in.DeviceTypeID, d.OwnerWorkspace); err != nil {
+			s.fail(w, r, err)
+			return
+		} else if msg != "" {
+			writeError(w, http.StatusBadRequest, msg)
+			return
+		} else {
+			d.DeviceTypeID = in.DeviceTypeID
+		}
 	}
 	if in.Name != nil {
 		d.Name = strings.TrimSpace(*in.Name)
@@ -338,9 +374,51 @@ func (s *Server) ingestHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if err := s.db.WritePoints(r.Context(), d.ID, sample.TS, sample.Values); err != nil {
+	var invalid *store.InvalidError
+	if err := s.db.Ingest(r.Context(), d, sample.TS, sample.Values); errors.As(err, &invalid) {
+		writeError(w, http.StatusBadRequest, invalid.Msg)
+		return
+	} else if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusAccepted, map[string]any{"accepted": len(sample.Values)})
+}
+
+// createAsset adds a site, room or other non-device resource, often used as
+// the target of group aggregations.
+func (s *Server) createAsset(w http.ResponseWriter, r *http.Request, c *caller) {
+	var in struct {
+		WorkspaceID string            `json:"workspaceId"`
+		Name        string            `json:"name"`
+		Labels      map[string]string `json:"labels"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	in.Name = strings.TrimSpace(in.Name)
+	if in.Name == "" || len(in.Name) > 200 {
+		writeError(w, http.StatusBadRequest, "name is required (max 200 characters)")
+		return
+	}
+	if msg := validLabels(in.Labels); msg != "" {
+		writeError(w, http.StatusBadRequest, msg)
+		return
+	}
+	if !c.can(in.WorkspaceID, "editor") {
+		writeError(w, http.StatusForbidden, "you need the editor role on this workspace")
+		return
+	}
+	a, err := s.db.CreateAsset(r.Context(), model.Resource{OwnerWorkspace: in.WorkspaceID, Name: in.Name, Labels: in.Labels})
+	switch {
+	case errors.Is(err, store.ErrConflict):
+		writeError(w, http.StatusConflict, "an asset with that name already exists in this workspace")
+	case errors.Is(err, store.ErrNotFound):
+		writeError(w, http.StatusBadRequest, "workspace not found")
+	case err != nil:
+		s.fail(w, r, err)
+	default:
+		s.audit(r, c, a.OwnerWorkspace, "asset.create", "asset:"+a.ID, nil, nil)
+		writeJSON(w, http.StatusCreated, a)
+	}
 }

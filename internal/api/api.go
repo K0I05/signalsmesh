@@ -72,6 +72,14 @@ func New(db *store.Store, web fs.FS) http.Handler {
 
 	auth("GET /api/v1/groups/{id}/devices", s.groupDevices)
 
+	auth("GET /api/v1/workspaces/{id}/device-types", s.listDeviceTypes)
+	auth("POST /api/v1/workspaces/{id}/device-types", s.createDeviceType)
+	auth("GET /api/v1/device-types/{id}", s.getDeviceType)
+	auth("PUT /api/v1/device-types/{id}", s.updateDeviceType)
+	auth("DELETE /api/v1/device-types/{id}", s.deleteDeviceType)
+
+	auth("POST /api/v1/assets", s.createAsset)
+
 	auth("POST /api/v1/grants", s.createGrant)
 	auth("GET /api/v1/grants/received", s.listGrantsReceived)
 	auth("POST /api/v1/grants/{id}/revoke", s.revokeGrant)

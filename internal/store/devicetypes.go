@@ -1,0 +1,87 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/K0I05/signalsmesh/internal/model"
+)
+
+const typeCols = `id::text, workspace_id::text, name, description, spec, created_at, updated_at`
+
+func scanType(r pgx.Row) (model.DeviceType, error) {
+	var t model.DeviceType
+	var spec []byte
+	if err := r.Scan(&t.ID, &t.WorkspaceID, &t.Name, &t.Description, &spec, &t.CreatedAt, &t.UpdatedAt); err != nil {
+		return t, mapErr(err)
+	}
+	return t, json.Unmarshal(spec, &t.Spec)
+}
+
+// CreateDeviceType inserts a device type.
+func (s *Store) CreateDeviceType(ctx context.Context, t model.DeviceType) (model.DeviceType, error) {
+	spec, _ := json.Marshal(t.Spec)
+	return scanType(s.db.QueryRow(ctx, `
+		INSERT INTO device_types (workspace_id, name, description, spec) VALUES ($1, $2, $3, $4)
+		RETURNING `+typeCols, t.WorkspaceID, t.Name, t.Description, spec))
+}
+
+// UpdateDeviceType replaces a device type's name, description and spec.
+func (s *Store) UpdateDeviceType(ctx context.Context, t model.DeviceType) (model.DeviceType, error) {
+	spec, _ := json.Marshal(t.Spec)
+	return scanType(s.db.QueryRow(ctx, `
+		UPDATE device_types SET name = $2, description = $3, spec = $4, updated_at = now() WHERE id::text = $1
+		RETURNING `+typeCols, t.ID, t.Name, t.Description, spec))
+}
+
+// GetDeviceType returns one device type.
+func (s *Store) GetDeviceType(ctx context.Context, id string) (model.DeviceType, error) {
+	return scanType(s.db.QueryRow(ctx, `SELECT `+typeCols+` FROM device_types WHERE id::text = $1`, id))
+}
+
+// DeviceTypes lists a workspace's device types.
+func (s *Store) DeviceTypes(ctx context.Context, workspaceID string) ([]model.DeviceType, error) {
+	rows, err := s.db.Query(ctx, `SELECT `+typeCols+` FROM device_types WHERE workspace_id::text = $1 ORDER BY name`, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (model.DeviceType, error) { return scanType(r) })
+}
+
+// DeleteDeviceType removes a type no device uses; ErrConflict otherwise.
+func (s *Store) DeleteDeviceType(ctx context.Context, id string) error {
+	tag, err := s.db.Exec(ctx, `DELETE FROM device_types WHERE id::text = $1`, id)
+	if err != nil {
+		var e = mapErr(err)
+		if e == ErrNotFound { // foreign key: devices still use it
+			return ErrConflict
+		}
+		return e
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// InvalidError reports data that breaks a rule, such as a strict device type.
+type InvalidError struct{ Msg string }
+
+func (e *InvalidError) Error() string { return e.Msg }
+
+// Ingest checks samples against the device's type, if any, and stores them.
+func (s *Store) Ingest(ctx context.Context, d model.Resource, ts time.Time, values map[string]any) error {
+	if d.DeviceTypeID != nil {
+		t, err := s.GetDeviceType(ctx, *d.DeviceTypeID)
+		if err != nil {
+			return err
+		}
+		if err := t.Spec.CheckValues(values); err != nil {
+			return &InvalidError{Msg: err.Error()}
+		}
+	}
+	return s.WritePoints(ctx, d.ID, ts, values)
+}

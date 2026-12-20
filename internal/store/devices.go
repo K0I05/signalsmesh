@@ -11,12 +11,12 @@ import (
 	"github.com/K0I05/signalsmesh/internal/model"
 )
 
-const resourceCols = `id::text, kind, owner_workspace::text, name, labels, created_at`
+const resourceCols = `id::text, kind, owner_workspace::text, name, labels, device_type_id::text, created_at`
 
 func scanResource(r pgx.Row) (model.Resource, error) {
 	var res model.Resource
 	var labels []byte
-	err := r.Scan(&res.ID, &res.Kind, &res.OwnerWorkspace, &res.Name, &labels, &res.CreatedAt)
+	err := r.Scan(&res.ID, &res.Kind, &res.OwnerWorkspace, &res.Name, &labels, &res.DeviceTypeID, &res.CreatedAt)
 	if err != nil {
 		return res, mapErr(err)
 	}
@@ -35,14 +35,22 @@ func labelsJSON(l map[string]string) []byte {
 	return b
 }
 
+// CreateAsset inserts a resource of kind asset (a site, room or virtual
+// target for aggregated streams). Assets have no access token.
+func (s *Store) CreateAsset(ctx context.Context, a model.Resource) (model.Resource, error) {
+	return scanResource(s.db.QueryRow(ctx, `
+		INSERT INTO resources (kind, owner_workspace, name, labels) VALUES ('asset', $1, $2, $3)
+		RETURNING `+resourceCols, a.OwnerWorkspace, a.Name, labelsJSON(a.Labels)))
+}
+
 // CreateDevice inserts a device and its access token, returning the token once.
 func (s *Store) CreateDevice(ctx context.Context, d model.Resource) (model.Resource, string, error) {
 	token, hash := NewToken("smd_")
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		var err error
 		d, err = scanResource(tx.QueryRow(ctx, `
-			INSERT INTO resources (kind, owner_workspace, name, labels) VALUES ('device', $1, $2, $3)
-			RETURNING `+resourceCols, d.OwnerWorkspace, d.Name, labelsJSON(d.Labels)))
+			INSERT INTO resources (kind, owner_workspace, name, labels, device_type_id) VALUES ('device', $1, $2, $3, $4)
+			RETURNING `+resourceCols, d.OwnerWorkspace, d.Name, labelsJSON(d.Labels), d.DeviceTypeID))
 		if err != nil {
 			return err
 		}
@@ -63,8 +71,8 @@ func (s *Store) GetResource(ctx context.Context, id string) (model.Resource, err
 // UpdateResource changes a resource's name and labels.
 func (s *Store) UpdateResource(ctx context.Context, r model.Resource) (model.Resource, error) {
 	return scanResource(s.db.QueryRow(ctx, `
-		UPDATE resources SET name = $2, labels = $3, updated_at = now() WHERE id::text = $1
-		RETURNING `+resourceCols, r.ID, r.Name, labelsJSON(r.Labels)))
+		UPDATE resources SET name = $2, labels = $3, device_type_id = $4, updated_at = now() WHERE id::text = $1
+		RETURNING `+resourceCols, r.ID, r.Name, labelsJSON(r.Labels), r.DeviceTypeID))
 }
 
 // DeleteResource removes a resource and its stored data.
@@ -107,7 +115,7 @@ func (s *Store) ListDevices(ctx context.Context, f DeviceFilter) ([]model.Resour
 // DeviceByToken resolves a device access token.
 func (s *Store) DeviceByToken(ctx context.Context, token string) (model.Resource, error) {
 	return scanResource(s.db.QueryRow(ctx, `
-		SELECT r.id::text, r.kind, r.owner_workspace::text, r.name, r.labels, r.created_at
+		SELECT r.id::text, r.kind, r.owner_workspace::text, r.name, r.labels, r.device_type_id::text, r.created_at
 		FROM device_credentials c JOIN resources r ON r.id = c.resource_id
 		WHERE c.token_hash = $1`, HashToken(token)))
 }
