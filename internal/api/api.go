@@ -13,8 +13,10 @@ import (
 	"time"
 
 	"github.com/K0I05/signalsmesh/internal/access"
+	"github.com/K0I05/signalsmesh/internal/auth"
 	"github.com/K0I05/signalsmesh/internal/engine"
 	"github.com/K0I05/signalsmesh/internal/model"
+	"github.com/K0I05/signalsmesh/internal/secrets"
 	"github.com/K0I05/signalsmesh/internal/store"
 )
 
@@ -23,9 +25,20 @@ var Version = "dev"
 
 // Server holds what the handlers need.
 type Server struct {
-	db  *store.Store
-	eng *engine.Engine
-	now func() time.Time
+	db   *store.Store
+	eng  *engine.Engine
+	now  func() time.Time
+	opts Options
+	sso   *ssoRegistry
+	vault *secrets.Vault
+}
+
+// Options are optional server settings.
+type Options struct {
+	Sealer     *auth.Sealer  // encrypts secrets at rest; nil or keyless refuses to store secrets
+	SessionTTL time.Duration // how long a sign-in lasts, default 12h
+	PublicURL  string        // the address users reach the server at, for SSO redirects and links
+	SSO        []SSOProvider // OpenID Connect providers for single sign-on
 }
 
 type ctxKey struct{}
@@ -33,6 +46,7 @@ type ctxKey struct{}
 // caller is the signed-in user plus their resolved workspaces.
 type caller struct {
 	user    store.User
+	token   string
 	roles   map[string]string // workspace ID -> role, direct memberships only
 	parents map[string]string // workspace ID -> parent ID, whole install
 	teams   []string
@@ -40,10 +54,25 @@ type caller struct {
 
 // New returns the HTTP handler. web may be nil when the UI is not embedded.
 func New(db *store.Store, eng *engine.Engine, web fs.FS) http.Handler {
-	s := &Server{db: db, eng: eng, now: time.Now}
+	return NewWithOptions(db, eng, web, Options{})
+}
+
+// NewWithOptions is New with optional settings.
+func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options) http.Handler {
+	s := &Server{db: db, eng: eng, now: time.Now, opts: opts, sso: newSSORegistry(opts.SSO)}
+	s.vault = &secrets.Vault{DB: db, Sealer: opts.Sealer}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.health)
 	mux.HandleFunc("POST /api/v1/ingest", s.ingestHTTP)
+	mux.HandleFunc("POST /api/v1/auth/login", s.login)
+	mux.HandleFunc("POST /api/v1/auth/login/verify", s.loginVerify)
+	mux.HandleFunc("GET /api/v1/auth/providers", s.authProviders)
+	mux.HandleFunc("GET /api/v1/auth/oidc/{provider}/start", s.ssoStart)
+	mux.HandleFunc("GET /api/v1/auth/oidc/{provider}/callback", s.ssoCallback)
+	mux.HandleFunc("POST /api/v1/auth/sso/exchange", s.ssoExchange)
+	mux.HandleFunc("POST /api/v1/auth/signup", s.signup)
+	mux.HandleFunc("GET /api/v1/branding", s.publicBranding)
+	mux.HandleFunc("POST /api/v1/hooks/{token}", s.hook)
 
 	auth := func(pattern string, h func(http.ResponseWriter, *http.Request, *caller)) {
 		mux.HandleFunc(pattern, s.withCaller(h))
@@ -51,6 +80,40 @@ func New(db *store.Store, eng *engine.Engine, web fs.FS) http.Handler {
 	auth("GET /api/v1/me", s.me)
 	auth("POST /api/v1/me/tokens", s.createMyToken)
 	auth("POST /api/v1/users", s.createUser)
+	auth("POST /api/v1/users/{id}/password", s.adminSetPassword)
+	auth("POST /api/v1/users/{id}/disabled", s.adminSetDisabled)
+	auth("POST /api/v1/auth/logout", s.logout)
+	auth("GET /api/v1/me/account", s.account)
+	auth("POST /api/v1/me/password", s.changePassword)
+	auth("POST /api/v1/me/totp/setup", s.totpSetup)
+	auth("POST /api/v1/me/totp/enable", s.totpEnable)
+	auth("POST /api/v1/me/totp/disable", s.totpDisable)
+	auth("POST /api/v1/me/recovery-codes", s.recoveryCodes)
+	auth("GET /api/v1/settings", s.getSettings)
+	auth("PUT /api/v1/settings/signup", s.putSignup)
+	auth("PUT /api/v1/settings/branding", s.putBranding)
+	auth("GET /api/v1/workspaces/{id}/secrets", s.listSecrets)
+	auth("PUT /api/v1/workspaces/{id}/secrets/{name}", s.putSecret)
+	auth("DELETE /api/v1/workspaces/{id}/secrets/{name}", s.deleteSecret)
+	auth("GET /api/v1/workspaces/{id}/integrations", s.listIntegrations)
+	auth("POST /api/v1/workspaces/{id}/integrations", s.createIntegration)
+	auth("GET /api/v1/integrations/{id}", s.getIntegration)
+	auth("PUT /api/v1/integrations/{id}", s.updateIntegration)
+	auth("DELETE /api/v1/integrations/{id}", s.deleteIntegration)
+	auth("POST /api/v1/integrations/{id}/token", s.rotateIntegrationToken)
+	auth("POST /api/v1/integrations/{id}/test", s.testIntegration)
+	auth("GET /api/v1/workspaces/{id}/reports", s.listReports)
+	auth("POST /api/v1/workspaces/{id}/reports", s.createReport)
+	auth("GET /api/v1/reports/{id}", s.getReport)
+	auth("PUT /api/v1/reports/{id}", s.updateReport)
+	auth("DELETE /api/v1/reports/{id}", s.deleteReport)
+	auth("GET /api/v1/reports/{id}/preview", s.previewReport)
+	auth("POST /api/v1/reports/{id}/send", s.sendReport)
+	auth("GET /api/v1/packs", s.listPacks)
+	auth("GET /api/v1/packs/{name}", s.getPack)
+	auth("POST /api/v1/workspaces/{id}/packs/{name}", s.installPack)
+	auth("GET /api/v1/workspaces/{id}/quota", s.getQuota)
+	auth("PUT /api/v1/workspaces/{id}/quota", s.putQuota)
 
 	auth("GET /api/v1/workspaces", s.listWorkspaces)
 	auth("POST /api/v1/workspaces", s.createWorkspace)
@@ -119,6 +182,11 @@ func New(db *store.Store, eng *engine.Engine, web fs.FS) http.Handler {
 	return mux
 }
 
+// brandName is the product name shown to users, which install admins may change.
+func (s *Server) brandName(r *http.Request) string {
+	return s.branding(r.Context(), r.Host).Name
+}
+
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 	status, code := "ok", http.StatusOK
 	if err := s.db.Ping(r.Context()); err != nil {
@@ -144,7 +212,7 @@ func (s *Server) withCaller(h func(http.ResponseWriter, *http.Request, *caller))
 			s.fail(w, r, err)
 			return
 		}
-		c := &caller{user: u, roles: map[string]string{}}
+		c := &caller{user: u, token: token, roles: map[string]string{}}
 		ms, err := s.db.Memberships(ctx, u.ID)
 		if err != nil {
 			s.fail(w, r, err)

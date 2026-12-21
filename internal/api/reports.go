@@ -1,0 +1,182 @@
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+
+	"github.com/K0I05/signalsmesh/internal/engine"
+	"github.com/K0I05/signalsmesh/internal/store"
+)
+
+type reportIn struct {
+	Name    string          `json:"name"`
+	Spec    json.RawMessage `json:"spec"`
+	Enabled *bool           `json:"enabled"`
+}
+
+func (in *reportIn) check() (engine.ReportSpec, string) {
+	in.Name = strings.TrimSpace(in.Name)
+	if in.Name == "" || len(in.Name) > 200 {
+		return engine.ReportSpec{}, "name is required (max 200 characters)"
+	}
+	sp, err := engine.DecodeReportSpec(in.Spec)
+	if err != nil {
+		return sp, err.Error()
+	}
+	return sp, ""
+}
+
+func (s *Server) listReports(w http.ResponseWriter, r *http.Request, c *caller) {
+	ws := r.PathValue("id")
+	if !c.can(ws, "viewer") {
+		writeError(w, http.StatusNotFound, "not found")
+		return
+	}
+	xs, err := s.db.Reports(r.Context(), ws)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if xs == nil {
+		xs = []store.Report{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": xs})
+}
+
+func (s *Server) createReport(w http.ResponseWriter, r *http.Request, c *caller) {
+	ws := r.PathValue("id")
+	if !c.can(ws, "editor") {
+		writeError(w, http.StatusForbidden, "you need the editor role on this workspace")
+		return
+	}
+	var in reportIn
+	if !decode(w, r, &in) {
+		return
+	}
+	sp, msg := in.check()
+	if msg != "" {
+		writeError(w, http.StatusBadRequest, msg)
+		return
+	}
+	x, err := s.db.CreateReport(r.Context(), store.Report{
+		WorkspaceID: ws, Name: in.Name, Spec: in.Spec, Enabled: in.Enabled == nil || *in.Enabled, NextRunAt: sp.NextRun(s.now()),
+	})
+	if errors.Is(err, store.ErrConflict) {
+		writeError(w, http.StatusConflict, "a report with that name already exists")
+		return
+	} else if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "workspace not found")
+		return
+	} else if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.audit(r, c, ws, "report.create", "report:"+x.ID, nil, nil)
+	writeJSON(w, http.StatusCreated, x)
+}
+
+func (s *Server) loadReport(w http.ResponseWriter, r *http.Request, c *caller, minRole string) (store.Report, bool) {
+	x, err := s.db.GetReport(r.Context(), r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) || (err == nil && !c.can(x.WorkspaceID, "viewer")) {
+		writeError(w, http.StatusNotFound, "not found")
+		return x, false
+	} else if err != nil {
+		s.fail(w, r, err)
+		return x, false
+	}
+	if !c.can(x.WorkspaceID, minRole) {
+		writeError(w, http.StatusForbidden, "you need the "+minRole+" role on this workspace")
+		return x, false
+	}
+	return x, true
+}
+
+func (s *Server) getReport(w http.ResponseWriter, r *http.Request, c *caller) {
+	if x, ok := s.loadReport(w, r, c, "viewer"); ok {
+		writeJSON(w, http.StatusOK, x)
+	}
+}
+
+func (s *Server) updateReport(w http.ResponseWriter, r *http.Request, c *caller) {
+	x, ok := s.loadReport(w, r, c, "editor")
+	if !ok {
+		return
+	}
+	var in reportIn
+	if !decode(w, r, &in) {
+		return
+	}
+	sp, msg := in.check()
+	if msg != "" {
+		writeError(w, http.StatusBadRequest, msg)
+		return
+	}
+	x.Name, x.Spec, x.NextRunAt = in.Name, in.Spec, sp.NextRun(s.now())
+	if in.Enabled != nil {
+		x.Enabled = *in.Enabled
+	}
+	out, err := s.db.UpdateReport(r.Context(), x)
+	if errors.Is(err, store.ErrConflict) {
+		writeError(w, http.StatusConflict, "a report with that name already exists")
+		return
+	} else if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.audit(r, c, x.WorkspaceID, "report.update", "report:"+x.ID, nil, nil)
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) deleteReport(w http.ResponseWriter, r *http.Request, c *caller) {
+	x, ok := s.loadReport(w, r, c, "editor")
+	if !ok {
+		return
+	}
+	if err := s.db.DeleteReport(r.Context(), x.ID); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.audit(r, c, x.WorkspaceID, "report.delete", "report:"+x.ID, nil, nil)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// previewReport builds the report for the last full period without sending it.
+func (s *Server) previewReport(w http.ResponseWriter, r *http.Request, c *caller) {
+	x, ok := s.loadReport(w, r, c, "viewer")
+	if !ok {
+		return
+	}
+	sp, err := engine.DecodeReportSpec(x.Spec)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	from, to := sp.Span(s.now())
+	text, csv, err := s.eng.BuildReport(r.Context(), x, sp, from, to)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"from": from, "to": to, "text": text, "csv": string(csv)})
+}
+
+// sendReport emails the report for the last full period now.
+func (s *Server) sendReport(w http.ResponseWriter, r *http.Request, c *caller) {
+	x, ok := s.loadReport(w, r, c, "editor")
+	if !ok {
+		return
+	}
+	sp, err := engine.DecodeReportSpec(x.Spec)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := s.eng.SendReport(r.Context(), x, sp, s.now()); err != nil {
+		writeError(w, http.StatusBadGateway, "report not sent: "+err.Error())
+		return
+	}
+	s.audit(r, c, x.WorkspaceID, "report.send", "report:"+x.ID, nil, nil)
+	w.WriteHeader(http.StatusNoContent)
+}

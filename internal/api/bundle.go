@@ -197,7 +197,6 @@ func (s *Server) buildBundle(ctx context.Context, ws string) (Bundle, error) {
 // Everything is checked before anything is written; ?dryRun=true only
 // returns the plan. Items missing from the bundle are left alone.
 func (s *Server) applyBundle(w http.ResponseWriter, r *http.Request, c *caller) {
-	ctx := r.Context()
 	ws := r.PathValue("id")
 	if !c.can(ws, "editor") {
 		writeError(w, http.StatusForbidden, "you need the editor role on this workspace")
@@ -208,6 +207,12 @@ func (s *Server) applyBundle(w http.ResponseWriter, r *http.Request, c *caller) 
 		writeError(w, http.StatusBadRequest, "bundle is too large (4 MiB max)")
 		return
 	}
+	s.applyBundleText(w, r, c, ws, body, "bundle.apply")
+}
+
+// applyBundleText applies (or with ?dryRun=true plans) a bundle in YAML or JSON.
+func (s *Server) applyBundleText(w http.ResponseWriter, r *http.Request, c *caller, ws string, body []byte, action string) {
+	ctx := r.Context()
 	js, err := yaml.YAMLToJSON(body)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "not valid YAML or JSON: "+err.Error())
@@ -231,6 +236,17 @@ func (s *Server) applyBundle(w http.ResponseWriter, r *http.Request, c *caller) 
 		s.fail(w, r, err)
 		return
 	}
+	creates := map[string]int{}
+	for _, p := range plan {
+		if p.Action == "create" {
+			creates[p.Kind]++
+		}
+	}
+	for _, kind := range []string{"flow", "dashboard"} {
+		if creates[kind] > 0 && !s.checkCapacity(w, r, ws, kind, creates[kind]) {
+			return
+		}
+	}
 	dry := r.URL.Query().Get("dryRun") == "true"
 	if !dry {
 		for _, step := range apply {
@@ -243,7 +259,7 @@ func (s *Server) applyBundle(w http.ResponseWriter, r *http.Request, c *caller) 
 				return
 			}
 		}
-		s.audit(r, c, ws, "bundle.apply", "workspace:"+ws, nil, map[string]any{"changes": countChanges(plan)})
+		s.audit(r, c, ws, action, "workspace:"+ws, nil, map[string]any{"changes": countChanges(plan)})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"dryRun": dry, "plan": plan})
 }

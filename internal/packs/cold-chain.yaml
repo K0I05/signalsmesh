@@ -1,0 +1,51 @@
+apiVersion: signalsmesh/v1
+deviceTypes:
+- name: Cold storage sensor
+  description: Fridge or freezer probe with a door contact.
+  spec:
+    strict: false
+    streams:
+    - {name: temperature, type: number, unit: "°C"}
+    - {name: door_open, type: bool}
+flows:
+- name: Warmest reading per 15 minutes
+  spec:
+    source: {labels: {kind: cold-storage}, stream: temperature}
+    aggregate: {fn: max, window: 15m, across: device, grace: 2m}
+    output: {stream: temperature_max_15m}
+- name: Door open time per hour
+  spec:
+    source: {labels: {kind: cold-storage}, stream: door_open}
+    aggregate: {fn: time_in_state, state: true, window: 1h, across: device, grace: 5m}
+    output: {stream: door_open_seconds_1h}
+alarmRules:
+- name: Too warm
+  spec:
+    source: {labels: {kind: cold-storage}, stream: temperature}
+    condition: {op: gt, value: 8}
+    for: 15m
+    severity: critical
+- name: Frozen
+  spec:
+    source: {labels: {kind: cold-storage}, stream: temperature}
+    condition: {op: lt, value: 0}
+    for: 30m
+    severity: major
+- name: Door left open
+  spec:
+    source: {labels: {kind: cold-storage}, stream: door_open}
+    condition: {op: eq, value: 1}
+    for: 10m
+    severity: warning
+dashboards:
+- name: Cold chain
+  spec:
+    range: 24h
+    variables:
+    - {name: unit, title: Fridge or freezer, labels: {kind: cold-storage}}
+    widgets:
+    - {id: now, type: value, title: Now, x: 0, y: 0, w: 4, h: 3, source: {variable: unit}, streams: [temperature, door_open]}
+    - {id: temp, type: chart, title: Temperature, x: 4, y: 0, w: 8, h: 3, source: {variable: unit}, streams: [temperature, temperature_max_15m]}
+    - {id: alarms, type: alarms, title: Open alarms, x: 0, y: 3, w: 6, h: 3, source: {}}
+    - {id: door, type: chart, title: Door open seconds per hour, x: 6, y: 3, w: 6, h: 3, source: {variable: unit}, streams: [door_open_seconds_1h]}
+    - {id: all, type: table, title: All units, x: 0, y: 6, w: 12, h: 4, source: {labels: {kind: cold-storage}}, streams: [temperature, door_open]}

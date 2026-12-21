@@ -6,12 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
-	"net"
 	"net/http"
-	"net/smtp"
-	"net/url"
-	"os"
 	"strings"
 	"time"
 
@@ -42,7 +37,7 @@ type DefaultNotifier struct {
 func (n *DefaultNotifier) Notify(ctx context.Context, to AlarmNotify, ev Event) error {
 	var errs []error
 	if to.Webhook != "" {
-		errs = append(errs, n.webhook(ctx, to.Webhook, ev))
+		errs = append(errs, n.webhook(ctx, to.Webhook, to.Headers, ev))
 	}
 	if len(to.Emails) > 0 {
 		errs = append(errs, n.email(to.Emails, ev))
@@ -50,7 +45,7 @@ func (n *DefaultNotifier) Notify(ctx context.Context, to AlarmNotify, ev Event) 
 	return errors.Join(errs...)
 }
 
-func (n *DefaultNotifier) webhook(ctx context.Context, target string, ev Event) error {
+func (n *DefaultNotifier) webhook(ctx context.Context, target string, headers map[string]string, ev Event) error {
 	body, _ := json.Marshal(ev)
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -60,6 +55,9 @@ func (n *DefaultNotifier) webhook(ctx context.Context, target string, ev Event) 
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "SignalsMesh")
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
 	c := n.Client
 	if c == nil {
 		c = http.DefaultClient
@@ -76,39 +74,12 @@ func (n *DefaultNotifier) webhook(ctx context.Context, target string, ev Event) 
 }
 
 func (n *DefaultNotifier) email(to []string, ev Event) error {
-	raw := n.SMTPURL
-	if raw == "" {
-		raw = os.Getenv("SIGNALSMESH_SMTP_URL")
-	}
 	subject := fmt.Sprintf("[%s] %s %s on %s", ev.Alarm.Severity, ev.Alarm.RuleName, ev.Kind, ev.Alarm.ResourceName)
-	subject = strings.NewReplacer("\r", " ", "\n", " ").Replace(subject)
-	if raw == "" {
-		slog.Info("alarm email not sent (SIGNALSMESH_SMTP_URL unset)", "to", to, "subject", subject)
-		return nil
-	}
-	u, err := url.Parse(raw)
-	if err != nil || u.Host == "" {
-		return errors.New("SIGNALSMESH_SMTP_URL is not a valid smtp:// URL")
-	}
-	from := u.Query().Get("from")
-	if from == "" {
-		from = "signalsmesh@" + u.Hostname()
-	}
-	var auth smtp.Auth
-	if u.User != nil {
-		pw, _ := u.User.Password()
-		auth = smtp.PlainAuth("", u.User.Username(), pw, u.Hostname())
-	}
-	host := u.Host
-	if u.Port() == "" {
-		host = net.JoinHostPort(u.Hostname(), "587")
-	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "From: %s\r\nTo: %s\r\nSubject: %s\r\n\r\n", from, strings.Join(to, ", "), subject)
-	fmt.Fprintf(&b, "Alarm %s at %s.\r\nRule: %s\r\nResource: %s\r\nSeverity: %s\r\n",
+	fmt.Fprintf(&b, "Alarm %s at %s.\nRule: %s\nResource: %s\nSeverity: %s\n",
 		ev.Kind, ev.Alarm.RaisedAt.Format(time.RFC3339), ev.Alarm.RuleName, ev.Alarm.ResourceName, ev.Alarm.Severity)
 	if ev.Alarm.RaiseValue != nil {
-		fmt.Fprintf(&b, "Value when raised: %g\r\n", *ev.Alarm.RaiseValue)
+		fmt.Fprintf(&b, "Value when raised: %g\n", *ev.Alarm.RaiseValue)
 	}
-	return smtp.SendMail(host, auth, from, to, []byte(b.String()))
+	return SMTPMailer{URL: n.SMTPURL}.Send(Mail{To: to, Subject: subject, Text: b.String()})
 }

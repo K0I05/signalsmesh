@@ -14,11 +14,14 @@ import (
 type env struct {
 	t    *testing.T
 	db   *store.Store
+	eng  *engine.Engine
 	srv  *httptest.Server
 	root client
 }
 
-func newEnv(t *testing.T, name string) *env {
+func newEnv(t *testing.T, name string) *env { return newEnvWith(t, name, Options{}) }
+
+func newEnvWith(t *testing.T, name string, opts Options) *env {
 	ctx := context.Background()
 	db, err := store.Open(ctx, testdb.URL(t, name))
 	if err != nil {
@@ -30,9 +33,10 @@ func newEnv(t *testing.T, name string) *env {
 	}
 	admin, _ := db.CreateUser(ctx, store.User{Email: "admin@test", IsAdmin: true})
 	token, _ := db.CreateAPIToken(ctx, admin.ID, "t")
-	srv := httptest.NewServer(New(db, engine.New(db), nil))
+	eng := engine.New(db)
+	srv := httptest.NewServer(NewWithOptions(db, eng, nil, opts))
 	t.Cleanup(srv.Close)
-	return &env{t: t, db: db, srv: srv, root: client{t: t, base: srv.URL, auth: "Bearer " + token}}
+	return &env{t: t, db: db, eng: eng, srv: srv, root: client{t: t, base: srv.URL, auth: "Bearer " + token}}
 }
 
 func (e *env) workspace(name, slug string) string {

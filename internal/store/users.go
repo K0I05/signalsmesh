@@ -12,7 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-// User is a person who signs in with API tokens.
+// User is a person who signs in with a password, single sign-on or API tokens.
 type User struct {
 	ID        string    `json:"id"`
 	Email     string    `json:"email"`
@@ -97,7 +97,8 @@ func (s *Store) UserByToken(ctx context.Context, token string) (User, error) {
 	err := s.db.QueryRow(ctx, `
 		UPDATE api_tokens t SET last_used_at = now()
 		FROM users u
-		WHERE t.token_hash = $1 AND t.revoked_at IS NULL AND u.id = t.user_id
+		WHERE t.token_hash = $1 AND t.revoked_at IS NULL AND (t.expires_at IS NULL OR t.expires_at > now())
+			AND u.id = t.user_id AND NOT u.disabled
 		RETURNING u.id, u.email, u.name, u.is_admin, u.created_at`, HashToken(token)).
 		Scan(&u.ID, &u.Email, &u.Name, &u.IsAdmin, &u.CreatedAt)
 	return u, mapErr(err)

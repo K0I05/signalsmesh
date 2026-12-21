@@ -188,6 +188,12 @@ func (s *Store) WritePoints(ctx context.Context, resourceID string, ts time.Time
 
 // WriteSamples stores many samples of one resource in a single transaction.
 func (s *Store) WriteSamples(ctx context.Context, resourceID string, samples []ingest.Sample) error {
+	batch := sampleBatch(resourceID, samples)
+	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error { return tx.SendBatch(ctx, batch).Close() })
+}
+
+// sampleBatch queues the writes for samples of one resource.
+func sampleBatch(resourceID string, samples []ingest.Sample) *pgx.Batch {
 	batch := &pgx.Batch{}
 	// Only the newest sample per stream can change the latest value.
 	newest := map[string]int{}
@@ -215,7 +221,7 @@ func (s *Store) WriteSamples(ctx context.Context, resourceID string, samples []i
 			WHERE stream_latest.ts <= EXCLUDED.ts`,
 			resourceID, stream, ts, num, txt)
 	}
-	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error { return tx.SendBatch(ctx, batch).Close() })
+	return batch
 }
 
 func splitValue(v any) (*float64, *string) {

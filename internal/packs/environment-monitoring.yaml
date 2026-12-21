@@ -1,0 +1,53 @@
+apiVersion: signalsmesh/v1
+deviceTypes:
+- name: Environment sensor
+  description: Indoor air sensor with temperature, humidity, CO2 and battery.
+  spec:
+    strict: false
+    streams:
+    - {name: temperature, type: number, unit: "°C"}
+    - {name: humidity, type: number, unit: "%"}
+    - {name: co2, type: number, unit: ppm}
+    - {name: battery, type: number, unit: V}
+flows:
+- name: Temperature hourly average
+  spec:
+    source: {labels: {kind: environment}, stream: temperature}
+    aggregate: {fn: twa, window: 1h, across: device, grace: 5m}
+    output: {stream: temperature_1h}
+- name: CO2 hourly peak
+  spec:
+    source: {labels: {kind: environment}, stream: co2}
+    aggregate: {fn: max, window: 1h, across: device, grace: 5m}
+    output: {stream: co2_max_1h}
+alarmRules:
+- name: Room too warm
+  spec:
+    source: {labels: {kind: environment}, stream: temperature}
+    condition: {op: gt, value: 28}
+    for: 10m
+    severity: major
+- name: Poor air quality
+  spec:
+    source: {labels: {kind: environment}, stream: co2}
+    condition: {op: gt, value: 1200}
+    for: 15m
+    severity: warning
+- name: Battery low
+  spec:
+    source: {labels: {kind: environment}, stream: battery}
+    condition: {op: lt, value: 3.3}
+    for: 1h
+    severity: minor
+dashboards:
+- name: Environment
+  spec:
+    range: 24h
+    variables:
+    - {name: sensor, title: Sensor, labels: {kind: environment}}
+    widgets:
+    - {id: now, type: value, title: Now, x: 0, y: 0, w: 4, h: 3, source: {variable: sensor}, streams: [temperature, humidity, co2, battery]}
+    - {id: temp, type: chart, title: Temperature, x: 4, y: 0, w: 8, h: 3, source: {variable: sensor}, streams: [temperature, temperature_1h]}
+    - {id: co2, type: chart, title: CO2, x: 0, y: 3, w: 6, h: 3, source: {variable: sensor}, streams: [co2]}
+    - {id: alarms, type: alarms, title: Open alarms, x: 6, y: 3, w: 6, h: 3, source: {}}
+    - {id: all, type: table, title: All sensors, x: 0, y: 6, w: 12, h: 4, source: {labels: {kind: environment}}, streams: [temperature, humidity, co2, battery]}

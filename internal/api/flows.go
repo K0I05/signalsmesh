@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/K0I05/signalsmesh/internal/engine"
+	"github.com/K0I05/signalsmesh/internal/model"
 	"github.com/K0I05/signalsmesh/internal/store"
 )
 
@@ -87,6 +88,9 @@ func (s *Server) createFlow(w http.ResponseWriter, r *http.Request, c *caller) {
 	}
 	spec, ok := s.checkFlow(w, r, ws, &in)
 	if !ok {
+		return
+	}
+	if !s.checkCapacity(w, r, ws, string(model.KindFlow), 1) {
 		return
 	}
 	f, err := s.db.CreateFlow(r.Context(), store.Flow{WorkspaceID: ws, Name: in.Name, Spec: spec, Enabled: in.enabled()})
