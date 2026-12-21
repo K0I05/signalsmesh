@@ -15,6 +15,7 @@ import (
 	"github.com/K0I05/signalsmesh/internal/access"
 	"github.com/K0I05/signalsmesh/internal/auth"
 	"github.com/K0I05/signalsmesh/internal/engine"
+	"github.com/K0I05/signalsmesh/internal/live"
 	"github.com/K0I05/signalsmesh/internal/model"
 	"github.com/K0I05/signalsmesh/internal/secrets"
 	"github.com/K0I05/signalsmesh/internal/store"
@@ -45,6 +46,7 @@ type Options struct {
 	AIKey      string        // Anthropic API key for the assistant when a workspace has none
 	AIModel    string        // Claude model for the assistant (default DefaultAssistantModel)
 	AIBaseURL  string        // Anthropic API address override (tests, proxies)
+	Live       *live.Hub     // change notices for GET /api/v1/live; nil turns live updates off
 	LoRaWAN    *LoRaWANInfo  // set when the LoRaWAN network server runs
 }
 
@@ -93,6 +95,7 @@ func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options
 		mux.HandleFunc(pattern, s.withCaller(h))
 	}
 	auth("GET /api/v1/me", s.me)
+	auth("GET /api/v1/live", s.liveStream)
 	auth("GET /api/v1/workspaces/{id}/assistant", s.assistantStatus)
 	auth("POST /api/v1/workspaces/{id}/assistant", s.assistant)
 	auth("POST /api/v1/me/tokens", s.createMyToken)

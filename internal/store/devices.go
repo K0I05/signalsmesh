@@ -189,7 +189,11 @@ func (s *Store) WritePoints(ctx context.Context, resourceID string, ts time.Time
 // WriteSamples stores many samples of one resource in a single transaction.
 func (s *Store) WriteSamples(ctx context.Context, resourceID string, samples []ingest.Sample) error {
 	batch := sampleBatch(resourceID, samples)
-	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error { return tx.SendBatch(ctx, batch).Close() })
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error { return tx.SendBatch(ctx, batch).Close() })
+	if err == nil {
+		s.touch(ChangeData, resourceID)
+	}
+	return err
 }
 
 // sampleBatch queues the writes for samples of one resource.

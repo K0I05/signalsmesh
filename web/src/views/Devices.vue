@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { api, formatLabels, parseLabels, type Command, type Device, type DeviceType, type Point, type Workspace } from '../api'
 import AttributesPanel from '../components/AttributesPanel.vue'
 import LoRaWANPanel from '../components/LoRaWANPanel.vue'
+import { debounce, useLive, type Change } from '../live'
 
 const devices = ref<Device[]>([])
 const workspaces = ref<Workspace[]>([])
@@ -66,6 +67,23 @@ async function open(d: Device) {
     error.value = (e as Error).message
   }
 }
+
+// Live: the open device's values, attributes and commands update as they change.
+const attrBump = ref(0)
+const liveIds = computed(() => (selected.value ? [selected.value.id] : []))
+const reloadLatest = debounce(async () => {
+  if (selected.value) latest.value = await api.latest(selected.value.id).catch(() => latest.value)
+}, 300)
+function onLive(c: Change) {
+  if (c.k === 'data') reloadLatest()
+  else if (c.k === 'command') refreshCommands()
+  else if (c.k === 'attributes') attrBump.value++
+}
+useLive(liveIds, onLive, () => {
+  reloadLatest()
+  refreshCommands()
+  attrBump.value++
+})
 
 // ---- commands ----
 const commands = ref<Command[]>([])
@@ -287,7 +305,7 @@ onMounted(load)
         <tr v-if="!Object.keys(latest).length"><td colspan="3" class="empty">No data you can see yet.</td></tr>
       </tbody>
     </table>
-    <AttributesPanel :resource-id="selected.id" :is-device="true" :can-server="selected.access === 'owner'" :can-shared="true" />
+    <AttributesPanel :bump="attrBump" :resource-id="selected.id" :is-device="true" :can-server="selected.access === 'owner'" :can-shared="true" />
     <LoRaWANPanel :device-id="selected.id" :can-manage="selected.access === 'owner'" @sent="refreshCommands" />
     <h3>Commands</h3>
     <form class="form" @submit.prevent="sendCommand">

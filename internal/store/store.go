@@ -42,6 +42,7 @@ type Store struct {
 	db         dbtx
 	pool       *pgxpool.Pool
 	quotaCache *quotaCache
+	live       *liveBuf
 }
 
 // InTx runs fn with a Store whose every call is part of one transaction,
@@ -49,7 +50,7 @@ type Store struct {
 // InTx it uses a savepoint.
 func (s *Store) InTx(ctx context.Context, fn func(tx *Store) error) error {
 	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		return fn(&Store{db: tx, pool: s.pool, quotaCache: s.quotaCache})
+		return fn(&Store{db: tx, pool: s.pool, quotaCache: s.quotaCache, live: s.live})
 	})
 }
 
@@ -63,11 +64,16 @@ func Open(ctx context.Context, url string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("connect to database: %w", err)
 	}
-	return &Store{db: db, pool: db, quotaCache: &quotaCache{}}, nil
+	s := &Store{db: db, pool: db, quotaCache: &quotaCache{}}
+	s.startLive()
+	return s, nil
 }
 
 // Close releases the pool.
-func (s *Store) Close() { s.pool.Close() }
+func (s *Store) Close() {
+	s.stopLive()
+	s.pool.Close()
+}
 
 // Ping checks the database is reachable.
 func (s *Store) Ping(ctx context.Context) error { return s.pool.Ping(ctx) }

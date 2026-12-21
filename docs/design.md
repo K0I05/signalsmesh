@@ -69,4 +69,7 @@ Summary of decisions so far (2026-12-20):
    live grants on every run, clamped to `dataFrom`, and limited to group results; bundle apply in one
    transaction through a transactional view of the store; email confirmation for self-registration,
    with links built only from `SIGNALSMESH_PUBLIC_URL`; the ThingsBoard importer copies server and
-   shared attributes.)*
+   shared attributes.)* *(6b done: live updates. Instead of NATS, each server batches change notices
+   (data, attributes, commands, alarms) into Postgres NOTIFY every 500 ms and every server LISTENs,
+   relaying them to browsers as Server-Sent Events filtered by the caller's permissions. Browsers
+   reload what changed; payloads stay small and nothing new has to be run or secured.)*

@@ -5,7 +5,7 @@ import { when } from '../composables'
 
 // canShared: may change shared attributes (write_attributes or owner editor).
 // canServer: may change server attributes (manage).
-const props = defineProps<{ resourceId: string; canServer: boolean; canShared: boolean; isDevice: boolean }>()
+const props = defineProps<{ resourceId: string; canServer: boolean; canShared: boolean; isDevice: boolean; bump?: number }>()
 
 const attrs = ref<Attribute[]>([])
 const error = ref('')
@@ -27,6 +27,7 @@ async function load() {
   }
 }
 watch(() => props.resourceId, load, { immediate: true })
+watch(() => props.bump, load) // a live change elsewhere
 watch(writable, (w) => {
   if (w.length && !w.includes(form.value.scope)) form.value.scope = w[0]
 }, { immediate: true })

@@ -107,10 +107,14 @@ func (s *Store) IngestMany(ctx context.Context, d model.Resource, samples []inge
 		n += len(sm.Values)
 	}
 	batch := sampleBatch(d.ID, samples)
-	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		if err := tx.SendBatch(ctx, batch).Close(); err != nil {
 			return err
 		}
 		return meterPoints(ctx, tx, top, limit, n)
 	})
+	if err == nil {
+		s.touch(ChangeData, d.ID)
+	}
+	return err
 }

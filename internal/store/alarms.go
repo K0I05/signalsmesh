@@ -155,7 +155,16 @@ func (s *Store) RaiseAlarm(ctx context.Context, rule AlarmRule, resourceID, seve
 	if err != nil {
 		return Alarm{}, mapErr(err)
 	}
-	return s.GetAlarm(ctx, id)
+	return s.alarmChanged(ctx, id)
+}
+
+// alarmChanged reloads an alarm and records a live change for its resource.
+func (s *Store) alarmChanged(ctx context.Context, id string) (Alarm, error) {
+	a, err := s.GetAlarm(ctx, id)
+	if err == nil {
+		s.touch(ChangeAlarm, a.ResourceID)
+	}
+	return a, err
 }
 
 // ClearAlarm closes an alarm.
@@ -163,7 +172,7 @@ func (s *Store) ClearAlarm(ctx context.Context, id string, at time.Time) (Alarm,
 	if _, err := s.db.Exec(ctx, `UPDATE alarms SET cleared_at = $2 WHERE id::text = $1 AND cleared_at IS NULL`, id, at); err != nil {
 		return Alarm{}, err
 	}
-	return s.GetAlarm(ctx, id)
+	return s.alarmChanged(ctx, id)
 }
 
 // AckAlarm records who acknowledged an alarm (first ack wins).
@@ -171,7 +180,7 @@ func (s *Store) AckAlarm(ctx context.Context, id, userID string, at time.Time) (
 	if _, err := s.db.Exec(ctx, `UPDATE alarms SET acked_at = $3, acked_by = $2 WHERE id::text = $1 AND acked_at IS NULL`, id, userID, at); err != nil {
 		return Alarm{}, mapErr(err)
 	}
-	return s.GetAlarm(ctx, id)
+	return s.alarmChanged(ctx, id)
 }
 
 // GetAlarm returns one alarm.

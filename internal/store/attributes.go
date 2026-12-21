@@ -60,6 +60,7 @@ func (s *Store) SetAttributes(ctx context.Context, deviceID, scope string, value
 	if len(values) == 0 {
 		return nil
 	}
+	defer s.touch(ChangeAttributes, deviceID)
 	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		// Lock the device row so concurrent writers count consistently.
 		var n int
@@ -100,6 +101,7 @@ func (s *Store) SetAttributes(ctx context.Context, deviceID, scope string, value
 // DeleteAttribute removes one attribute. It returns ErrNotFound when the
 // attribute does not exist.
 func (s *Store) DeleteAttribute(ctx context.Context, deviceID, scope, key string) error {
+	defer s.touch(ChangeAttributes, deviceID)
 	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `DELETE FROM device_attributes WHERE resource_id::text = $1 AND scope = $2 AND key = $3`,
 			deviceID, scope, key)
