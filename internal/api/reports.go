@@ -162,6 +162,28 @@ func (s *Server) previewReport(w http.ResponseWriter, r *http.Request, c *caller
 	writeJSON(w, http.StatusOK, map[string]any{"from": from, "to": to, "text": text, "csv": string(csv)})
 }
 
+// reportPDF renders the report for the last full period as a PDF.
+func (s *Server) reportPDF(w http.ResponseWriter, r *http.Request, c *caller) {
+	x, ok := s.loadReport(w, r, c, "viewer")
+	if !ok {
+		return
+	}
+	sp, err := engine.DecodeReportSpec(x.Spec)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	from, to := sp.Span(s.now())
+	doc, err := s.eng.BuildReportPDF(r.Context(), x, sp, from, to)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", "application/pdf")
+	w.Header().Set("Content-Disposition", `inline; filename="report.pdf"`)
+	_, _ = w.Write(doc)
+}
+
 // sendReport emails the report for the last full period now.
 func (s *Server) sendReport(w http.ResponseWriter, r *http.Request, c *caller) {
 	x, ok := s.loadReport(w, r, c, "editor")

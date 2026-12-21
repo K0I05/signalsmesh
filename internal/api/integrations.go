@@ -366,6 +366,12 @@ func (s *Server) hook(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			devs[m.Device], byID[d.ID] = d, d
+			if sp.Downlink != nil && m.Remote != "" {
+				if err := s.db.LinkIntegrationDevice(ctx, d.ID, x.ID, m.Remote, m.App); err != nil {
+					s.fail(w, r, err)
+					return
+				}
+			}
 		}
 		byDevice[d.ID] = append(byDevice[d.ID], ingest.Sample{TS: m.TS, Values: m.Values})
 		stored += len(m.Values)

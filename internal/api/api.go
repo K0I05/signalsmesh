@@ -129,6 +129,7 @@ func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options
 	auth("PUT /api/v1/reports/{id}", s.updateReport)
 	auth("DELETE /api/v1/reports/{id}", s.deleteReport)
 	auth("GET /api/v1/reports/{id}/preview", s.previewReport)
+	auth("GET /api/v1/reports/{id}/pdf", s.reportPDF)
 	auth("POST /api/v1/reports/{id}/send", s.sendReport)
 	auth("GET /api/v1/packs", s.listPacks)
 	auth("GET /api/v1/packs/{name}", s.getPack)

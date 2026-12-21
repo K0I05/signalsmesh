@@ -23,6 +23,7 @@ import (
 	"github.com/K0I05/signalsmesh/internal/lns"
 	"github.com/K0I05/signalsmesh/internal/lorawan"
 	"github.com/K0I05/signalsmesh/internal/mqtt"
+	"github.com/K0I05/signalsmesh/internal/outbound"
 	"github.com/K0I05/signalsmesh/internal/secrets"
 	"github.com/K0I05/signalsmesh/internal/store"
 	"github.com/K0I05/signalsmesh/web"
@@ -109,6 +110,7 @@ func run() error {
 	eng := engine.New(db)
 	eng.Secrets = &secrets.Vault{DB: db, Sealer: sealer}
 	go eng.Run(ctx, cfg.EngineEvery)
+	go (&outbound.Dispatcher{DB: db, Secrets: eng.Secrets}).Run(ctx, 2*time.Second)
 	slog.Info("flow and alarm engine started", "every", cfg.EngineEvery)
 
 	ui := web.Dist()

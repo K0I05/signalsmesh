@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { api, parseLabels, formatLabels, type Report, type ReportSpec } from '../api'
+import { api, parseLabels, formatLabels, reportPDF, type Report, type ReportSpec } from '../api'
 import { useWorkspace, when } from '../composables'
 
 const list = ref<Report[]>([])
@@ -18,6 +18,7 @@ const blank = () => ({
   weekday: 1,
   timezone: zone,
   recipients: '',
+  format: 'csv' as NonNullable<ReportSpec['format']>,
 })
 const form = ref(blank())
 
@@ -30,10 +31,23 @@ async function create() {
     timezone: f.timezone,
     recipients: f.recipients.split(/[,\s]+/).filter(Boolean),
   }
+  if (f.format !== 'csv') spec.format = f.format
   const streams = f.streams.split(/[,\s]+/).filter(Boolean)
   if (streams.length) spec.streams = streams
   if (f.period === 'week') spec.weekday = Number(f.weekday)
   if (await attempt(() => api.createReport(current.value, { name: f.name, spec }))) form.value = blank()
+}
+
+async function openPDF(r: Report) {
+  await attempt(async () => {
+    // A download link works after an await, where a pop-up would be blocked.
+    const url = URL.createObjectURL(await reportPDF(r.id))
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${r.name.replace(/[^\w-]+/g, '-')}.pdf`
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(url), 60000)
+  })
 }
 
 const preview = ref<{ name: string; text: string; rows: string[][] } | null>(null)
@@ -85,6 +99,14 @@ const schedule = (s: ReportSpec) =>
     </label>
     <label>At <input v-model="form.at" type="time" required /></label>
     <label>Time zone <input v-model="form.timezone" required size="18" /></label>
+    <label>
+      Attach
+      <select v-model="form.format">
+        <option value="csv">CSV table</option>
+        <option value="pdf">PDF with charts</option>
+        <option value="both">Both</option>
+      </select>
+    </label>
     <label class="wide">Send to <input v-model="form.recipients" required placeholder="ops@example.com, lead@example.com" /></label>
     <button type="submit">Create report</button>
   </form>
@@ -105,6 +127,7 @@ const schedule = (s: ReportSpec) =>
         </td>
         <td class="actions">
           <button class="small" @click="show(r)">Preview</button>
+          <button class="small" @click="openPDF(r)">PDF</button>
           <template v-if="canEdit">
             <button class="small" @click="send(r)">Send now</button>
             <button class="small" @click="toggle(r)">{{ r.enabled ? 'Pause' : 'Resume' }}</button>

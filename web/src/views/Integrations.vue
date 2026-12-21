@@ -39,6 +39,11 @@ const blank = () => ({
   labels: '',
   verifyHeader: '',
   verifySecret: '',
+  downlinks: false,
+  dlUrl: '',
+  dlSecret: '',
+  dlWebhook: '',
+  remote: '',
 })
 const form = ref(blank())
 const created = ref<{ name: string; url: string } | null>(null)
@@ -54,6 +59,11 @@ function toSpec(): ConverterSpec {
   if (f.fields.trim()) spec.fields = parseLabels(f.fields)
   if (f.labels.trim()) spec.labels = parseLabels(f.labels)
   if (f.verifyHeader && f.verifySecret) spec.verify = { header: f.verifyHeader, secret: f.verifySecret }
+  if (f.downlinks) {
+    const kind = f.preset === '' ? 'webhook' : f.preset
+    spec.downlink = { kind, url: f.dlUrl.trim(), ...(f.dlSecret ? { secret: f.dlSecret } : {}), ...(kind === 'ttn' ? { webhook: f.dlWebhook.trim() } : {}) }
+    if (!f.preset && f.remote) spec.remote = f.remote
+  }
   return spec
 }
 
@@ -93,7 +103,8 @@ const describe = (s: ConverterSpec) =>
   (s.preset === 'ttn' ? 'TTN' : s.preset === 'chirpstack' ? 'ChirpStack' : 'Webhook') +
   (s.match?.startsWith('label:') ? `, matches ${s.match.slice(6)} label` : ', matches device name') +
   (s.createDevices ? ', adds new devices' : '') +
-  (s.verify ? `, checks ${s.verify.header}` : '')
+  (s.verify ? `, checks ${s.verify.header}` : '') +
+  (s.downlink ? ', sends downlinks' : '')
 
 const secret = ref({ name: '', value: '' })
 async function saveSecret() {
@@ -160,6 +171,31 @@ async function dropSecret(s: Secret) {
         <option v-for="s in secrets" :key="s.name" :value="s.name">{{ s.name }}</option>
       </select>
     </label>
+    <label class="check wide"><input v-model="form.downlinks" type="checkbox" /> Send <code>downlink</code> commands back through this integration</label>
+    <template v-if="form.downlinks">
+      <label class="wide">
+        {{ form.preset === 'ttn' ? 'Cluster address' : form.preset === 'chirpstack' ? 'ChirpStack REST API address' : 'POST downlinks to' }}
+        <input
+          v-model="form.dlUrl"
+          required
+          type="url"
+          :placeholder="form.preset === 'ttn' ? 'https://eu1.cloud.thethings.network' : form.preset === 'chirpstack' ? 'https://chirpstack.example.com:8090' : 'https://example.com/downlink'"
+        />
+      </label>
+      <label v-if="form.preset === 'ttn'">Webhook ID <input v-model="form.dlWebhook" required placeholder="signalsmesh" /></label>
+      <label v-if="!form.preset">Remote device ID path <input v-model="form.remote" placeholder="device.id" /></label>
+      <label>
+        API key secret
+        <select v-model="form.dlSecret" :required="form.preset !== ''">
+          <option value="">(none)</option>
+          <option v-for="s in secrets" :key="s.name" :value="s.name">{{ s.name }}</option>
+        </select>
+      </label>
+      <p class="hint wide">
+        Store the API key as a workspace secret first ({{ form.preset === 'ttn' ? 'an application key with traffic write rights' : form.preset === 'chirpstack' ? 'an API token' : 'sent as a bearer token' }}).
+        Devices are addressed with the IDs from their last uplink.
+      </p>
+    </template>
     <button type="submit">Create integration</button>
     <p class="hint wide">Paths use dots and [n], like <code>uplink_message.rx_metadata[0].rssi</code>. Nested readings become streams like <code>battery.volts</code>.</p>
   </form>

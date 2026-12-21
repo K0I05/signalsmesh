@@ -27,7 +27,8 @@ type ReportSpec struct {
 	Weekday    *int              `json:"weekday,omitempty"`  // for weekly reports, 0 = Sunday ... 6 = Saturday; default Monday
 	Timezone   string            `json:"timezone,omitempty"` // IANA zone, default UTC
 	Recipients []string          `json:"recipients"`
-	Title      string            `json:"title,omitempty"` // email subject; default the report name
+	Title      string            `json:"title,omitempty"`  // email subject; default the report name
+	Format     string            `json:"format,omitempty"` // attachment: csv (default), pdf, or both
 }
 
 // DecodeReportSpec parses and checks a report spec.
@@ -67,6 +68,11 @@ func (s ReportSpec) Validate() error {
 	}
 	if len(s.Streams) > 100 {
 		return errors.New("at most 100 streams")
+	}
+	switch s.Format {
+	case "", "csv", "pdf", "both":
+	default:
+		return errors.New("format is csv, pdf or both")
 	}
 	return nil
 }
@@ -190,9 +196,21 @@ func (e *Engine) SendReport(ctx context.Context, r store.Report, spec ReportSpec
 	if spec.Period != "day" {
 		subject += " to " + to.Add(-time.Second).Format("2006-01-02")
 	}
-	err = e.Mail.Send(Mail{To: spec.Recipients, Subject: subject, Text: body, Attachments: []Attachment{
-		{Name: fileName(r.Name, from), ContentType: "text/csv; charset=utf-8", Data: attachment},
-	}})
+	var files []Attachment
+	if spec.Format != "pdf" {
+		files = append(files, Attachment{Name: fileName(r.Name, from) + ".csv", ContentType: "text/csv; charset=utf-8", Data: attachment})
+	}
+	if spec.Format == "pdf" || spec.Format == "both" {
+		doc, err := e.BuildReportPDF(ctx, r, spec, from, to)
+		if err != nil {
+			return err
+		}
+		files = append(files, Attachment{Name: fileName(r.Name, from) + ".pdf", ContentType: "application/pdf", Data: doc})
+		if spec.Format == "pdf" {
+			body = strings.Replace(body, "The attached CSV has", "The attached PDF has a chart per stream and", 1)
+		}
+	}
+	err = e.Mail.Send(Mail{To: spec.Recipients, Subject: subject, Text: body, Attachments: files})
 	if err == nil {
 		if err := e.db.CountNotification(ctx, r.WorkspaceID); err != nil {
 			slog.Warn("notification metering failed", "err", err)
@@ -210,7 +228,7 @@ func fileName(name string, from time.Time) string {
 			b.WriteByte('-')
 		}
 	}
-	return strings.Trim(b.String(), "-") + "-" + from.Format("2006-01-02") + ".csv"
+	return strings.Trim(b.String(), "-") + "-" + from.Format("2006-01-02")
 }
 
 // BuildReport returns the email text and a CSV with count, min, average,

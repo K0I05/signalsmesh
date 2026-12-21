@@ -216,6 +216,9 @@ export interface ConverterSpec {
   deviceType?: string
   labels?: Record<string, string>
   verify?: { header: string; secret: string }
+  remote?: string
+  app?: string
+  downlink?: { kind: 'ttn' | 'chirpstack' | 'webhook'; url: string; secret?: string; webhook?: string }
 }
 export interface Integration {
   id: string
@@ -237,6 +240,7 @@ export interface ReportSpec {
   timezone?: string
   recipients: string[]
   title?: string
+  format?: 'csv' | 'pdf' | 'both'
 }
 export interface Report {
   id: string
@@ -398,6 +402,16 @@ export interface PlanItem {
   kind: string
   name: string
   action: 'create' | 'update' | 'unchanged'
+}
+
+// reportPDF fetches a report's PDF for the last full period.
+export async function reportPDF(id: string): Promise<Blob> {
+  const res = await fetch(`/api/v1/reports/${id}/pdf`, { headers: { Authorization: `Bearer ${auth.token}` } })
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}))
+    throw new ApiError(body.error ?? `Request failed (${res.status})`, res.status)
+  }
+  return res.blob()
 }
 
 // Text endpoints (YAML export and apply).

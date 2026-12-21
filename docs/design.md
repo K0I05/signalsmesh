@@ -31,9 +31,7 @@ Summary of decisions so far (2026-12-20):
    sessions, self-registration, quotas and daily metering per top-level workspace, AES-GCM workspace
    secrets with `${secret:NAME}`, inbound integrations with declarative converters and TTN/ChirpStack
    presets, scheduled email reports run by the engine leader, white-label branding per host, three
-   starter packs)*. Known gaps: the report
-   scheduler covers day/week/month summaries (no PDF or chart images); integrations are inbound only
-   (downlinks come with the gateway work in Phase 4).
+   starter packs)*. (PDF reports and integration downlinks came in 6c.)
 4. Field: edge node, OTA rollouts, gateway (Modbus, OPC UA, BACnet), LoRaWAN, SCADA editor,
    analytics, AI assistant, mobile app. *(4a done: device commands over MQTT and HTTP polling with
    expiry, redelivery and results; firmware images; staged rollouts in waves that pause on a failure
@@ -72,4 +70,8 @@ Summary of decisions so far (2026-12-20):
    shared attributes.)* *(6b done: live updates. Instead of NATS, each server batches change notices
    (data, attributes, commands, alarms) into Postgres NOTIFY every 500 ms and every server LISTENs,
    relaying them to browsers as Server-Sent Events filtered by the caller's permissions. Browsers
-   reload what changed; payloads stay small and nothing new has to be run or secured.)*
+   reload what changed; payloads stay small and nothing new has to be run or secured.)* *(6c done:
+   downlinks back through integrations (The Things Stack webhook push, ChirpStack v4 REST queue, or a
+   generic webhook), dispatched from every server with row locks so each goes out once; PDF reports
+   from a small built-in PDF writer (standard fonts, vector charts), so no rendering service is
+   needed.)*

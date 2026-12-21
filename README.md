@@ -107,6 +107,25 @@ Paths use dots and `[n]`; nested readings become streams like `battery.volts`. U
 added to the workspace when `createDevices` is on (within its quota). `verify` checks a header against
 a workspace secret. The web page has a **Test** box that converts a pasted message without storing it.
 
+Integrations can also carry **downlinks** back. Add a `downlink` block and `downlink` commands for the
+integration's devices go out through the other system (the device's IDs come from its last uplink):
+
+```json
+{"preset": "ttn", "downlink": {"kind": "ttn", "url": "https://eu1.cloud.thethings.network",
+  "webhook": "signalsmesh", "secret": "ttn-api-key"}}
+{"preset": "chirpstack", "downlink": {"kind": "chirpstack", "url": "https://chirpstack.example.com:8090",
+  "secret": "chirpstack-token"}}
+{"device": "id", "values": "data", "remote": "id",
+ "downlink": {"kind": "webhook", "url": "https://example.com/downlink"}}
+```
+
+`ttn` uses The Things Stack's webhook downlink push (an API key with traffic write rights), and
+`chirpstack` the ChirpStack v4 REST API's device queue (an API token). `webhook` posts
+`{"device", "deviceId", "remote", "app", "fPort", "data" (base64), "confirmed"}`, with the secret as a
+bearer token if set. Every server checks for queued downlinks every two seconds; each goes out once,
+and the command succeeds or fails with the other system's answer. Devices the built-in LoRaWAN server
+knows use that instead.
+
 ### Secrets
 
 Workspace admins store passwords and API keys as secrets, encrypted with AES-256-GCM under
@@ -411,8 +430,11 @@ their parent's), or the operator sets `SIGNALSMESH_ANTHROPIC_API_KEY` for the wh
 ## Reports
 
 A report emails a summary of the previous day, week or month at a set local time: count, minimum,
-average, maximum and last value of each stream of every device matching labels, as a CSV, plus the
-devices that sent nothing. **Preview** shows it in the browser and **Send now** mails it at once.
+average, maximum and last value of each stream of every device matching labels, plus the devices that
+sent nothing. The attachment is a CSV, a PDF with the table and a chart per numeric stream (up to 12,
+with the average line and the min-max range), or both (`"format": "csv" | "pdf" | "both"`).
+**Preview** shows it in the browser, **PDF** downloads the PDF (`GET /api/v1/reports/{id}/pdf`) and
+**Send now** mails it at once.
 
 ## Quotas and usage
 
