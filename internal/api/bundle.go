@@ -213,7 +213,7 @@ func (s *Server) applyBundle(w http.ResponseWriter, r *http.Request, c *caller) 
 // applyBundleText applies (or with ?dryRun=true plans) a bundle in YAML or JSON.
 func (s *Server) applyBundleText(w http.ResponseWriter, r *http.Request, c *caller, ws string, body []byte, action string) {
 	ctx := r.Context()
-	js, err := yaml.YAMLToJSON(body)
+	js, err := yamlToJSON(body)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "not valid YAML or JSON: "+err.Error())
 		return
