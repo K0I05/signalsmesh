@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"slices"
 	"sync/atomic"
 	"time"
@@ -218,6 +219,19 @@ func (e *Engine) computeWindows(ctx context.Context, f store.Flow, spec FlowSpec
 		}
 		all[d.ID] = s
 	}
+	var hist map[string]history
+	if spec.Detect != nil {
+		targets := []string{spec.Output.ResourceID}
+		if agg.Across != "group" {
+			targets = targets[:0]
+			for id := range all {
+				targets = append(targets, id)
+			}
+		}
+		if hist, err = e.loadHistory(ctx, spec, targets, start, end); err != nil {
+			return err
+		}
+	}
 	for t := start; t.Before(end); t = t.Add(w) {
 		wend := t.Add(w)
 		perDev := map[string][]Sample{}
@@ -239,7 +253,7 @@ func (e *Engine) computeWindows(ctx context.Context, f store.Flow, spec FlowSpec
 		}
 		if agg.Across == "group" {
 			if v, ok := Group(agg.Fn, perDev, prevs, t, wend, agg.State); ok {
-				if err := e.db.WritePoints(ctx, spec.Output.ResourceID, t, map[string]any{spec.Output.Stream: v}); err != nil {
+				if err := e.writeResult(ctx, spec, hist, spec.Output.ResourceID, t, v); err != nil {
 					return err
 				}
 			}
@@ -247,13 +261,58 @@ func (e *Engine) computeWindows(ctx context.Context, f store.Flow, spec FlowSpec
 		}
 		for id := range all {
 			if v, ok := Window(agg.Fn, perDev[id], prevs[id], t, wend, agg.State); ok {
-				if err := e.db.WritePoints(ctx, id, t, map[string]any{spec.Output.Stream: v}); err != nil {
+				if err := e.writeResult(ctx, spec, hist, id, t, v); err != nil {
 					return err
 				}
 			}
 		}
 	}
 	return nil
+}
+
+// loadHistory fetches, for anomaly detection, the earlier results each
+// window in [start, end) will be compared with. Results inside the range
+// are added as they are computed.
+func (e *Engine) loadHistory(ctx context.Context, spec FlowSpec, targets []string, start, end time.Time) (map[string]history, error) {
+	d, w := spec.Detect, spec.Aggregate.Window.D()
+	seen := map[int64]bool{}
+	var times []time.Time
+	for t := start; t.Before(end); t = t.Add(w) {
+		for k := 1; k <= d.Baseline; k++ {
+			bt := t.Add(-time.Duration(k) * d.period(w))
+			if bt.Before(start) && !seen[bt.UnixNano()] {
+				seen[bt.UnixNano()] = true
+				times = append(times, bt)
+			}
+		}
+	}
+	out := map[string]history{}
+	for _, id := range targets {
+		vals, err := e.db.NumbersAt(ctx, id, spec.Output.Stream, times)
+		if err != nil {
+			return nil, err
+		}
+		out[id] = history(vals)
+	}
+	return out, nil
+}
+
+// writeResult stores a window's value and, with detection on, its score.
+func (e *Engine) writeResult(ctx context.Context, spec FlowSpec, hist map[string]history, id string, t time.Time, v float64) error {
+	values := map[string]any{spec.Output.Stream: v}
+	if d := spec.Detect; d != nil {
+		h := hist[id]
+		if score, ok := d.Score(v, h.baseline(d, spec.Aggregate.Window.D(), t)); ok {
+			values[spec.Output.Stream+".score"] = math.Round(score*1000) / 1000
+			anomaly := 0.0
+			if d.IsAnomaly(score) {
+				anomaly = 1
+			}
+			values[spec.Output.Stream+".anomaly"] = anomaly
+		}
+		h[t.UnixNano()] = v
+	}
+	return e.db.WritePoints(ctx, id, t, values)
 }
 
 // Tree returns ws and all its child workspaces.

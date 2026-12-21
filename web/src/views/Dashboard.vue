@@ -6,6 +6,9 @@ import ValueWidget from '../widgets/ValueWidget.vue'
 import ChartWidget from '../widgets/ChartWidget.vue'
 import TableWidget from '../widgets/TableWidget.vue'
 import AlarmsWidget from '../widgets/AlarmsWidget.vue'
+import DiagramWidget from '../widgets/DiagramWidget.vue'
+import { parseRules, type Binding, type Click } from '../widgets/diagram'
+import { SAMPLE_BINDINGS, SAMPLE_CLICKS, SAMPLE_SVG } from '../widgets/sampleDiagram'
 import { rangeMs } from '../widgets/format'
 
 const route = useRoute()
@@ -66,7 +69,7 @@ const devicesOf = (w: Widget): string[] => {
   return []
 }
 const gridRows = computed(() => Math.max(4, ...(dash.value?.spec.widgets ?? []).map((w) => w.y + w.h)) + (editing.value ? 3 : 0))
-const style = (w: Widget) => ({ gridColumn: `${w.x + 1} / span ${w.w}`, gridRow: `${w.y + 1} / span ${w.h}` })
+const style = (w: Widget) => ({ gridColumn: `${w.x + 1} / span ${w.w}`, gridRow: `${w.y + 1} / span ${w.h}`, order: w.y * 12 + w.x })
 
 // A table row click picks that device in the first variable that offers it.
 function pickFromTable(id: string) {
@@ -136,6 +139,7 @@ const DEFAULTS: Record<WidgetType, Partial<Widget>> = {
   table: { w: 12, h: 4, source: { labels: {} } },
   alarms: { w: 6, h: 3 },
   text: { w: 4, h: 2, options: { text: 'Notes' } },
+  diagram: { w: 6, h: 5, streams: [], options: { bindings: [], clicks: [] } },
 }
 function addWidget(type: WidgetType) {
   const d = dash.value!
@@ -148,7 +152,7 @@ function addWidget(type: WidgetType) {
     y: gridRows.value - 3,
     w: 4,
     h: 2,
-    source: type === 'value' || type === 'chart' ? (firstVar ? { variable: firstVar } : { deviceId: '' }) : {},
+    source: type === 'value' || type === 'chart' || type === 'diagram' ? (firstVar ? { variable: firstVar } : { deviceId: '' }) : {},
     ...structuredClone(DEFAULTS[type]),
   } as Widget
   d.spec.widgets.push(w)
@@ -192,6 +196,56 @@ const decimals = text(
   () => String(selected.value?.options?.decimals ?? ''),
   (v) => (selected.value!.options = { ...selected.value!.options, decimals: v === '' ? undefined : Number(v) }),
 )
+
+// ---- diagram tiles ----
+const diagramIds = reactive<Record<string, string[]>>({})
+const dOpts = () => selected.value!.options as { svg?: string; bindings: Binding[]; clicks: Click[] }
+function diagramChanged() {
+  const w = selected.value!
+  w.streams = [...new Set(dOpts().bindings.map((b) => b.stream).filter(Boolean))]
+  w.options = { ...w.options }
+  dirty.value = true
+}
+function readSvg(e: Event) {
+  const f = (e.target as HTMLInputElement).files?.[0]
+  if (!f) return
+  f.text().then((t) => {
+    selected.value!.options = { ...selected.value!.options, svg: t }
+    diagramChanged()
+  })
+}
+function useSample() {
+  selected.value!.options = { ...selected.value!.options, svg: SAMPLE_SVG, bindings: structuredClone(SAMPLE_BINDINGS), clicks: structuredClone(SAMPLE_CLICKS) }
+  diagramChanged()
+}
+function addBinding() {
+  ;(dOpts().bindings ??= []).push({ element: diagramIds[selected.value!.id]?.[0] ?? '', stream: '', action: 'text' })
+  diagramChanged()
+}
+function addClick() {
+  ;(dOpts().clicks ??= []).push({ element: diagramIds[selected.value!.id]?.[0] ?? '', command: '', confirm: true })
+  diagramChanged()
+}
+function ruleError(b: Binding) {
+  try {
+    parseRules(b.rules)
+    return ''
+  } catch (e) {
+    return (e as Error).message
+  }
+}
+const paramsText = (c: Click) =>
+  computed({
+    get: () => (c.params ? JSON.stringify(c.params) : ''),
+    set: (v: string) => {
+      try {
+        c.params = v.trim() ? JSON.parse(v) : undefined
+        diagramChanged()
+      } catch {
+        /* keep typing */
+      }
+    },
+  })
 
 function addVariable() {
   const vs = (dash.value!.spec.variables ??= [])
@@ -258,7 +312,7 @@ async function cancel() {
 
     <div v-if="editing" class="card form editbar">
       <span>Add</span>
-      <button v-for="t in ['value', 'chart', 'table', 'alarms', 'text'] as WidgetType[]" :key="t" class="small" @click="addWidget(t)">{{ t }}</button>
+      <button v-for="t in ['value', 'chart', 'table', 'alarms', 'text', 'diagram'] as WidgetType[]" :key="t" class="small" @click="addWidget(t)">{{ t }}</button>
       <span class="hint">Drag a tile's top bar to move it and its corner to resize it.</span>
     </div>
     <div v-if="editing" class="card form editbar">
@@ -283,7 +337,7 @@ async function cancel() {
         @click="editing && (selected = w)"
       >
         <header class="tile-head" @pointerdown="startDrag($event, w, 'move')">
-          <span>{{ w.title || (w.type === 'text' ? '' : (w.streams ?? []).join(', ') || w.type) }}</span>
+          <span>{{ w.title || (w.type === 'text' || w.type === 'diagram' ? '' : (w.streams ?? []).join(', ') || w.type) }}</span>
           <button v-if="editing" class="link" @pointerdown.stop @click.stop="removeWidget(w)">Remove</button>
         </header>
         <div class="tile-body">
@@ -291,6 +345,14 @@ async function cancel() {
           <ChartWidget v-else-if="w.type === 'chart'" :widget="w" :device-ids="devicesOf(w)" :names="names" :range-ms="rangeMs(range)" :tick="tick" />
           <TableWidget v-else-if="w.type === 'table'" :widget="w" :tick="tick" @pick="pickFromTable" />
           <AlarmsWidget v-else-if="w.type === 'alarms'" :workspace="dash.ownerWorkspace" :tick="tick" />
+          <DiagramWidget
+            v-else-if="w.type === 'diagram'"
+            :widget="w"
+            :device-id="devicesOf(w)[0] ?? ''"
+            :tick="tick"
+            :editing="editing"
+            @ids="(ids) => (diagramIds[w.id] = ids)"
+          />
           <p v-else class="note">{{ w.options?.text }}</p>
         </div>
         <span v-if="editing" class="resize" @pointerdown.stop="startDrag($event, w, 'size')"></span>
@@ -300,7 +362,7 @@ async function cancel() {
     <aside v-if="editing && selected" class="card settings">
       <h2>{{ selected.type }} tile</h2>
       <label>Title <input v-model="selected.title" @input="dirty = true" /></label>
-      <template v-if="selected.type === 'value' || selected.type === 'chart'">
+      <template v-if="selected.type === 'value' || selected.type === 'chart' || selected.type === 'diagram'">
         <label>
           Shows
           <select v-model="sourceMode">
@@ -340,6 +402,57 @@ async function cancel() {
         <label>Decimals <input v-model="decimals" type="number" min="0" max="6" style="width: 5em" /></label>
       </div>
       <label v-if="selected.type === 'text'">Text <textarea v-model="noteText" rows="5"></textarea></label>
+      <template v-if="selected.type === 'diagram'">
+        <label>Picture (SVG) <input type="file" accept=".svg,image/svg+xml" @change="readSvg" /></label>
+        <button class="small" type="button" @click="useSample">Start from a sample</button>
+        <p class="hint">
+          Draw in any editor (Inkscape, draw.io) and give the parts you want to animate an id. Scripts and links are removed.
+        </p>
+        <div class="row">
+          <label>Unit <input v-model="unitText" size="5" /></label>
+          <label>Decimals <input v-model="decimals" type="number" min="0" max="6" style="width: 5em" /></label>
+        </div>
+        <h3>Live values</h3>
+        <div v-for="(b, i) in dOpts().bindings" :key="'b' + i" class="binding">
+          <select v-model="b.element" aria-label="Element" @change="diagramChanged">
+            <option v-for="id in diagramIds[selected.id] ?? []" :key="id" :value="id">#{{ id }}</option>
+          </select>
+          <input v-model="b.stream" placeholder="stream" size="10" @input="diagramChanged" />
+          <select v-model="b.action" aria-label="Action" @change="diagramChanged">
+            <option value="text">shows the value</option>
+            <option value="fill">fill colour</option>
+            <option value="stroke">outline colour</option>
+            <option value="visible">visible when</option>
+            <option value="level">fills like a tank</option>
+            <option value="spin">spins when</option>
+          </select>
+          <input v-if="b.action === 'text'" v-model="b.unit" placeholder="unit" size="4" @input="diagramChanged" />
+          <template v-if="b.action === 'level'">
+            <input v-model.number="b.min" type="number" placeholder="min" style="width: 5em" @input="diagramChanged" />
+            <input v-model.number="b.max" type="number" placeholder="max" style="width: 5em" @input="diagramChanged" />
+          </template>
+          <input
+            v-if="b.action !== 'text'"
+            v-model="b.rules"
+            :placeholder="b.action === 'visible' || b.action === 'spin' ? '= true (blank: when on)' : '> 80 red, < 10 #36c, default gray'"
+            @input="diagramChanged"
+          />
+          <button class="link" @click="dOpts().bindings.splice(i, 1), diagramChanged()">Remove</button>
+          <span v-if="ruleError(b)" class="error">{{ ruleError(b) }}</span>
+        </div>
+        <button class="small" type="button" @click="addBinding">Add live value</button>
+        <h3>Click to send a command</h3>
+        <div v-for="(c, i) in dOpts().clicks" :key="'c' + i" class="binding">
+          <select v-model="c.element" aria-label="Element" @change="diagramChanged">
+            <option v-for="id in diagramIds[selected.id] ?? []" :key="id" :value="id">#{{ id }}</option>
+          </select>
+          <input v-model="c.command" placeholder="command" size="10" @input="diagramChanged" />
+          <input v-model="paramsText(c).value" placeholder='{"state": "on"}' size="14" />
+          <label class="check"><input v-model="c.confirm" type="checkbox" @change="diagramChanged" /> ask first</label>
+          <button class="link" @click="dOpts().clicks.splice(i, 1), diagramChanged()">Remove</button>
+        </div>
+        <button class="small" type="button" @click="addClick">Add click action</button>
+      </template>
     </aside>
   </div>
   <p v-else-if="error" class="error">{{ error }}</p>

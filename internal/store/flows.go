@@ -118,3 +118,28 @@ func (s *Store) RawPoints(ctx context.Context, resourceID, stream string, from, 
 	})
 	return pts, prev, err
 }
+
+// NumbersAt returns the numeric values of a stream at exactly the given
+// times, keyed by UnixNano. Flows use it to fetch anomaly baselines without
+// reading every point in between.
+func (s *Store) NumbersAt(ctx context.Context, resourceID, stream string, times []time.Time) (map[int64]float64, error) {
+	out := map[int64]float64{}
+	if len(times) == 0 {
+		return out, nil
+	}
+	rows, err := s.db.Query(ctx, `SELECT ts, num FROM stream_points WHERE resource_id::text = $1 AND stream = $2
+		AND ts = ANY($3) AND num IS NOT NULL`, resourceID, stream, times)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var ts time.Time
+		var v float64
+		if err := rows.Scan(&ts, &v); err != nil {
+			return nil, err
+		}
+		out[ts.UnixNano()] = v
+	}
+	return out, rows.Err()
+}

@@ -258,6 +258,21 @@ token or a sign-in session).
 Roles: `viewer` reads, `editor` manages devices and groups, `admin` shares and manages members,
 `owner` can add owners. Roles on a workspace apply to all its child workspaces.
 
+### Anomaly detection
+
+Add `detect` to a flow to flag unusual windows without picking thresholds by hand:
+
+```yaml
+detect: {method: mad, baseline: 24, seasonal: daily, threshold: 3.5}
+```
+
+Each result is compared with earlier results of the same flow: the windows just before it, or with
+`seasonal: daily` / `weekly` the same time on earlier days or weeks (so the usual Monday-morning peak
+is normal and a 3 a.m. peak is not). `mad` (median and median absolute deviation, the default) is not
+thrown off by past spikes; `zscore` uses mean and standard deviation. Two more streams are written next
+to the output: `<output>.score` (how unusual, in standard deviations) and `<output>.anomaly` (1 or 0).
+Put an alarm rule on either. Scoring starts once five earlier windows exist.
+
 ## Dashboards
 
 A dashboard is a set of tiles on a 12-column grid: latest values, line charts, a table of every
@@ -267,6 +282,22 @@ so links point at one device. Dashboards are shared with grants like devices (se
 `dashboard`); each tile still reads data through the viewer's own device grants, so sharing a
 dashboard never reveals data that was not shared. Charts ask the server for about 200 buckets over the
 chosen range, so a 30-day chart stays light.
+
+### Diagrams (SCADA view)
+
+A **diagram** tile shows an SVG picture (drawn in Inkscape, draw.io or any editor) whose elements,
+found by their `id`, follow live data: show a value with its unit, change fill or outline colour by
+rules (`> 80 red, < 10 #36c, default gray`), appear only when a rule holds, fill like a tank between a
+minimum and maximum, or spin while a pump runs. Elements can also send a device command when clicked,
+with an optional confirmation; the usual `command` permission applies. **Start from a sample** loads a
+small tank, pump and valve picture. Pictures are sanitized in the browser (no scripts, event handlers,
+external links or remote images) and the server refuses SVG that carries script.
+
+### On a phone
+
+The web app is installable (Add to Home Screen) and uses the host's brand for its name and colour.
+On small screens the menu folds into a top bar and dashboard tiles stack in reading order. The
+service worker caches only the app itself, never API data.
 
 ## Reports
 

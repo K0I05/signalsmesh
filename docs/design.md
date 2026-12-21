@@ -42,4 +42,7 @@ Summary of decisions so far (2026-12-20):
    another; a bus can replace the poll later without changing the API. *(4b done: `smedge` edge node
    with a Modbus TCP client written from the public spec, a per-device disk buffer of segment files
    with an acknowledged position, local ingest, and Modbus writes by command. OPC UA and BACnet are
-   next for the gateway; LoRaWAN is covered by the TTN/ChirpStack integrations.)*
+   next for the gateway; LoRaWAN is covered by the TTN/ChirpStack integrations.)* *(4c done: anomaly detection in flows with
+   robust or classic scoring and daily/weekly seasonality; SVG diagram tiles with live bindings and
+   click-to-command, sanitized in the browser; installable web app with a per-brand manifest and a
+   phone layout. A native app is not planned while the installable one covers alarms and dashboards.)*

@@ -96,6 +96,11 @@ func TestBranding(t *testing.T) {
 	if b["name"] != "Client Portal" || b["primaryColor"] != "#0a7d4f" || b["hosts"] != nil {
 		t.Fatal(b)
 	}
+	// The installable app's manifest carries the host's brand too.
+	m := e.as("").must(200, "GET", "/manifest.webmanifest", nil)
+	if m["name"] != "Client Portal" || m["theme_color"] != "#0a7d4f" || m["display"] != "standalone" || len(m["icons"].([]any)) != 3 {
+		t.Fatal(m)
+	}
 	u := e.root.must(201, "POST", "/api/v1/users", map[string]any{"email": "b@x.example"})
 	tok := e.as("Bearer " + u["token"].(string))
 	tok.must(403, "PUT", "/api/v1/settings/branding", map[string]any{"name": "mine"})

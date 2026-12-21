@@ -34,6 +34,9 @@ const blank = () => ({
   resourceId: '',
   state: '',
   grace: '',
+  detect: false,
+  seasonal: '' as '' | 'daily' | 'weekly',
+  threshold: 3.5,
 })
 const form = ref(blank())
 const outputHint = computed(() => form.value.output || (form.value.stream ? `${form.value.stream}_${form.value.fn}_${form.value.window}` : ''))
@@ -51,6 +54,7 @@ async function create() {
     output: { stream: outputHint.value, ...(f.across === 'group' ? { resourceId: f.resourceId } : {}) },
   }
   if (f.fn === 'time_in_state') spec.aggregate.state = stateValue(f.state)
+  if (f.detect) spec.detect = { seasonal: f.seasonal || undefined, threshold: Number(f.threshold) }
   if (await attempt(() => api.createFlow(current.value, { name: f.name, spec }))) form.value = blank()
 }
 
@@ -113,6 +117,22 @@ const from = (s: FlowSpec) => (s.source.deviceId ? `device ${s.source.deviceId.s
     </label>
     <label>Output stream <input v-model="form.output" :placeholder="outputHint || 'energy_sum_1h'" /></label>
     <label>Grace <input v-model="form.grace" size="6" placeholder="1m" /></label>
+    <label class="check"><input v-model="form.detect" type="checkbox" /> Flag anomalies</label>
+    <template v-if="form.detect">
+      <label>
+        Compare with
+        <select v-model="form.seasonal">
+          <option value="">the windows just before</option>
+          <option value="daily">the same time on earlier days</option>
+          <option value="weekly">the same time in earlier weeks</option>
+        </select>
+      </label>
+      <label>Flag at score <input v-model="form.threshold" type="number" step="0.5" min="0.5" max="50" /></label>
+      <p class="hint wide">
+        Also writes <code>{{ outputHint || 'output' }}.score</code> (how unusual, in standard deviations) and
+        <code>{{ outputHint || 'output' }}.anomaly</code> (1 or 0). Add an alarm rule on either.
+      </p>
+    </template>
     <button type="submit">Create flow</button>
   </form>
 
@@ -125,7 +145,12 @@ const from = (s: FlowSpec) => (s.source.deviceId ? `device ${s.source.deviceId.s
           <div class="hint">{{ describe(f.spec) }}</div>
         </td>
         <td>{{ from(f.spec) }}</td>
-        <td>{{ f.spec.output.stream }}</td>
+        <td>
+          {{ f.spec.output.stream }}
+          <div v-if="f.spec.detect" class="hint">
+            + .score, .anomaly{{ f.spec.detect.seasonal ? ` (vs ${f.spec.detect.seasonal === 'daily' ? 'earlier days' : 'earlier weeks'})` : '' }}
+          </div>
+        </td>
         <td>
           {{ when(f.lastRunAt) || 'not yet' }}
           <div v-if="f.watermark" class="hint">done up to {{ when(f.watermark) }}</div>
