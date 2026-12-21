@@ -263,6 +263,9 @@ func runImportTB(c *client, args []string, stdout io.Writer) error {
 				continue
 			}
 			v := fmt.Sprint(a.Value)
+			if f, ok := a.Value.(float64); ok {
+				v = strconv.FormatFloat(f, 'f', -1, 64)
+			}
 			if _, isMap := a.Value.(map[string]any); isMap || len(v) > 200 || len("attr."+cleanKey(a.Key)) > 64 {
 				continue
 			}

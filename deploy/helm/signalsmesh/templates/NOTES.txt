@@ -1,0 +1,14 @@
+SignalsMesh is starting with {{ .Values.replicaCount }} replica(s).
+
+On a new database, the first admin's API token is printed once in the log:
+  kubectl logs -n {{ .Release.Namespace }} -l app.kubernetes.io/instance={{ .Release.Name }} | grep -i token
+
+Web app and API:
+{{- if .Values.ingress.enabled }}
+  {{- range .Values.ingress.hosts }} http{{ if $.Values.ingress.tls }}s{{ end }}://{{ .host }}/{{ end }}
+{{- else }}
+  kubectl port-forward -n {{ .Release.Namespace }} svc/{{ include "signalsmesh.fullname" . }} 8080:{{ .Values.service.port }}
+{{- end }}
+{{- if .Values.mqtt.enabled }}
+MQTT for devices: service {{ include "signalsmesh.fullname" . }}-mqtt, port {{ .Values.mqtt.service.port }}
+{{- end }}

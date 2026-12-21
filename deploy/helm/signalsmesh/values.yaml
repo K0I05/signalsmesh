@@ -1,0 +1,68 @@
+# Several replicas can run against one database: one of them runs flows and
+# alarms (chosen with a Postgres lock), and any replica takes over if it stops.
+replicaCount: 2
+
+image:
+  repository: ghcr.io/k0i05/signalsmesh
+  tag: ""            # defaults to the chart's appVersion
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+# PostgreSQL with TimescaleDB is not part of this chart. Point at your own
+# (a managed service or an operator such as CloudNativePG).
+database:
+  # Either a URL here (stored in a Secret this chart creates) ...
+  url: ""
+  # ... or an existing Secret with the URL under this key.
+  existingSecret: ""
+  existingSecretKey: database-url
+
+# Email for the first admin on an empty database. Its API token is printed in
+# the log of the replica that creates it: kubectl logs -l app.kubernetes.io/name=signalsmesh
+adminEmail: admin@localhost
+
+# How often flows and alarm rules run.
+engineEvery: 10s
+
+# Optional SMTP URL for alarm emails, like smtp://user:pass@host:587?from=alerts@example.com
+smtp:
+  url: ""
+  existingSecret: ""
+  existingSecretKey: smtp-url
+
+mqtt:
+  enabled: true
+  # Devices connect to MQTT from outside the cluster, so it usually needs its
+  # own LoadBalancer (an Ingress only carries HTTP).
+  service:
+    type: LoadBalancer
+    port: 1883
+    annotations: {}
+
+service:
+  type: ClusterIP
+  port: 80
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts:
+    - host: signalsmesh.example.com
+      paths: [{ path: /, pathType: Prefix }]
+  tls: []
+
+resources:
+  requests: { cpu: 100m, memory: 128Mi }
+  limits: { memory: 512Mi }
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+extraEnv: []
+nodeSelector: {}
+tolerations: []
+affinity: {}
+podAnnotations: {}

@@ -178,3 +178,22 @@ func (l *Leader) Release(ctx context.Context) {
 	_, _ = l.conn.Exec(ctx, `SELECT pg_advisory_unlock($1)`, engineLockKey)
 	l.conn.Release()
 }
+
+// setupLockKey serializes start-up work (migrations, the first admin)
+// when several servers start at once.
+const setupLockKey = 0x534d5345545550 // "SMSETUP"
+
+// Exclusive runs fn while holding the start-up lock, waiting for any other
+// server that holds it.
+func (s *Store) Exclusive(ctx context.Context, fn func() error) error {
+	conn, err := s.db.Acquire(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Release()
+	if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock($1)`, setupLockKey); err != nil {
+		return err
+	}
+	defer conn.Exec(context.Background(), `SELECT pg_advisory_unlock($1)`, setupLockKey) //nolint:errcheck
+	return fn()
+}

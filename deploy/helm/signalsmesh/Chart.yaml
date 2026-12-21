@@ -1,0 +1,9 @@
+apiVersion: v2
+name: signalsmesh
+description: SignalsMesh, an open-source IoT platform with workspaces and data sharing
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+home: https://github.com/K0I05/signalsmesh
+sources: [https://github.com/K0I05/signalsmesh]
+license: Apache-2.0
