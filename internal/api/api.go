@@ -78,12 +78,16 @@ func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options
 	mux.HandleFunc("GET /api/v1/auth/oidc/{provider}/callback", s.ssoCallback)
 	mux.HandleFunc("POST /api/v1/auth/sso/exchange", s.ssoExchange)
 	mux.HandleFunc("POST /api/v1/auth/signup", s.signup)
+	mux.HandleFunc("POST /api/v1/auth/verify", s.verifyEmail)
+	mux.HandleFunc("POST /api/v1/auth/verify/resend", s.resendVerification)
 	mux.HandleFunc("GET /api/v1/branding", s.publicBranding)
 	mux.HandleFunc("POST /api/v1/hooks/{token}", s.hook)
 	mux.HandleFunc("GET /api/v1/device/whoami", s.withDevice(s.deviceWhoami))
 	mux.HandleFunc("GET /api/v1/device/commands", s.withDevice(s.deviceCommands))
 	mux.HandleFunc("POST /api/v1/device/commands/{id}", s.withDevice(s.deviceCommandResult))
 	mux.HandleFunc("GET /api/v1/device/firmware/{id}", s.withDevice(s.deviceFirmware))
+	mux.HandleFunc("GET /api/v1/device/attributes", s.withDevice(s.deviceAttributes))
+	mux.HandleFunc("POST /api/v1/device/attributes", s.withDevice(s.deviceReportAttributes))
 
 	auth := func(pattern string, h func(http.ResponseWriter, *http.Request, *caller)) {
 		mux.HandleFunc(pattern, s.withCaller(h))
@@ -151,6 +155,9 @@ func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options
 	auth("DELETE /api/v1/devices/{id}", s.deleteDevice)
 	auth("POST /api/v1/devices/{id}/token", s.rotateDeviceToken)
 	auth("GET /api/v1/devices/{id}/latest", s.latest)
+	auth("GET /api/v1/resources/{id}/attributes", s.listAttributes)
+	auth("PUT /api/v1/resources/{id}/attributes/{scope}", s.putAttributes)
+	auth("DELETE /api/v1/resources/{id}/attributes/{scope}/{key}", s.deleteAttribute)
 	auth("GET /api/v1/devices/{id}/streams/{stream}", s.points)
 
 	auth("GET /api/v1/devices/{id}/commands", s.listCommands)

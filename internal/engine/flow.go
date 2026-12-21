@@ -30,11 +30,14 @@ func (d *Duration) UnmarshalText(b []byte) error {
 func (d Duration) D() time.Duration { return time.Duration(d) }
 
 // FlowSource picks the input: one device, or every device matching labels,
-// in the flow's workspace and its child workspaces.
+// in the flow's workspace and its child workspaces. With Shared, devices
+// that other workspaces share with this one (with read_data on the stream)
+// are read too; their results can only go to a group output.
 type FlowSource struct {
 	DeviceID string            `json:"deviceId,omitempty"`
 	Labels   map[string]string `json:"labels,omitempty"`
 	Stream   string            `json:"stream"`
+	Shared   bool              `json:"shared,omitempty"`
 }
 
 // FlowAggregate is the aggregation step.
@@ -97,6 +100,9 @@ func (s *FlowSpec) Validate() error {
 		}
 		if out.Stream == src.Stream {
 			return errors.New("output stream must differ from the source stream")
+		}
+		if src.Shared {
+			return errors.New("shared devices belong to other workspaces: use across \"group\" with an output resource of your own")
 		}
 	case "group":
 		if out.ResourceID == "" {

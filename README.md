@@ -59,7 +59,9 @@ People sign in with:
 Web sign-ins are sessions that end after `SIGNALSMESH_SESSION_TTL` or on sign-out; changing a
 password ends the others. Install admins can add users, set passwords and disable accounts on the
 Admin page, and can open **self-registration** (optionally only for some email domains): each new
-account gets its own top-level workspace with the quotas the admin chose.
+account gets its own top-level workspace with the quotas the admin chose. With **email confirmation**
+on (it needs `SIGNALSMESH_PUBLIC_URL` and SMTP), a new account can sign in only after opening the link
+emailed to it; the sign-in page can send the link again, at most once a minute.
 
 Single sign-on providers are a JSON array in `SIGNALSMESH_OIDC` (or a file in `SIGNALSMESH_OIDC_FILE`):
 
@@ -110,6 +112,30 @@ a workspace secret. The web page has a **Test** box that converts a pasted messa
 Workspace admins store passwords and API keys as secrets, encrypted with AES-256-GCM under
 `SIGNALSMESH_SECRET_KEY` and never returned by the API. Use them as `${secret:NAME}` in alarm webhook
 URLs and headers, and in integration checks. Child workspaces can use their parents' secrets.
+
+### Attributes
+
+Besides streams, a device or asset keeps named values that are not time series: a location, a
+serial number, a setpoint. There are three scopes:
+
+- **server**: set by people (or `smctl`, templates, the API); devices never see them;
+- **shared**: set by people and pushed to the device whenever they change;
+- **client**: reported by the device.
+
+Set them on the device page or with `PUT /api/v1/resources/{id}/attributes/{server|shared}` and a JSON
+object. Values can be any JSON up to 16 KiB; a device holds up to 500. Reading needs `read_data`,
+shared attributes can be changed by grantees with `write_attributes`, server ones need `manage`.
+Devices use them like this:
+
+```sh
+# MQTT: shared attributes arrive as one JSON object on subscribe and after each change
+mosquitto_sub -h localhost -u <device-token> -t sm/v1/attributes/<device-id>
+mosquitto_pub -h localhost -u <device-token> -t sm/v1/attributes -m '{"firmware": "1.4.2"}'
+
+# HTTP
+curl http://localhost:8080/api/v1/device/attributes -H "Authorization: Device <device-token>"
+curl -X POST http://localhost:8080/api/v1/device/attributes -H "Authorization: Device <device-token>" -d '{"firmware": "1.4.2"}'
+```
 
 ### Commands and firmware updates
 
@@ -284,6 +310,7 @@ token or a sign-in session).
 | GET | `/api/v1/auth/providers` | Sign-in options (SSO providers, sign-up open) and branding |
 | GET | `/api/v1/auth/oidc/{id}/start` | Start single sign-on; `/callback` finishes it, then `POST /auth/sso/exchange` |
 | POST | `/api/v1/auth/signup`, `/auth/logout` | Self-registration (when open), end the current session |
+| POST | `/api/v1/auth/verify`, `/auth/verify/resend` | Confirm an email from its link (signs in); send the link again |
 | GET | `/api/v1/me/account` | Password and two-factor status |
 | POST | `/api/v1/me/password`, `/me/totp/setup`, `/me/totp/enable`, `/me/totp/disable`, `/me/recovery-codes` | Account security |
 | GET, POST | `/api/v1/users` | List users, create one (install admins) |
@@ -305,6 +332,10 @@ token or a sign-in session).
 | POST | `/api/v1/commands/{id}/cancel` | Cancel a command that has not finished |
 | GET | `/api/v1/device/whoami`, `/api/v1/device/commands` | For devices (`Authorization: Device`): identity, queued commands |
 | POST | `/api/v1/device/commands/{id}` | For devices: report `{"ok", "result", "error"}` |
+| GET, POST | `/api/v1/device/attributes` | For devices: read shared and client attributes, report client ones |
+| GET | `/api/v1/resources/{id}/attributes` | A device's or asset's attributes (`?scope=server|shared|client`) |
+| PUT | `/api/v1/resources/{id}/attributes/{scope}` | Set server or shared attributes from a JSON object |
+| DELETE | `/api/v1/resources/{id}/attributes/{scope}/{key}` | Remove one attribute |
 | GET | `/api/v1/device/firmware/{id}` | For devices in a rollout: download the image (`X-Firmware-SHA256`) |
 | GET, POST | `/api/v1/workspaces/{id}/firmware` | Firmware images; upload the raw file with `?name=&version=&notes=` (admins) |
 | DELETE | `/api/v1/firmware/{id}` | Delete an image no rollout uses |
@@ -409,7 +440,8 @@ A workspace's device types, flows, alarm rules and dashboards can be exported as
 applied to any workspace, which is how templates work: build a site once, then apply it to the next
 fifty. Items are matched by name and created or updated; nothing is deleted. Devices and assets are
 written as `@name`, so `deviceId: '@boiler'` points at the boiler of whichever workspace the file is
-applied to. Every item is checked before anything is written, and a dry run shows the plan. Keep the
+applied to. Every item is checked before anything is written, all changes are made in one database
+transaction (so a failed apply changes nothing), and a dry run shows the plan. Keep the
 files in Git to review changes. The Workspaces page has Export YAML and Apply YAML buttons.
 
 ## Command line
@@ -435,7 +467,8 @@ smctl import-thingsboard --url https://tb.example.com --workspace acme --history
 `smctl import-thingsboard` reads a ThingsBoard server through its public REST API with a tenant
 administrator login (`TB_USERNAME` and `TB_PASSWORD`, or `TB_TOKEN`) and copies, into one workspace:
 devices (profile and label become the labels `tb.profile` and `tb.label`, each profile becomes a device
-type), assets, short server-side attributes (as `attr.<key>` labels), and with `--history` telemetry
+type), assets, server and shared attributes (short server values also become `attr.<key>` labels, for
+smart groups), and with `--history` telemetry
 from that far back. Run it with `--dry-run` first. Devices that already exist are skipped, so it can be
 re-run. Devices get new SignalsMesh tokens; point them at the new server (HTTP or MQTT) when ready.
 
@@ -490,6 +523,12 @@ reset-safe), `rate`, `twa` (time-weighted average), `integral` (value × hours),
 `across: "device"` (the default) writes each device's result back to that device. Windows divide a
 day (`1m`, `15m`, `1h`) or are whole days. Windows inside the grace period are recomputed on every
 run, so late samples count.
+
+With `"shared": true` in the source, a flow also reads devices that other workspaces share with its
+workspace, as long as the share includes `read_data` on that stream. Such a flow must write one group
+result to a resource of its own (`across: "group"`), and it never reads data from before the share's
+`dataFrom`; when the share is revoked or expires, those devices drop out of the next run. A client
+can, for example, total the energy of every meter their installers share with them.
 
 An alarm rule raises an alarm when the latest value meets a condition for a while, and clears it
 when it stops:

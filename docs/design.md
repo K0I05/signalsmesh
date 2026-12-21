@@ -31,7 +31,7 @@ Summary of decisions so far (2026-12-20):
    sessions, self-registration, quotas and daily metering per top-level workspace, AES-GCM workspace
    secrets with `${secret:NAME}`, inbound integrations with declarative converters and TTN/ChirpStack
    presets, scheduled email reports run by the engine leader, white-label branding per host, three
-   starter packs)*. Known gaps: self-registration does not verify email addresses yet; the report
+   starter packs)*. Known gaps: the report
    scheduler covers day/week/month summaries (no PDF or chart images); integrations are inbound only
    (downlinks come with the gateway work in Phase 4).
 4. Field: edge node, OTA rollouts, gateway (Modbus, OPC UA, BACnet), LoRaWAN, SCADA editor,
@@ -63,3 +63,10 @@ Summary of decisions so far (2026-12-20):
    sealed in Postgres. Payload formats are declarative (Cayenne LPP, byte fields) rather than
    scripts. Left for later: Class B/C, LoRaWAN 1.1, ADR, Basic Station, de-duplication across
    replicas.)*
+6. Closing the gaps. *(6a done: device and asset attributes in three scopes (server, shared, client)
+   with shared ones pushed over MQTT from any server, using a change time on the device row that the
+   brokers poll like commands; flows that read devices shared with their workspace, checked against
+   live grants on every run, clamped to `dataFrom`, and limited to group results; bundle apply in one
+   transaction through a transactional view of the store; email confirmation for self-registration,
+   with links built only from `SIGNALSMESH_PUBLIC_URL`; the ThingsBoard importer copies server and
+   shared attributes.)*

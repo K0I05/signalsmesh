@@ -21,7 +21,8 @@ import (
 // (documented at thingsboard.io/docs/reference/rest-api) and writes to
 // SignalsMesh through ours. It copies devices (profile and label become
 // labels, the profile also becomes a device type), assets, short server
-// attributes (as attr.<key> labels) and, optionally, telemetry history.
+// server and shared attributes (into the attribute store; small server
+// values also as attr.<key> labels) and, optionally, telemetry history.
 
 type tbClient struct {
 	base  string
@@ -234,6 +235,9 @@ func runImportTB(c *client, args []string, stdout io.Writer) error {
 	// Per device: telemetry keys (for device types) and short server attributes.
 	keys := map[string][]string{}
 	attrs := map[string]map[string]string{}
+	// fullAttrs keeps server and shared attributes as they are, to copy
+	// into the attribute store once devices exist.
+	fullAttrs := map[string]map[string]map[string]any{}
 	profileKeys := map[string]map[string]bool{}
 	for _, d := range devices {
 		var ks []string
@@ -257,10 +261,26 @@ func runImportTB(c *client, args []string, stdout io.Writer) error {
 		if err := tb.do("GET", "/api/plugins/telemetry/DEVICE/"+d.ID.ID+"/values/attributes/SERVER_SCOPE", nil, &as); err != nil {
 			return fmt.Errorf("attributes of %s: %w", d.Name, err)
 		}
+		var shared []struct {
+			Key   string `json:"key"`
+			Value any    `json:"value"`
+		}
+		if err := tb.do("GET", "/api/plugins/telemetry/DEVICE/"+d.ID.ID+"/values/attributes/SHARED_SCOPE", nil, &shared); err != nil {
+			return fmt.Errorf("shared attributes of %s: %w", d.Name, err)
+		}
+		fullAttrs[d.ID.ID] = map[string]map[string]any{"server": {}, "shared": {}}
+		for _, a := range shared {
+			if k := cleanKey(a.Key); smStream.MatchString(k) && a.Value != nil {
+				fullAttrs[d.ID.ID]["shared"][k] = a.Value
+			}
+		}
 		attrs[d.ID.ID] = map[string]string{}
 		for _, a := range as {
 			if tbStatusAttrs[a.Key] {
 				continue
+			}
+			if k := cleanKey(a.Key); smStream.MatchString(k) && a.Value != nil {
+				fullAttrs[d.ID.ID]["server"][k] = a.Value
 			}
 			v := fmt.Sprint(a.Value)
 			if f, ok := a.Value.(float64); ok {
@@ -365,6 +385,38 @@ func runImportTB(c *client, args []string, stdout io.Writer) error {
 	fmt.Fprintf(stdout, "%s %d device(s); skipped %d.\n", verb, len(imp.Created), len(imp.Skipped))
 	for _, s := range imp.Skipped {
 		fmt.Fprintf(stdout, "  skipped %s: %s\n", s.Name, s.Reason)
+	}
+
+	// Attributes: server and shared ones go into the attribute store (small
+	// server values also stay labels, for smart groups).
+	copied := 0
+	for _, cr := range imp.Created {
+		if *dry {
+			break
+		}
+		d := byName[cr.Name]
+		b, err := c.call("GET", "/api/v1/device/whoami", "Device "+cr.Token, nil, "")
+		if err != nil {
+			return fmt.Errorf("device %s: %w", cr.Name, err)
+		}
+		var who struct{ ID string }
+		if err := json.Unmarshal(b, &who); err != nil {
+			return err
+		}
+		for _, scope := range []string{"server", "shared"} {
+			vals := fullAttrs[d.ID.ID][scope]
+			if len(vals) == 0 {
+				continue
+			}
+			body, _ := json.Marshal(vals)
+			if _, err := c.call("PUT", "/api/v1/resources/"+who.ID+"/attributes/"+scope, "", bytes.NewReader(body), "application/json"); err != nil {
+				return fmt.Errorf("attributes of %s: %w", cr.Name, err)
+			}
+			copied += len(vals)
+		}
+	}
+	if !*dry {
+		fmt.Fprintf(stdout, "Copied %d attribute(s).\n", copied)
 	}
 
 	// Assets.

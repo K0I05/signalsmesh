@@ -249,15 +249,21 @@ func (s *Server) applyBundleText(w http.ResponseWriter, r *http.Request, c *call
 	}
 	dry := r.URL.Query().Get("dryRun") == "true"
 	if !dry {
-		for _, step := range apply {
-			if err := step(ctx); err != nil {
-				if errors.Is(err, store.ErrConflict) {
-					writeError(w, http.StatusConflict, "a name changed while applying; run apply again")
-					return
+		// Every change lands, or none does.
+		err := s.db.InTx(ctx, func(tx *store.Store) error {
+			for _, step := range apply {
+				if err := step(ctx, tx); err != nil {
+					return err
 				}
-				s.fail(w, r, err)
-				return
 			}
+			return nil
+		})
+		if errors.Is(err, store.ErrConflict) {
+			writeError(w, http.StatusConflict, "a name changed while applying; nothing was changed, run apply again")
+			return
+		} else if err != nil {
+			s.fail(w, r, err)
+			return
 		}
 		s.audit(r, c, ws, action, "workspace:"+ws, nil, map[string]any{"changes": countChanges(plan)})
 	}
@@ -274,7 +280,7 @@ func countChanges(plan []PlanItem) int {
 	return n
 }
 
-type applyStep func(context.Context) error
+type applyStep func(context.Context, *store.Store) error
 
 func invalid(format string, a ...any) error {
 	return &store.InvalidError{Msg: fmt.Sprintf(format, a...)}
@@ -359,7 +365,7 @@ func (s *Server) planBundle(ctx context.Context, c *caller, ws string, b Bundle)
 		i := slices.IndexFunc(types, func(t model.DeviceType) bool { return t.Name == bt.Name })
 		if i < 0 {
 			t := model.DeviceType{WorkspaceID: ws, Name: bt.Name, Description: bt.Description, Spec: bt.Spec}
-			add("deviceType", bt.Name, "create", func(ctx context.Context) error { _, err := s.db.CreateDeviceType(ctx, t); return err })
+			add("deviceType", bt.Name, "create", func(ctx context.Context, db *store.Store) error { _, err := db.CreateDeviceType(ctx, t); return err })
 			continue
 		}
 		t := types[i]
@@ -368,7 +374,7 @@ func (s *Server) planBundle(ctx context.Context, c *caller, ws string, b Bundle)
 			action = "update"
 		}
 		t.Description, t.Spec = bt.Description, bt.Spec
-		add("deviceType", bt.Name, action, func(ctx context.Context) error { _, err := s.db.UpdateDeviceType(ctx, t); return err })
+		add("deviceType", bt.Name, action, func(ctx context.Context, db *store.Store) error { _, err := db.UpdateDeviceType(ctx, t); return err })
 	}
 
 	flows, err := s.db.Flows(ctx, ws)
@@ -387,7 +393,7 @@ func (s *Server) planBundle(ctx context.Context, c *caller, ws string, b Bundle)
 		if err != nil {
 			return nil, nil, invalid("flow %q: %v", bf.Name, err)
 		}
-		if err := s.eng.CheckScope(ctx, ws, spec.Source.DeviceID, spec.Output.ResourceID); err != nil {
+		if err := s.eng.CheckFlowScope(ctx, ws, spec); err != nil {
 			return nil, nil, prefixInvalid(fmt.Sprintf("flow %q", bf.Name), err)
 		}
 		norm, _ := json.Marshal(spec)
@@ -395,7 +401,7 @@ func (s *Server) planBundle(ctx context.Context, c *caller, ws string, b Bundle)
 		i := slices.IndexFunc(flows, func(f store.Flow) bool { return f.Name == bf.Name })
 		if i < 0 {
 			f := store.Flow{WorkspaceID: ws, Name: bf.Name, Spec: norm, Enabled: en}
-			add("flow", bf.Name, "create", func(ctx context.Context) error { _, err := s.db.CreateFlow(ctx, f); return err })
+			add("flow", bf.Name, "create", func(ctx context.Context, db *store.Store) error { _, err := db.CreateFlow(ctx, f); return err })
 			continue
 		}
 		f := flows[i]
@@ -404,7 +410,7 @@ func (s *Server) planBundle(ctx context.Context, c *caller, ws string, b Bundle)
 			action = "update"
 		}
 		f.Spec, f.Enabled = norm, en
-		add("flow", bf.Name, action, func(ctx context.Context) error { _, err := s.db.UpdateFlow(ctx, f); return err })
+		add("flow", bf.Name, action, func(ctx context.Context, db *store.Store) error { _, err := db.UpdateFlow(ctx, f); return err })
 	}
 
 	rules, err := s.db.AlarmRules(ctx, ws)
@@ -434,7 +440,7 @@ func (s *Server) planBundle(ctx context.Context, c *caller, ws string, b Bundle)
 		i := slices.IndexFunc(rules, func(a store.AlarmRule) bool { return a.Name == ba.Name })
 		if i < 0 {
 			a := store.AlarmRule{WorkspaceID: ws, Name: ba.Name, Spec: norm, Enabled: en}
-			add("alarmRule", ba.Name, "create", func(ctx context.Context) error { _, err := s.db.CreateAlarmRule(ctx, a); return err })
+			add("alarmRule", ba.Name, "create", func(ctx context.Context, db *store.Store) error { _, err := db.CreateAlarmRule(ctx, a); return err })
 			continue
 		}
 		a := rules[i]
@@ -443,7 +449,7 @@ func (s *Server) planBundle(ctx context.Context, c *caller, ws string, b Bundle)
 			action = "update"
 		}
 		a.Spec, a.Enabled = norm, en
-		add("alarmRule", ba.Name, action, func(ctx context.Context) error { _, err := s.db.UpdateAlarmRule(ctx, a); return err })
+		add("alarmRule", ba.Name, action, func(ctx context.Context, db *store.Store) error { _, err := db.UpdateAlarmRule(ctx, a); return err })
 	}
 
 	dashes, err := s.db.ListDashboards(ctx, []string{ws}, nil)
@@ -476,7 +482,7 @@ func (s *Server) planBundle(ctx context.Context, c *caller, ws string, b Bundle)
 		i := slices.IndexFunc(dashes, func(d model.Dashboard) bool { return d.Name == bd.Name })
 		if i < 0 {
 			d := model.Dashboard{Resource: model.Resource{OwnerWorkspace: ws, Name: in.Name, Labels: in.Labels}, Spec: in.Spec}
-			add("dashboard", bd.Name, "create", func(ctx context.Context) error { _, err := s.db.CreateDashboard(ctx, d); return err })
+			add("dashboard", bd.Name, "create", func(ctx context.Context, db *store.Store) error { _, err := db.CreateDashboard(ctx, d); return err })
 			continue
 		}
 		d := dashes[i]
@@ -485,7 +491,10 @@ func (s *Server) planBundle(ctx context.Context, c *caller, ws string, b Bundle)
 			action = "update"
 		}
 		d.Labels, d.Spec = in.Labels, in.Spec
-		add("dashboard", bd.Name, action, func(ctx context.Context) error { _, err := s.db.UpdateDashboard(ctx, d, nil); return err })
+		add("dashboard", bd.Name, action, func(ctx context.Context, db *store.Store) error {
+			_, err := db.UpdateDashboard(ctx, d, nil)
+			return err
+		})
 	}
 	return plan, steps, nil
 }
