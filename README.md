@@ -13,9 +13,11 @@ What makes it different:
 - **Configuration as code.** Every resource has a YAML form for review, diff and Git sync.
 - **Light to run.** One binary plus PostgreSQL (with TimescaleDB) for a site; the same code scales out.
 
-> Status: **Phase 1 in progress.** Sign-in with API tokens, workspaces and members, devices with
-> labels, smart groups, sharing grants, HTTP and MQTT ingest, and grant-aware data queries.
-> See [docs/design.md](docs/design.md) for the full design and roadmap.
+> Status: **Phases 1 to 3 done.** Workspaces and sharing, devices, ingest over HTTP, MQTT and
+> integrations (TTN, ChirpStack, any webhook), flows with aggregation, alarms, dashboards, YAML
+> templates and Git sync, ThingsBoard import, Helm; password, two-factor and single sign-on,
+> self-registration with quotas, encrypted secrets, scheduled email reports, white-label branding and
+> starter packs. See [docs/design.md](docs/design.md) for the full design and roadmap.
 
 ## Quick start
 
@@ -37,9 +39,36 @@ Web development with hot reload: run the server, then `cd web && npm run dev` (p
 
 ## First sign-in
 
-On an empty database the server creates an install admin (`SIGNALSMESH_ADMIN_EMAIL`) and prints a
-one-time API token in its log. Paste it on the web sign-in page, or send it as
+On an empty database the server creates an install admin (`SIGNALSMESH_ADMIN_EMAIL`). Set
+`SIGNALSMESH_ADMIN_PASSWORD` to sign in with email and password; either way a one-time API token is
+printed in the log, which also works on the sign-in page ("Use an API token") and as
 `Authorization: Bearer <token>`.
+
+People sign in with:
+
+- **Email and password** (Argon2id hashes, lockout after 10 failures for 15 minutes), with optional
+  **two-factor codes** from any authenticator app and ten one-time recovery codes. Set it up under
+  your account page.
+- **Single sign-on** with any OpenID Connect provider (Google, Microsoft Entra ID, Okta, Keycloak,
+  Authentik ...). New users can be created on first sign-in, join a workspace with a role, and get
+  roles from the provider's groups (`groupRoles`, raised on every sign-in, never lowered).
+- **API tokens** for scripts, `smctl` and GitOps.
+
+Web sign-ins are sessions that end after `SIGNALSMESH_SESSION_TTL` or on sign-out; changing a
+password ends the others. Install admins can add users, set passwords and disable accounts on the
+Admin page, and can open **self-registration** (optionally only for some email domains): each new
+account gets its own top-level workspace with the quotas the admin chose.
+
+Single sign-on providers are a JSON array in `SIGNALSMESH_OIDC` (or a file in `SIGNALSMESH_OIDC_FILE`):
+
+```json
+[{"id": "corp", "name": "Company login", "issuer": "https://login.example.com/realms/corp",
+  "clientId": "signalsmesh", "clientSecret": "...", "autoCreate": true,
+  "allowedDomains": ["example.com"], "workspace": "main", "role": "viewer",
+  "groupsClaim": "groups", "groupRoles": {"iot-admins": "main:admin"}}]
+```
+
+The provider's redirect URL is `<SIGNALSMESH_PUBLIC_URL>/api/v1/auth/oidc/<id>/callback`.
 
 ## Sending data
 
@@ -57,6 +86,29 @@ mosquitto_pub -h localhost -u <device-token> -t sm/v1/streams -m '{"ts": 1798772
 A payload is either a flat object of stream values or `{"ts": ..., "values": {...}}`, where `ts` is
 Unix milliseconds or RFC 3339.
 
+### Integrations (TTN, ChirpStack, any webhook)
+
+An integration is a secret URL (`/api/v1/hooks/smi_...`) that another system posts JSON to, plus a
+converter that says where the device key, time and readings are. No code is run. Presets cover
+The Things Stack uplinks (`preset: ttn`) and ChirpStack's HTTP integration (`preset: chirpstack`,
+only `up` events are stored); for anything else, give paths:
+
+```json
+{"items": "readings", "device": "sensor.id", "time": "ts", "values": "data",
+ "fields": {"rssi": "radio.rssi"}, "match": "label:serial", "createDevices": true,
+ "labels": {"kind": "environment"}, "verify": {"header": "X-Webhook-Secret", "secret": "hook-key"}}
+```
+
+Paths use dots and `[n]`; nested readings become streams like `battery.volts`. Unknown devices are
+added to the workspace when `createDevices` is on (within its quota). `verify` checks a header against
+a workspace secret. The web page has a **Test** box that converts a pasted message without storing it.
+
+### Secrets
+
+Workspace admins store passwords and API keys as secrets, encrypted with AES-256-GCM under
+`SIGNALSMESH_SECRET_KEY` and never returned by the API. Use them as `${secret:NAME}` in alarm webhook
+URLs and headers, and in integration checks. Child workspaces can use their parents' secrets.
+
 ## Configuration
 
 | Variable | Default |
@@ -66,11 +118,17 @@ Unix milliseconds or RFC 3339.
 | `SIGNALSMESH_DATABASE_URL` | `postgres://signalsmesh:signalsmesh@localhost:5432/signalsmesh?sslmode=disable` |
 | `SIGNALSMESH_ADMIN_EMAIL` | `admin@localhost` |
 | `SIGNALSMESH_ENGINE_EVERY` | `10s` (how often flows and alarm rules run) |
-| `SIGNALSMESH_SMTP_URL` | unset; `smtp://user:pass@host:587?from=alerts@example.com` sends alarm emails |
+| `SIGNALSMESH_SMTP_URL` | unset; `smtp://user:pass@host:587?from=alerts@example.com` sends alarm and report emails |
+| `SIGNALSMESH_ADMIN_PASSWORD` | unset; password for the first admin |
+| `SIGNALSMESH_SECRET_KEY` | unset; `openssl rand -base64 32`. Turns on workspace secrets and encrypts two-factor keys |
+| `SIGNALSMESH_PUBLIC_URL` | unset; like `https://iot.example.com`, used for SSO redirects and integration URLs |
+| `SIGNALSMESH_SESSION_TTL` | `12h` (how long a web sign-in lasts) |
+| `SIGNALSMESH_OIDC`, `SIGNALSMESH_OIDC_FILE` | unset; single sign-on providers (see above) |
 
 ## API
 
-All `/api/v1` routes except ingest need `Authorization: Bearer <api-token>`.
+All `/api/v1` routes except ingest, hooks and sign-in need `Authorization: Bearer <token>` (an API
+token or a sign-in session).
 
 | Method | Path | Purpose |
 | --- | --- | --- |
@@ -113,6 +171,26 @@ All `/api/v1` routes except ingest need `Authorization: Bearer <api-token>`.
 | POST | `/api/v1/devices/bulk` | Label, retype or delete up to 5000 owned devices by labels or IDs (`dryRun`) |
 | POST | `/api/v1/devices/import?workspace=` | Create devices from CSV (`name`, `type`, `label:<key>`); returns tokens once |
 | POST | `/api/v1/ingest` | Device data (`Authorization: Device <device-token>`); one sample or a JSON array of up to 10000 |
+| POST | `/api/v1/auth/login`, `/auth/login/verify` | Email and password, then a two-factor or recovery code if on |
+| GET | `/api/v1/auth/providers` | Sign-in options (SSO providers, sign-up open) and branding |
+| GET | `/api/v1/auth/oidc/{id}/start` | Start single sign-on; `/callback` finishes it, then `POST /auth/sso/exchange` |
+| POST | `/api/v1/auth/signup`, `/auth/logout` | Self-registration (when open), end the current session |
+| GET | `/api/v1/me/account` | Password and two-factor status |
+| POST | `/api/v1/me/password`, `/me/totp/setup`, `/me/totp/enable`, `/me/totp/disable`, `/me/recovery-codes` | Account security |
+| GET, POST | `/api/v1/users` | List users, create one (install admins) |
+| POST | `/api/v1/users/{id}/password`, `/users/{id}/disabled` | Set a password, disable or enable (install admins) |
+| GET | `/api/v1/settings` | Sign-up and branding settings (install admins); `PUT /settings/signup`, `PUT /settings/branding` |
+| GET | `/api/v1/branding` | The brand for this host name |
+| GET, PUT | `/api/v1/workspaces/{id}/quota` | Top-level quota, use and daily usage; set it (install admins) |
+| GET | `/api/v1/workspaces/{id}/secrets` | Secret names; `PUT`/`DELETE /secrets/{name}` sets or removes one |
+| GET, POST | `/api/v1/workspaces/{id}/integrations` | Integrations; creating one returns its URL once |
+| GET, PUT, DELETE | `/api/v1/integrations/{id}` | Read, change, turn off, delete |
+| POST | `/api/v1/integrations/{id}/token`, `/integrations/{id}/test` | New URL; convert a sample without storing |
+| POST | `/api/v1/hooks/{token}` | Where the other system posts (no other auth; `verify` can add a header check) |
+| GET, POST | `/api/v1/workspaces/{id}/reports` | Scheduled email reports |
+| GET, PUT, DELETE | `/api/v1/reports/{id}` | Read, change, pause, delete; `GET /preview`, `POST /send` |
+| GET | `/api/v1/packs`, `/api/v1/packs/{name}` | Starter packs and their YAML |
+| POST | `/api/v1/workspaces/{id}/packs/{name}` | Install a starter pack (`?dryRun=true` previews) |
 
 Roles: `viewer` reads, `editor` manages devices and groups, `admin` shares and manages members,
 `owner` can add owners. Roles on a workspace apply to all its child workspaces.
@@ -126,6 +204,32 @@ so links point at one device. Dashboards are shared with grants like devices (se
 `dashboard`); each tile still reads data through the viewer's own device grants, so sharing a
 dashboard never reveals data that was not shared. Charts ask the server for about 200 buckets over the
 chosen range, so a 30-day chart stays light.
+
+## Reports
+
+A report emails a summary of the previous day, week or month at a set local time: count, minimum,
+average, maximum and last value of each stream of every device matching labels, as a CSV, plus the
+devices that sent nothing. **Preview** shows it in the browser and **Send now** mails it at once.
+
+## Quotas and usage
+
+Install admins can limit each top-level workspace (and everything under it): devices, dashboards,
+flows and data points per day. Ingest past the daily limit is refused with HTTP 429 and nothing is
+stored. Points received and notifications sent are metered per day and shown on the Admin page and
+at `/api/v1/workspaces/{id}/quota`.
+
+## Branding
+
+Install admins set the product name, logo, accent color, support email and sign-in footer on the Admin
+page. `hosts` in the branding settings gives each host name its own look, so one install can serve
+several client portals.
+
+## Starter packs
+
+Ready-made device types, flows, alarm rules and dashboards: **environment monitoring**
+(`kind=environment`), **energy metering** (`kind=energy-meter`) and **cold chain**
+(`kind=cold-storage`). A pack works on every device in the workspace with its label. Install from the
+web app or `smctl packs install cold-chain my-site`.
 
 ## Templates as YAML
 
@@ -234,7 +338,11 @@ Point a rule at a flow's output stream to alarm on aggregates, such as an hourly
 
 ```
 cmd/signalsmesh        server entry point
-cmd/smctl              command-line tool (sync, ThingsBoard import, CSV import)
+cmd/smctl              command-line tool (sync, ThingsBoard import, CSV import, packs, secrets)
+internal/auth        passwords (Argon2id), TOTP two-factor codes, secret sealing (AES-GCM)
+internal/convert     declarative converters for integrations (TTN, ChirpStack, generic JSON)
+internal/secrets     workspace secrets and ${secret:NAME} expansion
+internal/packs       starter packs (embedded YAML bundles)
 internal/engine      flow runner, aggregation functions, alarm rules and notifications
 internal/access      grant evaluation: who may do what, on which stream, from when
 internal/ingest      device payload parsing shared by HTTP and MQTT
