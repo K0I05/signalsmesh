@@ -79,6 +79,7 @@ func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options
 	}
 	auth("GET /api/v1/me", s.me)
 	auth("POST /api/v1/me/tokens", s.createMyToken)
+	auth("GET /api/v1/users", s.listUsers)
 	auth("POST /api/v1/users", s.createUser)
 	auth("POST /api/v1/users/{id}/password", s.adminSetPassword)
 	auth("POST /api/v1/users/{id}/disabled", s.adminSetDisabled)

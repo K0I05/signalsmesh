@@ -129,7 +129,7 @@ export interface AlarmSpec {
   condition: { op: string; value: number }
   for?: string
   severity: string
-  notify: { webhook?: string; emails?: string[] }
+  notify: { webhook?: string; headers?: Record<string, string>; emails?: string[] }
 }
 export interface AlarmRule {
   id: string
@@ -150,6 +150,102 @@ export interface Alarm {
   clearedAt?: string
   ackedAt?: string
 }
+
+export interface User {
+  id: string
+  email: string
+  name: string
+  isAdmin: boolean
+  createdAt: string
+}
+export interface UserRow extends User {
+  hasPassword: boolean
+  twoFactor: boolean
+  disabled: boolean
+  lastSeenAt?: string
+}
+export interface Branding {
+  name: string
+  logoUrl?: string
+  primaryColor?: string
+  supportEmail?: string
+  footer?: string
+  hosts?: Record<string, Omit<Branding, 'hosts'>>
+}
+export interface Quota {
+  workspaceId?: string
+  maxDevices?: number | null
+  maxDashboards?: number | null
+  maxFlows?: number | null
+  maxPointsPerDay?: number | null
+}
+export interface SignupSettings {
+  enabled: boolean
+  allowedDomains: string[]
+  quota: Quota
+}
+export interface UsageDay {
+  day: string
+  pointsIn: number
+  notifications: number
+}
+export interface Secret {
+  workspaceId: string
+  name: string
+  updatedAt: string
+}
+export interface ConverterSpec {
+  preset?: '' | 'ttn' | 'chirpstack'
+  items?: string
+  device?: string
+  match?: string
+  time?: string
+  values?: string
+  fields?: Record<string, string>
+  prefix?: string
+  createDevices?: boolean
+  deviceType?: string
+  labels?: Record<string, string>
+  verify?: { header: string; secret: string }
+}
+export interface Integration {
+  id: string
+  workspaceId: string
+  name: string
+  spec: ConverterSpec
+  enabled: boolean
+  received: number
+  lastSeenAt?: string
+  lastError: string
+}
+export interface ReportSpec {
+  deviceId?: string
+  labels?: Record<string, string>
+  streams?: string[]
+  period: 'day' | 'week' | 'month'
+  at?: string
+  weekday?: number
+  timezone?: string
+  recipients: string[]
+  title?: string
+}
+export interface Report {
+  id: string
+  workspaceId: string
+  name: string
+  spec: ReportSpec
+  enabled: boolean
+  nextRunAt: string
+  lastRunAt?: string
+  lastError: string
+}
+export interface Pack {
+  name: string
+  title: string
+  description: string
+  label: string
+}
+export type LoginResult = { token: string; user: User } | { challenge: string; methods: string[] }
 
 export interface Point {
   ts: string
@@ -219,7 +315,68 @@ const post = <T>(path: string, body?: unknown) =>
 
 export const api = {
   health: () => request<{ status: string; version: string }>('/healthz'),
-  me: () => request<{ user: { id: string; email: string; isAdmin: boolean } }>('/api/v1/me'),
+  me: () => request<{ user: User }>('/api/v1/me'),
+
+  // Sign-in and account
+  providers: () =>
+    request<{ providers: { id: string; name: string }[]; signup: boolean; branding: Branding }>('/api/v1/auth/providers'),
+  branding: () => request<Branding>('/api/v1/branding'),
+  login: (email: string, password: string) => post<LoginResult>('/api/v1/auth/login', { email, password }),
+  loginVerify: (challenge: string, code: string) => post<{ token: string }>('/api/v1/auth/login/verify', { challenge, code }),
+  ssoExchange: (code: string) => post<{ token: string }>('/api/v1/auth/sso/exchange', { code }),
+  signup: (b: { email: string; name: string; password: string; workspace: string }) => post<{ token: string }>('/api/v1/auth/signup', b),
+  logout: () => post<void>('/api/v1/auth/logout'),
+  account: () => request<{ user: User; hasPassword: boolean; twoFactor: boolean; recoveryCodesLeft: number }>('/api/v1/me/account'),
+  changePassword: (current: string, next: string) => post<void>('/api/v1/me/password', { current, new: next }),
+  totpSetup: () => post<{ secret: string; url: string }>('/api/v1/me/totp/setup'),
+  totpEnable: (code: string) => post<{ recoveryCodes: string[] }>('/api/v1/me/totp/enable', { code }),
+  totpDisable: (b: { code?: string; password?: string }) => post<void>('/api/v1/me/totp/disable', b),
+  newRecoveryCodes: () => post<{ recoveryCodes: string[] }>('/api/v1/me/recovery-codes'),
+  createToken: (name: string) => post<{ token: string }>('/api/v1/me/tokens', { name }),
+
+  // Install admin
+  users: () => items<UserRow>('/api/v1/users'),
+  createUser: (u: { email: string; name: string; password?: string; isAdmin: boolean }) =>
+    post<{ user: User; token: string }>('/api/v1/users', u),
+  setUserPassword: (id: string, password: string) => post<void>(`/api/v1/users/${id}/password`, { password }),
+  setUserDisabled: (id: string, disabled: boolean) => post<void>(`/api/v1/users/${id}/disabled`, { disabled }),
+  settings: () => request<{ signup: SignupSettings; branding: Branding; secretsEnabled: boolean }>('/api/v1/settings'),
+  saveSignup: (s: SignupSettings) => put<SignupSettings>('/api/v1/settings/signup', s),
+  saveBranding: (b: Branding) => put<Branding>('/api/v1/settings/branding', b),
+  quota: (ws: string) =>
+    request<{ topWorkspaceId: string; quota: Quota; used: { devices: number; dashboards: number; flows: number }; usage: UsageDay[] }>(
+      `/api/v1/workspaces/${ws}/quota`,
+    ),
+  saveQuota: (ws: string, q: Quota) => put<Quota>(`/api/v1/workspaces/${ws}/quota`, q),
+
+  // Secrets and integrations
+  secrets: (ws: string) => request<{ items: Secret[]; enabled: boolean }>(`/api/v1/workspaces/${ws}/secrets`),
+  putSecret: (ws: string, name: string, value: string) => put<void>(`/api/v1/workspaces/${ws}/secrets/${encodeURIComponent(name)}`, { value }),
+  deleteSecret: (ws: string, name: string) => del(`/api/v1/workspaces/${ws}/secrets/${encodeURIComponent(name)}`),
+  integrations: (ws: string) => items<Integration>(`/api/v1/workspaces/${ws}/integrations`),
+  createIntegration: (ws: string, i: { name: string; spec: ConverterSpec; enabled?: boolean }) =>
+    post<{ integration: Integration; url: string }>(`/api/v1/workspaces/${ws}/integrations`, i),
+  updateIntegration: (i: Integration) =>
+    put<Integration>(`/api/v1/integrations/${i.id}`, { name: i.name, spec: i.spec, enabled: i.enabled }),
+  deleteIntegration: (id: string) => del(`/api/v1/integrations/${id}`),
+  rotateIntegration: (id: string) => post<{ url: string }>(`/api/v1/integrations/${id}/token`),
+  testIntegration: (id: string, body: string) =>
+    requestText(`/api/v1/integrations/${id}/test`, { method: 'POST', body, headers: { 'Content-Type': 'application/json' } }).then(
+      (t) => JSON.parse(t) as { messages: { device: string; ts: string; values: Record<string, unknown> }[]; skipped: number },
+    ),
+
+  // Reports
+  reports: (ws: string) => items<Report>(`/api/v1/workspaces/${ws}/reports`),
+  createReport: (ws: string, r: { name: string; spec: ReportSpec; enabled?: boolean }) => post<Report>(`/api/v1/workspaces/${ws}/reports`, r),
+  updateReport: (r: Report) => put<Report>(`/api/v1/reports/${r.id}`, { name: r.name, spec: r.spec, enabled: r.enabled }),
+  deleteReport: (id: string) => del(`/api/v1/reports/${id}`),
+  previewReport: (id: string) => request<{ from: string; to: string; text: string; csv: string }>(`/api/v1/reports/${id}/preview`),
+  sendReport: (id: string) => post<void>(`/api/v1/reports/${id}/send`),
+
+  // Starter packs
+  packs: () => items<Pack>('/api/v1/packs'),
+  installPack: (ws: string, name: string, dryRun: boolean) =>
+    post<{ dryRun: boolean; plan: PlanItem[] }>(`/api/v1/workspaces/${ws}/packs/${name}${dryRun ? '?dryRun=true' : ''}`),
 
   listWorkspaces: () => request<{ items: Workspace[] }>('/api/v1/workspaces').then((r) => r.items),
   createWorkspace: (w: { name: string; slug: string; parentId?: string }) => post<Workspace>('/api/v1/workspaces', w),

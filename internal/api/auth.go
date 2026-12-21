@@ -422,3 +422,17 @@ func (s *Server) openTOTP(userID, stored string) (string, error) {
 	}
 	return s.opts.Sealer.Open(stored, "totp:"+userID)
 }
+
+// listUsers lets install admins see every user.
+func (s *Server) listUsers(w http.ResponseWriter, r *http.Request, c *caller) {
+	if !c.user.IsAdmin {
+		writeError(w, http.StatusForbidden, "only install admins can list users")
+		return
+	}
+	xs, err := s.db.ListUsers(r.Context())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": xs})
+}

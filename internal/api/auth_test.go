@@ -82,3 +82,13 @@ func TestPasswordAndTwoFactor(t *testing.T) {
 	e.root.must(204, "POST", "/api/v1/users/"+uid+"/disabled", map[string]any{"disabled": true})
 	tok.must(401, "GET", "/api/v1/me", nil)
 }
+
+func TestListUsers(t *testing.T) {
+	e := newEnv(t, "api_users")
+	u := e.root.must(201, "POST", "/api/v1/users", map[string]any{"email": "z@x.example", "password": "a good passphrase"})
+	list := items(e.root.must(200, "GET", "/api/v1/users", nil))
+	if len(list) != 2 || list[0]["email"] != "z@x.example" || list[0]["hasPassword"] != true {
+		t.Fatalf("users: %v", list)
+	}
+	e.as("Bearer "+u["token"].(string)).must(403, "GET", "/api/v1/users", nil)
+}

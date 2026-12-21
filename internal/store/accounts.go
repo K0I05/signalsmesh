@@ -248,3 +248,27 @@ func (s *Store) SignUp(ctx context.Context, email, name, passwordHash, wsName, w
 	})
 	return u, wsID, mapErr(err)
 }
+
+// UserRow is a user as install admins see them.
+type UserRow struct {
+	User
+	HasPassword bool       `json:"hasPassword"`
+	TwoFactor   bool       `json:"twoFactor"`
+	Disabled    bool       `json:"disabled"`
+	LastSeenAt  *time.Time `json:"lastSeenAt"`
+}
+
+// ListUsers returns every user, newest first.
+func (s *Store) ListUsers(ctx context.Context) ([]UserRow, error) {
+	rows, err := s.db.Query(ctx, `
+		SELECT u.id, u.email, u.name, u.is_admin, u.created_at, u.password_hash IS NOT NULL, u.totp_enabled, u.disabled,
+			(SELECT max(last_used_at) FROM api_tokens t WHERE t.user_id = u.id)
+		FROM users u ORDER BY u.created_at DESC LIMIT 5000`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (UserRow, error) {
+		var x UserRow
+		return x, r.Scan(&x.ID, &x.Email, &x.Name, &x.IsAdmin, &x.CreatedAt, &x.HasPassword, &x.TwoFactor, &x.Disabled, &x.LastSeenAt)
+	})
+}

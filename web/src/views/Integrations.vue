@@ -1,0 +1,225 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { api, parseLabels, type ConverterSpec, type Integration, type Secret } from '../api'
+import { useWorkspace, when } from '../composables'
+
+const list = ref<Integration[]>([])
+const secrets = ref<Secret[]>([])
+const secretsOn = ref(true)
+const { workspaces, current, error, attempt } = useWorkspace(async (ws) => {
+  list.value = await api.integrations(ws)
+  try {
+    const s = await api.secrets(ws)
+    secrets.value = s.items
+    secretsOn.value = s.enabled
+  } catch {
+    secrets.value = [] // only admins see secrets
+  }
+})
+const role = computed(() => workspaces.value.find((w) => w.id === current.value)?.role ?? '')
+const isAdmin = computed(() => ['owner', 'admin'].includes(role.value))
+
+const PRESETS = [
+  { id: 'ttn', label: 'The Things Stack (TTN) uplinks' },
+  { id: 'chirpstack', label: 'ChirpStack HTTP integration (JSON)' },
+  { id: '', label: 'Any webhook (describe the JSON)' },
+] as const
+
+const blank = () => ({
+  name: '',
+  preset: 'ttn' as '' | 'ttn' | 'chirpstack',
+  device: '',
+  match: 'name',
+  matchLabel: 'devEui',
+  time: '',
+  values: '',
+  fields: '',
+  items: '',
+  createDevices: true,
+  labels: '',
+  verifyHeader: '',
+  verifySecret: '',
+})
+const form = ref(blank())
+const created = ref<{ name: string; url: string } | null>(null)
+
+function toSpec(): ConverterSpec {
+  const f = form.value
+  const spec: ConverterSpec = { preset: f.preset, createDevices: f.createDevices }
+  if (f.device) spec.device = f.device
+  if (f.match === 'label') spec.match = `label:${f.matchLabel}`
+  if (f.time) spec.time = f.time
+  if (f.values) spec.values = f.values
+  if (f.items) spec.items = f.items
+  if (f.fields.trim()) spec.fields = parseLabels(f.fields)
+  if (f.labels.trim()) spec.labels = parseLabels(f.labels)
+  if (f.verifyHeader && f.verifySecret) spec.verify = { header: f.verifyHeader, secret: f.verifySecret }
+  return spec
+}
+
+async function create() {
+  await attempt(async () => {
+    const res = await api.createIntegration(current.value, { name: form.value.name, spec: toSpec() })
+    created.value = { name: res.integration.name, url: res.url }
+    form.value = blank()
+  })
+}
+
+const toggle = (i: Integration) => attempt(() => api.updateIntegration({ ...i, enabled: !i.enabled }))
+async function rotate(i: Integration) {
+  if (!window.confirm(`Make a new URL for ${i.name}? The old URL stops working right away.`)) return
+  await attempt(async () => {
+    created.value = { name: i.name, url: (await api.rotateIntegration(i.id)).url }
+  })
+}
+async function remove(i: Integration) {
+  if (window.confirm(`Delete the integration ${i.name}? Devices and data stay.`)) await attempt(() => api.deleteIntegration(i.id))
+}
+
+const testing = ref<Integration | null>(null)
+const sample = ref('')
+const testOut = ref('')
+async function runTest() {
+  if (!testing.value) return
+  testOut.value = ''
+  await attempt(async () => {
+    const r = await api.testIntegration(testing.value!.id, sample.value)
+    testOut.value = r.messages.length
+      ? r.messages.map((m) => `${m.device} @ ${m.ts}\n  ${JSON.stringify(m.values)}`).join('\n') + (r.skipped ? `\n(${r.skipped} skipped)` : '')
+      : `Nothing to store (${r.skipped} skipped).`
+  })
+}
+const describe = (s: ConverterSpec) =>
+  (s.preset === 'ttn' ? 'TTN' : s.preset === 'chirpstack' ? 'ChirpStack' : 'Webhook') +
+  (s.match?.startsWith('label:') ? `, matches ${s.match.slice(6)} label` : ', matches device name') +
+  (s.createDevices ? ', adds new devices' : '') +
+  (s.verify ? `, checks ${s.verify.header}` : '')
+
+const secret = ref({ name: '', value: '' })
+async function saveSecret() {
+  await attempt(async () => {
+    await api.putSecret(current.value, secret.value.name.trim(), secret.value.value)
+    secret.value = { name: '', value: '' }
+  })
+}
+async function dropSecret(s: Secret) {
+  if (window.confirm(`Delete the secret ${s.name}? Anything using it stops working.`)) await attempt(() => api.deleteSecret(current.value, s.name))
+}
+</script>
+
+<template>
+  <h1>Integrations</h1>
+  <p>
+    Receive data from LoRaWAN network servers and other systems. Each integration has a secret URL to paste into the
+    other system's webhook settings; a converter turns what it posts into device data. No code needed.
+  </p>
+  <label class="inline">
+    Workspace
+    <select v-model="current"><option v-for="w in workspaces" :key="w.id" :value="w.id">{{ w.name }}</option></select>
+  </label>
+  <p v-if="error" class="error">{{ error }}</p>
+
+  <div v-if="created" class="notice card">
+    <strong>{{ created.name }}</strong>: copy this URL into the other system now. It is not shown again.
+    <code class="token">{{ created.url }}</code>
+    <span class="hint">For ChirpStack, set the event endpoint to this URL; only "up" events are stored.</span>
+    <button class="small" @click="created = null">Done</button>
+  </div>
+
+  <form v-if="isAdmin" class="card form" @submit.prevent="create">
+    <label>Name <input v-model="form.name" required placeholder="TTN farm sensors" /></label>
+    <label>
+      Source
+      <select v-model="form.preset"><option v-for="p in PRESETS" :key="p.id" :value="p.id">{{ p.label }}</option></select>
+    </label>
+    <label>
+      Find devices by
+      <select v-model="form.match">
+        <option value="name">Name</option>
+        <option value="label">A label</option>
+      </select>
+    </label>
+    <label v-if="form.match === 'label'">Label key <input v-model="form.matchLabel" required size="10" /></label>
+    <label :class="{ wide: !form.preset }">
+      Device key path
+      <input v-model="form.device" :required="!form.preset" :placeholder="form.preset === 'ttn' ? 'end_device_ids.device_id' : form.preset === 'chirpstack' ? 'deviceInfo.deviceName' : 'device.id'" />
+    </label>
+    <template v-if="!form.preset">
+      <label>Readings object path <input v-model="form.values" placeholder="data" /></label>
+      <label>Time path <input v-model="form.time" placeholder="timestamp" /></label>
+      <label>Array of messages path <input v-model="form.items" placeholder="(single message)" /></label>
+    </template>
+    <label class="wide">Extra fields <input v-model="form.fields" placeholder="battery=status.battery, rssi=radio.rssi" /></label>
+    <label class="check"><input v-model="form.createDevices" type="checkbox" /> Add unknown devices</label>
+    <label v-if="form.createDevices" class="wide">Labels for new devices <input v-model="form.labels" placeholder="kind=environment, site=north" /></label>
+    <label>Check header <input v-model="form.verifyHeader" placeholder="X-Webhook-Secret" /></label>
+    <label>
+      equals secret
+      <select v-model="form.verifySecret">
+        <option value="">(no check)</option>
+        <option v-for="s in secrets" :key="s.name" :value="s.name">{{ s.name }}</option>
+      </select>
+    </label>
+    <button type="submit">Create integration</button>
+    <p class="hint wide">Paths use dots and [n], like <code>uplink_message.rx_metadata[0].rssi</code>. Nested readings become streams like <code>battery.volts</code>.</p>
+  </form>
+
+  <table class="card">
+    <thead><tr><th>Integration</th><th>Received</th><th>Last post</th><th></th></tr></thead>
+    <tbody>
+      <tr v-for="i in list" :key="i.id">
+        <td>
+          {{ i.name }} <span v-if="!i.enabled" class="pill">off</span>
+          <div class="hint">{{ describe(i.spec) }}</div>
+        </td>
+        <td>{{ i.received }}</td>
+        <td>
+          {{ when(i.lastSeenAt) || 'never' }}
+          <div v-if="i.lastError" class="error">{{ i.lastError }}</div>
+        </td>
+        <td class="actions">
+          <button class="small" @click="testing = i; testOut = ''">Test</button>
+          <template v-if="isAdmin">
+            <button class="small" @click="toggle(i)">{{ i.enabled ? 'Turn off' : 'Turn on' }}</button>
+            <button class="small" @click="rotate(i)">New URL</button>
+            <button class="danger small" @click="remove(i)">Delete</button>
+          </template>
+        </td>
+      </tr>
+      <tr v-if="!list.length"><td colspan="4" class="empty">No integrations yet.</td></tr>
+    </tbody>
+  </table>
+
+  <div v-if="testing" class="card detail">
+    <h2>Test {{ testing.name }}</h2>
+    <p class="hint">Paste a message the other system sends. Nothing is stored.</p>
+    <textarea v-model="sample" rows="8" style="width: 100%; box-sizing: border-box" placeholder='{"end_device_ids": {...}, "uplink_message": {...}}'></textarea>
+    <div class="actions"><button class="small" @click="runTest">Convert</button><button class="small" @click="testing = null">Close</button></div>
+    <pre v-if="testOut" class="token">{{ testOut }}</pre>
+  </div>
+
+  <template v-if="isAdmin">
+    <h2>Secrets</h2>
+    <p>
+      Passwords and keys for webhooks and integrations, stored encrypted and never shown again. Use one as
+      <code>${secret:NAME}</code> in an alarm webhook URL or header. Child workspaces can use their parents' secrets.
+    </p>
+    <p v-if="!secretsOn" class="notice card">Secrets are off until the server has SIGNALSMESH_SECRET_KEY set.</p>
+    <form v-else class="card form" @submit.prevent="saveSecret">
+      <label>Name <input v-model="secret.name" required pattern="[A-Za-z][A-Za-z0-9_.\-]{0,62}" placeholder="ttn-webhook" /></label>
+      <label class="wide">Value <input v-model="secret.value" required type="password" autocomplete="off" /></label>
+      <button type="submit">Save secret</button>
+    </form>
+    <table class="card">
+      <thead><tr><th>Name</th><th>Updated</th><th></th></tr></thead>
+      <tbody>
+        <tr v-for="s in secrets" :key="s.name">
+          <td><code>{{ s.name }}</code></td>
+          <td>{{ when(s.updatedAt) }}</td>
+          <td><button class="danger small" @click="dropSecret(s)">Delete</button></td>
+        </tr>
+        <tr v-if="!secrets.length"><td colspan="3" class="empty">No secrets yet.</td></tr>
+      </tbody>
+    </table>
+  </template>
+</template>
