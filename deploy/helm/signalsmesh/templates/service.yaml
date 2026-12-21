@@ -24,3 +24,20 @@ spec:
   ports:
     - { name: mqtt, port: {{ .Values.mqtt.service.port }}, targetPort: mqtt }
 {{- end }}
+{{- if .Values.lorawan.enabled }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "signalsmesh.fullname" . }}-lorawan
+  labels: {{- include "signalsmesh.labels" . | nindent 4 }}
+  {{- with .Values.lorawan.service.annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.lorawan.service.type }}
+  sessionAffinity: ClientIP
+  selector: {{- include "signalsmesh.selector" . | nindent 4 }}
+  ports:
+    - { name: lorawan, port: {{ .Values.lorawan.service.port }}, targetPort: lorawan, protocol: UDP }
+{{- end }}

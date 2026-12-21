@@ -24,6 +24,9 @@ type Config struct {
 	AIKey         string        // SIGNALSMESH_ANTHROPIC_API_KEY, the assistant's key for workspaces without their own
 	AIModel       string        // SIGNALSMESH_AI_MODEL, the assistant's Claude model (default claude-opus-5-5)
 	AIBaseURL     string        // SIGNALSMESH_ANTHROPIC_BASE_URL, to reach the Anthropic API through a gateway
+	LoRaWANAddr   string        // SIGNALSMESH_LORAWAN_ADDR, UDP address for gateways (like :1700); empty is off
+	LoRaWANRegion string        // SIGNALSMESH_LORAWAN_REGION, US915 (default) or EU868
+	LoRaWANNetID  string        // SIGNALSMESH_LORAWAN_NETID, 6 hex digits (default 000000, for private networks)
 }
 
 // FromEnv builds a Config from environment variables with defaults.
@@ -44,6 +47,9 @@ func FromEnv() Config {
 		AIKey:         os.Getenv("SIGNALSMESH_ANTHROPIC_API_KEY"),
 		AIModel:       os.Getenv("SIGNALSMESH_AI_MODEL"),
 		AIBaseURL:     os.Getenv("SIGNALSMESH_ANTHROPIC_BASE_URL"),
+		LoRaWANAddr:   os.Getenv("SIGNALSMESH_LORAWAN_ADDR"),
+		LoRaWANRegion: env("SIGNALSMESH_LORAWAN_REGION", "US915"),
+		LoRaWANNetID:  env("SIGNALSMESH_LORAWAN_NETID", "000000"),
 	}
 }
 

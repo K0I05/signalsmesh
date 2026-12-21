@@ -20,5 +20,5 @@ FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=server /signalsmesh /signalsmesh
 COPY --from=server /smctl /smctl
 COPY --from=server /smedge /smedge
-EXPOSE 8080 1883
+EXPOSE 8080 1883 1700/udp
 ENTRYPOINT ["/signalsmesh"]

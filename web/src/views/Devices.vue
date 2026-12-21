@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { api, formatLabels, parseLabels, type Command, type Device, type DeviceType, type Point, type Workspace } from '../api'
+import LoRaWANPanel from '../components/LoRaWANPanel.vue'
 
 const devices = ref<Device[]>([])
 const workspaces = ref<Workspace[]>([])
@@ -80,6 +81,9 @@ async function sendCommand() {
   } catch (e) {
     error.value = e instanceof SyntaxError ? 'Parameters must be a JSON object.' : (e as Error).message
   }
+}
+async function refreshCommands() {
+  if (selected.value) commands.value = await api.commands(selected.value.id).catch(() => commands.value)
 }
 async function cancelCommand(c: Command) {
   error.value = ''
@@ -282,6 +286,7 @@ onMounted(load)
         <tr v-if="!Object.keys(latest).length"><td colspan="3" class="empty">No data you can see yet.</td></tr>
       </tbody>
     </table>
+    <LoRaWANPanel :device-id="selected.id" :can-manage="selected.access === 'owner'" @sent="refreshCommands" />
     <h3>Commands</h3>
     <form class="form" @submit.prevent="sendCommand">
       <label>

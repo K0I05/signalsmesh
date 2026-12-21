@@ -55,4 +55,11 @@ Summary of decisions so far (2026-12-20):
    priority, Who-Is discovery and devices behind BACnet routers. All sources share one interface, so
    the buffer, status and the generic `write` command work the same for each; `modbus_write` stays as
    an alias. No segmentation or ReadPropertyMultiple yet: one request per point, fine for the tens
-   of points a controller usually exposes.)* 5b: a built-in LoRaWAN network server.
+   of points a controller usually exposes.)* *(5b done: a LoRaWAN 1.0.x Class A network server written from the
+   LoRaWAN specification and regional parameters: Semtech UDP gateways (registered ones only), OTAA
+   with DevNonce replay checks and ABP, 32-bit counters with optional reset tolerance for ABP,
+   de-duplication across gateways with the best signal chosen for the answer, ACKs, LinkCheck and
+   DeviceTime, queued downlinks from `downlink` commands with RX2 fallback, US915 and EU868. Keys are
+   sealed in Postgres. Payload formats are declarative (Cayenne LPP, byte fields) rather than
+   scripts. Left for later: Class B/C, LoRaWAN 1.1, ADR, Basic Station, de-duplication across
+   replicas.)*

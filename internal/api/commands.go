@@ -12,6 +12,7 @@ import (
 
 	"github.com/K0I05/signalsmesh/internal/access"
 	"github.com/K0I05/signalsmesh/internal/engine"
+	"github.com/K0I05/signalsmesh/internal/lns"
 	"github.com/K0I05/signalsmesh/internal/model"
 	"github.com/K0I05/signalsmesh/internal/store"
 )
@@ -55,6 +56,12 @@ func (s *Server) sendCommand(w http.ResponseWriter, r *http.Request, c *caller) 
 		}
 		if len(in.Params) > 64<<10 {
 			writeError(w, http.StatusBadRequest, "params are at most 64 KiB")
+			return
+		}
+	}
+	if in.Name == lns.DownlinkCommand {
+		if _, _, err := lns.ParseDownlink(in.Params); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
 	}
