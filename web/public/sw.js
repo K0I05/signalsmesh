@@ -2,7 +2,7 @@
 // open. It caches only the app itself (HTML shell, built assets, icons).
 // API responses are never cached, so data is always live and nothing
 // private is kept on the device.
-const SHELL = 'sm-shell-v1'
+const SHELL = 'sm-shell-v2'
 const ASSETS = 'sm-assets-v1'
 const MAX_ASSETS = 80
 

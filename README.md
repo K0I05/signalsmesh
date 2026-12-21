@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/brand/logo.svg" alt="SignalsMesh logo" width="112"></p>
+
 # SignalsMesh
 
 SignalsMesh is an open-source (Apache 2.0) IoT platform for collecting, processing, visualizing and
@@ -391,7 +393,8 @@ at `/api/v1/workspaces/{id}/quota`.
 
 Install admins set the product name, logo, accent color, support email and sign-in footer on the Admin
 page. `hosts` in the branding settings gives each host name its own look, so one install can serve
-several client portals.
+several client portals. Without a custom logo, an install that keeps the name SignalsMesh shows the
+SignalsMesh mark; the logo files (app tile, mark, favicon, maskable icon) are in `docs/brand`.
 
 ## Starter packs
 
@@ -529,6 +532,7 @@ internal/api         REST handlers and web app serving
 internal/store       PostgreSQL access and embedded SQL migrations
 internal/model       core domain types
 web/                 Vue 3 + TypeScript app (Vite)
+docs/brand/          Logo and icon sources (SVG)
 deploy/              Dockerfile, Docker Compose and Helm chart
 ```
 
