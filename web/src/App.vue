@@ -2,7 +2,7 @@
 import { onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api, auth } from './api'
-import { brand, loadBrand } from './brand'
+import { brand, loadBrand, logo } from './brand'
 
 const route = useRoute()
 const router = useRouter()
@@ -59,12 +59,12 @@ async function signOut() {
   <RouterView v-if="route.meta.public" />
   <div v-else class="shell" :class="{ 'menu-open': menuOpen }">
     <header class="topbar">
-      <span class="brand">{{ brand.name }}</span>
+      <span class="brand"><img v-if="logo" :src="logo" alt="" class="logo" />{{ brand.name }}</span>
       <button class="small" :aria-expanded="menuOpen" @click="menuOpen = !menuOpen">{{ menuOpen ? 'Close' : 'Menu' }}</button>
     </header>
     <aside class="nav" @click="closeOnLink">
       <div class="brand">
-        <img v-if="brand.logoUrl" :src="brand.logoUrl" alt="" class="logo" />
+        <img v-if="logo" :src="logo" alt="" class="logo" />
         <span>{{ brand.name }}</span>
       </div>
       <RouterLink to="/">Overview</RouterLink>

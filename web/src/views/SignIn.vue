@@ -2,7 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api, auth } from '../api'
-import { brand } from '../brand'
+import { brand, logo } from '../brand'
 
 const route = useRoute()
 const router = useRouter()
@@ -98,6 +98,7 @@ onMounted(async () => {
   <div class="signin">
     <div class="signin-brand">
       <img v-if="brand.logoUrl" :src="brand.logoUrl" alt="" class="logo" />
+      <img v-else-if="logo" src="/logo.svg" alt="" class="logo" />
       <h1>{{ brand.name }}</h1>
     </div>
 
