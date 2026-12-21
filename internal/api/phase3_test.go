@@ -321,3 +321,23 @@ func TestReportsAndPacks(t *testing.T) {
 		t.Fatalf("engine did not send: %d", len(mail.sent))
 	}
 }
+
+func TestEditorsCannotUseSecrets(t *testing.T) {
+	e := newEnvWith(t, "api_secret_roles", Options{Sealer: testSealer(t)})
+	ws := e.workspace("W", "w")
+	u := e.root.must(201, "POST", "/api/v1/users", map[string]any{"email": "ed@x.example"})
+	e.root.must(200, "POST", "/api/v1/workspaces/"+ws+"/members", map[string]any{"email": "ed@x.example", "role": "editor"})
+	ed := e.as("Bearer " + u["token"].(string))
+	ed.must(403, "GET", "/api/v1/workspaces/"+ws+"/secrets", nil)
+	ed.must(403, "PUT", "/api/v1/workspaces/"+ws+"/secrets/k", map[string]any{"value": "v"})
+	rule := map[string]any{"name": "r", "spec": map[string]any{
+		"source": map[string]any{"labels": map[string]string{"a": "b"}, "stream": "t"}, "condition": map[string]any{"op": "gt", "value": 1},
+		"notify": map[string]any{"webhook": "https://example.com/?k=${secret:k}"},
+	}}
+	ed.must(403, "POST", "/api/v1/workspaces/"+ws+"/alarm-rules", rule)
+	code, out := ed.raw("POST", "/api/v1/workspaces/"+ws+"/apply", "apiVersion: signalsmesh/v1\nalarmRules:\n- name: r\n  spec:\n    source: {labels: {a: b}, stream: t}\n    condition: {op: gt, value: 1}\n    notify: {webhook: 'https://example.com/?k=${secret:k}'}\n")
+	if code != 400 || !strings.Contains(out, "only workspace admins") {
+		t.Fatalf("bundle: %d %s", code, out)
+	}
+	e.root.must(201, "POST", "/api/v1/workspaces/"+ws+"/alarm-rules", rule)
+}

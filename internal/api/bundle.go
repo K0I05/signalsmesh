@@ -423,6 +423,9 @@ func (s *Server) planBundle(ctx context.Context, c *caller, ws string, b Bundle)
 		if err != nil {
 			return nil, nil, invalid("alarm rule %q: %v", ba.Name, err)
 		}
+		if usesSecrets(spec) && !c.can(ws, "admin") {
+			return nil, nil, invalid("alarm rule %q uses ${secret:...}; only workspace admins can apply it", ba.Name)
+		}
 		if err := s.eng.CheckScope(ctx, ws, spec.Source.DeviceID); err != nil {
 			return nil, nil, prefixInvalid(fmt.Sprintf("alarm rule %q", ba.Name), err)
 		}
