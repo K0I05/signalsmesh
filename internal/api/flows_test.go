@@ -135,6 +135,11 @@ func TestFlowOverSharedDevices(t *testing.T) {
 		"spec": spec(map[string]any{"deviceId": a, "stream": "secret", "shared": true}, "group")})
 	e.root.must(400, "POST", "/api/v1/workspaces/"+stranger+"/flows", map[string]any{"name": "x",
 		"spec": spec(map[string]any{"deviceId": a, "stream": "kwh", "shared": true}, "group")})
+	// Wind reads two streams, and the share must include both.
+	e.root.must(400, "POST", "/api/v1/workspaces/"+client+"/flows", map[string]any{"name": "x", "spec": map[string]any{
+		"source":    map[string]any{"deviceId": a, "stream": "kwh", "directionStream": "secret", "shared": true},
+		"aggregate": map[string]any{"fn": "wind", "window": "1h", "across": "group"},
+		"output":    map[string]any{"stream": "wind_1h", "resourceId": target}}})
 	e.root.must(201, "POST", "/api/v1/workspaces/"+client+"/flows", map[string]any{"name": "single",
 		"spec": spec(map[string]any{"deviceId": a, "stream": "kwh", "shared": true}, "group")})
 

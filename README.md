@@ -472,7 +472,7 @@ SignalsMesh mark; the logo files (app tile, mark, favicon, maskable icon) are in
 ## Starter packs
 
 Ready-made device types, flows, alarm rules and dashboards: **environment monitoring**
-(`kind=environment`), **energy metering** (`kind=energy-meter`) and **cold chain**
+(`kind=environment`), **weather station** (`kind=weather-station`), **energy metering** (`kind=energy-meter`) and **cold chain**
 (`kind=cold-storage`). A pack works on every device in the workspace with its label. Install from the
 web app or `smctl packs install cold-chain my-site`.
 
@@ -570,7 +570,8 @@ fixed window as a new stream:
 ```
 
 Functions: `avg`, `min`, `max`, `sum`, `count`, `first`, `last`, `stddev`, `delta` (counter increase,
-reset-safe), `rate`, `twa` (time-weighted average), `integral` (value × hours), `time_in_state`.
+reset-safe), `rate`, `twa` (time-weighted average), `integral` (value × hours), `time_in_state`,
+`wind` (speed and direction averaged as vectors, see below).
 `across: "device"` (the default) writes each device's result back to that device. Windows divide a
 day (`1m`, `15m`, `1h`) or are whole days. Windows inside the grace period are recomputed on every
 run, so late samples count.
@@ -580,6 +581,40 @@ workspace, as long as the share includes `read_data` on that stream. Such a flow
 result to a resource of its own (`across: "group"`), and it never reads data from before the share's
 `dataFrom`; when the share is revoked or expires, those devices drop out of the next run. A client
 can, for example, total the energy of every meter their installers share with them.
+
+### Wind
+
+Directions can't be averaged like other numbers: 350° and 10° average to north, not to 180°. The
+`wind` function reads a speed stream and a direction stream together and averages them as vectors:
+
+```json
+{
+  "name": "Wind 10 min",
+  "spec": {
+    "source": { "labels": { "kind": "weather-station" }, "stream": "wind_speed", "directionStream": "wind_direction" },
+    "aggregate": { "fn": "wind", "window": "10m" },
+    "output": { "stream": "wind_10m" }
+  }
+}
+```
+
+| Stream | Value |
+| --- | --- |
+| `wind_10m` | Average speed (scalar mean) |
+| `wind_10m.min`, `wind_10m.max` | Lowest and highest speed sample |
+| `wind_10m.max_dir` | Direction at the highest speed |
+| `wind_10m.stddev` | Standard deviation of the speed |
+| `wind_10m.dir` | Average direction, weighted by speed, 0 to 360° (360 is written as 0) |
+| `wind_10m.dir_stddev` | Standard deviation of the direction in degrees (Yamartino method) |
+| `wind_10m.vector_speed` | Speed of the average wind vector; lower than the average speed when the wind turns |
+
+Use one flow per window, such as `2m`, `10m` and `1h`; the web app creates them together when the
+window field lists several. Windows follow the clock and do not overlap. Speeds keep the unit they
+arrive in. A speed is paired with the nearest direction sample within one minute; speeds without one
+still count for the speed results. Calm samples (speed 0) have no direction, and negative speeds and
+directions outside 0 to 360 are ignored as sensor error codes. `max` is the highest sample received,
+so it is a 3-second gust only if the station reports 3-second averages. With `across: "group"`, the
+readings of all stations are pooled. For shared devices, the share must include both streams.
 
 An alarm rule raises an alarm when the latest value meets a condition for a while, and clears it
 when it stops:

@@ -61,6 +61,7 @@ export interface Source {
   deviceId?: string
   labels?: Record<string, string>
   stream: string
+  directionStream?: string
   shared?: boolean
 }
 export interface FlowSpec {
