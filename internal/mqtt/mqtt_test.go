@@ -150,3 +150,91 @@ func TestCommandsOverMQTT(t *testing.T) {
 	}
 	t.Fatal("result not stored")
 }
+
+func TestAttributesOverMQTT(t *testing.T) {
+	PollEvery = 100 * time.Millisecond
+	ctx := context.Background()
+	db, err := store.Open(ctx, testdb.URL(t, "mqtt_attr"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	ws, _ := db.CreateWorkspace(ctx, model.Workspace{Name: "Site", Slug: "site"})
+	dev, token, _ := db.CreateDevice(ctx, model.Resource{OwnerWorkspace: ws.ID, Name: "thermostat"})
+	other, _, _ := db.CreateDevice(ctx, model.Resource{OwnerWorkspace: ws.ID, Name: "pump"})
+	if err := db.SetAttributes(ctx, dev.ID, store.ScopeShared, map[string]json.RawMessage{"setpoint": []byte(`21`)}); err != nil {
+		t.Fatal(err)
+	}
+
+	addr := freePort(t)
+	b, err := Start(addr, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	time.Sleep(100 * time.Millisecond)
+	c, err := connect(addr, token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Disconnect(100)
+
+	if tok := c.Subscribe(AttributesPrefix+other.ID, 1, nil); tok.WaitTimeout(3*time.Second) && tok.Error() == nil {
+		if st, ok := tok.(*paho.SubscribeToken); ok && st.Result()[AttributesPrefix+other.ID] < 0x80 {
+			t.Fatal("subscribed to another device's attributes")
+		}
+	}
+	got := make(chan map[string]any, 4)
+	tok := c.Subscribe(AttributesPrefix+dev.ID, 1, func(_ paho.Client, m paho.Message) {
+		var v map[string]any
+		_ = json.Unmarshal(m.Payload(), &v)
+		got <- v
+	})
+	tok.WaitTimeout(3 * time.Second)
+	next := func() map[string]any {
+		t.Helper()
+		select {
+		case v := <-got:
+			return v
+		case <-time.After(5 * time.Second):
+			t.Fatal("attributes not pushed")
+		}
+		return nil
+	}
+	if v := next(); v["setpoint"] != 21.0 {
+		t.Fatalf("first push %v", v)
+	}
+	// A change on any server reaches the device.
+	if err := db.SetAttributes(ctx, dev.ID, store.ScopeShared, map[string]json.RawMessage{"mode": []byte(`"eco"`)}); err != nil {
+		t.Fatal(err)
+	}
+	if v := next(); v["mode"] != "eco" || v["setpoint"] != 21.0 {
+		t.Fatalf("after change %v", v)
+	}
+	if err := db.DeleteAttribute(ctx, dev.ID, store.ScopeShared, "setpoint"); err != nil {
+		t.Fatal(err)
+	}
+	if v := next(); len(v) != 1 || v["mode"] != "eco" {
+		t.Fatalf("after delete %v", v)
+	}
+	select {
+	case v := <-got:
+		t.Fatalf("pushed again without a change: %v", v)
+	case <-time.After(400 * time.Millisecond):
+	}
+
+	// Client attributes reported by the device are stored.
+	c.Publish(AttributesTopic, 1, false, `{"firmware": "1.4.2", "battery": {"pct": 88}}`).WaitTimeout(3 * time.Second)
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		m, _ := db.AttributeMap(ctx, dev.ID, store.ScopeClient)
+		if string(m["firmware"]) == `"1.4.2"` && string(m["battery"]) == `{"pct": 88}` {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatal("client attributes not stored")
+}

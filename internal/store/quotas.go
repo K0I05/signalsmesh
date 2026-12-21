@@ -170,7 +170,7 @@ func (c *quotaCache) forget() {
 }
 
 func (s *Store) pointsLimit(ctx context.Context, ownerWS string) (string, *int64, error) {
-	c := &s.quotaCache
+	c := s.quotaCache
 	c.mu.Lock()
 	e, ok := c.m[ownerWS]
 	c.mu.Unlock()

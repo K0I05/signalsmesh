@@ -61,6 +61,7 @@ export interface Source {
   deviceId?: string
   labels?: Record<string, string>
   stream: string
+  shared?: boolean
 }
 export interface FlowSpec {
   source: Source
@@ -184,6 +185,13 @@ export interface SignupSettings {
   enabled: boolean
   allowedDomains: string[]
   quota: Quota
+  requireVerification?: boolean
+}
+export interface Attribute {
+  scope: 'server' | 'shared' | 'client'
+  key: string
+  value: unknown
+  updatedAt: string
 }
 export interface UsageDay {
   day: string
@@ -436,7 +444,10 @@ export const api = {
   login: (email: string, password: string) => post<LoginResult>('/api/v1/auth/login', { email, password }),
   loginVerify: (challenge: string, code: string) => post<{ token: string }>('/api/v1/auth/login/verify', { challenge, code }),
   ssoExchange: (code: string) => post<{ token: string }>('/api/v1/auth/sso/exchange', { code }),
-  signup: (b: { email: string; name: string; password: string; workspace: string }) => post<{ token: string }>('/api/v1/auth/signup', b),
+  signup: (b: { email: string; name: string; password: string; workspace: string }) =>
+    post<{ token?: string; verificationSent?: boolean; email?: string }>('/api/v1/auth/signup', b),
+  verifyEmail: (token: string) => post<{ token?: string; verified?: boolean }>('/api/v1/auth/verify', { token }),
+  resendVerification: (email: string) => post<{ sent: boolean }>('/api/v1/auth/verify/resend', { email }),
   logout: () => post<void>('/api/v1/auth/logout'),
   account: () => request<{ user: User; hasPassword: boolean; twoFactor: boolean; recoveryCodesLeft: number }>('/api/v1/me/account'),
   changePassword: (current: string, next: string) => post<void>('/api/v1/me/password', { current, new: next }),
@@ -576,6 +587,13 @@ export const api = {
   sendCommand: (device: string, c: { name: string; params?: unknown; ttl?: string }) =>
     post<Command>(`/api/v1/devices/${device}/commands`, c),
   cancelCommand: (id: string) => post<Command>(`/api/v1/commands/${id}/cancel`),
+  // Attributes
+  attributes: (resource: string) => items<Attribute>(`/api/v1/resources/${resource}/attributes`),
+  putAttributes: (resource: string, scope: 'server' | 'shared', values: Record<string, unknown>) =>
+    put<{ items: Attribute[] }>(`/api/v1/resources/${resource}/attributes/${scope}`, values),
+  deleteAttribute: (resource: string, scope: string, key: string) =>
+    del(`/api/v1/resources/${resource}/attributes/${scope}/${encodeURIComponent(key)}`),
+
   // LoRaWAN
   lorawanInfo: () => request<{ enabled: boolean; region?: string; addr?: string }>('/api/v1/lorawan'),
   lorawanDevice: (device: string) => request<LoRaDevice>(`/api/v1/devices/${device}/lorawan`),

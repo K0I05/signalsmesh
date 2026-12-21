@@ -58,6 +58,10 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "this account is disabled")
 		return
 	}
+	if !cr.Verified {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "confirm your email first: use the link we sent you", "unverified": true})
+		return
+	}
 	if err := s.db.LoginSucceeded(ctx, cr.ID); err != nil {
 		s.fail(w, r, err)
 		return

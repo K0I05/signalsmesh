@@ -1,0 +1,139 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// Attribute scopes.
+const (
+	ScopeServer = "server"
+	ScopeShared = "shared"
+	ScopeClient = "client"
+)
+
+// MaxAttributes is how many attributes one device may hold across scopes.
+const MaxAttributes = 500
+
+// Attribute is one named value of a device.
+type Attribute struct {
+	Scope     string          `json:"scope"`
+	Key       string          `json:"key"`
+	Value     json.RawMessage `json:"value"`
+	UpdatedAt time.Time       `json:"updatedAt"`
+}
+
+// Attributes lists a device's attributes, in one scope or all when scope is "".
+func (s *Store) Attributes(ctx context.Context, deviceID, scope string) ([]Attribute, error) {
+	rows, err := s.db.Query(ctx, `SELECT scope, key, value, updated_at FROM device_attributes
+		WHERE resource_id::text = $1 AND ($2 = '' OR scope = $2) ORDER BY scope, key`, deviceID, scope)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Attribute, error) {
+		var a Attribute
+		err := r.Scan(&a.Scope, &a.Key, &a.Value, &a.UpdatedAt)
+		return a, err
+	})
+}
+
+// AttributeMap returns one scope of a device's attributes as key -> value.
+func (s *Store) AttributeMap(ctx context.Context, deviceID, scope string) (map[string]json.RawMessage, error) {
+	attrs, err := s.Attributes(ctx, deviceID, scope)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]json.RawMessage, len(attrs))
+	for _, a := range attrs {
+		out[a.Key] = a.Value
+	}
+	return out, nil
+}
+
+// SetAttributes writes values into one scope of a device, replacing keys
+// that exist. It fails with InvalidError when the device would hold more
+// than MaxAttributes.
+func (s *Store) SetAttributes(ctx context.Context, deviceID, scope string, values map[string]json.RawMessage) error {
+	if len(values) == 0 {
+		return nil
+	}
+	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		// Lock the device row so concurrent writers count consistently.
+		var n int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM device_attributes WHERE resource_id = (
+			SELECT id FROM resources WHERE id::text = $1 FOR UPDATE)`, deviceID).Scan(&n); err != nil {
+			return mapErr(err)
+		}
+		keys := make([]string, 0, len(values))
+		vals := make([]string, 0, len(values))
+		for k, v := range values {
+			keys = append(keys, k)
+			vals = append(vals, string(v))
+		}
+		var added int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM unnest($3::text[]) k WHERE NOT EXISTS (
+			SELECT 1 FROM device_attributes WHERE resource_id::text = $1 AND scope = $2 AND key = k)`,
+			deviceID, scope, keys).Scan(&added); err != nil {
+			return mapErr(err)
+		}
+		if n+added > MaxAttributes {
+			return &InvalidError{Msg: "a device holds at most 500 attributes"}
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO device_attributes (resource_id, scope, key, value)
+			SELECT $1::uuid, $2, k, v::jsonb FROM unnest($3::text[], $4::text[]) AS t(k, v)
+			ON CONFLICT (resource_id, scope, key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
+			deviceID, scope, keys, vals); err != nil {
+			return mapErr(err)
+		}
+		if scope == ScopeShared {
+			if _, err := tx.Exec(ctx, `UPDATE resources SET shared_attrs_at = clock_timestamp() WHERE id::text = $1`, deviceID); err != nil {
+				return mapErr(err)
+			}
+		}
+		return nil
+	})
+}
+
+// DeleteAttribute removes one attribute. It returns ErrNotFound when the
+// attribute does not exist.
+func (s *Store) DeleteAttribute(ctx context.Context, deviceID, scope, key string) error {
+	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `DELETE FROM device_attributes WHERE resource_id::text = $1 AND scope = $2 AND key = $3`,
+			deviceID, scope, key)
+		if err != nil {
+			return mapErr(err)
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		if scope == ScopeShared {
+			_, err = tx.Exec(ctx, `UPDATE resources SET shared_attrs_at = clock_timestamp() WHERE id::text = $1`, deviceID)
+		}
+		return mapErr(err)
+	})
+}
+
+// SharedAttrsChanged returns, for the given devices, when their shared
+// attributes last changed. Devices whose shared attributes never changed
+// are left out.
+func (s *Store) SharedAttrsChanged(ctx context.Context, deviceIDs []string) (map[string]time.Time, error) {
+	rows, err := s.db.Query(ctx, `SELECT id::text, shared_attrs_at FROM resources
+		WHERE id::text = ANY($1) AND shared_attrs_at IS NOT NULL`, deviceIDs)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	defer rows.Close()
+	out := map[string]time.Time{}
+	for rows.Next() {
+		var id string
+		var t time.Time
+		if err := rows.Scan(&id, &t); err != nil {
+			return nil, err
+		}
+		out[id] = t
+	}
+	return out, rows.Err()
+}

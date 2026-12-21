@@ -17,15 +17,16 @@ type Credentials struct {
 	FailedLogins int
 	LockedUntil  *time.Time
 	Disabled     bool
+	Verified     bool // email confirmed (or never needed confirming)
 }
 
 const credCols = `id, email, name, is_admin, created_at, coalesce(password_hash, ''), coalesce(totp_secret, ''),
-	totp_enabled, totp_last_step, failed_logins, locked_until, disabled`
+	totp_enabled, totp_last_step, failed_logins, locked_until, disabled, email_verified_at IS NOT NULL`
 
 func scanCreds(row interface{ Scan(...any) error }) (Credentials, error) {
 	var c Credentials
 	err := row.Scan(&c.ID, &c.Email, &c.Name, &c.IsAdmin, &c.CreatedAt, &c.PasswordHash, &c.TOTPSecret,
-		&c.TOTPEnabled, &c.TOTPLastStep, &c.FailedLogins, &c.LockedUntil, &c.Disabled)
+		&c.TOTPEnabled, &c.TOTPLastStep, &c.FailedLogins, &c.LockedUntil, &c.Disabled, &c.Verified)
 	return c, mapErr(err)
 }
 
@@ -104,8 +105,9 @@ func (s *Store) RevokeSessions(ctx context.Context, userID, keep string) error {
 
 // Challenge purposes.
 const (
-	ChallengeMFA = "mfa" // right password, waiting for a second factor
-	ChallengeSSO = "sso" // single sign-on done, waiting for the web app to collect it
+	ChallengeMFA    = "mfa"    // right password, waiting for a second factor
+	ChallengeSSO    = "sso"    // single sign-on done, waiting for the web app to collect it
+	ChallengeVerify = "verify" // email confirmation link sent at sign-up
 )
 
 // CreateChallenge records a sign-in step in progress.
@@ -228,12 +230,13 @@ func (s *Store) TakeOIDCState(ctx context.Context, state string) (OIDCState, err
 
 // SignUp creates a user with a password, their own top-level workspace where
 // they are owner, and that workspace's quota, all at once.
-func (s *Store) SignUp(ctx context.Context, email, name, passwordHash, wsName, wsSlug string, q Quota) (User, string, error) {
+func (s *Store) SignUp(ctx context.Context, email, name, passwordHash, wsName, wsSlug string, q Quota, verified bool) (User, string, error) {
 	u := User{Email: email, Name: name}
 	var wsID string
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		if err := tx.QueryRow(ctx, `INSERT INTO users (email, name, password_hash) VALUES (lower($1), $2, $3)
-			RETURNING id, email, created_at`, email, name, passwordHash).Scan(&u.ID, &u.Email, &u.CreatedAt); err != nil {
+		if err := tx.QueryRow(ctx, `INSERT INTO users (email, name, password_hash, email_verified_at)
+			VALUES (lower($1), $2, $3, CASE WHEN $4 THEN now() END)
+			RETURNING id, email, created_at`, email, name, passwordHash, verified).Scan(&u.ID, &u.Email, &u.CreatedAt); err != nil {
 			return err
 		}
 		if err := tx.QueryRow(ctx, `INSERT INTO workspaces (name, slug) VALUES ($1, $2) RETURNING id`, wsName, wsSlug).Scan(&wsID); err != nil {
@@ -271,4 +274,19 @@ func (s *Store) ListUsers(ctx context.Context) ([]UserRow, error) {
 		var x UserRow
 		return x, r.Scan(&x.ID, &x.Email, &x.Name, &x.IsAdmin, &x.CreatedAt, &x.HasPassword, &x.TwoFactor, &x.Disabled, &x.LastSeenAt)
 	})
+}
+
+// MarkVerified records that a user confirmed their email.
+func (s *Store) MarkVerified(ctx context.Context, userID string) error {
+	_, err := s.db.Exec(ctx, `UPDATE users SET email_verified_at = coalesce(email_verified_at, now()) WHERE id = $1`, userID)
+	return mapErr(err)
+}
+
+// RecentChallenge reports whether a challenge of the purpose was made for
+// the user within the last d, to limit how often emails are sent.
+func (s *Store) RecentChallenge(ctx context.Context, userID, purpose string, ttl, d time.Duration) (bool, error) {
+	var n int
+	err := s.db.QueryRow(ctx, `SELECT count(*) FROM login_challenges WHERE user_id = $1 AND purpose = $2
+		AND expires_at > now() + $3::interval - $4::interval`, userID, purpose, ttl.String(), d.String()).Scan(&n)
+	return n > 0, mapErr(err)
 }

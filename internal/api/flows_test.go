@@ -94,3 +94,64 @@ func TestFlowsAndAlarmsAPI(t *testing.T) {
 	e.root.must(204, "DELETE", "/api/v1/flows/"+id, nil)
 	e.root.must(404, "GET", "/api/v1/flows/"+id, nil)
 }
+
+// TestFlowOverSharedDevices: a client workspace averages devices an
+// installer shares with it, only from the share's start and only on the
+// shared stream.
+func TestFlowOverSharedDevices(t *testing.T) {
+	e := newEnv(t, "api_flow_shared")
+	inst := e.workspace("Installer", "installer")
+	client := e.workspace("Client", "client")
+	stranger := e.workspace("Stranger", "stranger")
+	from := time.Now().UTC().Add(-3 * time.Hour).Truncate(time.Hour)
+	a, aTok := e.device(inst, "meter-a", map[string]string{"site": "north"}, "")
+	_, bTok := e.device(inst, "meter-b", map[string]string{"site": "north"}, "")
+	_, cTok := e.device(inst, "meter-c", map[string]string{"site": "south"}, "")
+	for _, tok := range []string{aTok, bTok, cTok} {
+		dc := e.as("Device " + tok)
+		for i, v := range []float64{10, 20, 30} {
+			ts := from.Add(time.Duration(i) * time.Hour).Add(5 * time.Minute).UnixMilli()
+			dc.must(202, "POST", "/api/v1/ingest", map[string]any{"ts": ts, "values": map[string]any{"kwh": v, "secret": 1}})
+		}
+	}
+	// The north site is shared from the second hour on, kwh only.
+	e.root.must(201, "POST", "/api/v1/grants", map[string]any{"ownerWorkspace": inst,
+		"selector": map[string]any{"labels": map[string]string{"site": "north"}}, "granteeKind": "workspace", "granteeId": client,
+		"permissions": []string{"read_data"}, "streams": []string{"kwh"}, "dataFrom": from.Add(time.Hour)})
+	target := e.root.must(201, "POST", "/api/v1/assets", map[string]any{"workspaceId": client, "name": "Portfolio"})["id"].(string)
+
+	spec := func(src map[string]any, across string) map[string]any {
+		out := map[string]any{"stream": "kwh_avg"}
+		if across == "group" {
+			out["resourceId"] = target
+		}
+		return map[string]any{"source": src, "aggregate": map[string]any{"fn": "avg", "window": "1h", "across": across}, "output": out}
+	}
+	// Per-device results would be written to devices the client does not own.
+	e.root.must(400, "POST", "/api/v1/workspaces/"+client+"/flows", map[string]any{"name": "x",
+		"spec": spec(map[string]any{"labels": map[string]string{"site": "north"}, "stream": "kwh", "shared": true}, "device")})
+	// A stream outside the share is refused for a single device.
+	e.root.must(400, "POST", "/api/v1/workspaces/"+client+"/flows", map[string]any{"name": "x",
+		"spec": spec(map[string]any{"deviceId": a, "stream": "secret", "shared": true}, "group")})
+	e.root.must(400, "POST", "/api/v1/workspaces/"+stranger+"/flows", map[string]any{"name": "x",
+		"spec": spec(map[string]any{"deviceId": a, "stream": "kwh", "shared": true}, "group")})
+	e.root.must(201, "POST", "/api/v1/workspaces/"+client+"/flows", map[string]any{"name": "single",
+		"spec": spec(map[string]any{"deviceId": a, "stream": "kwh", "shared": true}, "group")})
+
+	f := e.root.must(201, "POST", "/api/v1/workspaces/"+client+"/flows", map[string]any{"name": "portfolio",
+		"spec": spec(map[string]any{"labels": map[string]string{"site": "north"}, "stream": "kwh", "shared": true}, "group")})
+	id := f["id"].(string)
+	e.root.must(200, "POST", "/api/v1/flows/"+id+"/backfill", map[string]any{"from": from})
+	if ran := e.root.must(200, "POST", "/api/v1/flows/"+id+"/run", nil); ran["lastError"] != "" {
+		t.Fatalf("run: %v", ran)
+	}
+	pts := e.root.must(200, "GET", "/api/v1/devices/"+target+"/streams/kwh_avg?from="+from.Format(time.RFC3339), nil)["points"].([]any)
+	var got []float64
+	for _, p := range pts {
+		got = append(got, p.(map[string]any)["value"].(float64))
+	}
+	// Hour 0 is before the share; south is not shared.
+	if len(got) != 2 || got[0] != 20 || got[1] != 30 {
+		t.Fatalf("portfolio averages %v", got)
+	}
+}

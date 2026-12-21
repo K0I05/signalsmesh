@@ -32,6 +32,7 @@ const blank = () => ({
   across: 'device' as 'device' | 'group',
   output: '',
   resourceId: '',
+  shared: false,
   state: '',
   grace: '',
   detect: false,
@@ -49,7 +50,7 @@ function stateValue(s: string): unknown {
 async function create() {
   const f = form.value
   const spec: FlowSpec = {
-    source: { labels: parseLabels(f.labels), stream: f.stream },
+    source: { labels: parseLabels(f.labels), stream: f.stream, ...(f.across === 'group' && f.shared ? { shared: true } : {}) },
     aggregate: { fn: f.fn, window: f.window, across: f.across, ...(f.grace ? { grace: f.grace } : {}) },
     output: { stream: outputHint.value, ...(f.across === 'group' ? { resourceId: f.resourceId } : {}) },
   }
@@ -77,7 +78,8 @@ async function remove(f: Flow) {
 }
 const describe = (s: FlowSpec) =>
   `${s.aggregate.fn} of ${s.source.stream} every ${s.aggregate.window}` +
-  (s.aggregate.across === 'group' ? ', across the group' : ', per device')
+  (s.aggregate.across === 'group' ? ', across the group' : ', per device') +
+  (s.source.shared ? ', including shared devices' : '')
 const from = (s: FlowSpec) => (s.source.deviceId ? `device ${s.source.deviceId.slice(0, 8)}` : formatLabels(s.source.labels))
 </script>
 
@@ -114,6 +116,9 @@ const from = (s: FlowSpec) => (s.source.deviceId ? `device ${s.source.deviceId.s
     <label v-if="form.across === 'group'">
       Write results to (resource ID)
       <span class="picker"><input v-model="form.resourceId" required /><button type="button" class="small" @click="newAsset">New asset</button></span>
+    </label>
+    <label v-if="form.across === 'group'" class="check">
+      <input v-model="form.shared" type="checkbox" /> Include devices other workspaces share with this one
     </label>
     <label>Output stream <input v-model="form.output" :placeholder="outputHint || 'energy_sum_1h'" /></label>
     <label>Grace <input v-model="form.grace" size="6" placeholder="1m" /></label>

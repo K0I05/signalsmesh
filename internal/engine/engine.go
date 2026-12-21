@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/K0I05/signalsmesh/internal/access"
 	"github.com/K0I05/signalsmesh/internal/model"
 	"github.com/K0I05/signalsmesh/internal/secrets"
 	"github.com/K0I05/signalsmesh/internal/store"
@@ -140,6 +141,106 @@ func (e *Engine) sources(ctx context.Context, ws, deviceID string, labels map[st
 	return e.db.ListDevices(ctx, store.DeviceFilter{Workspaces: tree, Labels: labels})
 }
 
+// source is a device a flow reads, with the earliest data it may see.
+type source struct {
+	model.Resource
+	dataFrom time.Time
+}
+
+// flowSources resolves a flow's devices: its own (workspace tree) and,
+// when the source asks for them, devices shared with the workspace.
+func (e *Engine) flowSources(ctx context.Context, ws string, src FlowSource) ([]source, error) {
+	var out []source
+	own, err := e.sources(ctx, ws, src.DeviceID, src.Labels)
+	if err != nil && !(src.Shared && src.DeviceID != "") {
+		return nil, err
+	}
+	for _, d := range own {
+		out = append(out, source{Resource: d})
+	}
+	if !src.Shared || (src.DeviceID != "" && len(out) > 0) {
+		return out, nil
+	}
+	shared, err := e.SharedSources(ctx, ws, src.Stream)
+	if err != nil {
+		return nil, err
+	}
+	for _, d := range shared {
+		if src.DeviceID != "" && d.ID != src.DeviceID {
+			continue
+		}
+		if src.DeviceID == "" && !labelsMatch(d.Labels, src.Labels) {
+			continue
+		}
+		out = append(out, d)
+	}
+	if src.DeviceID != "" && len(out) == 0 {
+		return nil, errors.New("source device is not in this workspace or shared with it")
+	}
+	return out, nil
+}
+
+func labelsMatch(have, want map[string]string) bool {
+	for k, v := range want {
+		if have[k] != v {
+			return false
+		}
+	}
+	return true
+}
+
+// SharedSources lists devices that other workspaces share with ws (or an
+// ancestor of ws) with read_data on stream, each with the earliest data
+// the share allows.
+func (e *Engine) SharedSources(ctx context.Context, ws, stream string) ([]source, error) {
+	parents, err := e.db.WorkspaceParents(ctx)
+	if err != nil {
+		return nil, err
+	}
+	chain := access.Ancestors(ws, func(c string) (string, bool) { p, ok := parents[c]; return p, ok })
+	p := access.Principal{Workspaces: chain}
+	now := e.Now()
+	grants, err := e.db.GrantsFor(ctx, p, "", now)
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	var out []source
+	consider := func(d model.Resource) {
+		if seen[d.ID] || d.Kind != model.KindDevice || slices.Contains(chain, d.OwnerWorkspace) {
+			return
+		}
+		seen[d.ID] = true
+		dec := access.Decide(p, access.Request{Resource: d, Permission: access.PermReadData, Stream: stream, Now: now}, nil, grants)
+		if dec.Allowed {
+			out = append(out, source{Resource: d, dataFrom: dec.DataFrom})
+		}
+	}
+	for _, g := range grants {
+		if g.ResourceID != "" {
+			d, err := e.db.GetResource(ctx, g.ResourceID)
+			if errors.Is(err, store.ErrNotFound) {
+				continue
+			} else if err != nil {
+				return nil, err
+			}
+			consider(d)
+			continue
+		}
+		if g.Selector == nil || (g.Selector.Kind != "" && g.Selector.Kind != model.KindDevice) {
+			continue
+		}
+		devs, err := e.db.ListDevices(ctx, store.DeviceFilter{Workspaces: []string{g.OwnerWorkspace}, Labels: g.Selector.Labels})
+		if err != nil {
+			return nil, err
+		}
+		for _, d := range devs {
+			consider(d)
+		}
+	}
+	return out, nil
+}
+
 func toSamples(raw []store.RawPoint) []Sample {
 	out := make([]Sample, len(raw))
 	for i, p := range raw {
@@ -196,7 +297,7 @@ func (e *Engine) RunFlow(ctx context.Context, f store.Flow) error {
 }
 
 func (e *Engine) computeWindows(ctx context.Context, f store.Flow, spec FlowSpec, start, end time.Time) error {
-	devs, err := e.sources(ctx, f.WorkspaceID, spec.Source.DeviceID, spec.Source.Labels)
+	devs, err := e.flowSources(ctx, f.WorkspaceID, spec.Source)
 	if err != nil {
 		return err
 	}
@@ -208,9 +309,19 @@ func (e *Engine) computeWindows(ctx context.Context, f store.Flow, spec FlowSpec
 	}
 	all := map[string]*series{}
 	for _, d := range devs {
-		raw, prev, err := e.db.RawPoints(ctx, d.ID, spec.Source.Stream, start, end)
+		from := start
+		if d.dataFrom.After(from) {
+			from = d.dataFrom
+		}
+		if !from.Before(end) {
+			continue
+		}
+		raw, prev, err := e.db.RawPoints(ctx, d.ID, spec.Source.Stream, from, end)
 		if err != nil {
 			return err
+		}
+		if !d.dataFrom.IsZero() && prev != nil && prev.TS.Before(d.dataFrom) {
+			prev = nil // the share does not reach back that far
 		}
 		s := &series{samples: toSamples(raw)}
 		if prev != nil {
@@ -318,6 +429,33 @@ func (e *Engine) writeResult(ctx context.Context, spec FlowSpec, hist map[string
 // Tree returns ws and all its child workspaces.
 func (e *Engine) Tree(ctx context.Context, ws string) ([]string, error) {
 	return e.workspaceTree(ctx, ws)
+}
+
+// CheckFlowScope checks the resources a flow spec refers to: the output
+// must be the workspace's own, and a source device its own or, for a
+// shared source, shared with it.
+func (e *Engine) CheckFlowScope(ctx context.Context, ws string, spec FlowSpec) error {
+	if err := e.CheckScope(ctx, ws, spec.Output.ResourceID); err != nil {
+		return err
+	}
+	if spec.Source.DeviceID == "" {
+		return nil
+	}
+	own := e.CheckScope(ctx, ws, spec.Source.DeviceID)
+	var inv *store.InvalidError
+	if !spec.Source.Shared || !errors.As(own, &inv) {
+		return own
+	}
+	shared, err := e.SharedSources(ctx, ws, spec.Source.Stream)
+	if err != nil {
+		return err
+	}
+	for _, d := range shared {
+		if d.ID == spec.Source.DeviceID {
+			return nil
+		}
+	}
+	return &store.InvalidError{Msg: "source device is not in this workspace or shared with it (read_data on " + spec.Source.Stream + ")"}
 }
 
 // CheckScope checks that a source device and an output resource belong to

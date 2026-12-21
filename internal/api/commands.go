@@ -168,7 +168,7 @@ func (s *Server) withDevice(h func(http.ResponseWriter, *http.Request, model.Res
 
 func (s *Server) deviceWhoami(w http.ResponseWriter, r *http.Request, d model.Resource) {
 	writeJSON(w, http.StatusOK, map[string]any{"id": d.ID, "name": d.Name, "labels": d.Labels,
-		"commandsTopic": "sm/v1/commands/" + d.ID})
+		"commandsTopic": "sm/v1/commands/" + d.ID, "attributesTopic": "sm/v1/attributes/" + d.ID})
 }
 
 // deviceCommands hands a device its pending commands (HTTP polling).

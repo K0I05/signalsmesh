@@ -72,6 +72,7 @@ const saveSignup = () =>
     () =>
       api.saveSignup({
         enabled: signup.value.enabled,
+        requireVerification: !!signup.value.requireVerification,
         allowedDomains: domains.value.split(/[,\s]+/).filter(Boolean),
         quota: cleanQuota(signup.value.quota),
       }),
@@ -152,6 +153,7 @@ onMounted(() => attempt(load))
   <h2>Self-registration</h2>
   <form class="card form" @submit.prevent="saveSignup">
     <label class="check"><input v-model="signup.enabled" type="checkbox" /> Anyone can create an account and their own workspace</label>
+    <label class="check"><input v-model="signup.requireVerification" type="checkbox" /> New accounts confirm their email first (needs SIGNALSMESH_PUBLIC_URL and SMTP)</label>
     <label class="wide">Only these email domains <input v-model="domains" placeholder="example.com (blank for any)" /></label>
     <label>Devices <input v-model="signup.quota.maxDevices" type="number" min="0" class="num" placeholder="∞" /></label>
     <label>Dashboards <input v-model="signup.quota.maxDashboards" type="number" min="0" class="num" placeholder="∞" /></label>

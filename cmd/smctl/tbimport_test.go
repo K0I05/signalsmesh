@@ -42,6 +42,8 @@ func fakeTB(t *testing.T, now time.Time) *httptest.Server {
 			} else {
 				_, _ = w.Write([]byte(`["energy kWh"]`))
 			}
+		case strings.HasSuffix(r.URL.Path, "/values/attributes/SHARED_SCOPE"):
+			_, _ = w.Write([]byte(`[{"key":"target temp","value":21.5}]`))
 		case strings.HasSuffix(r.URL.Path, "/values/attributes/SERVER_SCOPE"):
 			_, _ = w.Write([]byte(`[{"key":"floor","value":3},{"key":"config","value":{"a":1}}]`))
 		case strings.HasSuffix(r.URL.Path, "/values/timeseries"):
@@ -117,6 +119,20 @@ func TestImportThingsBoard(t *testing.T) {
 				t.Fatal("object attribute became a label")
 			}
 		}
+	}
+	var attrs struct {
+		Items []struct {
+			Scope, Key string
+			Value      any
+		}
+	}
+	_ = c.getJSON("/api/v1/resources/"+thermo+"/attributes", &attrs)
+	got := map[string]any{}
+	for _, a := range attrs.Items {
+		got[a.Scope+"/"+a.Key] = a.Value
+	}
+	if got["server/floor"] != 3.0 || got["shared/target_temp"] != 21.5 || got["server/config"] == nil {
+		t.Fatalf("attributes: %+v", attrs.Items)
 	}
 	var latest struct {
 		Streams map[string]struct{ Value any }

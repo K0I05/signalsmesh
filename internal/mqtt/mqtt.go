@@ -5,6 +5,11 @@
 // same format as the HTTP ingest endpoint. To receive commands a device
 // subscribes to "sm/v1/commands/<device ID>" and answers on
 // "sm/v1/commands/result" with {"id": ..., "ok": true, "result": {...}}.
+//
+// Devices report client attributes as a JSON object on "sm/v1/attributes".
+// A device subscribed to "sm/v1/attributes/<device ID>" receives all its
+// shared attributes as one JSON object when it subscribes and whenever
+// they change, whichever server the change was made on.
 package mqtt
 
 import (
@@ -30,6 +35,8 @@ const (
 	StreamsTopic       = "sm/v1/streams"         // devices publish samples here
 	CommandsPrefix     = "sm/v1/commands/"       // + device ID: devices subscribe here
 	CommandResultTopic = "sm/v1/commands/result" // devices answer commands here
+	AttributesTopic    = "sm/v1/attributes"      // devices report client attributes here
+	AttributesPrefix   = "sm/v1/attributes/"     // + device ID: shared attributes are pushed here
 )
 
 // PollEvery is how often the broker checks for commands for the devices
@@ -46,6 +53,9 @@ type Store interface {
 	PendingFor(ctx context.Context, deviceIDs []string, redeliverAfter time.Duration) ([]string, error)
 	TakeCommands(ctx context.Context, deviceID string, redeliverAfter time.Duration) ([]store.Command, error)
 	FinishCommand(ctx context.Context, deviceID, id string, ok bool, result json.RawMessage, errMsg string) (store.Command, error)
+	SetAttributes(ctx context.Context, deviceID, scope string, values map[string]json.RawMessage) error
+	AttributeMap(ctx context.Context, deviceID, scope string) (map[string]json.RawMessage, error)
+	SharedAttrsChanged(ctx context.Context, deviceIDs []string) (map[string]time.Time, error)
 }
 
 // Broker wraps the embedded MQTT server.
@@ -57,7 +67,8 @@ type Broker struct {
 // Start listens on addr (for example ":1883") and serves until Close.
 func Start(addr string, db Store) (*Broker, error) {
 	srv := mochi.New(&mochi.Options{InlineClient: true, Logger: slog.Default().With("component", "mqtt")})
-	h := &hook{db: db, devices: map[string]model.Resource{}, listening: map[string]int{}}
+	h := &hook{db: db, devices: map[string]model.Resource{}, listening: map[string]int{},
+		attrSubs: map[string]map[string]bool{}, attrSent: map[string]time.Time{}}
 	if err := srv.AddHook(h, nil); err != nil {
 		return nil, err
 	}
@@ -90,6 +101,7 @@ func (b *Broker) deliver(h *hook) {
 			return
 		case <-t.C:
 		}
+		b.pushAttributes(h)
 		ids := h.listeningDevices()
 		if len(ids) == 0 {
 			continue
@@ -116,13 +128,60 @@ func (b *Broker) deliver(h *hook) {
 	}
 }
 
+// pushAttributes sends shared attributes to subscribed devices whose
+// attributes changed since they were last sent (or were never sent).
+func (b *Broker) pushAttributes(h *hook) {
+	h.mu.Lock()
+	ids := make([]string, 0, len(h.attrSubs))
+	for id := range h.attrSubs {
+		ids = append(ids, id)
+	}
+	h.mu.Unlock()
+	if len(ids) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	changed, err := h.db.SharedAttrsChanged(ctx, ids)
+	if err != nil {
+		slog.Warn("mqtt attribute check failed", "err", err)
+		return
+	}
+	for _, id := range ids {
+		h.mu.Lock()
+		last, sent := h.attrSent[id]
+		h.mu.Unlock()
+		at := changed[id]
+		if sent && !at.After(last) {
+			continue
+		}
+		attrs, err := h.db.AttributeMap(ctx, id, store.ScopeShared)
+		if err != nil {
+			slog.Warn("mqtt attribute read failed", "device", id, "err", err)
+			continue
+		}
+		payload, _ := json.Marshal(attrs)
+		if err := b.srv.Publish(AttributesPrefix+id, payload, false, 1); err != nil {
+			slog.Warn("mqtt attribute publish failed", "device", id, "err", err)
+			continue
+		}
+		h.mu.Lock()
+		if _, still := h.attrSubs[id]; still {
+			h.attrSent[id] = at
+		}
+		h.mu.Unlock()
+	}
+}
+
 type hook struct {
 	mochi.HookBase
 	db        Store
 	mu        sync.Mutex
-	devices   map[string]model.Resource // client ID -> device
-	listening map[string]int            // device ID -> clients subscribed to its commands
-	subbed    map[string]string         // client ID -> device ID, for clients subscribed to commands
+	devices   map[string]model.Resource  // client ID -> device
+	listening map[string]int             // device ID -> clients subscribed to its commands
+	subbed    map[string]string          // client ID -> device ID, for clients subscribed to commands
+	attrSubs  map[string]map[string]bool // device ID -> client IDs subscribed to its shared attributes
+	attrSent  map[string]time.Time       // device ID -> change time last pushed
 }
 
 func (h *hook) listeningDevices() []string {
@@ -166,12 +225,12 @@ func (h *hook) OnACLCheck(cl *mochi.Client, topic string, write bool) bool {
 		return true
 	}
 	if write {
-		return topic == StreamsTopic || topic == CommandResultTopic
+		return topic == StreamsTopic || topic == CommandResultTopic || topic == AttributesTopic
 	}
 	h.mu.Lock()
 	dev, ok := h.devices[cl.ID]
 	h.mu.Unlock()
-	return ok && topic == CommandsPrefix+dev.ID
+	return ok && (topic == CommandsPrefix+dev.ID || topic == AttributesPrefix+dev.ID)
 }
 
 func (h *hook) OnSubscribed(cl *mochi.Client, pk packets.Packet, reasonCodes []byte) {
@@ -182,7 +241,15 @@ func (h *hook) OnSubscribed(cl *mochi.Client, pk packets.Packet, reasonCodes []b
 		return
 	}
 	for i, f := range pk.Filters {
-		if f.Filter == CommandsPrefix+dev.ID && (i >= len(reasonCodes) || reasonCodes[i] < 0x80) {
+		granted := i >= len(reasonCodes) || reasonCodes[i] < 0x80
+		if f.Filter == AttributesPrefix+dev.ID && granted {
+			if h.attrSubs[dev.ID] == nil {
+				h.attrSubs[dev.ID] = map[string]bool{}
+			}
+			h.attrSubs[dev.ID][cl.ID] = true
+			delete(h.attrSent, dev.ID) // send the current values to the new subscriber
+		}
+		if f.Filter == CommandsPrefix+dev.ID && granted {
 			if h.subbed == nil {
 				h.subbed = map[string]string{}
 			}
@@ -201,6 +268,20 @@ func (h *hook) OnUnsubscribed(cl *mochi.Client, pk packets.Packet) {
 		if id, ok := h.subbed[cl.ID]; ok && f.Filter == CommandsPrefix+id {
 			h.forget(cl.ID)
 		}
+		if dev, ok := h.devices[cl.ID]; ok && f.Filter == AttributesPrefix+dev.ID {
+			h.forgetAttrs(cl.ID, dev.ID)
+		}
+	}
+}
+
+// forgetAttrs drops a client's attribute subscription; h.mu must be held.
+func (h *hook) forgetAttrs(clientID, deviceID string) {
+	if subs := h.attrSubs[deviceID]; subs != nil {
+		delete(subs, clientID)
+		if len(subs) == 0 {
+			delete(h.attrSubs, deviceID)
+			delete(h.attrSent, deviceID)
+		}
 	}
 }
 
@@ -216,6 +297,9 @@ func (h *hook) forget(clientID string) {
 
 func (h *hook) OnDisconnect(cl *mochi.Client, err error, expire bool) {
 	h.mu.Lock()
+	if dev, ok := h.devices[cl.ID]; ok {
+		h.forgetAttrs(cl.ID, dev.ID)
+	}
 	delete(h.devices, cl.ID)
 	h.forget(cl.ID)
 	h.mu.Unlock()
@@ -230,6 +314,9 @@ func (h *hook) OnPublish(cl *mochi.Client, pk packets.Packet) (packets.Packet, e
 	}
 	if ok && pk.TopicName == CommandResultTopic {
 		return pk, h.commandResult(dev, pk.Payload)
+	}
+	if ok && pk.TopicName == AttributesTopic {
+		return pk, h.clientAttributes(dev, pk.Payload)
 	}
 	if !ok || pk.TopicName != StreamsTopic {
 		return pk, packets.ErrRejectPacket
@@ -266,6 +353,21 @@ func (h *hook) commandResult(dev model.Resource, payload []byte) error {
 	defer cancel()
 	if _, err := h.db.FinishCommand(ctx, dev.ID, in.ID, in.OK, in.Result, in.Error); err != nil {
 		slog.Warn("mqtt command result not stored", "device", dev.ID, "command", in.ID, "err", err)
+	}
+	return nil
+}
+
+func (h *hook) clientAttributes(dev model.Resource, payload []byte) error {
+	values, err := model.ParseAttributes(payload)
+	if err != nil {
+		slog.Warn("mqtt attributes rejected", "device", dev.ID, "err", err)
+		return packets.ErrRejectPacket
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := h.db.SetAttributes(ctx, dev.ID, store.ScopeClient, values); err != nil {
+		slog.Warn("mqtt attributes not stored", "device", dev.ID, "err", err)
+		return packets.ErrRejectPacket
 	}
 	return nil
 }

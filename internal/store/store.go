@@ -29,10 +29,28 @@ var ErrConflict = errors.New("already exists")
 // ErrStale reports an update based on an outdated copy.
 var ErrStale = errors.New("changed since it was loaded")
 
+// dbtx is what queries run on: the pool, or a transaction inside InTx.
+type dbtx interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+	Begin(ctx context.Context) (pgx.Tx, error)
+}
+
 // Store wraps a connection pool.
 type Store struct {
-	db         *pgxpool.Pool
-	quotaCache quotaCache
+	db         dbtx
+	pool       *pgxpool.Pool
+	quotaCache *quotaCache
+}
+
+// InTx runs fn with a Store whose every call is part of one transaction,
+// committed when fn returns nil and rolled back otherwise. Inside another
+// InTx it uses a savepoint.
+func (s *Store) InTx(ctx context.Context, fn func(tx *Store) error) error {
+	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		return fn(&Store{db: tx, pool: s.pool, quotaCache: s.quotaCache})
+	})
 }
 
 // Open connects to Postgres and checks the connection.
@@ -45,14 +63,14 @@ func Open(ctx context.Context, url string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("connect to database: %w", err)
 	}
-	return &Store{db: db}, nil
+	return &Store{db: db, pool: db, quotaCache: &quotaCache{}}, nil
 }
 
 // Close releases the pool.
-func (s *Store) Close() { s.db.Close() }
+func (s *Store) Close() { s.pool.Close() }
 
 // Ping checks the database is reachable.
-func (s *Store) Ping(ctx context.Context) error { return s.db.Ping(ctx) }
+func (s *Store) Ping(ctx context.Context) error { return s.pool.Ping(ctx) }
 
 // Migrate applies every embedded migration that has not run yet, in name order.
 func (s *Store) Migrate(ctx context.Context) error {
@@ -158,7 +176,7 @@ type Leader struct {
 
 // TryLeader takes the engine lock if no other server holds it.
 func (s *Store) TryLeader(ctx context.Context) (*Leader, error) {
-	conn, err := s.db.Acquire(ctx)
+	conn, err := s.pool.Acquire(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -189,7 +207,7 @@ const setupLockKey = 0x534d5345545550 // "SMSETUP"
 // Exclusive runs fn while holding the start-up lock, waiting for any other
 // server that holds it.
 func (s *Store) Exclusive(ctx context.Context, fn func() error) error {
-	conn, err := s.db.Acquire(ctx)
+	conn, err := s.pool.Acquire(ctx)
 	if err != nil {
 		return err
 	}
@@ -202,4 +220,4 @@ func (s *Store) Exclusive(ctx context.Context, fn func() error) error {
 }
 
 // Pool exposes the connection pool, for tests and maintenance tools.
-func (s *Store) Pool() *pgxpool.Pool { return s.db }
+func (s *Store) Pool() *pgxpool.Pool { return s.pool }

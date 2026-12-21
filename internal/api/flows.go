@@ -32,7 +32,13 @@ func (s *Server) checkFlow(w http.ResponseWriter, r *http.Request, ws string, in
 		writeError(w, http.StatusBadRequest, err.Error())
 		return nil, false
 	}
-	if !s.checkScope(w, r, ws, spec.Source.DeviceID, spec.Output.ResourceID) {
+	err = s.eng.CheckFlowScope(r.Context(), ws, spec)
+	var inv *store.InvalidError
+	if errors.As(err, &inv) {
+		writeError(w, http.StatusBadRequest, inv.Msg)
+		return nil, false
+	} else if err != nil {
+		s.fail(w, r, err)
 		return nil, false
 	}
 	raw, _ := json.Marshal(spec)

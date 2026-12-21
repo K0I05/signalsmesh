@@ -20,6 +20,9 @@ type SignupSettings struct {
 	Enabled        bool        `json:"enabled"`
 	AllowedDomains []string    `json:"allowedDomains"` // if set, only these email domains may sign up
 	Quota          store.Quota `json:"quota"`          // applied to each new workspace
+	// RequireVerification makes new users confirm their email through a
+	// link before they can sign in. It needs SIGNALSMESH_PUBLIC_URL for the link.
+	RequireVerification bool `json:"requireVerification"`
 }
 
 // Branding is the white-label look of the web app. Hosts overrides it per
@@ -111,6 +114,11 @@ func (s *Server) putSignup(w http.ResponseWriter, r *http.Request, c *caller) {
 	}
 	for i, d := range in.AllowedDomains {
 		in.AllowedDomains[i] = strings.ToLower(strings.TrimSpace(strings.TrimPrefix(d, "@")))
+	}
+	if in.RequireVerification && s.opts.PublicURL == "" {
+		// Links built from the request's Host header could point elsewhere.
+		writeError(w, http.StatusBadRequest, "email verification needs SIGNALSMESH_PUBLIC_URL, for the link in the email")
+		return
 	}
 	if err := s.db.PutSetting(r.Context(), "signup", in); err != nil {
 		s.fail(w, r, err)
@@ -225,7 +233,8 @@ func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
 	}
 	slug := base + "-" + strings.ToLower(randomString()[:6])
 	slug = slugJunk.ReplaceAllString(slug, "x")
-	u, wsID, err := s.db.SignUp(ctx, in.Email, strings.TrimSpace(in.Name), hash, in.Workspace, slug, set.Quota)
+	verify := set.RequireVerification && s.opts.PublicURL != ""
+	u, wsID, err := s.db.SignUp(ctx, in.Email, strings.TrimSpace(in.Name), hash, in.Workspace, slug, set.Quota, !verify)
 	if errors.Is(err, store.ErrConflict) {
 		// Do not confirm which emails have accounts beyond what sign-in shows.
 		writeError(w, http.StatusConflict, "that email cannot be used; try signing in")
@@ -235,6 +244,14 @@ func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.audit(r, nil, wsID, "auth.signup", "user:"+u.ID, nil, map[string]any{"email": u.Email})
+	if verify {
+		if err := s.sendVerification(r, u); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		writeJSON(w, http.StatusAccepted, map[string]any{"verificationSent": true, "email": u.Email})
+		return
+	}
 	s.startSession(w, r, u, "signup")
 }
 
