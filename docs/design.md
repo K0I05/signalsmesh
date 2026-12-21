@@ -39,4 +39,7 @@ Summary of decisions so far (2026-12-20):
    expiry, redelivery and results; firmware images; staged rollouts in waves that pause on a failure
    threshold and resume by accepting the failed wave.)* Commands live in Postgres and the MQTT broker
    polls for them every two seconds, so any server can queue a command for a device connected to
-   another; a bus can replace the poll later without changing the API.
+   another; a bus can replace the poll later without changing the API. *(4b done: `smedge` edge node
+   with a Modbus TCP client written from the public spec, a per-device disk buffer of segment files
+   with an acknowledged position, local ingest, and Modbus writes by command. OPC UA and BACnet are
+   next for the gateway; LoRaWAN is covered by the TTN/ChirpStack integrations.)*

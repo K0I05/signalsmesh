@@ -1,5 +1,5 @@
 name: Image
-# Builds the container image (server and smctl) and pushes it to GitHub
+# Builds the container image (server, smctl and smedge) and pushes it to GitHub
 # Container Registry when a version tag like v0.2.0 is pushed.
 on:
   push:
