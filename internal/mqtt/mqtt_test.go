@@ -2,6 +2,7 @@ package mqtt
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net"
 	"testing"
@@ -82,4 +83,70 @@ func TestPublishStoresSamples(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	t.Fatal("published sample was not stored")
+}
+
+func TestCommandsOverMQTT(t *testing.T) {
+	PollEvery = 100 * time.Millisecond
+	ctx := context.Background()
+	db, err := store.Open(ctx, testdb.URL(t, "mqtt_cmd"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	ws, _ := db.CreateWorkspace(ctx, model.Workspace{Name: "Site", Slug: "site"})
+	dev, token, _ := db.CreateDevice(ctx, model.Resource{OwnerWorkspace: ws.ID, Name: "valve"})
+	other, _, _ := db.CreateDevice(ctx, model.Resource{OwnerWorkspace: ws.ID, Name: "pump"})
+
+	addr := freePort(t)
+	b, err := Start(addr, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	time.Sleep(100 * time.Millisecond)
+	c, err := connect(addr, token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Disconnect(100)
+
+	// A device cannot listen to another device's commands.
+	if tok := c.Subscribe(CommandsPrefix+other.ID, 1, nil); tok.WaitTimeout(3*time.Second) && tok.Error() == nil {
+		if st, ok := tok.(*paho.SubscribeToken); ok && st.Result()[CommandsPrefix+other.ID] < 0x80 {
+			t.Fatal("subscribed to another device's commands")
+		}
+	}
+	got := make(chan []byte, 4)
+	tok := c.Subscribe(CommandsPrefix+dev.ID, 1, func(_ paho.Client, m paho.Message) { got <- m.Payload() })
+	tok.WaitTimeout(3 * time.Second)
+	if tok.Error() != nil {
+		t.Fatal(tok.Error())
+	}
+	cmd, err := db.CreateCommand(ctx, store.Command{ResourceID: dev.ID, Name: "open", Params: []byte(`{"pct": 50}`)}, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case p := <-got:
+		var m struct{ ID, Name string }
+		_ = json.Unmarshal(p, &m)
+		if m.ID != cmd.ID || m.Name != "open" {
+			t.Fatalf("got %s", p)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("command not delivered")
+	}
+	pt := c.Publish(CommandResultTopic, 1, false, fmt.Sprintf(`{"id": %q, "ok": true, "result": {"pct": 50}}`, cmd.ID))
+	pt.WaitTimeout(3 * time.Second)
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if c2, _ := db.GetCommand(ctx, cmd.ID); c2.Status == "succeeded" {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatal("result not stored")
 }
