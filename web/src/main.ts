@@ -46,3 +46,8 @@ router.beforeEach((to) => {
 })
 
 createApp(App).use(router).mount('#app')
+
+// Installable app: the service worker caches the app shell (never API data).
+if ('serviceWorker' in navigator && import.meta.env.PROD) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}))
+}

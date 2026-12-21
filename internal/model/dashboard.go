@@ -15,9 +15,13 @@ const (
 	WidgetTable  = "table"  // latest values of every device matching labels
 	WidgetAlarms = "alarms" // open alarms of the dashboard's workspace
 	WidgetText   = "text"   // a note
+	// WidgetDiagram is a SCADA-style picture: an SVG whose elements show
+	// live values, change colour, fill like a tank, spin, or send a command
+	// when clicked.
+	WidgetDiagram = "diagram"
 )
 
-var widgetTypes = []string{WidgetValue, WidgetChart, WidgetTable, WidgetAlarms, WidgetText}
+var widgetTypes = []string{WidgetValue, WidgetChart, WidgetTable, WidgetAlarms, WidgetText, WidgetDiagram}
 
 var (
 	varName    = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
@@ -145,6 +149,13 @@ func (s *DashboardSpec) Validate() error {
 			if set != 1 || src.DeviceID != "" || src.Variable != "" {
 				return fmt.Errorf("widget %s: a table lists devices by labels", w.ID)
 			}
+		case WidgetDiagram:
+			if set != 1 || len(src.Labels) > 0 {
+				return fmt.Errorf("widget %s: pick a device or a variable", w.ID)
+			}
+			if err := validateDiagram(w.Options); err != nil {
+				return fmt.Errorf("widget %s: %w", w.ID, err)
+			}
 		case WidgetAlarms, WidgetText:
 			if set != 0 {
 				return fmt.Errorf("widget %s: this widget has no data source", w.ID)
@@ -152,6 +163,83 @@ func (s *DashboardSpec) Validate() error {
 		}
 		if t, ok := w.Options["text"].(string); ok && len(t) > 5000 {
 			return fmt.Errorf("widget %s: text is too long", w.ID)
+		}
+	}
+	return nil
+}
+
+// MaxDiagramSVG is the largest diagram picture, in bytes.
+const MaxDiagramSVG = 512 << 10
+
+var (
+	elementID  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.:\-]{0,99}$`)
+	unsafeSVG  = regexp.MustCompile(`(?i)<\s*(script|foreignobject|iframe|object|embed)|javascript:|\son[a-z]+\s*=`)
+	bindingOps = []string{"text", "fill", "stroke", "visible", "level", "spin"}
+)
+
+// validateDiagram checks a diagram's picture and bindings. The browser
+// also sanitizes the SVG before showing it; refusing obvious script here
+// keeps it out of storage and exports.
+func validateDiagram(opts map[string]any) error {
+	svg, _ := opts["svg"].(string)
+	if svg == "" {
+		return errors.New("a diagram needs an SVG picture")
+	}
+	if len(svg) > MaxDiagramSVG {
+		return fmt.Errorf("the SVG is larger than %d KB", MaxDiagramSVG>>10)
+	}
+	if unsafeSVG.MatchString(svg) {
+		return errors.New("the SVG contains script or embedded content; remove it")
+	}
+	list := func(key string, max int) ([]map[string]any, error) {
+		raw, ok := opts[key]
+		if !ok || raw == nil {
+			return nil, nil
+		}
+		xs, ok := raw.([]any)
+		if !ok || len(xs) > max {
+			return nil, fmt.Errorf("%s must be a list of at most %d entries", key, max)
+		}
+		out := make([]map[string]any, len(xs))
+		for i, x := range xs {
+			m, ok := x.(map[string]any)
+			if !ok {
+				return nil, fmt.Errorf("%s %d must be an object", key, i+1)
+			}
+			if id, _ := m["element"].(string); !elementID.MatchString(id) {
+				return nil, fmt.Errorf("%s %d: element must be an SVG element id", key, i+1)
+			}
+			out[i] = m
+		}
+		return out, nil
+	}
+	bindings, err := list("bindings", 200)
+	if err != nil {
+		return err
+	}
+	for i, b := range bindings {
+		if st, _ := b["stream"].(string); !streamName.MatchString(st) {
+			return fmt.Errorf("binding %d: invalid stream", i+1)
+		}
+		if a, _ := b["action"].(string); !slices.Contains(bindingOps, a) {
+			return fmt.Errorf("binding %d: action must be one of %v", i+1, bindingOps)
+		}
+		if r, ok := b["rules"].(string); ok && len(r) > 500 {
+			return fmt.Errorf("binding %d: rules are too long", i+1)
+		}
+	}
+	clicks, err := list("clicks", 50)
+	if err != nil {
+		return err
+	}
+	for i, c := range clicks {
+		if name, _ := c["command"].(string); !ValidCommandName(name) {
+			return fmt.Errorf("click %d: invalid command name", i+1)
+		}
+		if p, ok := c["params"]; ok && p != nil {
+			if _, ok := p.(map[string]any); !ok {
+				return fmt.Errorf("click %d: params must be an object", i+1)
+			}
 		}
 	}
 	return nil

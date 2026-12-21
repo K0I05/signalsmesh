@@ -62,6 +62,7 @@ type FlowSpec struct {
 	Source    FlowSource    `json:"source"`
 	Aggregate FlowAggregate `json:"aggregate"`
 	Output    FlowOutput    `json:"output"`
+	Detect    *FlowDetect   `json:"detect,omitempty"`
 }
 
 // Validate checks a spec before it is saved.
@@ -103,6 +104,11 @@ func (s *FlowSpec) Validate() error {
 		}
 	default:
 		return errors.New(`across must be "device" or "group"`)
+	}
+	if s.Detect != nil {
+		if err := s.Detect.validate(agg.Window.D(), out.Stream); err != nil {
+			return err
+		}
 	}
 	if agg.Fn == FnTimeInState {
 		switch agg.State.(type) {

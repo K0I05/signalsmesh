@@ -66,6 +66,7 @@ export interface FlowSpec {
   source: Source
   aggregate: { fn: string; window: string; across?: 'device' | 'group'; grace?: string; state?: unknown }
   output: { stream: string; resourceId?: string }
+  detect?: { method?: 'mad' | 'zscore'; baseline?: number; seasonal?: '' | 'daily' | 'weekly'; threshold?: number }
 }
 export interface Flow {
   id: string
@@ -78,7 +79,7 @@ export interface Flow {
   lastError: string
 }
 
-export type WidgetType = 'value' | 'chart' | 'table' | 'alarms' | 'text'
+export type WidgetType = 'value' | 'chart' | 'table' | 'alarms' | 'text' | 'diagram'
 export interface Widget {
   id: string
   type: WidgetType
@@ -89,7 +90,7 @@ export interface Widget {
   h: number
   source: { deviceId?: string; variable?: string; labels?: Record<string, string> }
   streams?: string[]
-  options?: { unit?: string; decimals?: number; fn?: string; text?: string }
+  options?: { unit?: string; decimals?: number; fn?: string; text?: string; svg?: string; bindings?: unknown[]; clicks?: unknown[] }
 }
 export interface DashboardVariable {
   name: string

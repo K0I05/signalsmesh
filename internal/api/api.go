@@ -192,6 +192,7 @@ func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options
 	auth("GET /api/v1/grants/received", s.listGrantsReceived)
 	auth("POST /api/v1/grants/{id}/revoke", s.revokeGrant)
 
+	mux.HandleFunc("GET /manifest.webmanifest", s.manifest)
 	if web != nil {
 		mux.Handle("/", spa(web))
 	}
@@ -360,6 +361,15 @@ func spa(web fs.FS) http.Handler {
 	files := http.FileServerFS(web)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := strings.TrimPrefix(r.URL.Path, "/")
+		switch {
+		case strings.HasPrefix(p, "assets/"):
+			// Built files have content hashes in their names.
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		default:
+			// index.html and sw.js must be checked each time so updates reach
+			// installed apps.
+			w.Header().Set("Cache-Control", "no-cache")
+		}
 		if p != "" {
 			if _, err := fs.Stat(web, p); err != nil {
 				r = r.Clone(r.Context())
@@ -367,6 +377,33 @@ func spa(web fs.FS) http.Handler {
 			}
 		}
 		files.ServeHTTP(w, r)
+	})
+}
+
+// manifest describes the installable app, in the brand of the host.
+func (s *Server) manifest(w http.ResponseWriter, r *http.Request) {
+	b := s.branding(r.Context(), r.Host)
+	name := b.Name
+	if name == "" {
+		name = "SignalsMesh"
+	}
+	color := b.PrimaryColor
+	if color == "" {
+		color = "#102a43"
+	}
+	w.Header().Set("Content-Type", "application/manifest+json")
+	w.Header().Set("Cache-Control", "no-cache")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"name": name, "short_name": name, "start_url": "/", "scope": "/", "display": "standalone",
+		"background_color": "#f5f7fa", "theme_color": color,
+		"icons": []map[string]string{
+			{"src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png"},
+			{"src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png"},
+			{"src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
+		},
+		"shortcuts": []map[string]string{
+			{"name": "Alarms", "url": "/alarms"}, {"name": "Dashboards", "url": "/dashboards"},
+		},
 	})
 }
 

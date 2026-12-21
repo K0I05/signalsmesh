@@ -9,6 +9,12 @@ const router = useRouter()
 const version = ref('')
 const isAdmin = ref(false)
 const email = ref('')
+const menuOpen = ref(false)
+watch(() => route.fullPath, () => (menuOpen.value = false))
+// Tapping a link closes the phone menu, also when it is the current page.
+const closeOnLink = (e: MouseEvent) => {
+  if ((e.target as HTMLElement).closest('a')) menuOpen.value = false
+}
 
 async function loadMe() {
   if (!auth.token) return
@@ -51,8 +57,12 @@ async function signOut() {
 
 <template>
   <RouterView v-if="route.meta.public" />
-  <div v-else class="shell">
-    <aside class="nav">
+  <div v-else class="shell" :class="{ 'menu-open': menuOpen }">
+    <header class="topbar">
+      <span class="brand">{{ brand.name }}</span>
+      <button class="small" :aria-expanded="menuOpen" @click="menuOpen = !menuOpen">{{ menuOpen ? 'Close' : 'Menu' }}</button>
+    </header>
+    <aside class="nav" @click="closeOnLink">
       <div class="brand">
         <img v-if="brand.logoUrl" :src="brand.logoUrl" alt="" class="logo" />
         <span>{{ brand.name }}</span>
