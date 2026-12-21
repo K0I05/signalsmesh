@@ -67,6 +67,74 @@ async function remove(d: Device) {
   }
 }
 
+// ---- Selecting many devices ----
+const picked = ref<string[]>([])
+const owned = computed(() => devices.value.filter((d) => d.access === 'owner'))
+const allPicked = computed({
+  get: () => owned.value.length > 0 && picked.value.length === owned.value.length,
+  set: (v: boolean) => (picked.value = v ? owned.value.map((d) => d.id) : []),
+})
+const bulk = ref({ add: '', remove: '', typeId: '' })
+const bulkTypes = ref<DeviceType[]>([])
+watch(picked, async (ids) => {
+  const ws = devices.value.find((d) => d.id === ids[0])?.ownerWorkspace
+  bulkTypes.value = ws ? await api.deviceTypes(ws).catch(() => []) : []
+})
+async function runBulk(action: 'label' | 'set_type' | 'delete') {
+  const ids = picked.value
+  if (action === 'delete' && !window.confirm(`Delete ${ids.length} devices and all their data?`)) return
+  error.value = ''
+  try {
+    const res = await api.bulkDevices({
+      ids,
+      action,
+      addLabels: action === 'label' ? parseLabels(bulk.value.add) : undefined,
+      removeLabels: action === 'label' ? bulk.value.remove.split(',').map((x) => x.trim()).filter(Boolean) : undefined,
+      deviceTypeId: action === 'set_type' ? bulk.value.typeId : undefined,
+    })
+    notice.value = `${res.changed} of ${ids.length} devices changed.`
+    picked.value = []
+    bulk.value = { add: '', remove: '', typeId: '' }
+    await load()
+  } catch (e) {
+    error.value = (e as Error).message
+  }
+}
+const notice = ref('')
+
+// ---- CSV import ----
+const importing = ref(false)
+const csv = ref('')
+const preview = ref<Awaited<ReturnType<typeof api.importDevices>> | null>(null)
+const imported = ref(false)
+async function readCsv(e: Event) {
+  const f = (e.target as HTMLInputElement).files?.[0]
+  if (f) {
+    csv.value = await f.text()
+    preview.value = null
+    imported.value = false
+  }
+}
+async function runImport(dryRun: boolean) {
+  error.value = ''
+  try {
+    preview.value = await api.importDevices(form.value.workspaceId, csv.value, dryRun)
+    imported.value = !dryRun
+    if (!dryRun) await load()
+  } catch (e) {
+    error.value = (e as Error).message
+  }
+}
+function downloadTokens() {
+  const rows = [['name', 'id', 'token'], ...(preview.value?.created ?? []).map((c) => [c.name, c.id ?? '', c.token ?? ''])]
+  const text = rows.map((r) => r.map((v) => `"${v.replace(/"/g, '""')}"`).join(',')).join('\n')
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' }))
+  a.download = 'device-tokens.csv'
+  a.click()
+  URL.revokeObjectURL(a.href)
+}
+
 onMounted(load)
 </script>
 
@@ -91,7 +159,28 @@ onMounted(load)
       </select>
     </label>
     <button type="submit" :disabled="!form.name">Add device</button>
+    <button type="button" class="link" @click="importing = !importing">Import many from CSV</button>
   </form>
+
+  <div v-if="importing" class="card form detail">
+    <h2 class="wide">Import devices into {{ wsName(form.workspaceId) }}</h2>
+    <p class="hint wide">
+      A CSV with a <code>name</code> column, an optional <code>type</code> column (a device type name) and
+      <code>label:&lt;key&gt;</code> columns, for example <code>name,type,label:site</code>. Existing names are skipped.
+    </p>
+    <label class="wide">File <input type="file" accept=".csv,text/csv" @change="readCsv" /></label>
+    <button :disabled="!csv" @click="runImport(true)">Preview</button>
+    <button :disabled="!preview || imported" @click="runImport(false)">Import</button>
+    <button v-if="imported && preview?.created.length" @click="downloadTokens">Download tokens (shown once)</button>
+    <button class="link" @click="importing = false">Close</button>
+    <p v-if="preview" class="wide">
+      {{ imported ? 'Created' : 'Will create' }} {{ preview.created.length }} device(s), skipped {{ preview.skipped.length }}.
+    </p>
+    <table v-if="preview?.skipped.length" class="wide">
+      <thead><tr><th>Line</th><th>Name</th><th>Skipped because</th></tr></thead>
+      <tbody><tr v-for="s in preview.skipped" :key="s.line"><td>{{ s.line }}</td><td>{{ s.name }}</td><td>{{ s.reason }}</td></tr></tbody>
+    </table>
+  </div>
 
   <div v-if="newToken" class="card notice">
     <strong>{{ newToken.name }}</strong> was created. Copy its access token now; it is not shown again.
@@ -108,17 +197,35 @@ onMounted(load)
     <button type="submit">Filter</button>
   </form>
   <p v-if="error" class="error">{{ error }}</p>
+  <p v-if="notice" class="hint">{{ notice }}</p>
+
+  <div v-if="picked.length" class="card form editbar">
+    <strong>{{ picked.length }} selected</strong>
+    <label>Add labels <input v-model="bulk.add" placeholder="zone=a" /></label>
+    <label>Remove labels <input v-model="bulk.remove" placeholder="old_key" size="10" /></label>
+    <button class="small" :disabled="!bulk.add && !bulk.remove" @click="runBulk('label')">Apply labels</button>
+    <label>
+      Type
+      <select v-model="bulk.typeId">
+        <option value="">None</option>
+        <option v-for="t in bulkTypes" :key="t.id" :value="t.id">{{ t.name }}</option>
+      </select>
+    </label>
+    <button class="small" @click="runBulk('set_type')">Set type</button>
+    <button class="danger small" @click="runBulk('delete')">Delete</button>
+  </div>
 
   <table class="card">
-    <thead><tr><th>Name</th><th>Labels</th><th>Owner</th><th>Access</th></tr></thead>
+    <thead><tr><th><input v-model="allPicked" type="checkbox" aria-label="Select all owned devices" /></th><th>Name</th><th>Labels</th><th>Owner</th><th>Access</th></tr></thead>
     <tbody>
       <tr v-for="d in devices" :key="d.id" class="clickable" @click="open(d)">
+        <td @click.stop><input v-if="d.access === 'owner'" v-model="picked" type="checkbox" :value="d.id" :aria-label="'Select ' + d.name" /></td>
         <td>{{ d.name }}</td>
         <td><code>{{ formatLabels(d.labels) }}</code></td>
         <td>{{ wsName(d.ownerWorkspace) }}</td>
         <td><span :class="['pill', d.access]">{{ d.access }}</span></td>
       </tr>
-      <tr v-if="!devices.length"><td colspan="4" class="empty">No devices.</td></tr>
+      <tr v-if="!devices.length"><td colspan="5" class="empty">No devices.</td></tr>
     </tbody>
   </table>
 

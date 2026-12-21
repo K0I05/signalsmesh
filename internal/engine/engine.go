@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/K0I05/signalsmesh/internal/model"
@@ -19,6 +20,7 @@ type Engine struct {
 	Now        func() time.Time
 	MaxWindows int // windows computed per flow per run, bounds backfills
 	Notify     Notifier
+	leading    atomic.Bool
 }
 
 // New returns an engine using the wall clock.
@@ -26,13 +28,40 @@ func New(db *store.Store) *Engine {
 	return &Engine{db: db, Now: time.Now, MaxWindows: 2000, Notify: &DefaultNotifier{}}
 }
 
-// Run calls RunOnce every interval until ctx ends.
+// Run calls RunOnce every interval until ctx ends. With several servers on
+// one database, only the one holding the engine lock runs flows and alarms;
+// the others check every interval and take over if the leader goes away.
 func (e *Engine) Run(ctx context.Context, every time.Duration) {
 	t := time.NewTicker(every)
 	defer t.Stop()
+	var lead *store.Leader
+	defer func() {
+		if lead != nil {
+			lead.Release(context.Background())
+		}
+	}()
 	for {
-		if err := e.RunOnce(ctx); err != nil && ctx.Err() == nil {
-			slog.Error("engine run failed", "err", err)
+		if lead != nil && !lead.Alive(ctx) {
+			slog.Warn("engine lock lost; another server may take over")
+			lead.Release(ctx)
+			lead = nil
+			e.leading.Store(false)
+		}
+		if lead == nil {
+			l, err := e.db.TryLeader(ctx)
+			if err != nil && ctx.Err() == nil {
+				slog.Error("engine lock check failed", "err", err)
+			}
+			if l != nil {
+				slog.Info("this server now runs flows and alarms")
+				lead = l
+				e.leading.Store(true)
+			}
+		}
+		if lead != nil {
+			if err := e.RunOnce(ctx); err != nil && ctx.Err() == nil {
+				slog.Error("engine run failed", "err", err)
+			}
 		}
 		select {
 		case <-ctx.Done():
@@ -41,6 +70,9 @@ func (e *Engine) Run(ctx context.Context, every time.Duration) {
 		}
 	}
 }
+
+// Leading reports whether this server currently runs flows and alarms.
+func (e *Engine) Leading() bool { return e.leading.Load() }
 
 // RunOnce runs every enabled flow, then every enabled alarm rule.
 func (e *Engine) RunOnce(ctx context.Context) error {

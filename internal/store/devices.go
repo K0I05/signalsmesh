@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/K0I05/signalsmesh/internal/access"
+	"github.com/K0I05/signalsmesh/internal/ingest"
 	"github.com/K0I05/signalsmesh/internal/model"
 )
 
@@ -182,18 +183,39 @@ type Point struct {
 // WritePoints stores samples for a device and updates latest values.
 // Numbers and booleans go to the numeric column; everything else is text.
 func (s *Store) WritePoints(ctx context.Context, resourceID string, ts time.Time, values map[string]any) error {
+	return s.WriteSamples(ctx, resourceID, []ingest.Sample{{TS: ts, Values: values}})
+}
+
+// WriteSamples stores many samples of one resource in a single transaction.
+func (s *Store) WriteSamples(ctx context.Context, resourceID string, samples []ingest.Sample) error {
 	batch := &pgx.Batch{}
-	for stream, v := range values {
-		num, txt := splitValue(v)
-		batch.Queue(`INSERT INTO stream_points (resource_id, stream, ts, num, txt) VALUES ($1, $2, $3, $4, $5)
+	// Only the newest sample per stream can change the latest value.
+	newest := map[string]int{}
+	for i, sm := range samples {
+		for stream := range sm.Values {
+			if j, ok := newest[stream]; !ok || samples[j].TS.Before(sm.TS) {
+				newest[stream] = i
+			}
+		}
+	}
+	for _, sm := range samples {
+		ts := sm.TS
+		for stream, v := range sm.Values {
+			num, txt := splitValue(v)
+			batch.Queue(`INSERT INTO stream_points (resource_id, stream, ts, num, txt) VALUES ($1, $2, $3, $4, $5)
 			ON CONFLICT (resource_id, stream, ts) DO UPDATE SET num = EXCLUDED.num, txt = EXCLUDED.txt`,
-			resourceID, stream, ts, num, txt)
+				resourceID, stream, ts, num, txt)
+		}
+	}
+	for stream, i := range newest {
+		ts, v := samples[i].TS, samples[i].Values[stream]
+		num, txt := splitValue(v)
 		batch.Queue(`INSERT INTO stream_latest (resource_id, stream, ts, num, txt) VALUES ($1, $2, $3, $4, $5)
 			ON CONFLICT (resource_id, stream) DO UPDATE SET ts = EXCLUDED.ts, num = EXCLUDED.num, txt = EXCLUDED.txt
 			WHERE stream_latest.ts <= EXCLUDED.ts`,
 			resourceID, stream, ts, num, txt)
 	}
-	return s.db.SendBatch(ctx, batch).Close()
+	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error { return tx.SendBatch(ctx, batch).Close() })
 }
 
 func splitValue(v any) (*float64, *string) {
@@ -277,4 +299,35 @@ func (s *Store) ResourcesIn(ctx context.Context, workspaces []string, kinds ...m
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (model.Resource, error) { return scanResource(r) })
+}
+
+// BulkLabel adds and removes labels on many resources in one statement.
+func (s *Store) BulkLabel(ctx context.Context, ids []string, add map[string]string, remove []string) (int64, error) {
+	if remove == nil {
+		remove = []string{}
+	}
+	tag, err := s.db.Exec(ctx, `UPDATE resources SET labels = (labels || $2::jsonb) - $3::text[], updated_at = now()
+		WHERE id::text = ANY($1)`, ids, labelsJSON(add), remove)
+	return tag.RowsAffected(), err
+}
+
+// BulkSetType assigns (or with nil clears) the device type of many devices.
+func (s *Store) BulkSetType(ctx context.Context, ids []string, typeID *string) (int64, error) {
+	tag, err := s.db.Exec(ctx, `UPDATE resources SET device_type_id = $2, updated_at = now() WHERE id::text = ANY($1) AND kind = 'device'`, ids, typeID)
+	return tag.RowsAffected(), mapErr(err)
+}
+
+// BulkDelete removes many resources and their data in one transaction.
+func (s *Store) BulkDelete(ctx context.Context, ids []string) (int64, error) {
+	var n int64
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `DELETE FROM resources WHERE id::text = ANY($1)`, ids)
+		if err != nil {
+			return mapErr(err)
+		}
+		n = tag.RowsAffected()
+		_, err = tx.Exec(ctx, `DELETE FROM stream_points WHERE resource_id::text = ANY($1)`, ids)
+		return err
+	})
+	return n, err
 }

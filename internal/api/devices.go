@@ -421,25 +421,29 @@ func (s *Server) ingestHTTP(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, ingest.MaxPayload))
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, ingest.MaxBatch))
 	if err != nil {
 		writeError(w, http.StatusRequestEntityTooLarge, "payload too large or unreadable")
 		return
 	}
-	sample, err := ingest.Parse(body, s.now())
+	samples, err := ingest.ParseMany(body, s.now())
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	var invalid *store.InvalidError
-	if err := s.db.Ingest(r.Context(), d, sample.TS, sample.Values); errors.As(err, &invalid) {
+	if err := s.db.IngestMany(r.Context(), d, samples); errors.As(err, &invalid) {
 		writeError(w, http.StatusBadRequest, invalid.Msg)
 		return
 	} else if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusAccepted, map[string]any{"accepted": len(sample.Values)})
+	n := 0
+	for _, sm := range samples {
+		n += len(sm.Values)
+	}
+	writeJSON(w, http.StatusAccepted, map[string]any{"accepted": n, "samples": len(samples)})
 }
 
 // createAsset adds a site, room or other non-device resource, often used as

@@ -1,0 +1,26 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "signalsmesh.fullname" . }}
+  labels: {{- include "signalsmesh.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.service.type }}
+  selector: {{- include "signalsmesh.selector" . | nindent 4 }}
+  ports:
+    - { name: http, port: {{ .Values.service.port }}, targetPort: http }
+{{- if .Values.mqtt.enabled }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "signalsmesh.fullname" . }}-mqtt
+  labels: {{- include "signalsmesh.labels" . | nindent 4 }}
+  {{- with .Values.mqtt.service.annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.mqtt.service.type }}
+  selector: {{- include "signalsmesh.selector" . | nindent 4 }}
+  ports:
+    - { name: mqtt, port: {{ .Values.mqtt.service.port }}, targetPort: mqtt }
+{{- end }}

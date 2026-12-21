@@ -10,8 +10,47 @@ import (
 	"time"
 )
 
-// MaxPayload is the largest payload accepted, in bytes.
+// MaxPayload is the largest single-sample payload accepted, in bytes.
 const MaxPayload = 64 << 10
+
+// MaxBatch is the largest batch payload (a JSON array of samples), in bytes,
+// and MaxBatchSamples the most samples in one batch.
+const (
+	MaxBatch        = 4 << 20
+	MaxBatchSamples = 10000
+)
+
+// ParseMany accepts one sample (see Parse) or a JSON array of them, which
+// is how history is backfilled or a gateway sends buffered readings.
+func ParseMany(payload []byte, now time.Time) ([]Sample, error) {
+	trimmed := bytes.TrimLeft(payload, " \t\r\n")
+	if len(trimmed) == 0 || trimmed[0] != '[' {
+		s, err := Parse(payload, now)
+		if err != nil {
+			return nil, err
+		}
+		return []Sample{s}, nil
+	}
+	if len(payload) > MaxBatch {
+		return nil, fmt.Errorf("batch larger than %d bytes", MaxBatch)
+	}
+	var items []json.RawMessage
+	if err := json.Unmarshal(payload, &items); err != nil {
+		return nil, errors.New("batch must be a JSON array of objects")
+	}
+	if len(items) == 0 || len(items) > MaxBatchSamples {
+		return nil, fmt.Errorf("a batch holds 1 to %d samples", MaxBatchSamples)
+	}
+	out := make([]Sample, 0, len(items))
+	for i, it := range items {
+		s, err := parse(it, now)
+		if err != nil {
+			return nil, fmt.Errorf("sample %d: %w", i+1, err)
+		}
+		out = append(out, s)
+	}
+	return out, nil
+}
 
 var streamRe = regexp.MustCompile(`^[A-Za-z0-9_.\-]{1,64}$`)
 
@@ -31,6 +70,10 @@ func Parse(payload []byte, now time.Time) (Sample, error) {
 	if len(payload) > MaxPayload {
 		return Sample{}, fmt.Errorf("payload larger than %d bytes", MaxPayload)
 	}
+	return parse(payload, now)
+}
+
+func parse(payload []byte, now time.Time) (Sample, error) {
 	dec := json.NewDecoder(bytes.NewReader(payload))
 	dec.UseNumber()
 	var raw map[string]any

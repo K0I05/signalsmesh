@@ -1,0 +1,75 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "signalsmesh.fullname" . }}
+  labels: {{- include "signalsmesh.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels: {{- include "signalsmesh.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "signalsmesh.selector" . | nindent 8 }}
+      annotations:
+        checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+        {{- with .Values.podAnnotations }}{{ toYaml . | nindent 8 }}{{ end }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: signalsmesh
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - name: SIGNALSMESH_HTTP_ADDR
+              value: ":8080"
+            - name: SIGNALSMESH_MQTT_ADDR
+              value: {{ if .Values.mqtt.enabled }}":1883"{{ else }}"off"{{ end }}
+            - name: SIGNALSMESH_ADMIN_EMAIL
+              value: {{ .Values.adminEmail | quote }}
+            - name: SIGNALSMESH_ENGINE_EVERY
+              value: {{ .Values.engineEvery | quote }}
+            - name: SIGNALSMESH_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "signalsmesh.dbSecret" . }}
+                  key: {{ .Values.database.existingSecretKey }}
+            {{- if or .Values.smtp.url .Values.smtp.existingSecret }}
+            - name: SIGNALSMESH_SMTP_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.smtp.existingSecret | default (include "signalsmesh.fullname" .) }}
+                  key: {{ .Values.smtp.existingSecretKey }}
+            {{- end }}
+            {{- with .Values.extraEnv }}{{ toYaml . | nindent 12 }}{{ end }}
+          ports:
+            - { name: http, containerPort: 8080 }
+            {{- if .Values.mqtt.enabled }}
+            - { name: mqtt, containerPort: 1883 }
+            {{- end }}
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            initialDelaySeconds: 20
+            periodSeconds: 20
+            failureThreshold: 6
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity: {{- toYaml . | nindent 8 }}
+      {{- end }}

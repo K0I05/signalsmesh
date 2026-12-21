@@ -25,3 +25,20 @@ func TestParse(t *testing.T) {
 		}
 	}
 }
+
+func TestParseMany(t *testing.T) {
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	one, err := ParseMany([]byte(` {"a": 1}`), now)
+	if err != nil || len(one) != 1 || !one[0].TS.Equal(now) {
+		t.Fatalf("single: %v %v", one, err)
+	}
+	many, err := ParseMany([]byte(`[{"ts": 1000, "values": {"a": 1}}, {"b": "x"}]`), now)
+	if err != nil || len(many) != 2 || many[0].TS.UnixMilli() != 1000 || many[1].Values["b"] != "x" {
+		t.Fatalf("batch: %v %v", many, err)
+	}
+	for _, bad := range []string{`[]`, `[1]`, `[{"bad name": 1}]`, `[{"a":1}`} {
+		if _, err := ParseMany([]byte(bad), now); err == nil {
+			t.Errorf("accepted %s", bad)
+		}
+	}
+}

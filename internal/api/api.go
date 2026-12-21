@@ -67,6 +67,8 @@ func New(db *store.Store, eng *engine.Engine, web fs.FS) http.Handler {
 
 	auth("GET /api/v1/devices", s.listDevices)
 	auth("POST /api/v1/devices", s.createDevice)
+	auth("POST /api/v1/devices/bulk", s.bulkDevices)
+	auth("POST /api/v1/devices/import", s.importDevices)
 	auth("GET /api/v1/devices/{id}", s.getDevice)
 	auth("PATCH /api/v1/devices/{id}", s.updateDevice)
 	auth("DELETE /api/v1/devices/{id}", s.deleteDevice)
@@ -122,7 +124,7 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 	if err := s.db.Ping(r.Context()); err != nil {
 		status, code = "database unavailable", http.StatusServiceUnavailable
 	}
-	writeJSON(w, code, map[string]string{"status": status, "version": Version})
+	writeJSON(w, code, map[string]any{"status": status, "version": Version, "engineLeader": s.eng != nil && s.eng.Leading()})
 }
 
 // withCaller authenticates a Bearer API token and loads the caller.

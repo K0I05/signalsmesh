@@ -3,10 +3,12 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/K0I05/signalsmesh/internal/ingest"
 	"github.com/K0I05/signalsmesh/internal/model"
 )
 
@@ -74,14 +76,25 @@ func (e *InvalidError) Error() string { return e.Msg }
 
 // Ingest checks samples against the device's type, if any, and stores them.
 func (s *Store) Ingest(ctx context.Context, d model.Resource, ts time.Time, values map[string]any) error {
+	return s.IngestMany(ctx, d, []ingest.Sample{{TS: ts, Values: values}})
+}
+
+// IngestMany checks every sample against the device's type, then stores
+// them all in one round trip. Nothing is stored if any sample is invalid.
+func (s *Store) IngestMany(ctx context.Context, d model.Resource, samples []ingest.Sample) error {
 	if d.DeviceTypeID != nil {
 		t, err := s.GetDeviceType(ctx, *d.DeviceTypeID)
 		if err != nil {
 			return err
 		}
-		if err := t.Spec.CheckValues(values); err != nil {
-			return &InvalidError{Msg: err.Error()}
+		for i, sm := range samples {
+			if err := t.Spec.CheckValues(sm.Values); err != nil {
+				if len(samples) > 1 {
+					return &InvalidError{Msg: fmt.Sprintf("sample %d: %v", i+1, err)}
+				}
+				return &InvalidError{Msg: err.Error()}
+			}
 		}
 	}
-	return s.WritePoints(ctx, d.ID, ts, values)
+	return s.WriteSamples(ctx, d.ID, samples)
 }

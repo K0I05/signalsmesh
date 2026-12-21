@@ -36,10 +36,13 @@ func run() error {
 		return err
 	}
 	defer db.Close()
-	if err := db.Migrate(ctx); err != nil {
-		return err
-	}
-	if err := bootstrapAdmin(ctx, db, cfg.AdminEmail); err != nil {
+	// Several replicas may start together; one migrates while the others wait.
+	if err := db.Exclusive(ctx, func() error {
+		if err := db.Migrate(ctx); err != nil {
+			return err
+		}
+		return bootstrapAdmin(ctx, db, cfg.AdminEmail)
+	}); err != nil {
 		return err
 	}
 	if cfg.MQTTAddr != "off" {
