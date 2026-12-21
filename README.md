@@ -208,12 +208,16 @@ request.
 `policy` says otherwise); signed or encrypted sessions need the edge's own `certFile` and `keyFile`,
 which the server must trust. Add `username` and `password` (`${ENV_NAME}` reads it from the
 environment) for servers that require a login. All points of a device are read in one request.
+With `subscribe: true` the server reports changes as they happen instead (an OPC UA subscription,
+sent every `publishInterval`, 1s by default); a point's `deadband` skips changes smaller than that
+amount. Subscriptions reconnect on their own after the server goes away.
 
 **BACnet** devices give an `address` (port 47808 unless stated) and points with an `object`
 (`analog-input:1`, or short `ai:1`) and optionally a `property` (`present-value` by default).
 Controllers behind a BACnet router, such as MS/TP field devices, also need `network` and `mac`
 (hex, `0c` for station 12); `smedge discover bacnet` prints both. Binary objects come through as
-true/false.
+true/false. Points are read with ReadPropertyMultiple, many at a time, and long answers arrive in
+segments; controllers without it are read one property at a time, which smedge works out by itself.
 
 Points marked `writable` can be set from the server with a `write` command:
 `{"stream": "setpoint", "value": 21.5}`. Scale and offset are undone before writing; OPC UA writes
@@ -611,7 +615,7 @@ internal/ingest      device payload parsing shared by HTTP and MQTT
 internal/mqtt        embedded MQTT broker for device ingest and commands
 internal/edge        edge node agent (buffer, pollers, forwarding)
 internal/modbus      Modbus TCP client and in-memory server
-internal/bacnet      BACnet/IP client (Who-Is, ReadProperty, WriteProperty) and test device
+internal/bacnet      BACnet/IP client (Who-Is, ReadProperty(Multiple), WriteProperty, segmentation) and test device
 internal/lorawan     LoRaWAN 1.0.x network server, payload formats, and a simulated gateway and device
 internal/lns         connects the LoRaWAN server to devices, keys, streams and downlink commands
 internal/api         REST handlers and web app serving

@@ -81,4 +81,8 @@ Summary of decisions so far (2026-12-20):
    servers by claiming each frame's hash in an unlogged table, and LoRa Basic Station (router-info and
    traffic WebSockets on the main HTTP port, router_config built from the region, frames rebuilt from
    the station's fields, dnmsg with the uplink's xtime and rctx, dntxed as the send confirmation).
-   Class B and LoRaWAN 1.1 remain out of scope.)*
+   Class B and LoRaWAN 1.1 remain out of scope.)* *(6e done: BACnet ReadPropertyMultiple in batches of up to 40 properties
+   with per-property errors, segmented answers reassembled with one SegmentACK per segment, batches
+   halved when a device can't segment, and a remembered fallback to ReadProperty for devices without
+   the service; OPC UA subscriptions in smedge (monitored items per point, absolute deadbands asked
+   of the server and enforced locally, reconnect with backoff, watchdog on the connection state).)*

@@ -33,6 +33,14 @@ type Source interface {
 	Close()
 }
 
+// Watcher is a Source that can report changes as they happen instead of
+// being polled (OPC UA subscriptions). Watch runs until ctx ends,
+// reconnecting as needed.
+type Watcher interface {
+	Watching() bool
+	Watch(ctx context.Context, report func(values map[string]any, errs []error))
+}
+
 // OpenSources makes a Source for every device in the config. Nothing is
 // dialled until the first Read.
 func OpenSources(cfg *Config) []Source {
@@ -129,20 +137,26 @@ func (s *bacnetSource) Close()               { s.client.Close() }
 func (s *bacnetSource) Read() (map[string]any, []error) {
 	values := map[string]any{}
 	var errs []error
+	refs := make([]bacnet.PropRef, len(s.dev.Points))
 	for i := range s.dev.Points {
+		refs[i] = bacnet.PropRef{Object: s.dev.Points[i].object, Property: s.dev.Points[i].property}
+	}
+	// ReadPropertyMultiple where the device has it (one request for many
+	// points), one ReadProperty per point where it doesn't.
+	results, err := s.client.ReadMultiple(refs)
+	if err != nil && !bacnet.IsUnknown(err) && !isRefusal(err) {
+		return values, []error{fmt.Errorf("%s: %w", s.dev.Name, err)}
+	}
+	for i, r := range results {
 		p := &s.dev.Points[i]
-		v, err := s.client.ReadProperty(p.object, p.property)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("%s (%s): %w", p.Stream, p.Object, err))
-			if !bacnet.IsUnknown(err) && !isRefusal(err) {
-				break // the device is not answering; don't wait out every point
-			}
+		if r.Err != nil {
+			errs = append(errs, fmt.Errorf("%s (%s): %w", p.Stream, p.Object, r.Err))
 			continue
 		}
-		if v == nil {
+		if r.Value == nil {
 			continue // NULL: nothing to report
 		}
-		values[p.Stream] = scaled(v, p.Scale, p.Offset)
+		values[p.Stream] = scaled(r.Value, p.Scale, p.Offset)
 	}
 	return values, errs
 }
@@ -315,6 +329,144 @@ func (s *opcuaSource) Read() (map[string]any, []error) {
 		values[p.Stream] = scaled(v, p.Scale, p.Offset)
 	}
 	return values, errs
+}
+
+func (s *opcuaSource) Watching() bool { return s.dev.Subscribe }
+
+// Watch keeps a subscription open and reports each batch of changes.
+func (s *opcuaSource) Watch(ctx context.Context, report func(map[string]any, []error)) {
+	backoff := time.Second
+	for ctx.Err() == nil {
+		err := s.watchOnce(ctx, report, func() { backoff = time.Second })
+		if ctx.Err() != nil {
+			return
+		}
+		report(nil, []error{fmt.Errorf("subscription to %s: %w", s.dev.Endpoint, err)})
+		s.mu.Lock()
+		s.drop()
+		s.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(backoff):
+		}
+		backoff = min(backoff*2, time.Minute)
+	}
+}
+
+func (s *opcuaSource) watchOnce(ctx context.Context, report func(map[string]any, []error), ok func()) error {
+	s.mu.Lock()
+	cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	err := s.connect(cctx)
+	cancel()
+	client := s.client
+	if s.types == nil {
+		s.types = map[string]ua.TypeID{}
+	}
+	s.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	interval := s.dev.PublishInterval.or(time.Second)
+	ch := make(chan *opcua.PublishNotificationData, 64)
+	sub, err := client.Subscribe(ctx, &opcua.SubscriptionParameters{Interval: interval}, ch)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		cctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		sub.Cancel(cctx)
+		cancel()
+	}()
+	points := s.dev.Points
+	var items []*ua.MonitoredItemCreateRequest
+	for i := range points {
+		req := opcua.NewMonitoredItemCreateRequestWithDefaults(points[i].node, ua.AttributeIDValue, uint32(i))
+		req.RequestedParameters.SamplingInterval = float64(interval.Milliseconds())
+		if d := points[i].Deadband; d > 0 {
+			req.RequestedParameters.Filter = ua.NewExtensionObject(&ua.DataChangeFilter{
+				Trigger: ua.DataChangeTriggerStatusValue, DeadbandType: 1, // absolute
+				DeadbandValue: d / math.Abs(points[i].Scale)})
+		}
+		items = append(items, req)
+	}
+	res, err := sub.Monitor(ctx, ua.TimestampsToReturnNeither, items...)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for i, r := range res.Results {
+		if i < len(points) && r.StatusCode != ua.StatusOK {
+			errs = append(errs, fmt.Errorf("%s (%s): %v", points[i].Stream, points[i].Node, r.StatusCode))
+		}
+	}
+	if len(errs) == len(points) {
+		return errors.Join(errs...)
+	}
+	if len(errs) > 0 {
+		report(nil, errs)
+	}
+	ok()
+	last := map[string]float64{} // last reported value, for deadbands
+	check := time.NewTicker(15 * time.Second)
+	defer check.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-check.C:
+			if client.State() != opcua.Connected {
+				return errors.New("connection lost")
+			}
+		case n := <-ch:
+			if n.Error != nil {
+				return n.Error
+			}
+			switch v := n.Value.(type) {
+			case *ua.StatusChangeNotification:
+				if v.Status != ua.StatusOK {
+					return fmt.Errorf("subscription ended: %v", v.Status)
+				}
+			case *ua.DataChangeNotification:
+				values := map[string]any{}
+				var errs []error
+				for _, item := range v.MonitoredItems {
+					h := int(item.ClientHandle)
+					if h >= len(points) || item.Value == nil {
+						continue
+					}
+					p := &points[h]
+					dv := item.Value
+					if dv.Status != ua.StatusOK {
+						errs = append(errs, fmt.Errorf("%s (%s): %v", p.Stream, p.Node, dv.Status))
+						continue
+					}
+					if dv.Value == nil {
+						continue
+					}
+					s.mu.Lock()
+					s.types[p.Stream] = dv.Value.Type()
+					s.mu.Unlock()
+					val, err := plain(dv.Value.Value())
+					if err != nil {
+						errs = append(errs, fmt.Errorf("%s (%s): %w", p.Stream, p.Node, err))
+						continue
+					}
+					val = scaled(val, p.Scale, p.Offset)
+					if f, isNum := val.(float64); isNum && p.Deadband > 0 {
+						if prev, seen := last[p.Stream]; seen && math.Abs(f-prev) < p.Deadband {
+							continue // the server may not apply deadbands itself
+						}
+						last[p.Stream] = f
+					}
+					values[p.Stream] = val
+				}
+				if len(values) > 0 || len(errs) > 0 {
+					report(values, errs)
+				}
+			}
+		}
+	}
 }
 
 // plain turns an OPC UA value into what a stream holds.
