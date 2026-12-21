@@ -333,6 +333,39 @@ func decodeValue(b []byte) (any, int, error) {
 	return nil, 0, fmt.Errorf("bacnet: values of type %d are not supported", t.num)
 }
 
+// skipValue returns the length of one tagged item at b, including
+// everything between an opening tag and its closing tag.
+func skipValue(b []byte) (int, error) {
+	depth, i := 0, 0
+	for {
+		t, n, err := readTag(b[i:])
+		if err != nil {
+			return 0, err
+		}
+		i += n
+		switch {
+		case t.open:
+			depth++
+		case t.close:
+			depth--
+		case !(t.num == tagBoolean && !t.context):
+			if len(b) < i+t.length {
+				return 0, errShort
+			}
+			i += t.length
+		}
+		if depth <= 0 {
+			if depth < 0 {
+				return 0, errors.New("bacnet: unexpected closing tag")
+			}
+			return i, nil
+		}
+	}
+}
+
+// apduSizes are the APDU lengths a requester can say it accepts.
+var apduSizes = []int{50, 128, 206, 480, 1024, 1476}
+
 // readContextUint reads a context-tagged unsigned with tag num at b.
 func readContextUint(b []byte, num byte) (uint32, int, error) {
 	t, n, err := readTag(b)
@@ -368,9 +401,15 @@ const (
 	svcIAm            = 0
 	svcWhoIs          = 8
 	svcReadProperty   = 12
+	svcReadPropMulti  = 14
 	svcWriteProperty  = 15
-	maxAPDUAccepted   = 0x05 // 1476 octets, no segmentation
+	maxAPDUAccepted   = 0x05 // 1476 octets
+	maxSegsAccepted   = 0x50 // up to 32 segments of a segmented answer
+	pduSegmented      = 0x08 // SEG: this PDU is one segment of several
+	pduMoreFollows    = 0x04 // MOR: more segments follow
+	pduSegAccepted    = 0x02 // SA: the requester takes segmented answers
 	maxResponseLength = 1500
+	maxSegmentedTotal = 1 << 20
 )
 
 // Route reaches a device behind a BACnet router (an MS/TP trunk, say).

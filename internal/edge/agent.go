@@ -150,6 +150,14 @@ func (a *Agent) Run(ctx context.Context) error {
 	}
 	for _, ps := range a.polls {
 		ps := ps
+		if w, ok := ps.src.(Watcher); ok && w.Watching() {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				w.Watch(ctx, func(values map[string]any, errs []error) { a.record(ps, a.now(), values, errs) })
+			}()
+			continue
+		}
 		every(ps.src.Every(), func(context.Context) { a.Poll(ps) })
 	}
 	every(a.cfg.ForwardEvery.or(5*time.Second), func(ctx context.Context) { a.Forward(ctx) })
@@ -292,6 +300,11 @@ func Read(c *modbus.Client, d *ModbusDevice) (map[string]any, []error) {
 func (a *Agent) Poll(ps *pollState) {
 	ts := a.now()
 	values, errs := ps.src.Read()
+	a.record(ps, ts, values, errs)
+}
+
+// record buffers a reading (from a poll or a subscription) and notes errors.
+func (a *Agent) record(ps *pollState, ts time.Time, values map[string]any, errs []error) {
 	a.mu.Lock()
 	ps.lastPoll = ts
 	ps.lastErr = ""

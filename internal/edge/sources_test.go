@@ -241,3 +241,80 @@ func TestSourceConfigErrors(t *testing.T) {
 		t.Fatalf("env password: %v", err)
 	}
 }
+
+func TestOPCUASubscribe(t *testing.T) {
+	endpoint, ns := startOPCUA(t, false)
+	id := ns.ID()
+	cfg, err := ParseConfig([]byte(fmt.Sprintf(`
+server: http://localhost:8080
+opcua:
+  - name: boiler
+    endpoint: %s
+    token: smd_x
+    subscribe: true
+    publishInterval: 100ms
+    points:
+      - {stream: temperature, node: "ns=%d;s=Boiler.Temperature", deadband: 0.5}
+      - {stream: running, node: "ns=%d;s=Boiler.Running"}
+`, endpoint, id, id)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := OpenSources(cfg)[0]
+	defer src.Close()
+	w, ok := src.(Watcher)
+	if !ok || !w.Watching() {
+		t.Fatal("an OPC UA source with subscribe: true should watch")
+	}
+	got := make(chan map[string]any, 32)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		w.Watch(ctx, func(values map[string]any, errs []error) {
+			if len(errs) > 0 {
+				t.Errorf("watch errors: %v", errs)
+			}
+			got <- values
+		})
+	}()
+	defer func() { cancel(); <-done }()
+
+	// Collect what arrives until want is seen (or time runs out).
+	seen := map[string]any{}
+	waitFor := func(want map[string]any) {
+		t.Helper()
+		deadline := time.After(5 * time.Second)
+		for {
+			match := true
+			for k, v := range want {
+				if seen[k] != v {
+					match = false
+				}
+			}
+			if match {
+				return
+			}
+			select {
+			case v := <-got:
+				for k, x := range v {
+					seen[k] = x
+				}
+			case <-deadline:
+				t.Fatalf("waited for %v, have %v", want, seen)
+			}
+		}
+	}
+	waitFor(map[string]any{"temperature": 71.5, "running": true})
+
+	// A change inside the deadband is not reported; one outside it is.
+	ns.SetValue("Boiler.Temperature", float64(71.7))
+	time.Sleep(400 * time.Millisecond)
+	ns.SetValue("Boiler.Running", false)
+	waitFor(map[string]any{"running": false})
+	if seen["temperature"] != 71.5 {
+		t.Fatalf("a 0.2 change got through a 0.5 deadband: %v", seen["temperature"])
+	}
+	ns.SetValue("Boiler.Temperature", float64(73))
+	waitFor(map[string]any{"temperature": 73.0})
+}

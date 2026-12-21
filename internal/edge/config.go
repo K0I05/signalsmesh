@@ -65,8 +65,14 @@ type OPCUADevice struct {
 	KeyFile  string `json:"keyFile"`
 	Username string `json:"username"`
 	// Password may be written as ${ENV_NAME} to read it from the environment.
-	Password string       `json:"password"`
-	Points   []OPCUAPoint `json:"points"`
+	Password string `json:"password"`
+	// Subscribe has the server report changes as they happen (an OPC UA
+	// subscription) instead of being read every "every".
+	Subscribe bool `json:"subscribe"`
+	// PublishInterval is how often the server sends changes when
+	// subscribed. Default 1s.
+	PublishInterval Duration     `json:"publishInterval"`
+	Points          []OPCUAPoint `json:"points"`
 }
 
 // OPCUAPoint maps one node's value to a stream.
@@ -76,6 +82,9 @@ type OPCUAPoint struct {
 	Scale    float64 `json:"scale"`
 	Offset   float64 `json:"offset"`
 	Writable bool    `json:"writable"`
+	// Deadband skips changes smaller than this (in the stream's units)
+	// when subscribed.
+	Deadband float64 `json:"deadband"`
 
 	node *ua.NodeID
 }
@@ -249,6 +258,9 @@ func (c *Config) checkOPCUA(names map[string]bool) error {
 			p.node = id
 			if p.Scale == 0 {
 				p.Scale = 1
+			}
+			if p.Deadband < 0 {
+				return fmt.Errorf("%s point %s: deadband can't be negative", where, p.Stream)
 			}
 		}
 	}

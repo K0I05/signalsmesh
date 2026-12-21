@@ -7,6 +7,7 @@ import (
 	"net"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -49,6 +50,8 @@ type Client struct {
 	mu     sync.Mutex
 	conn   *net.UDPConn
 	invoke byte
+	noRPM  atomic.Bool  // the device has no ReadPropertyMultiple
+	batch  atomic.Int32 // properties per ReadPropertyMultiple
 }
 
 // WithPort adds the default BACnet port when addr has none.
@@ -157,8 +160,23 @@ func (c *Client) WriteProperty(o ObjectID, prop uint32, v any, priority int) err
 	return err
 }
 
+// RejectError and AbortError are a device's refusals to handle a request
+// at all (as opposed to an Error about its contents).
+type RejectError struct{ Reason byte }
+
+func (e *RejectError) Error() string {
+	return fmt.Sprintf("bacnet: request rejected (reason %d)", e.Reason)
+}
+
+type AbortError struct{ Reason byte }
+
+func (e *AbortError) Error() string {
+	return fmt.Sprintf("bacnet: request aborted (reason %d)", e.Reason)
+}
+
 // confirmed sends a confirmed request and returns the service data of the
-// answer (empty for a Simple-ACK).
+// answer (empty for a Simple-ACK). Segmented answers are put back
+// together, acknowledging one segment at a time.
 func (c *Client) confirmed(service byte, data []byte) ([]byte, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -175,15 +193,24 @@ func (c *Client) confirmed(service byte, data []byte) ([]byte, error) {
 	}
 	c.invoke++
 	id := c.invoke
-	apdu := append([]byte{pduConfirmed << 4, maxAPDUAccepted, id, service}, data...)
+	apdu := append([]byte{pduConfirmed<<4 | pduSegAccepted, maxSegsAccepted | maxAPDUAccepted, id, service}, data...)
 	msg := frame(bvlcUnicast, c.route, true, apdu)
 	buf := make([]byte, maxResponseLength)
+	segAck := func(seq byte, nak bool) {
+		b0 := byte(pduSegmentAck << 4)
+		if nak {
+			b0 |= 0x02
+		}
+		c.conn.Write(frame(bvlcUnicast, c.route, false, []byte{b0, id, seq, 1}))
+	}
 	for try := 0; try <= c.Retries; try++ {
 		if _, err := c.conn.Write(msg); err != nil {
 			c.conn.Close()
 			c.conn = nil
 			return nil, err
 		}
+		var segs []byte // a segmented answer so far
+		var next byte   // the segment expected next
 		deadline := time.Now().Add(c.Timeout)
 		for {
 			c.conn.SetReadDeadline(deadline)
@@ -210,13 +237,30 @@ func (c *Client) confirmed(service byte, data []byte) ([]byte, error) {
 			case pduSimpleAck:
 				return nil, nil
 			case pduComplexAck:
-				if a[0]&0x08 != 0 {
-					return nil, errors.New("bacnet: segmented answers are not supported")
+				if a[0]&pduSegmented == 0 {
+					if a[2] != service {
+						continue
+					}
+					return append([]byte(nil), a[3:]...), nil
 				}
-				if len(a) < 3 || a[2] != service {
+				if len(a) < 5 || a[4] != service {
 					continue
 				}
-				return append([]byte(nil), a[3:]...), nil
+				seq := a[2]
+				if seq != next {
+					segAck(next-1, true) // missed one: ask again from there
+					continue
+				}
+				segs = append(segs, a[5:]...)
+				if len(segs) > maxSegmentedTotal {
+					return nil, errors.New("bacnet: answer too large")
+				}
+				next++
+				segAck(seq, false)
+				deadline = time.Now().Add(c.Timeout)
+				if a[0]&pduMoreFollows == 0 {
+					return segs, nil
+				}
 			case pduError:
 				if len(a) < 4 {
 					return nil, errors.New("bacnet: bad error answer")
@@ -230,13 +274,171 @@ func (c *Client) confirmed(service byte, data []byte) ([]byte, error) {
 				df, _ := code.(float64)
 				return nil, &Error{Class: uint32(cf), Code: uint32(df)}
 			case pduReject:
-				return nil, fmt.Errorf("bacnet: request rejected (reason %d)", a[2])
+				return nil, &RejectError{Reason: a[2]}
 			case pduAbort:
-				return nil, fmt.Errorf("bacnet: request aborted (reason %d)", a[2])
+				return nil, &AbortError{Reason: a[2]}
 			}
 		}
 	}
 	return nil, fmt.Errorf("bacnet: no answer from %s", c.addr)
+}
+
+// PropRef names one property of one object.
+type PropRef struct {
+	Object   ObjectID
+	Property uint32
+}
+
+// Result is one property's value, or why it could not be read.
+type Result struct {
+	Value any
+	Err   error
+}
+
+// ReadMultiple reads many properties with ReadPropertyMultiple, in as few
+// requests as the device allows. Devices that don't support it are read
+// one property at a time. The error is for the exchange as a whole; each
+// result carries its own.
+func (c *Client) ReadMultiple(refs []PropRef) ([]Result, error) {
+	out := make([]Result, len(refs))
+	if c.noRPM.Load() {
+		return c.readEach(refs, out)
+	}
+	batch := int(c.batch.Load())
+	if batch == 0 {
+		batch = 40
+	}
+	for i := 0; i < len(refs); {
+		end := min(i+batch, len(refs))
+		err := c.readBatch(refs[i:end], out[i:end])
+		var rej *RejectError
+		var ab *AbortError
+		var be *Error
+		switch {
+		case err == nil:
+			i = end
+		case errors.As(err, &rej) && rej.Reason == 9, errors.As(err, &be) && be.Class == 5:
+			// unrecognized service: this device only does ReadProperty
+			c.noRPM.Store(true)
+			_, err := c.readEach(refs[i:], out[i:])
+			return out, err
+		case errors.As(err, &ab) && (ab.Reason == 1 || ab.Reason == 4) && batch > 1:
+			// the answer did not fit and the device can't segment it
+			batch /= 2
+			c.batch.Store(int32(batch))
+		default:
+			for j := i; j < len(refs); j++ {
+				out[j].Err = err
+			}
+			return out, err
+		}
+	}
+	return out, nil
+}
+
+func (c *Client) readEach(refs []PropRef, out []Result) ([]Result, error) {
+	for i, r := range refs {
+		v, err := c.ReadProperty(r.Object, r.Property)
+		out[i] = Result{Value: v, Err: err}
+		if err != nil && !IsUnknown(err) && !errors.As(err, new(*Error)) {
+			for j := i + 1; j < len(refs); j++ {
+				out[j].Err = err
+			}
+			return out, err // the device stopped answering
+		}
+	}
+	return out, nil
+}
+
+func (c *Client) readBatch(refs []PropRef, out []Result) error {
+	var req []byte
+	for i := 0; i < len(refs); {
+		o := refs[i].Object
+		req = appendContextObject(req, 0, o)
+		req = append(req, opening(1))
+		for ; i < len(refs) && refs[i].Object == o; i++ {
+			req = appendContextUint(req, 0, refs[i].Property)
+		}
+		req = append(req, closing(1))
+	}
+	ack, err := c.confirmed(svcReadPropMulti, req)
+	if err != nil {
+		return err
+	}
+	bad := errors.New("bacnet: bad ReadPropertyMultiple answer")
+	k := 0 // next result
+	for i := 0; i < len(ack); {
+		t, n, err := readTag(ack[i:])
+		if err != nil || !t.context || t.num != 0 || t.length != 4 || len(ack) < i+n+4 {
+			return bad
+		}
+		o := decodeObjectID(binary.BigEndian.Uint32(ack[i+n:]))
+		i += n + 4
+		if i >= len(ack) || ack[i] != opening(1) {
+			return bad
+		}
+		i++
+		for i < len(ack) && ack[i] != closing(1) {
+			prop, m, err := readContextUint(ack[i:], 2)
+			if err != nil {
+				return bad
+			}
+			i += m
+			if _, m, err := readContextUint(ack[i:], 3); err == nil {
+				i += m // array index
+			}
+			if i >= len(ack) {
+				return bad
+			}
+			var res Result
+			switch ack[i] {
+			case opening(4):
+				v, m, err := decodeValue(ack[i+1:])
+				if err == nil && i+1+m < len(ack) && ack[i+1+m] == closing(4) {
+					if o.Binary() && prop == PresentValue {
+						if f, ok := v.(float64); ok {
+							v = f != 0
+						}
+					}
+					res.Value = v
+				} else if err != nil {
+					res.Err = err
+				} else {
+					res.Err = errors.New("bacnet: the property holds more than one value")
+				}
+				m, err = skipValue(ack[i:])
+				if err != nil {
+					return bad
+				}
+				i += m
+			case opening(5):
+				cls, m1, err1 := decodeValue(ack[i+1:])
+				code, _, err2 := decodeValue(ack[i+1+m1:])
+				if err1 != nil || err2 != nil {
+					return bad
+				}
+				cf, _ := cls.(float64)
+				df, _ := code.(float64)
+				res.Err = &Error{Class: uint32(cf), Code: uint32(df)}
+				m, err := skipValue(ack[i:])
+				if err != nil {
+					return bad
+				}
+				i += m
+			default:
+				return bad
+			}
+			if k < len(refs) && refs[k].Object == o && refs[k].Property == prop {
+				out[k] = res
+				k++
+			}
+		}
+		i++ // closing(1)
+	}
+	for ; k < len(refs); k++ {
+		out[k].Err = errors.New("bacnet: missing from the device's answer")
+	}
+	return nil
 }
 
 // IAm is a device's answer to Who-Is.
