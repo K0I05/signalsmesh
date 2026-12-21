@@ -135,25 +135,43 @@ SHA-256 and reports the result like any command. The next wave starts after the 
 once the current one has finished. If more of a wave fails than the limit you set, the rollout pauses
 with the reason shown; resuming accepts that wave and carries on.
 
-### Edge node and Modbus
+### Edge node: Modbus, OPC UA and BACnet
 
-`smedge` runs next to the equipment (a Raspberry Pi is plenty). It polls Modbus TCP units, accepts
-readings from local devices on the LAN, keeps everything in a disk buffer while the link to the
-server is down, and sends it in order, with the original times, when the link is back. Each Modbus
-unit maps to one SignalsMesh device by its token.
+`smedge` runs next to the equipment (a Raspberry Pi is plenty). It polls Modbus TCP units, OPC UA
+servers and BACnet/IP controllers, accepts readings from local devices on the LAN, keeps everything
+in a disk buffer while the link to the server is down, and sends it in order, with the original
+times, when the link is back. Each unit, server or controller maps to one SignalsMesh device by its
+token.
 
 ```sh
 go build -o smedge ./cmd/smedge                         # or GOOS=linux GOARCH=arm64 for a Pi
-smedge simulate -listen :5020 &                         # a fake Modbus unit to try things with
+smedge simulate -listen :5020 -bacnet :47808 &          # fake Modbus and BACnet equipment
+smedge discover bacnet                                  # list BACnet devices (Who-Is)
 smedge check -config deploy/edge/edge.example.yaml      # read every point once
 smedge run -config deploy/edge/edge.example.yaml
 ```
 
-Points name a table (`holding`, `input`, `coil`, `discrete`), an address, a type (`uint16` default,
-`int16`, `uint32`, `int32`, `float32`, `uint64`, `int64`, `float64`), `wordSwap` for meters that put
-the low word first, and `scale`/`offset`. Neighbouring points are read in one request. Points marked
-`writable` can be set from the server with a `modbus_write` command:
-`{"stream": "setpoint", "value": 21.5}` (scale and offset are undone before writing).
+**Modbus** points name a table (`holding`, `input`, `coil`, `discrete`), an address, a type
+(`uint16` default, `int16`, `uint32`, `int32`, `float32`, `uint64`, `int64`, `float64`), `wordSwap`
+for meters that put the low word first, and `scale`/`offset`. Neighbouring points are read in one
+request.
+
+**OPC UA** devices give an `endpoint` (`opc.tcp://host:4840`) and points with a `node` id
+(`ns=2;s=Boiler1.Temperature`). Security is `none`, `sign` or `encrypt` (Basic256Sha256 unless
+`policy` says otherwise); signed or encrypted sessions need the edge's own `certFile` and `keyFile`,
+which the server must trust. Add `username` and `password` (`${ENV_NAME}` reads it from the
+environment) for servers that require a login. All points of a device are read in one request.
+
+**BACnet** devices give an `address` (port 47808 unless stated) and points with an `object`
+(`analog-input:1`, or short `ai:1`) and optionally a `property` (`present-value` by default).
+Controllers behind a BACnet router, such as MS/TP field devices, also need `network` and `mac`
+(hex, `0c` for station 12); `smedge discover bacnet` prints both. Binary objects come through as
+true/false.
+
+Points marked `writable` can be set from the server with a `write` command:
+`{"stream": "setpoint", "value": 21.5}`. Scale and offset are undone before writing; OPC UA writes
+use the node's own type, and BACnet writes go at `priority` 16 unless the point says otherwise
+(`"value": null` releases that priority). `modbus_write` still works as a name for the same command.
 
 With `listen` set, local devices post to the edge exactly as they would to the server
 (`POST /api/v1/ingest` with their device token), and `GET /status` shows each buffer's backlog and
@@ -452,7 +470,7 @@ Point a rule at a flow's output stream to alarm on aggregates, such as an hourly
 ```
 cmd/signalsmesh        server entry point
 cmd/smctl              command-line tool (sync, ThingsBoard import, CSV import, packs, secrets)
-cmd/smedge             edge node: Modbus TCP polling, disk buffer, local ingest
+cmd/smedge             edge node: Modbus TCP, OPC UA and BACnet polling, disk buffer, local ingest
 internal/auth        passwords (Argon2id), TOTP two-factor codes, secret sealing (AES-GCM)
 internal/convert     declarative converters for integrations (TTN, ChirpStack, generic JSON)
 internal/secrets     workspace secrets and ${secret:NAME} expansion
@@ -463,6 +481,7 @@ internal/ingest      device payload parsing shared by HTTP and MQTT
 internal/mqtt        embedded MQTT broker for device ingest and commands
 internal/edge        edge node agent (buffer, pollers, forwarding)
 internal/modbus      Modbus TCP client and in-memory server
+internal/bacnet      BACnet/IP client (Who-Is, ReadProperty, WriteProperty) and test device
 internal/api         REST handlers and web app serving
 internal/store       PostgreSQL access and embedded SQL migrations
 internal/model       core domain types

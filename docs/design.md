@@ -49,3 +49,10 @@ Summary of decisions so far (2026-12-20):
    assistant on the Claude Messages API with a bring-your-own key per workspace; read-only tools that
    call this API as the asker, so permissions need no second implementation; no conversation storage.
    OPC UA and BACnet gateways remain on the roadmap.)*
+5. Field protocols. *(5a done: `smedge` reads OPC UA servers through the MIT-licensed gopcua client
+   (security none/sign/encrypt, anonymous or user name, writes converted to each node's own type) and
+   BACnet/IP devices through a client written from ANSI/ASHRAE 135: ReadProperty, WriteProperty with
+   priority, Who-Is discovery and devices behind BACnet routers. All sources share one interface, so
+   the buffer, status and the generic `write` command work the same for each; `modbus_write` stays as
+   an alias. No segmentation or ReadPropertyMultiple yet: one request per point, fine for the tens
+   of points a controller usually exposes.)* 5b: a built-in LoRaWAN network server.

@@ -32,7 +32,7 @@ type Agent struct {
 
 	mu     sync.Mutex
 	queues map[string]*queueState // by device token
-	polls  map[string]*pollState  // by Modbus device name
+	polls  map[string]*pollState  // by source name
 }
 
 type queueState struct {
@@ -46,8 +46,7 @@ type queueState struct {
 }
 
 type pollState struct {
-	dev      *ModbusDevice
-	client   *modbus.Client
+	src      Source
 	lastPoll time.Time
 	lastErr  string
 	errors   int64
@@ -60,12 +59,11 @@ func New(cfg *Config, log *slog.Logger) (*Agent, error) {
 	}
 	a := &Agent{cfg: cfg, http: &http.Client{Timeout: 30 * time.Second}, log: log, now: time.Now,
 		queues: map[string]*queueState{}, polls: map[string]*pollState{}}
-	for i := range cfg.Modbus {
-		d := &cfg.Modbus[i]
-		if _, err := a.queue(d.Token, d.Name); err != nil {
+	for _, src := range OpenSources(cfg) {
+		if _, err := a.queue(src.Token(), src.Name()); err != nil {
 			return nil, err
 		}
-		a.polls[d.Name] = &pollState{dev: d, client: modbus.NewClient(d.Address)}
+		a.polls[src.Name()] = &pollState{src: src}
 	}
 	if cfg.Token != "" {
 		if _, err := a.queue(cfg.Token, "edge"); err != nil {
@@ -92,7 +90,7 @@ func New(cfg *Config, log *slog.Logger) (*Agent, error) {
 // SetClock replaces the clock (for tests).
 func (a *Agent) SetClock(now func() time.Time) { a.now = now }
 
-// PollAll reads every Modbus device once.
+// PollAll reads every source once.
 func (a *Agent) PollAll() {
 	for _, ps := range a.polls {
 		a.Poll(ps)
@@ -107,7 +105,7 @@ func (a *Agent) Close() {
 		qs.q.Close()
 	}
 	for _, ps := range a.polls {
-		ps.client.Close()
+		ps.src.Close()
 	}
 }
 
@@ -152,10 +150,10 @@ func (a *Agent) Run(ctx context.Context) error {
 	}
 	for _, ps := range a.polls {
 		ps := ps
-		every(ps.dev.Every.or(10*time.Second), func(context.Context) { a.Poll(ps) })
+		every(ps.src.Every(), func(context.Context) { a.Poll(ps) })
 	}
 	every(a.cfg.ForwardEvery.or(5*time.Second), func(ctx context.Context) { a.Forward(ctx) })
-	if len(a.cfg.Modbus) > 0 {
+	if len(a.polls) > 0 {
 		every(a.cfg.CommandsEvery.or(5*time.Second), func(ctx context.Context) { a.Commands(ctx) })
 	}
 	if a.cfg.Token != "" {
@@ -189,7 +187,7 @@ func (a *Agent) Run(ctx context.Context) error {
 	}
 	a.mu.Unlock()
 	for _, ps := range a.polls {
-		ps.client.Close()
+		ps.src.Close()
 	}
 	return err
 }
@@ -290,10 +288,10 @@ func Read(c *modbus.Client, d *ModbusDevice) (map[string]any, []error) {
 	return values, errs
 }
 
-// Poll reads one Modbus device and buffers what it got.
+// Poll reads one source and buffers what it got.
 func (a *Agent) Poll(ps *pollState) {
 	ts := a.now()
-	values, errs := Read(ps.client, ps.dev)
+	values, errs := ps.src.Read()
 	a.mu.Lock()
 	ps.lastPoll = ts
 	ps.lastErr = ""
@@ -303,17 +301,17 @@ func (a *Agent) Poll(ps *pollState) {
 	}
 	a.mu.Unlock()
 	if len(errs) > 0 {
-		a.log.Warn("modbus read failed", "device", ps.dev.Name, "err", errors.Join(errs...))
+		a.log.Warn("read failed", "kind", ps.src.Kind(), "device", ps.src.Name(), "err", errors.Join(errs...))
 	}
 	if len(values) == 0 {
 		return
 	}
-	qs, err := a.queue(ps.dev.Token, ps.dev.Name)
+	qs, err := a.queue(ps.src.Token(), ps.src.Name())
 	if err == nil {
 		err = qs.q.Append(line(ts, values))
 	}
 	if err != nil {
-		a.log.Error("buffering failed", "device", ps.dev.Name, "err", err)
+		a.log.Error("buffering failed", "device", ps.src.Name(), "err", err)
 	}
 }
 
@@ -436,8 +434,11 @@ func (a *Agent) trim() {
 // ---- commands ----
 
 // WriteCommand is what the edge node does with commands: set a writable
-// point. Params: {"stream": "setpoint", "value": 21.5}.
-const WriteCommand = "modbus_write"
+// point on a Modbus, OPC UA or BACnet source. Params: {"stream":
+// "setpoint", "value": 21.5}. The older name modbus_write is still taken.
+const WriteCommand = "write"
+
+const legacyWriteCommand = "modbus_write"
 
 type command struct {
 	ID     string          `json:"id"`
@@ -445,14 +446,15 @@ type command struct {
 	Params json.RawMessage `json:"params"`
 }
 
-// Commands fetches and carries out pending commands for every Modbus device.
+// Commands fetches and carries out pending commands for every source.
 func (a *Agent) Commands(ctx context.Context) {
 	for _, ps := range a.polls {
+		token := ps.src.Token()
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.cfg.Server+"/api/v1/device/commands", nil)
 		if err != nil {
 			return
 		}
-		req.Header.Set("Authorization", "Device "+ps.dev.Token)
+		req.Header.Set("Authorization", "Device "+token)
 		res, err := a.http.Do(req)
 		if err != nil {
 			return // offline; try again next round
@@ -471,53 +473,28 @@ func (a *Agent) Commands(ctx context.Context) {
 				result = map[string]any{"ok": false, "error": err.Error()}
 			}
 			b, _ := json.Marshal(result)
-			if _, msg, err := a.post(ctx, "/api/v1/device/commands/"+c.ID, ps.dev.Token, b); err != nil {
-				a.log.Warn("could not report a command result", "device", ps.dev.Name, "err", err, "msg", msg)
+			if _, msg, err := a.post(ctx, "/api/v1/device/commands/"+c.ID, token, b); err != nil {
+				a.log.Warn("could not report a command result", "device", ps.src.Name(), "err", err, "msg", msg)
 			}
 		}
 	}
 }
 
 func (a *Agent) execute(ps *pollState, c command) error {
-	if c.Name != WriteCommand {
+	if c.Name != WriteCommand && c.Name != legacyWriteCommand {
 		return fmt.Errorf("this edge node only handles %s", WriteCommand)
 	}
 	var p struct {
 		Stream string          `json:"stream"`
 		Value  json.RawMessage `json:"value"`
 	}
-	if err := json.Unmarshal(c.Params, &p); err != nil {
+	if err := json.Unmarshal(c.Params, &p); err != nil || len(p.Value) == 0 {
 		return errors.New(`params must be {"stream": ..., "value": ...}`)
 	}
-	var pt *ModbusPoint
-	for i := range ps.dev.Points {
-		if ps.dev.Points[i].Stream == p.Stream {
-			pt = &ps.dev.Points[i]
-		}
-	}
-	if pt == nil || !pt.Writable {
-		return fmt.Errorf("%q is not a writable point on %s", p.Stream, ps.dev.Name)
-	}
-	unit := byte(ps.dev.Unit)
-	if pt.Table == "coil" {
-		var on bool
-		if err := json.Unmarshal(p.Value, &on); err != nil {
-			return errors.New("a coil takes true or false")
-		}
-		return ps.client.WriteCoil(unit, uint16(pt.Address), on)
-	}
-	var v float64
-	if err := json.Unmarshal(p.Value, &v); err != nil {
-		return errors.New("a register takes a number")
-	}
-	regs, err := modbus.Encode(pt.Type, (v-pt.Offset)/pt.Scale, pt.WordSwap)
-	if err != nil {
+	if err := ps.src.Write(p.Stream, p.Value); err != nil {
 		return err
 	}
-	if err := ps.client.WriteRegisters(unit, uint16(pt.Address), regs); err != nil {
-		return err
-	}
-	a.log.Info("wrote point", "device", ps.dev.Name, "stream", pt.Stream, "value", v)
+	a.log.Info("wrote point", "kind", ps.src.Kind(), "device", ps.src.Name(), "stream", p.Stream, "value", string(p.Value))
 	return nil
 }
 
@@ -581,10 +558,10 @@ func localName(token string) string {
 	return "local"
 }
 
-// Status describes the buffers and pollers.
+// Status describes the buffers and sources.
 type Status struct {
 	Buffers []BufferStatus `json:"buffers"`
-	Modbus  []PollStatus   `json:"modbus"`
+	Sources []PollStatus   `json:"sources"`
 }
 
 type BufferStatus struct {
@@ -597,6 +574,7 @@ type BufferStatus struct {
 }
 
 type PollStatus struct {
+	Kind      string     `json:"kind"`
 	Name      string     `json:"name"`
 	Address   string     `json:"address"`
 	LastPoll  *time.Time `json:"lastPoll,omitempty"`
@@ -620,11 +598,11 @@ func (a *Agent) Status() Status {
 			Dropped: qs.dropped, LastForward: timePtr(qs.lastForward), LastError: qs.lastError})
 	}
 	for _, ps := range a.polls {
-		s.Modbus = append(s.Modbus, PollStatus{Name: ps.dev.Name, Address: ps.dev.Address,
+		s.Sources = append(s.Sources, PollStatus{Kind: ps.src.Kind(), Name: ps.src.Name(), Address: ps.src.Address(),
 			LastPoll: timePtr(ps.lastPoll), LastError: ps.lastErr, Errors: ps.errors})
 	}
 	sort.Slice(s.Buffers, func(i, j int) bool { return s.Buffers[i].Name < s.Buffers[j].Name })
-	sort.Slice(s.Modbus, func(i, j int) bool { return s.Modbus[i].Name < s.Modbus[j].Name })
+	sort.Slice(s.Sources, func(i, j int) bool { return s.Sources[i].Name < s.Sources[j].Name })
 	return s
 }
 
@@ -636,7 +614,7 @@ func (a *Agent) reportSelf() {
 		backlog += b.BacklogBytes
 		dropped += b.Dropped
 	}
-	for _, p := range st.Modbus {
+	for _, p := range st.Sources {
 		pollErrors += p.Errors
 	}
 	qs, err := a.queue(a.cfg.Token, "edge")

@@ -20,3 +20,28 @@ modbus:
       - {stream: setpoint, table: holding, address: 100, scale: 0.1, writable: true}
       - {stream: pump, table: coil, address: 0, writable: true}
       - {stream: door_open, table: discrete, address: 0}
+
+opcua:
+  - name: packaging-line
+    endpoint: opc.tcp://192.168.1.30:4840
+    token: smd_replace_me
+    every: 5s
+    security: none                # or sign / encrypt, with certFile and keyFile
+    # username: smedge
+    # password: ${OPCUA_PASSWORD}
+    points:
+      - {stream: speed, node: "ns=2;s=Line1.Speed"}
+      - {stream: running, node: "ns=2;s=Line1.Running"}
+      - {stream: target_speed, node: "ns=2;s=Line1.TargetSpeed", writable: true}
+
+bacnet:
+  - name: ahu-1
+    address: 192.168.1.40         # port 47808 unless given
+    # network: 2001               # for a controller behind a BACnet router
+    # mac: "0c"
+    token: smd_replace_me
+    every: 30s
+    points:
+      - {stream: supply_temp, object: ai:1}
+      - {stream: setpoint, object: av:1, writable: true, priority: 8}
+      - {stream: fan, object: bo:1, writable: true}

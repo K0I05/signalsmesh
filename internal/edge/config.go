@@ -1,19 +1,24 @@
 // Package edge is the SignalsMesh edge node: it reads local equipment
-// (Modbus TCP today), accepts readings from local devices, buffers
+// (Modbus TCP, OPC UA and BACnet/IP), accepts readings from local devices, buffers
 // everything on disk while the server is unreachable, forwards it in order
 // when the link comes back, and carries out write commands from the server.
 package edge
 
 import (
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 
 	"sigs.k8s.io/yaml"
 
+	"github.com/gopcua/opcua/ua"
+
+	"github.com/K0I05/signalsmesh/internal/bacnet"
 	"github.com/K0I05/signalsmesh/internal/ingest"
 	"github.com/K0I05/signalsmesh/internal/modbus"
 )
@@ -38,6 +43,70 @@ type Config struct {
 	Token string `json:"token"`
 	// Modbus lists the Modbus TCP devices to poll.
 	Modbus []ModbusDevice `json:"modbus"`
+	// OPCUA lists the OPC UA servers to read.
+	OPCUA []OPCUADevice `json:"opcua"`
+	// BACnet lists the BACnet/IP devices to read.
+	BACnet []BACnetDevice `json:"bacnet"`
+}
+
+// OPCUADevice is one OPC UA server (or part of one) mapped to one
+// SignalsMesh device.
+type OPCUADevice struct {
+	Name     string   `json:"name"`
+	Endpoint string   `json:"endpoint"` // opc.tcp://host:4840/path
+	Token    string   `json:"token"`
+	Every    Duration `json:"every"` // default 10s
+	// Security is none (default), sign or encrypt. sign and encrypt need
+	// certFile and keyFile (the edge node's own certificate, which the
+	// server must trust).
+	Security string `json:"security"`
+	Policy   string `json:"policy"` // default Basic256Sha256
+	CertFile string `json:"certFile"`
+	KeyFile  string `json:"keyFile"`
+	Username string `json:"username"`
+	// Password may be written as ${ENV_NAME} to read it from the environment.
+	Password string       `json:"password"`
+	Points   []OPCUAPoint `json:"points"`
+}
+
+// OPCUAPoint maps one node's value to a stream.
+type OPCUAPoint struct {
+	Stream   string  `json:"stream"`
+	Node     string  `json:"node"` // like ns=2;s=Boiler1.Temperature or ns=3;i=1001
+	Scale    float64 `json:"scale"`
+	Offset   float64 `json:"offset"`
+	Writable bool    `json:"writable"`
+
+	node *ua.NodeID
+}
+
+// BACnetDevice is one BACnet device mapped to one SignalsMesh device.
+type BACnetDevice struct {
+	Name    string `json:"name"`
+	Address string `json:"address"` // host or host:port (default 47808)
+	// Network and MAC reach a device behind a BACnet router (an MS/TP
+	// controller, say): the remote network number and the device's MAC
+	// address there, in hex ("0a" for MS/TP station 10).
+	Network int           `json:"network"`
+	MAC     string        `json:"mac"`
+	Token   string        `json:"token"`
+	Every   Duration      `json:"every"`   // default 30s
+	Timeout Duration      `json:"timeout"` // per request, default 3s
+	Points  []BACnetPoint `json:"points"`
+}
+
+// BACnetPoint maps one property to a stream.
+type BACnetPoint struct {
+	Stream   string  `json:"stream"`
+	Object   string  `json:"object"`   // like analog-input:1 or ai:1
+	Property string  `json:"property"` // default present-value
+	Scale    float64 `json:"scale"`
+	Offset   float64 `json:"offset"`
+	Writable bool    `json:"writable"`
+	Priority int     `json:"priority"` // write priority 1-16, default 16
+
+	object   bacnet.ObjectID
+	property uint32
 }
 
 // ModbusDevice is one Modbus unit mapped to one SignalsMesh device.
@@ -59,7 +128,7 @@ type ModbusPoint struct {
 	WordSwap bool    `json:"wordSwap"`
 	Scale    float64 `json:"scale"` // value = raw * scale + offset; scale defaults to 1
 	Offset   float64 `json:"offset"`
-	Writable bool    `json:"writable"` // the server may set it with a modbus_write command
+	Writable bool    `json:"writable"` // the server may set it with a write command
 }
 
 // Duration is a time.Duration written as "10s" in YAML.
@@ -113,6 +182,134 @@ func (c *Config) check() error {
 		c.MaxBufferMB = 512
 	}
 	names := map[string]bool{}
+	if err := c.checkModbus(names); err != nil {
+		return err
+	}
+	if err := c.checkOPCUA(names); err != nil {
+		return err
+	}
+	return c.checkBACnet(names)
+}
+
+// uniqueStream checks a point's stream name.
+func uniqueStream(streams map[string]bool, s string) bool {
+	if !ingest.ValidStream(s) || streams[s] {
+		return false
+	}
+	streams[s] = true
+	return true
+}
+
+var nodeForm = regexp.MustCompile(`^(ns=\d+;)?[isgb]=.+$`)
+
+var envRef = regexp.MustCompile(`^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$`)
+
+func (c *Config) checkOPCUA(names map[string]bool) error {
+	for i := range c.OPCUA {
+		d := &c.OPCUA[i]
+		where := fmt.Sprintf("opcua[%d] %s", i, d.Name)
+		if d.Name == "" || names[d.Name] {
+			return fmt.Errorf("%s: each device needs a unique name", where)
+		}
+		names[d.Name] = true
+		if !strings.HasPrefix(d.Endpoint, "opc.tcp://") || d.Token == "" {
+			return fmt.Errorf("%s: endpoint (opc.tcp://...) and token are required", where)
+		}
+		if d.Security == "" {
+			d.Security = "none"
+		}
+		if _, ok := securityModes[d.Security]; !ok {
+			return fmt.Errorf("%s: security must be none, sign or encrypt", where)
+		}
+		if d.Policy == "" {
+			d.Policy = "Basic256Sha256"
+		}
+		if d.Security != "none" && (d.CertFile == "" || d.KeyFile == "") {
+			return fmt.Errorf("%s: security %s needs certFile and keyFile", where, d.Security)
+		}
+		if (d.CertFile == "") != (d.KeyFile == "") {
+			return fmt.Errorf("%s: give both certFile and keyFile", where)
+		}
+		if m := envRef.FindStringSubmatch(d.Password); m != nil {
+			d.Password = os.Getenv(m[1])
+		}
+		if len(d.Points) == 0 {
+			return fmt.Errorf("%s: no points", where)
+		}
+		streams := map[string]bool{}
+		for j := range d.Points {
+			p := &d.Points[j]
+			if !uniqueStream(streams, p.Stream) {
+				return fmt.Errorf("%s point %s: each point needs a unique, valid stream name", where, p.Stream)
+			}
+			id, err := ua.ParseNodeID(p.Node)
+			if err != nil || !nodeForm.MatchString(p.Node) {
+				return fmt.Errorf("%s point %s: bad node id %q", where, p.Stream, p.Node)
+			}
+			p.node = id
+			if p.Scale == 0 {
+				p.Scale = 1
+			}
+		}
+	}
+	return nil
+}
+
+func (c *Config) checkBACnet(names map[string]bool) error {
+	for i := range c.BACnet {
+		d := &c.BACnet[i]
+		where := fmt.Sprintf("bacnet[%d] %s", i, d.Name)
+		if d.Name == "" || names[d.Name] {
+			return fmt.Errorf("%s: each device needs a unique name", where)
+		}
+		names[d.Name] = true
+		if d.Address == "" || d.Token == "" {
+			return fmt.Errorf("%s: address and token are required", where)
+		}
+		if d.Network < 0 || d.Network > 65534 {
+			return fmt.Errorf("%s: network must be 1 to 65534", where)
+		}
+		if d.Network > 0 {
+			if mac, err := hex.DecodeString(d.MAC); err != nil || len(mac) == 0 || len(mac) > 7 {
+				return fmt.Errorf("%s: a routed device needs its mac in hex, like 0a", where)
+			}
+		} else if d.MAC != "" {
+			return fmt.Errorf("%s: mac only applies with network", where)
+		}
+		if len(d.Points) == 0 {
+			return fmt.Errorf("%s: no points", where)
+		}
+		streams := map[string]bool{}
+		for j := range d.Points {
+			p := &d.Points[j]
+			pw := fmt.Sprintf("%s point %s", where, p.Stream)
+			if !uniqueStream(streams, p.Stream) {
+				return fmt.Errorf("%s: each point needs a unique, valid stream name", pw)
+			}
+			o, err := bacnet.ParseObject(p.Object)
+			if err != nil {
+				return fmt.Errorf("%s: %v", pw, err)
+			}
+			prop, err := bacnet.ParseProperty(p.Property)
+			if err != nil {
+				return fmt.Errorf("%s: %v", pw, err)
+			}
+			p.object, p.property = o, prop
+			if p.Scale == 0 {
+				p.Scale = 1
+			}
+			if p.Priority == 0 {
+				p.Priority = 16
+			}
+			if p.Priority < 1 || p.Priority > 16 {
+				return fmt.Errorf("%s: priority must be 1 to 16", pw)
+			}
+		}
+	}
+	return nil
+}
+
+func (c *Config) checkModbus(names map[string]bool) error {
 	for i := range c.Modbus {
 		d := &c.Modbus[i]
 		where := fmt.Sprintf("modbus[%d] %s", i, d.Name)
