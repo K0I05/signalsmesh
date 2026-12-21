@@ -91,6 +91,9 @@ func (e *Engine) RunOnce(ctx context.Context) error {
 	if err := e.RunAlarms(ctx); err != nil {
 		return err
 	}
+	if err := e.RunRollouts(ctx); err != nil {
+		return err
+	}
 	return e.RunReports(ctx)
 }
 

@@ -73,6 +73,10 @@ func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options
 	mux.HandleFunc("POST /api/v1/auth/signup", s.signup)
 	mux.HandleFunc("GET /api/v1/branding", s.publicBranding)
 	mux.HandleFunc("POST /api/v1/hooks/{token}", s.hook)
+	mux.HandleFunc("GET /api/v1/device/whoami", s.withDevice(s.deviceWhoami))
+	mux.HandleFunc("GET /api/v1/device/commands", s.withDevice(s.deviceCommands))
+	mux.HandleFunc("POST /api/v1/device/commands/{id}", s.withDevice(s.deviceCommandResult))
+	mux.HandleFunc("GET /api/v1/device/firmware/{id}", s.withDevice(s.deviceFirmware))
 
 	auth := func(pattern string, h func(http.ResponseWriter, *http.Request, *caller)) {
 		mux.HandleFunc(pattern, s.withCaller(h))
@@ -139,6 +143,17 @@ func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options
 	auth("POST /api/v1/devices/{id}/token", s.rotateDeviceToken)
 	auth("GET /api/v1/devices/{id}/latest", s.latest)
 	auth("GET /api/v1/devices/{id}/streams/{stream}", s.points)
+
+	auth("GET /api/v1/devices/{id}/commands", s.listCommands)
+	auth("POST /api/v1/devices/{id}/commands", s.sendCommand)
+	auth("POST /api/v1/commands/{id}/cancel", s.cancelCommand)
+	auth("GET /api/v1/workspaces/{id}/firmware", s.listFirmware)
+	auth("POST /api/v1/workspaces/{id}/firmware", s.uploadFirmware)
+	auth("DELETE /api/v1/firmware/{id}", s.deleteFirmware)
+	auth("GET /api/v1/workspaces/{id}/rollouts", s.listRollouts)
+	auth("POST /api/v1/workspaces/{id}/rollouts", s.createRollout)
+	auth("GET /api/v1/rollouts/{id}", s.getRollout)
+	auth("POST /api/v1/rollouts/{id}/{action}", s.rolloutAction)
 
 	auth("GET /api/v1/groups/{id}/devices", s.groupDevices)
 	auth("GET /api/v1/latest", s.latestMany)

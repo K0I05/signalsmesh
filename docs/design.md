@@ -35,4 +35,8 @@ Summary of decisions so far (2026-12-20):
    scheduler covers day/week/month summaries (no PDF or chart images); integrations are inbound only
    (downlinks come with the gateway work in Phase 4).
 4. Field: edge node, OTA rollouts, gateway (Modbus, OPC UA, BACnet), LoRaWAN, SCADA editor,
-   analytics, AI assistant, mobile app.
+   analytics, AI assistant, mobile app. *(4a done: device commands over MQTT and HTTP polling with
+   expiry, redelivery and results; firmware images; staged rollouts in waves that pause on a failure
+   threshold and resume by accepting the failed wave.)* Commands live in Postgres and the MQTT broker
+   polls for them every two seconds, so any server can queue a command for a device connected to
+   another; a bus can replace the poll later without changing the API.

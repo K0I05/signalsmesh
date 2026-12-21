@@ -245,6 +245,64 @@ export interface Pack {
   description: string
   label: string
 }
+export interface Command {
+  id: string
+  deviceId: string
+  name: string
+  params: Record<string, unknown>
+  status: 'queued' | 'sent' | 'succeeded' | 'failed' | 'expired' | 'cancelled'
+  rolloutId?: string
+  createdAt: string
+  sentAt?: string
+  doneAt?: string
+  expiresAt: string
+  result?: unknown
+  error?: string
+}
+export interface Firmware {
+  id: string
+  workspaceId: string
+  name: string
+  version: string
+  notes: string
+  size: number
+  sha256: string
+  createdAt: string
+}
+export interface Rollout {
+  id: string
+  workspaceId: string
+  firmwareId: string
+  name: string
+  labels: Record<string, string>
+  waveSize: number
+  waveEverySeconds: number
+  maxFailurePct: number
+  status: 'running' | 'paused' | 'done' | 'cancelled'
+  currentWave: number
+  waveStartedAt?: string
+  pauseReason: string
+  createdAt: string
+  counts: Record<string, number>
+  waves: number
+}
+export interface RolloutTarget {
+  deviceId: string
+  name: string
+  wave: number
+  status: string
+  commandId?: string
+  error?: string
+}
+export interface NewRollout {
+  name: string
+  firmwareId: string
+  labels: Record<string, string>
+  waveSize?: number
+  waveEvery?: string
+  maxFailurePct?: number
+}
+
 export type LoginResult = { token: string; user: User } | { challenge: string; methods: string[] }
 
 export interface Point {
@@ -458,6 +516,26 @@ export const api = {
   saveDashboard: (d: Dashboard) =>
     put<Dashboard>(`/api/v1/dashboards/${d.id}`, { name: d.name, labels: d.labels, spec: d.spec, ifUpdatedAt: d.updatedAt }),
   deleteDashboard: (id: string) => del(`/api/v1/dashboards/${id}`),
+
+  // Device commands and firmware updates
+  commands: (device: string) => items<Command>(`/api/v1/devices/${device}/commands`),
+  sendCommand: (device: string, c: { name: string; params?: unknown; ttl?: string }) =>
+    post<Command>(`/api/v1/devices/${device}/commands`, c),
+  cancelCommand: (id: string) => post<Command>(`/api/v1/commands/${id}/cancel`),
+  firmware: (ws: string) => items<Firmware>(`/api/v1/workspaces/${ws}/firmware`),
+  uploadFirmware: (ws: string, meta: { name: string; version: string; notes?: string }, file: Blob) =>
+    request<Firmware>(`/api/v1/workspaces/${ws}/firmware?` + new URLSearchParams({ notes: '', ...meta }), {
+      method: 'POST',
+      body: file,
+      headers: { 'Content-Type': 'application/octet-stream' },
+    }),
+  deleteFirmware: (id: string) => del(`/api/v1/firmware/${id}`),
+  rollouts: (ws: string) => items<Rollout>(`/api/v1/workspaces/${ws}/rollouts`),
+  previewRollout: (ws: string, r: NewRollout) =>
+    post<{ devices: number; waves: number }>(`/api/v1/workspaces/${ws}/rollouts`, { ...r, dryRun: true }),
+  createRollout: (ws: string, r: NewRollout) => post<Rollout>(`/api/v1/workspaces/${ws}/rollouts`, r),
+  rollout: (id: string) => request<{ rollout: Rollout; targets: RolloutTarget[] }>(`/api/v1/rollouts/${id}`),
+  rolloutAction: (id: string, action: 'pause' | 'resume' | 'cancel') => post<Rollout>(`/api/v1/rollouts/${id}/${action}`),
 
   latestMany: (q: { labels?: Record<string, string>; devices?: string[]; streams?: string[] }) => {
     const p = new URLSearchParams()

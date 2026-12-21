@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { api, formatLabels, parseLabels, type Device, type DeviceType, type Point, type Workspace } from '../api'
+import { api, formatLabels, parseLabels, type Command, type Device, type DeviceType, type Point, type Workspace } from '../api'
 
 const devices = ref<Device[]>([])
 const workspaces = ref<Workspace[]>([])
@@ -49,12 +49,52 @@ async function create() {
 async function open(d: Device) {
   selected.value = d
   latest.value = {}
+  commands.value = []
+  cmdNames.value = []
+  cmd.value = { name: '', params: '{}', ttl: '1h' }
   try {
     latest.value = await api.latest(d.id)
+    commands.value = await api.commands(d.id).catch(() => [])
+    if (d.deviceTypeId && d.access === 'owner') {
+      const ts = await api.deviceTypes(d.ownerWorkspace).catch(() => [])
+      const spec = ts.find((t) => t.id === d.deviceTypeId)?.spec
+      cmdNames.value = ((spec?.commands ?? []) as { name: string }[]).map((c) => c.name)
+    }
   } catch (e) {
     error.value = (e as Error).message
   }
 }
+
+// ---- commands ----
+const commands = ref<Command[]>([])
+const cmdNames = ref<string[]>([])
+const cmd = ref({ name: '', params: '{}', ttl: '1h' })
+async function sendCommand() {
+  const d = selected.value
+  if (!d) return
+  error.value = ''
+  try {
+    const params = cmd.value.params.trim() ? JSON.parse(cmd.value.params) : {}
+    await api.sendCommand(d.id, { name: cmd.value.name, params, ttl: cmd.value.ttl })
+    commands.value = await api.commands(d.id)
+  } catch (e) {
+    error.value = e instanceof SyntaxError ? 'Parameters must be a JSON object.' : (e as Error).message
+  }
+}
+async function cancelCommand(c: Command) {
+  error.value = ''
+  try {
+    await api.cancelCommand(c.id)
+    if (selected.value) commands.value = await api.commands(selected.value.id)
+  } catch (e) {
+    error.value = (e as Error).message
+  }
+}
+const short = (v: unknown) => {
+  const t = JSON.stringify(v)
+  return t.length > 60 ? t.slice(0, 57) + '…' : t
+}
+const showResult = (c: Command) => (c.error ? c.error : c.result === undefined ? '' : JSON.stringify(c.result))
 
 async function remove(d: Device) {
   if (!window.confirm(`Delete ${d.name} and all its data?`)) return
@@ -240,6 +280,32 @@ onMounted(load)
           <td>{{ new Date(p.ts).toLocaleString() }}</td>
         </tr>
         <tr v-if="!Object.keys(latest).length"><td colspan="3" class="empty">No data you can see yet.</td></tr>
+      </tbody>
+    </table>
+    <h3>Commands</h3>
+    <form class="form" @submit.prevent="sendCommand">
+      <label>
+        Command
+        <input v-model="cmd.name" required list="cmd-names" placeholder="reboot" />
+        <datalist id="cmd-names"><option v-for="n in cmdNames" :key="n" :value="n" /></datalist>
+      </label>
+      <label class="wide">Parameters (JSON) <input v-model="cmd.params" placeholder='{"delay": 5}' /></label>
+      <label>Give up after <input v-model="cmd.ttl" size="6" /></label>
+      <button type="submit">Send</button>
+    </form>
+    <table>
+      <thead><tr><th>Command</th><th>Status</th><th>Sent</th><th>Result</th><th></th></tr></thead>
+      <tbody>
+        <tr v-for="c in commands" :key="c.id">
+          <td><code>{{ c.name }}</code> <span class="hint" :title="JSON.stringify(c.params)">{{ short(c.params) }}</span></td>
+          <td><span :class="['pill', c.status]">{{ c.status }}</span></td>
+          <td>{{ new Date(c.createdAt).toLocaleString() }}</td>
+          <td :class="{ error: c.error }" :title="showResult(c)">{{ showResult(c).slice(0, 80) }}</td>
+          <td class="actions">
+            <button v-if="c.status === 'queued' || c.status === 'sent'" class="small" @click="cancelCommand(c)">Cancel</button>
+          </td>
+        </tr>
+        <tr v-if="!commands.length"><td colspan="5" class="empty">No commands sent.</td></tr>
       </tbody>
     </table>
     <button v-if="selected.access === 'owner'" class="danger" @click="remove(selected)">Delete device</button>

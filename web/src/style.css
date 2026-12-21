@@ -105,3 +105,10 @@ button.secondary { background: #fff; color: #102a43; border: 1px solid #bcccdc; 
 .pack { padding: 16px; }
 .pack h2 { margin-top: 0; }
 pre.token { white-space: pre-wrap; }
+
+/* Command and rollout states */
+.pill.succeeded, .pill.done { background: #c6f7e2; color: #014d40; }
+.pill.failed, .pill.expired, .pill.cancelled { background: #ffe3e3; color: #8a041a; }
+.pill.sent, .pill.running { background: #dceefb; color: #0b4f8a; }
+.pill.paused { background: #fff3c4; color: #7c5e10; }
+progress { width: 10rem; }

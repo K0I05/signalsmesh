@@ -152,3 +152,8 @@ func (s DeviceTypeSpec) CheckValues(values map[string]any) error {
 	}
 	return nil
 }
+
+var commandNameRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_.\-]{0,63}$`)
+
+// ValidCommandName reports whether name can name a command.
+func ValidCommandName(name string) bool { return commandNameRe.MatchString(name) }

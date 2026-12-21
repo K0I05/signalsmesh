@@ -109,6 +109,32 @@ Workspace admins store passwords and API keys as secrets, encrypted with AES-256
 `SIGNALSMESH_SECRET_KEY` and never returned by the API. Use them as `${secret:NAME}` in alarm webhook
 URLs and headers, and in integration checks. Child workspaces can use their parents' secrets.
 
+### Commands and firmware updates
+
+Send a device a command from its page (or `POST /api/v1/devices/{id}/commands` with
+`{"name": "reboot", "params": {...}, "ttl": "1h"}`). If the device has a type that declares commands,
+only those names are accepted. Devices pick commands up either way:
+
+```sh
+# MQTT: subscribe to your own topic; commands arrive as {"id", "name", "params", "expiresAt"}
+mosquitto_sub -h localhost -u <device-token> -t sm/v1/commands/<device-id>
+# ...and report back on sm/v1/commands/result: {"id": "...", "ok": true, "result": {...}}
+
+# HTTP polling: GET returns queued commands, POST reports the outcome
+curl http://localhost:8080/api/v1/device/commands -H "Authorization: Device <device-token>"
+curl -X POST http://localhost:8080/api/v1/device/commands/<id> -H "Authorization: Device <device-token>" -d '{"ok": true}'
+```
+
+`GET /api/v1/device/whoami` tells a device its ID and command topic. A command that is not finished
+by its `ttl` (10 s to 7 days) expires; one sent but not answered is sent again after a while.
+
+Firmware updates are rollouts: an admin uploads an image on the **Firmware** page, picks devices by
+label and a wave size, and previews the plan. Each device in a wave gets an `ota_update` command with
+`{firmwareId, name, version, size, sha256, url}`; it downloads `url` with its device token, checks the
+SHA-256 and reports the result like any command. The next wave starts after the wait you chose and
+once the current one has finished. If more of a wave fails than the limit you set, the rollout pauses
+with the reason shown; resuming accepts that wave and carries on.
+
 ## Configuration
 
 | Variable | Default |
@@ -191,6 +217,16 @@ token or a sign-in session).
 | GET, PUT, DELETE | `/api/v1/reports/{id}` | Read, change, pause, delete; `GET /preview`, `POST /send` |
 | GET | `/api/v1/packs`, `/api/v1/packs/{name}` | Starter packs and their YAML |
 | POST | `/api/v1/workspaces/{id}/packs/{name}` | Install a starter pack (`?dryRun=true` previews) |
+| GET, POST | `/api/v1/devices/{id}/commands` | Commands sent to a device, send one (`command` permission) |
+| POST | `/api/v1/commands/{id}/cancel` | Cancel a command that has not finished |
+| GET | `/api/v1/device/whoami`, `/api/v1/device/commands` | For devices (`Authorization: Device`): identity, queued commands |
+| POST | `/api/v1/device/commands/{id}` | For devices: report `{"ok", "result", "error"}` |
+| GET | `/api/v1/device/firmware/{id}` | For devices in a rollout: download the image (`X-Firmware-SHA256`) |
+| GET, POST | `/api/v1/workspaces/{id}/firmware` | Firmware images; upload the raw file with `?name=&version=&notes=` (admins) |
+| DELETE | `/api/v1/firmware/{id}` | Delete an image no rollout uses |
+| GET, POST | `/api/v1/workspaces/{id}/rollouts` | Rollouts; create with `name`, `firmwareId`, `labels`, `waveSize`, `waveEvery`, `maxFailurePct` (`dryRun`) |
+| GET | `/api/v1/rollouts/{id}` | A rollout and each device's state |
+| POST | `/api/v1/rollouts/{id}/pause`, `/resume`, `/cancel` | Control a rollout |
 
 Roles: `viewer` reads, `editor` manages devices and groups, `admin` shares and manages members,
 `owner` can add owners. Roles on a workspace apply to all its child workspaces.
