@@ -30,7 +30,10 @@ var ErrConflict = errors.New("already exists")
 var ErrStale = errors.New("changed since it was loaded")
 
 // Store wraps a connection pool.
-type Store struct{ db *pgxpool.Pool }
+type Store struct {
+	db         *pgxpool.Pool
+	quotaCache quotaCache
+}
 
 // Open connects to Postgres and checks the connection.
 func Open(ctx context.Context, url string) (*Store, error) {
@@ -197,3 +200,6 @@ func (s *Store) Exclusive(ctx context.Context, fn func() error) error {
 	defer conn.Exec(context.Background(), `SELECT pg_advisory_unlock($1)`, setupLockKey) //nolint:errcheck
 	return fn()
 }
+
+// Pool exposes the connection pool, for tests and maintenance tools.
+func (s *Store) Pool() *pgxpool.Pool { return s.db }

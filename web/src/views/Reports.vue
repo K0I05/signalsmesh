@@ -1,0 +1,129 @@
+<script setup lang="ts">
+import { ref } from 'vue'
+import { api, parseLabels, formatLabels, type Report, type ReportSpec } from '../api'
+import { useWorkspace, when } from '../composables'
+
+const list = ref<Report[]>([])
+const { workspaces, current, error, canEdit, attempt } = useWorkspace(async (ws) => {
+  list.value = await api.reports(ws)
+})
+const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+const blank = () => ({
+  name: '',
+  labels: '',
+  streams: '',
+  period: 'day' as ReportSpec['period'],
+  at: '07:00',
+  weekday: 1,
+  timezone: zone,
+  recipients: '',
+})
+const form = ref(blank())
+
+async function create() {
+  const f = form.value
+  const spec: ReportSpec = {
+    labels: parseLabels(f.labels),
+    period: f.period,
+    at: f.at,
+    timezone: f.timezone,
+    recipients: f.recipients.split(/[,\s]+/).filter(Boolean),
+  }
+  const streams = f.streams.split(/[,\s]+/).filter(Boolean)
+  if (streams.length) spec.streams = streams
+  if (f.period === 'week') spec.weekday = Number(f.weekday)
+  if (await attempt(() => api.createReport(current.value, { name: f.name, spec }))) form.value = blank()
+}
+
+const preview = ref<{ name: string; text: string; rows: string[][] } | null>(null)
+async function show(r: Report) {
+  await attempt(async () => {
+    const p = await api.previewReport(r.id)
+    preview.value = { name: r.name, text: p.text, rows: p.csv.trim().split('\n').map((l) => l.split(',')) }
+  })
+}
+async function send(r: Report) {
+  if (window.confirm(`Email ${r.name} to ${r.spec.recipients.join(', ')} now?`)) await attempt(() => api.sendReport(r.id))
+}
+const toggle = (r: Report) => attempt(() => api.updateReport({ ...r, enabled: !r.enabled }))
+async function remove(r: Report) {
+  if (window.confirm(`Delete the report ${r.name}?`)) await attempt(() => api.deleteReport(r.id))
+}
+const schedule = (s: ReportSpec) =>
+  (s.period === 'day' ? 'Daily' : s.period === 'week' ? `${DAYS[s.weekday ?? 1]}s` : 'Monthly, on the 1st') +
+  ` at ${s.at ?? '07:00'} ${s.timezone ?? 'UTC'}`
+</script>
+
+<template>
+  <h1>Reports</h1>
+  <p>
+    Email a summary of the last day, week or month on a schedule: count, minimum, average, maximum and last value of each
+    stream, with a CSV attached, and a list of devices that sent nothing.
+  </p>
+  <label class="inline">
+    Workspace
+    <select v-model="current"><option v-for="w in workspaces" :key="w.id" :value="w.id">{{ w.name }}</option></select>
+  </label>
+  <p v-if="error" class="error">{{ error }}</p>
+
+  <form v-if="canEdit" class="card form" @submit.prevent="create">
+    <label>Name <input v-model="form.name" required placeholder="Daily cold chain" /></label>
+    <label class="wide">Devices with labels <input v-model="form.labels" required placeholder="kind=cold-storage" /></label>
+    <label class="wide">Streams (blank for all) <input v-model="form.streams" placeholder="temperature, door_open" /></label>
+    <label>
+      Every
+      <select v-model="form.period">
+        <option value="day">day</option>
+        <option value="week">week</option>
+        <option value="month">month</option>
+      </select>
+    </label>
+    <label v-if="form.period === 'week'">
+      On
+      <select v-model="form.weekday"><option v-for="(d, i) in DAYS" :key="d" :value="i">{{ d }}</option></select>
+    </label>
+    <label>At <input v-model="form.at" type="time" required /></label>
+    <label>Time zone <input v-model="form.timezone" required size="18" /></label>
+    <label class="wide">Send to <input v-model="form.recipients" required placeholder="ops@example.com, lead@example.com" /></label>
+    <button type="submit">Create report</button>
+  </form>
+
+  <table class="card">
+    <thead><tr><th>Report</th><th>Schedule</th><th>Next</th><th></th></tr></thead>
+    <tbody>
+      <tr v-for="r in list" :key="r.id">
+        <td>
+          {{ r.name }} <span v-if="!r.enabled" class="pill">paused</span>
+          <div class="hint">{{ formatLabels(r.spec.labels) || 'one device' }} to {{ r.spec.recipients.join(', ') }}</div>
+        </td>
+        <td>{{ schedule(r.spec) }}</td>
+        <td>
+          {{ r.enabled ? when(r.nextRunAt) : '' }}
+          <div v-if="r.lastRunAt" class="hint">last sent {{ when(r.lastRunAt) }}</div>
+          <div v-if="r.lastError" class="error">{{ r.lastError }}</div>
+        </td>
+        <td class="actions">
+          <button class="small" @click="show(r)">Preview</button>
+          <template v-if="canEdit">
+            <button class="small" @click="send(r)">Send now</button>
+            <button class="small" @click="toggle(r)">{{ r.enabled ? 'Pause' : 'Resume' }}</button>
+            <button class="danger small" @click="remove(r)">Delete</button>
+          </template>
+        </td>
+      </tr>
+      <tr v-if="!list.length"><td colspan="4" class="empty">No reports yet.</td></tr>
+    </tbody>
+  </table>
+
+  <div v-if="preview" class="card detail">
+    <div class="section-head"><h2>{{ preview.name }}</h2><button class="small" @click="preview = null">Close</button></div>
+    <pre class="note">{{ preview.text }}</pre>
+    <table>
+      <thead><tr><th v-for="h in preview.rows[0]" :key="h">{{ h }}</th></tr></thead>
+      <tbody>
+        <tr v-for="(row, i) in preview.rows.slice(1)" :key="i"><td v-for="(c, j) in row" :key="j">{{ c }}</td></tr>
+      </tbody>
+    </table>
+  </div>
+</template>

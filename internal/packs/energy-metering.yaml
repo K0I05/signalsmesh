@@ -1,0 +1,50 @@
+apiVersion: signalsmesh/v1
+deviceTypes:
+- name: Energy meter
+  description: Electricity meter reporting a running kWh counter, power and voltage.
+  spec:
+    strict: false
+    streams:
+    - {name: energy_kwh, type: number, unit: kWh}
+    - {name: power_w, type: number, unit: W}
+    - {name: voltage_v, type: number, unit: V}
+flows:
+- name: Energy used per hour
+  spec:
+    source: {labels: {kind: energy-meter}, stream: energy_kwh}
+    aggregate: {fn: delta, window: 1h, across: device, grace: 10m}
+    output: {stream: energy_kwh_1h}
+- name: Energy used per day
+  spec:
+    source: {labels: {kind: energy-meter}, stream: energy_kwh}
+    aggregate: {fn: delta, window: 24h, across: device, grace: 30m}
+    output: {stream: energy_kwh_1d}
+- name: Peak power per hour
+  spec:
+    source: {labels: {kind: energy-meter}, stream: power_w}
+    aggregate: {fn: max, window: 1h, across: device, grace: 10m}
+    output: {stream: power_w_max_1h}
+alarmRules:
+- name: Voltage low
+  spec:
+    source: {labels: {kind: energy-meter}, stream: voltage_v}
+    condition: {op: lt, value: 207}
+    for: 5m
+    severity: major
+- name: Voltage high
+  spec:
+    source: {labels: {kind: energy-meter}, stream: voltage_v}
+    condition: {op: gt, value: 253}
+    for: 5m
+    severity: major
+dashboards:
+- name: Energy
+  spec:
+    range: 7d
+    variables:
+    - {name: meter, title: Meter, labels: {kind: energy-meter}}
+    widgets:
+    - {id: now, type: value, title: Now, x: 0, y: 0, w: 4, h: 3, source: {variable: meter}, streams: [power_w, voltage_v, energy_kwh]}
+    - {id: hourly, type: chart, title: kWh per hour, x: 4, y: 0, w: 8, h: 3, source: {variable: meter}, streams: [energy_kwh_1h]}
+    - {id: power, type: chart, title: Power, x: 0, y: 3, w: 12, h: 3, source: {variable: meter}, streams: [power_w, power_w_max_1h]}
+    - {id: all, type: table, title: All meters, x: 0, y: 6, w: 12, h: 4, source: {labels: {kind: energy-meter}}, streams: [power_w, energy_kwh_1d, voltage_v]}

@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/K0I05/signalsmesh/internal/auth"
 	"github.com/K0I05/signalsmesh/internal/model"
 	"github.com/K0I05/signalsmesh/internal/store"
 )
@@ -45,9 +46,10 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request, c *caller) {
 		return
 	}
 	var in struct {
-		Email   string `json:"email"`
-		Name    string `json:"name"`
-		IsAdmin bool   `json:"isAdmin"`
+		Email    string `json:"email"`
+		Name     string `json:"name"`
+		IsAdmin  bool   `json:"isAdmin"`
+		Password string `json:"password,omitempty"`
 	}
 	if !decode(w, r, &in) {
 		return
@@ -56,12 +58,21 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request, c *caller) {
 		writeError(w, http.StatusBadRequest, "a valid email is required")
 		return
 	}
+	if in.Password != "" {
+		if err := auth.CheckPasswordRules(in.Password); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
 	u, err := s.db.CreateUser(r.Context(), store.User{Email: in.Email, Name: strings.TrimSpace(in.Name), IsAdmin: in.IsAdmin})
 	if errors.Is(err, store.ErrConflict) {
 		writeError(w, http.StatusConflict, "email already in use")
 		return
 	} else if err != nil {
 		s.fail(w, r, err)
+		return
+	}
+	if in.Password != "" && !s.setPassword(w, r, u.ID, in.Password) {
 		return
 	}
 	token, err := s.db.CreateAPIToken(r.Context(), u.ID, "first token")

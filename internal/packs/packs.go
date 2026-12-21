@@ -1,0 +1,46 @@
+// Package packs holds starter templates: ready-made device types, flows,
+// alarm rules and dashboards for common jobs. Each pack is a bundle that
+// works on any workspace whose devices carry the pack's kind label.
+package packs
+
+import (
+	"embed"
+	"errors"
+)
+
+//go:embed *.yaml
+var files embed.FS
+
+// Pack describes one starter template.
+type Pack struct {
+	Name        string `json:"name"`
+	Title       string `json:"title"`
+	Description string `json:"description"`
+	Label       string `json:"label"` // the label devices need, like kind=environment
+}
+
+// All lists the packs.
+var All = []Pack{
+	{Name: "environment-monitoring", Title: "Environment monitoring",
+		Description: "Temperature, humidity, CO2 and battery for rooms and buildings: hourly averages, comfort and air quality alarms, and a dashboard.",
+		Label:       "kind=environment"},
+	{Name: "energy-metering", Title: "Energy metering",
+		Description: "kWh counters, power and voltage: energy per hour and day, peak power, voltage alarms (230 V ±10%), and a dashboard.",
+		Label:       "kind=energy-meter"},
+	{Name: "cold-chain", Title: "Cold chain",
+		Description: "Fridge and freezer probes with door contacts: temperature excursion and door alarms, door-open time, and a dashboard.",
+		Label:       "kind=cold-storage"},
+}
+
+// ErrUnknown means no pack has that name.
+var ErrUnknown = errors.New("no starter pack with that name")
+
+// Bundle returns a pack's bundle YAML.
+func Bundle(name string) ([]byte, error) {
+	for _, p := range All {
+		if p.Name == name {
+			return files.ReadFile(name + ".yaml")
+		}
+	}
+	return nil, ErrUnknown
+}

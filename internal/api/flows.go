@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/K0I05/signalsmesh/internal/engine"
+	"github.com/K0I05/signalsmesh/internal/model"
+	"github.com/K0I05/signalsmesh/internal/secrets"
 	"github.com/K0I05/signalsmesh/internal/store"
 )
 
@@ -87,6 +89,9 @@ func (s *Server) createFlow(w http.ResponseWriter, r *http.Request, c *caller) {
 	}
 	spec, ok := s.checkFlow(w, r, ws, &in)
 	if !ok {
+		return
+	}
+	if !s.checkCapacity(w, r, ws, string(model.KindFlow), 1) {
 		return
 	}
 	f, err := s.db.CreateFlow(r.Context(), store.Flow{WorkspaceID: ws, Name: in.Name, Spec: spec, Enabled: in.enabled()})
@@ -206,13 +211,17 @@ func (s *Server) runFlow(w http.ResponseWriter, r *http.Request, c *caller) {
 
 // Alarm rules.
 
-func (s *Server) checkRule(w http.ResponseWriter, r *http.Request, ws string, in *ruleInput) (json.RawMessage, bool) {
+func (s *Server) checkRule(w http.ResponseWriter, r *http.Request, c *caller, ws string, in *ruleInput) (json.RawMessage, bool) {
 	if !checkName(w, in) {
 		return nil, false
 	}
 	spec, err := engine.DecodeAlarmSpec(in.Spec)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
+		return nil, false
+	}
+	if usesSecrets(spec) && !c.can(ws, "admin") {
+		writeError(w, http.StatusForbidden, "only workspace admins can save rules that use ${secret:...}")
 		return nil, false
 	}
 	if !s.checkScope(w, r, ws, spec.Source.DeviceID) {
@@ -246,7 +255,7 @@ func (s *Server) createAlarmRule(w http.ResponseWriter, r *http.Request, c *call
 	if !decode(w, r, &in) {
 		return
 	}
-	spec, ok := s.checkRule(w, r, ws, &in)
+	spec, ok := s.checkRule(w, r, c, ws, &in)
 	if !ok {
 		return
 	}
@@ -293,7 +302,7 @@ func (s *Server) updateAlarmRule(w http.ResponseWriter, r *http.Request, c *call
 	if !decode(w, r, &in) {
 		return
 	}
-	spec, ok := s.checkRule(w, r, a.WorkspaceID, &in)
+	spec, ok := s.checkRule(w, r, c, a.WorkspaceID, &in)
 	if !ok {
 		return
 	}
@@ -363,4 +372,19 @@ func (s *Server) ackAlarm(w http.ResponseWriter, r *http.Request, c *caller) {
 	}
 	s.audit(r, c, a.WorkspaceID, "alarm.ack", "alarm:"+a.ID, nil, nil)
 	writeJSON(w, http.StatusOK, out)
+}
+
+// usesSecrets reports whether a rule's notification names a secret. Only
+// admins may save such rules: otherwise an editor could point the webhook
+// somewhere else and receive the secret.
+func usesSecrets(spec engine.AlarmSpec) bool {
+	if secrets.HasRefs(spec.Notify.Webhook) {
+		return true
+	}
+	for _, v := range spec.Notify.Headers {
+		if secrets.HasRefs(v) {
+			return true
+		}
+	}
+	return false
 }

@@ -3,18 +3,23 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/K0I05/signalsmesh/internal/api"
+	"github.com/K0I05/signalsmesh/internal/auth"
 	"github.com/K0I05/signalsmesh/internal/config"
 	"github.com/K0I05/signalsmesh/internal/engine"
 	"github.com/K0I05/signalsmesh/internal/mqtt"
+	"github.com/K0I05/signalsmesh/internal/secrets"
 	"github.com/K0I05/signalsmesh/internal/store"
 	"github.com/K0I05/signalsmesh/web"
 )
@@ -28,6 +33,26 @@ func main() {
 
 func run() error {
 	cfg := config.FromEnv()
+	sealer, err := auth.NewSealer(cfg.SecretKey)
+	if err != nil {
+		return err
+	}
+	if !sealer.Enabled() {
+		slog.Warn("SIGNALSMESH_SECRET_KEY is not set: workspace secrets are off and 2FA keys are stored unencrypted")
+	}
+	var sso []api.SSOProvider
+	if cfg.OIDCFile != "" {
+		b, err := os.ReadFile(cfg.OIDCFile)
+		if err != nil {
+			return fmt.Errorf("SIGNALSMESH_OIDC_FILE: %w", err)
+		}
+		cfg.OIDC = string(b)
+	}
+	if strings.TrimSpace(cfg.OIDC) != "" {
+		if err := json.Unmarshal([]byte(cfg.OIDC), &sso); err != nil {
+			return fmt.Errorf("SIGNALSMESH_OIDC is not a JSON array of providers: %w", err)
+		}
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -41,7 +66,7 @@ func run() error {
 		if err := db.Migrate(ctx); err != nil {
 			return err
 		}
-		return bootstrapAdmin(ctx, db, cfg.AdminEmail)
+		return bootstrapAdmin(ctx, db, cfg.AdminEmail, cfg.AdminPassword)
 	}); err != nil {
 		return err
 	}
@@ -55,6 +80,7 @@ func run() error {
 	}
 
 	eng := engine.New(db)
+	eng.Secrets = &secrets.Vault{DB: db, Sealer: sealer}
 	go eng.Run(ctx, cfg.EngineEvery)
 	slog.Info("flow and alarm engine started", "every", cfg.EngineEvery)
 
@@ -62,7 +88,9 @@ func run() error {
 	if ui == nil {
 		slog.Warn("web app not built; serving API only (run `make web`)")
 	}
-	srv := &http.Server{Addr: cfg.HTTPAddr, Handler: api.New(db, eng, ui), ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Addr: cfg.HTTPAddr, Handler: api.NewWithOptions(db, eng, ui, api.Options{
+		Sealer: sealer, SessionTTL: cfg.SessionTTL, PublicURL: cfg.PublicURL, SSO: sso,
+	}), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -77,8 +105,9 @@ func run() error {
 }
 
 // bootstrapAdmin creates the first install admin on an empty database and
-// prints a one-time API token to the log.
-func bootstrapAdmin(ctx context.Context, db *store.Store, email string) error {
+// prints a one-time API token to the log. A password, if given, lets the
+// admin sign in to the web app with email and password too.
+func bootstrapAdmin(ctx context.Context, db *store.Store, email, password string) error {
 	n, err := db.CountUsers(ctx)
 	if err != nil || n > 0 {
 		return err
@@ -86,6 +115,18 @@ func bootstrapAdmin(ctx context.Context, db *store.Store, email string) error {
 	u, err := db.CreateUser(ctx, store.User{Email: email, Name: "Administrator", IsAdmin: true})
 	if err != nil {
 		return err
+	}
+	if password != "" {
+		if err := auth.CheckPasswordRules(password); err != nil {
+			return fmt.Errorf("SIGNALSMESH_ADMIN_PASSWORD: %w", err)
+		}
+		hash, err := auth.HashPassword(password)
+		if err != nil {
+			return err
+		}
+		if err := db.SetPassword(ctx, u.ID, hash); err != nil {
+			return err
+		}
 	}
 	token, err := db.CreateAPIToken(ctx, u.ID, "bootstrap")
 	if err != nil {

@@ -87,6 +87,9 @@ func (s *Server) createDevice(w http.ResponseWriter, r *http.Request, c *caller)
 			return
 		}
 	}
+	if !s.checkCapacity(w, r, in.WorkspaceID, string(model.KindDevice), 1) {
+		return
+	}
 	d, token, err := s.db.CreateDevice(r.Context(), model.Resource{OwnerWorkspace: in.WorkspaceID, Name: in.Name, Labels: in.Labels, DeviceTypeID: in.DeviceTypeID})
 	switch {
 	case errors.Is(err, store.ErrConflict):
@@ -432,8 +435,12 @@ func (s *Server) ingestHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var invalid *store.InvalidError
+	var quota *store.QuotaError
 	if err := s.db.IngestMany(r.Context(), d, samples); errors.As(err, &invalid) {
 		writeError(w, http.StatusBadRequest, invalid.Msg)
+		return
+	} else if errors.As(err, &quota) {
+		writeError(w, http.StatusTooManyRequests, quota.Msg)
 		return
 	} else if err != nil {
 		s.fail(w, r, err)

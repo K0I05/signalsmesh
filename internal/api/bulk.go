@@ -208,6 +208,11 @@ func (s *Server) importDevices(w http.ResponseWriter, r *http.Request, c *caller
 	for _, d := range existing {
 		taken[d.Name] = true
 	}
+	room, err := s.db.Remaining(ctx, ws, string(model.KindDevice))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 
 	type created struct {
 		Line  int    `json:"line"`
@@ -270,6 +275,13 @@ func (s *Server) importDevices(w http.ResponseWriter, r *http.Request, c *caller
 				}
 				typeID = &id
 			}
+		}
+		if room == 0 {
+			skip("device quota reached")
+			continue
+		}
+		if room > 0 {
+			room--
 		}
 		taken[name] = true
 		if dry {

@@ -25,7 +25,40 @@ adminEmail: admin@localhost
 # How often flows and alarm rules run.
 engineEvery: 10s
 
-# Optional SMTP URL for alarm emails, like smtp://user:pass@host:587?from=alerts@example.com
+# The address people and integrations reach SignalsMesh at, like
+# https://iot.example.com. Used for single sign-on redirects and integration URLs.
+publicUrl: ""
+
+# How long a web sign-in lasts.
+sessionTTL: 12h
+
+# Encrypts workspace secrets and two-factor keys at rest. Generate one with
+# `openssl rand -base64 32` and keep it safe: secrets cannot be read without it.
+secretKey:
+  value: ""
+  existingSecret: ""
+  existingSecretKey: secret-key
+
+# Single sign-on with OpenID Connect providers (Google, Microsoft Entra ID,
+# Okta, Keycloak, Authentik ...). Each provider's callback URL is
+# <publicUrl>/api/v1/auth/oidc/<id>/callback.
+oidc:
+  providers: []
+  # - id: corp
+  #   name: Company login
+  #   issuer: https://login.example.com/realms/corp
+  #   clientId: signalsmesh
+  #   clientSecret: change-me
+  #   autoCreate: true
+  #   allowedDomains: [example.com]
+  #   workspace: main        # slug new users join
+  #   role: viewer
+  #   groupsClaim: groups
+  #   groupRoles: { iot-admins: "main:admin" }
+  existingSecret: ""        # or a Secret holding the JSON array
+  existingSecretKey: oidc.json
+
+# Optional SMTP URL for alarm and report emails, like smtp://user:pass@host:587?from=alerts@example.com
 smtp:
   url: ""
   existingSecret: ""

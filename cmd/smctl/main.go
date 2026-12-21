@@ -33,6 +33,12 @@ Usage:
                                             create devices from CSV (name, type, label:<key> columns)
   smctl sync pull DIR [--workspaces a,b]    write each workspace to DIR/<slug>.yaml (for a Git repository)
   smctl sync push DIR [--dry-run]           apply every DIR/<slug>.yaml; a dry run with changes exits 2
+  smctl packs [list]                        list starter packs (device types, flows, alarms, dashboards)
+  smctl packs install NAME WORKSPACE [--dry-run]
+                                            add a starter pack to a workspace
+  smctl secrets [list] WORKSPACE            list workspace secrets (names only)
+  smctl secrets set WORKSPACE NAME < FILE   save a secret, read from standard input; use it as ${secret:NAME}
+  smctl secrets rm WORKSPACE NAME           remove a secret
   smctl send --device-token TOKEN key=value ...   send one sample as a device
   smctl import-thingsboard --url URL --workspace WORKSPACE [--history 720h] [--dry-run]
                                             copy devices, assets, attributes and history from ThingsBoard
@@ -312,29 +318,13 @@ func run(args []string, stdout io.Writer) error {
 		if err != nil {
 			return err
 		}
-		var out struct {
-			DryRun bool `json:"dryRun"`
-			Plan   []struct{ Kind, Name, Action string }
-		}
-		if err := json.Unmarshal(b, &out); err != nil {
-			return err
-		}
-		tw := tabwriter.NewWriter(stdout, 0, 2, 2, ' ', 0)
-		fmt.Fprintln(tw, "ACTION\tKIND\tNAME")
-		changes := 0
-		for _, p := range out.Plan {
-			if p.Action != "unchanged" {
-				changes++
-			}
-			fmt.Fprintf(tw, "%s\t%s\t%s\n", p.Action, p.Kind, p.Name)
-		}
-		_ = tw.Flush()
-		if out.DryRun {
-			fmt.Fprintf(stdout, "Dry run: %d change(s) would be made.\n", changes)
-		} else {
-			fmt.Fprintf(stdout, "Applied %d change(s).\n", changes)
-		}
-		return nil
+		return printPlan(stdout, b)
+
+	case "packs":
+		return cmdPacks(c, rest, stdout)
+
+	case "secrets":
+		return cmdSecrets(c, rest, os.Stdin, stdout)
 
 	case "send":
 		token := fs.String("device-token", os.Getenv("SIGNALSMESH_DEVICE_TOKEN"), "device access token (smd_...)")

@@ -42,8 +42,9 @@ func (c Condition) Holds(v float64) bool {
 
 // AlarmNotify says where alarm events go.
 type AlarmNotify struct {
-	Webhook string   `json:"webhook,omitempty"`
-	Emails  []string `json:"emails,omitempty"`
+	Webhook string            `json:"webhook,omitempty"` // may use ${secret:NAME}
+	Headers map[string]string `json:"headers,omitempty"` // sent with the webhook; values may use ${secret:NAME}
+	Emails  []string          `json:"emails,omitempty"`
 }
 
 // AlarmSpec is an alarm rule. The stream may be a raw stream or the output of
@@ -192,9 +193,37 @@ func (e *Engine) notify(ctx context.Context, spec AlarmSpec, ev Event) {
 	if e.Notify == nil {
 		return
 	}
-	if err := e.Notify.Notify(ctx, spec.Notify, ev); err != nil {
+	to, err := e.expandNotify(ctx, ev.Alarm.WorkspaceID, spec.Notify)
+	if err != nil {
+		slog.Warn("alarm notification not sent", "alarm", ev.Alarm.ID, "err", err)
+		return
+	}
+	if err := e.Notify.Notify(ctx, to, ev); err != nil {
 		slog.Warn("alarm notification failed", "alarm", ev.Alarm.ID, "err", err)
 	}
+	if to.Webhook != "" || len(to.Emails) > 0 {
+		if err := e.db.CountNotification(ctx, ev.Alarm.WorkspaceID); err != nil {
+			slog.Warn("notification metering failed", "err", err)
+		}
+	}
+}
+
+// expandNotify fills in ${secret:NAME} references from the rule's workspace.
+func (e *Engine) expandNotify(ctx context.Context, ws string, n AlarmNotify) (AlarmNotify, error) {
+	out := AlarmNotify{Emails: n.Emails}
+	var err error
+	if out.Webhook, err = e.Secrets.Expand(ctx, ws, n.Webhook); err != nil {
+		return out, err
+	}
+	if len(n.Headers) > 0 {
+		out.Headers = map[string]string{}
+		for k, v := range n.Headers {
+			if out.Headers[k], err = e.Secrets.Expand(ctx, ws, v); err != nil {
+				return out, err
+			}
+		}
+	}
+	return out, nil
 }
 
 func toFloat(v any) (float64, bool) {

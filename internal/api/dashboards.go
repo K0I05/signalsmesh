@@ -97,6 +97,9 @@ func (s *Server) createDashboard(w http.ResponseWriter, r *http.Request, c *call
 	if !s.checkWidgetDevices(w, r, c, in.Spec) {
 		return
 	}
+	if !s.checkCapacity(w, r, in.WorkspaceID, string(model.KindDashboard), 1) {
+		return
+	}
 	d, err := s.db.CreateDashboard(r.Context(), model.Dashboard{
 		Resource: model.Resource{OwnerWorkspace: in.WorkspaceID, Name: in.Name, Labels: in.Labels}, Spec: in.Spec,
 	})

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/K0I05/signalsmesh/internal/model"
+	"github.com/K0I05/signalsmesh/internal/secrets"
 	"github.com/K0I05/signalsmesh/internal/store"
 )
 
@@ -20,12 +21,14 @@ type Engine struct {
 	Now        func() time.Time
 	MaxWindows int // windows computed per flow per run, bounds backfills
 	Notify     Notifier
+	Secrets    *secrets.Vault // expands ${secret:NAME} in notifications; nil leaves references as they are
+	Mail       Mailer         // sends scheduled reports
 	leading    atomic.Bool
 }
 
 // New returns an engine using the wall clock.
 func New(db *store.Store) *Engine {
-	return &Engine{db: db, Now: time.Now, MaxWindows: 2000, Notify: &DefaultNotifier{}}
+	return &Engine{db: db, Now: time.Now, MaxWindows: 2000, Notify: &DefaultNotifier{}, Mail: SMTPMailer{}}
 }
 
 // Run calls RunOnce every interval until ctx ends. With several servers on
@@ -85,7 +88,10 @@ func (e *Engine) RunOnce(ctx context.Context) error {
 			slog.Warn("flow run failed", "flow", f.ID, "err", err)
 		}
 	}
-	return e.RunAlarms(ctx)
+	if err := e.RunAlarms(ctx); err != nil {
+		return err
+	}
+	return e.RunReports(ctx)
 }
 
 // DecodeFlowSpec parses and validates a stored spec, filling defaults.

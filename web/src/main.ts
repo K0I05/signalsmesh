@@ -11,6 +11,11 @@ import Flows from './views/Flows.vue'
 import Alarms from './views/Alarms.vue'
 import Dashboards from './views/Dashboards.vue'
 import DashboardView from './views/Dashboard.vue'
+import Account from './views/Account.vue'
+import Admin from './views/Admin.vue'
+import Integrations from './views/Integrations.vue'
+import Reports from './views/Reports.vue'
+import Packs from './views/Packs.vue'
 import { auth } from './api'
 import './style.css'
 
@@ -27,10 +32,15 @@ const router = createRouter({
     { path: '/alarms', component: Alarms },
     { path: '/dashboards', component: Dashboards },
     { path: '/dashboards/:id', component: DashboardView },
+    { path: '/account', component: Account },
+    { path: '/admin', component: Admin },
+    { path: '/integrations', component: Integrations },
+    { path: '/reports', component: Reports },
+    { path: '/packs', component: Packs },
   ],
 })
 router.beforeEach((to) => {
-  if (!to.meta.public && !auth.token) return '/sign-in'
+  if (!to.meta.public && !auth.token) return { path: '/sign-in', query: to.fullPath !== '/' ? { next: to.fullPath } : {} }
 })
 
 createApp(App).use(router).mount('#app')

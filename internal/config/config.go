@@ -13,7 +13,14 @@ type Config struct {
 	DatabaseURL string        // SIGNALSMESH_DATABASE_URL
 	AdminEmail  string        // SIGNALSMESH_ADMIN_EMAIL, the first admin created on an empty install
 	EngineEvery time.Duration // SIGNALSMESH_ENGINE_EVERY, how often flows and alarms run, default 10s
-	// SIGNALSMESH_SMTP_URL (smtp://user:pass@host:587?from=...) is read by the alarm notifier.
+	// SIGNALSMESH_SMTP_URL (smtp://user:pass@host:587?from=...) is read by the alarm and report mailer.
+
+	AdminPassword string        // SIGNALSMESH_ADMIN_PASSWORD, optional password for the first admin
+	SecretKey     string        // SIGNALSMESH_SECRET_KEY, base64 32 bytes; encrypts secrets and 2FA keys
+	PublicURL     string        // SIGNALSMESH_PUBLIC_URL, like https://iot.example.com, for SSO and integration URLs
+	SessionTTL    time.Duration // SIGNALSMESH_SESSION_TTL, how long a sign-in lasts, default 12h
+	OIDC          string        // SIGNALSMESH_OIDC, a JSON array of single sign-on providers
+	OIDCFile      string        // SIGNALSMESH_OIDC_FILE, a file holding that JSON (wins over SIGNALSMESH_OIDC)
 }
 
 // FromEnv builds a Config from environment variables with defaults.
@@ -24,6 +31,13 @@ func FromEnv() Config {
 		DatabaseURL: env("SIGNALSMESH_DATABASE_URL", "postgres://signalsmesh:signalsmesh@localhost:5432/signalsmesh?sslmode=disable"),
 		AdminEmail:  env("SIGNALSMESH_ADMIN_EMAIL", "admin@localhost"),
 		EngineEvery: duration("SIGNALSMESH_ENGINE_EVERY", 10*time.Second),
+
+		AdminPassword: os.Getenv("SIGNALSMESH_ADMIN_PASSWORD"),
+		SecretKey:     os.Getenv("SIGNALSMESH_SECRET_KEY"),
+		PublicURL:     os.Getenv("SIGNALSMESH_PUBLIC_URL"),
+		SessionTTL:    duration("SIGNALSMESH_SESSION_TTL", 12*time.Hour),
+		OIDC:          os.Getenv("SIGNALSMESH_OIDC"),
+		OIDCFile:      os.Getenv("SIGNALSMESH_OIDC_FILE"),
 	}
 }
 

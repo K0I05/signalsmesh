@@ -26,7 +26,13 @@ Summary of decisions so far (2026-12-20):
    database with a Postgres lock electing the flow/alarm leader, Helm chart, bulk actions and CSV import,
    batch ingest, Git sync through smctl)*. NATS is deferred until live push to browsers needs a message
    bus between servers; nothing crosses servers today except through the database.
-3. Enterprise without a paywall: SSO, 2FA, secrets, scheduler, reports, white-labeling, integrations
-   and converters, template packs, self-registration, quotas and metering.
+3. Enterprise without a paywall *(done: email and password with Argon2id and lockout, TOTP two-factor
+   with recovery codes, OIDC single sign-on with PKCE, auto-provisioning and group-to-role mapping,
+   sessions, self-registration, quotas and daily metering per top-level workspace, AES-GCM workspace
+   secrets with `${secret:NAME}`, inbound integrations with declarative converters and TTN/ChirpStack
+   presets, scheduled email reports run by the engine leader, white-label branding per host, three
+   starter packs)*. Known gaps: self-registration does not verify email addresses yet; the report
+   scheduler covers day/week/month summaries (no PDF or chart images); integrations are inbound only
+   (downlinks come with the gateway work in Phase 4).
 4. Field: edge node, OTA rollouts, gateway (Modbus, OPC UA, BACnet), LoRaWAN, SCADA editor,
    analytics, AI assistant, mobile app.

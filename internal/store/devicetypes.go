@@ -96,5 +96,21 @@ func (s *Store) IngestMany(ctx context.Context, d model.Resource, samples []inge
 			}
 		}
 	}
-	return s.WriteSamples(ctx, d.ID, samples)
+	// Device data counts toward the owner's daily quota; the write is
+	// rolled back if it would pass it.
+	top, limit, err := s.pointsLimit(ctx, d.OwnerWorkspace)
+	if err != nil {
+		return err
+	}
+	n := 0
+	for _, sm := range samples {
+		n += len(sm.Values)
+	}
+	batch := sampleBatch(d.ID, samples)
+	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		if err := tx.SendBatch(ctx, batch).Close(); err != nil {
+			return err
+		}
+		return meterPoints(ctx, tx, top, limit, n)
+	})
 }
