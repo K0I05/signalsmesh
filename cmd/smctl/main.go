@@ -43,6 +43,8 @@ Usage:
   smctl import-thingsboard --url URL --workspace WORKSPACE [--history 720h] [--dry-run]
                                             copy devices, assets, attributes and history from ThingsBoard
                                             (TB_USERNAME and TB_PASSWORD, or TB_TOKEN)
+  smctl lorawan-sim --dev-eui EUI --app-key KEY [--server host:1700] [--gateway EUI] [--every 30s]
+                                            play a LoRaWAN gateway and device against the built-in network server
   smctl version
 
 WORKSPACE is a workspace slug. SIGNALSMESH_SERVER and SIGNALSMESH_TOKEN override the saved login.
@@ -325,6 +327,9 @@ func run(args []string, stdout io.Writer) error {
 
 	case "secrets":
 		return cmdSecrets(c, rest, os.Stdin, stdout)
+
+	case "lorawan-sim":
+		return cmdLoRaSim(rest, stdout)
 
 	case "send":
 		token := fs.String("device-token", os.Getenv("SIGNALSMESH_DEVICE_TOKEN"), "device access token (smd_...)")

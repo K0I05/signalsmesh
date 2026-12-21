@@ -73,6 +73,20 @@ mqtt:
     port: 1883
     annotations: {}
 
+# Built-in LoRaWAN network server for gateways running the Semtech UDP
+# packet forwarder. Needs a secret key (device keys are stored encrypted).
+# Gateways stick to one pod (session affinity), but copies of one uplink
+# heard by gateways on different pods are only de-duplicated within a pod,
+# so keep replicaCount at 1 while LoRaWAN is on.
+lorawan:
+  enabled: false
+  region: US915        # or EU868
+  netID: "000000"
+  service:
+    type: LoadBalancer
+    port: 1700
+    annotations: {}
+
 service:
   type: ClusterIP
   port: 80

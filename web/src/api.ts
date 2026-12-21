@@ -333,6 +333,59 @@ export class ApiError extends Error {
   }
 }
 
+export interface LoRaField {
+  stream: string
+  offset: number
+  type: string
+  bit?: number
+  scale?: number
+  add?: number
+}
+
+export interface LoRaCodec {
+  format: '' | 'hex' | 'cayenne' | 'fields'
+  fields?: LoRaField[]
+  ports?: number[]
+}
+
+export interface LoRaDevice {
+  deviceId: string
+  mode: 'otaa' | 'abp'
+  devEui: string
+  joinEui: string
+  devAddr: string
+  joined: boolean
+  fcntUp: number
+  fcntDown: number
+  relaxFCnt: boolean
+  codec: LoRaCodec
+  joinedAt?: string
+  lastSeen?: string
+  lastRssi?: number
+  lastSnr?: number
+  lastGateway?: string
+}
+
+export interface LoRaDeviceInput {
+  devEui: string
+  joinEui?: string
+  appKey?: string
+  devAddr?: string
+  nwkSKey?: string
+  appSKey?: string
+  relaxFCnt?: boolean
+  codec?: LoRaCodec
+}
+
+export interface Gateway {
+  eui: string
+  workspaceId: string
+  name: string
+  lastSeen?: string
+  lastAddr?: string
+  createdAt: string
+}
+
 export interface PlanItem {
   kind: string
   name: string
@@ -523,6 +576,15 @@ export const api = {
   sendCommand: (device: string, c: { name: string; params?: unknown; ttl?: string }) =>
     post<Command>(`/api/v1/devices/${device}/commands`, c),
   cancelCommand: (id: string) => post<Command>(`/api/v1/commands/${id}/cancel`),
+  // LoRaWAN
+  lorawanInfo: () => request<{ enabled: boolean; region?: string; addr?: string }>('/api/v1/lorawan'),
+  lorawanDevice: (device: string) => request<LoRaDevice>(`/api/v1/devices/${device}/lorawan`),
+  putLorawanDevice: (device: string, d: LoRaDeviceInput) => put<LoRaDevice>(`/api/v1/devices/${device}/lorawan`, d),
+  deleteLorawanDevice: (device: string) => del(`/api/v1/devices/${device}/lorawan`),
+  rejoinLorawanDevice: (device: string) => post<LoRaDevice>(`/api/v1/devices/${device}/lorawan/rejoin`),
+  gateways: (ws: string) => items<Gateway>(`/api/v1/workspaces/${ws}/gateways`),
+  createGateway: (ws: string, g: { eui: string; name: string }) => post<Gateway>(`/api/v1/workspaces/${ws}/gateways`, g),
+  deleteGateway: (eui: string) => del(`/api/v1/gateways/${eui}`),
   firmware: (ws: string) => items<Firmware>(`/api/v1/workspaces/${ws}/firmware`),
   uploadFirmware: (ws: string, meta: { name: string; version: string; notes?: string }, file: Blob) =>
     request<Firmware>(`/api/v1/workspaces/${ws}/firmware?` + new URLSearchParams({ notes: '', ...meta }), {

@@ -29,6 +29,14 @@ spec:
               value: ":8080"
             - name: SIGNALSMESH_MQTT_ADDR
               value: {{ if .Values.mqtt.enabled }}":1883"{{ else }}"off"{{ end }}
+            {{- if .Values.lorawan.enabled }}
+            - name: SIGNALSMESH_LORAWAN_ADDR
+              value: ":1700"
+            - name: SIGNALSMESH_LORAWAN_REGION
+              value: {{ .Values.lorawan.region | quote }}
+            - name: SIGNALSMESH_LORAWAN_NETID
+              value: {{ .Values.lorawan.netID | quote }}
+            {{- end }}
             - name: SIGNALSMESH_ADMIN_EMAIL
               value: {{ .Values.adminEmail | quote }}
             - name: SIGNALSMESH_ENGINE_EVERY
@@ -70,6 +78,9 @@ spec:
             - { name: http, containerPort: 8080 }
             {{- if .Values.mqtt.enabled }}
             - { name: mqtt, containerPort: 1883 }
+            {{- end }}
+            {{- if .Values.lorawan.enabled }}
+            - { name: lorawan, containerPort: 1700, protocol: UDP }
             {{- end }}
           readinessProbe:
             httpGet: { path: /healthz, port: http }

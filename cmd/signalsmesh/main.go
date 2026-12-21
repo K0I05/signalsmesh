@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,6 +19,8 @@ import (
 	"github.com/K0I05/signalsmesh/internal/auth"
 	"github.com/K0I05/signalsmesh/internal/config"
 	"github.com/K0I05/signalsmesh/internal/engine"
+	"github.com/K0I05/signalsmesh/internal/lns"
+	"github.com/K0I05/signalsmesh/internal/lorawan"
 	"github.com/K0I05/signalsmesh/internal/mqtt"
 	"github.com/K0I05/signalsmesh/internal/secrets"
 	"github.com/K0I05/signalsmesh/internal/store"
@@ -79,6 +82,29 @@ func run() error {
 		slog.Info("mqtt broker listening", "addr", cfg.MQTTAddr, "topic", mqtt.StreamsTopic)
 	}
 
+	var lora *api.LoRaWANInfo
+	if cfg.LoRaWANAddr != "" && cfg.LoRaWANAddr != "off" {
+		region, err := lorawan.RegionByName(cfg.LoRaWANRegion)
+		if err != nil {
+			return err
+		}
+		nid, err := hex.DecodeString(cfg.LoRaWANNetID)
+		if err != nil || len(nid) != 3 {
+			return errors.New("SIGNALSMESH_LORAWAN_NETID is 6 hex digits")
+		}
+		if !sealer.Enabled() {
+			return errors.New("the LoRaWAN server needs SIGNALSMESH_SECRET_KEY to keep device keys encrypted")
+		}
+		ns := &lorawan.Server{Region: region, NetID: [3]byte(nid), Log: slog.Default(),
+			Backend: &lns.Backend{DB: db, Sealer: sealer, Log: slog.Default()}}
+		if err := ns.Listen(cfg.LoRaWANAddr); err != nil {
+			return fmt.Errorf("lorawan: %w", err)
+		}
+		defer ns.Close()
+		lora = &api.LoRaWANInfo{Region: region.Name, Addr: cfg.LoRaWANAddr}
+		slog.Info("lorawan network server listening", "addr", cfg.LoRaWANAddr, "region", region.Name)
+	}
+
 	eng := engine.New(db)
 	eng.Secrets = &secrets.Vault{DB: db, Sealer: sealer}
 	go eng.Run(ctx, cfg.EngineEvery)
@@ -90,7 +116,7 @@ func run() error {
 	}
 	srv := &http.Server{Addr: cfg.HTTPAddr, Handler: api.NewWithOptions(db, eng, ui, api.Options{
 		Sealer: sealer, SessionTTL: cfg.SessionTTL, PublicURL: cfg.PublicURL, SSO: sso,
-		AIKey: cfg.AIKey, AIModel: cfg.AIModel, AIBaseURL: cfg.AIBaseURL,
+		AIKey: cfg.AIKey, AIModel: cfg.AIModel, AIBaseURL: cfg.AIBaseURL, LoRaWAN: lora,
 	}), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		<-ctx.Done()

@@ -180,6 +180,36 @@ server refuses as invalid is dropped so it cannot block newer data; anything els
 quota) is kept and retried. Give the edge its own `token` to get `edge.backlog_bytes`,
 `edge.dropped_samples` and `edge.poll_errors` as streams you can alarm on.
 
+### LoRaWAN network server
+
+SignalsMesh can be the LoRaWAN network server itself, so gateways talk to it directly with no The
+Things Stack or ChirpStack in between. It speaks the Semtech UDP packet forwarder protocol, which
+almost every gateway ships with, and handles LoRaWAN 1.0.x Class A devices: over-the-air joins (OTAA)
+and personalized sessions (ABP), uplink checks and decryption, acknowledgements for confirmed
+uplinks, and downlinks in the receive windows after each uplink (RX1, falling back to RX2 when the
+gateway can't make RX1). Regions: US915 and EU868.
+
+```sh
+SIGNALSMESH_SECRET_KEY=$(openssl rand -base64 32) \
+SIGNALSMESH_LORAWAN_ADDR=:1700 SIGNALSMESH_LORAWAN_REGION=US915 ./signalsmesh
+```
+
+1. On the **LoRaWAN** page, add each gateway by its EUI. Packets from gateways not listed there are
+   ignored. Point the gateway's packet forwarder at the server, UDP port 1700.
+2. On a device, choose **Add LoRaWAN keys**: DevEUI, JoinEUI and AppKey for OTAA, or DevAddr,
+   NwkSKey and AppSKey for ABP. Keys are stored encrypted with the server key.
+3. Pick how the payload becomes streams: **Cayenne LPP** (`temperature_1`, `humidity_2`, ...), **fixed
+   byte fields** (`temperature 0 int16 0.01`, one per line), or kept as hex in `payload`. Every uplink
+   also records `lora.rssi` and `lora.snr`, so link quality can drive alarms.
+4. Send a `downlink` command (`{"fPort": 10, "data": "01ff"}`, add `"confirmed": true` to wait for the
+   device's acknowledgement). It goes out after the device's next uplink, and its status shows
+   whether the gateway sent it.
+
+No gateway at hand? `smctl lorawan-sim --dev-eui ... --app-key ...` plays a gateway and a device:
+it joins, sends Cayenne readings and prints any downlinks. Not covered yet: Class B and C,
+LoRaWAN 1.1, ADR (devices keep the data rate they choose), and gateway protocols other than the
+UDP packet forwarder (Basic Station). Run it on one server; see [Kubernetes](#kubernetes).
+
 ## Configuration
 
 | Variable | Default |
@@ -195,6 +225,9 @@ quota) is kept and retried. Give the edge its own `token` to get `edge.backlog_b
 | `SIGNALSMESH_PUBLIC_URL` | unset; like `https://iot.example.com`, used for SSO redirects and integration URLs |
 | `SIGNALSMESH_SESSION_TTL` | `12h` (how long a web sign-in lasts) |
 | `SIGNALSMESH_OIDC`, `SIGNALSMESH_OIDC_FILE` | unset; single sign-on providers (see above) |
+| `SIGNALSMESH_LORAWAN_ADDR` | unset (off); like `:1700`, the UDP address gateways send to |
+| `SIGNALSMESH_LORAWAN_REGION` | `US915` (or `EU868`) |
+| `SIGNALSMESH_LORAWAN_NETID` | `000000` (private network) |
 | `SIGNALSMESH_ANTHROPIC_API_KEY` | unset; install-wide key for the assistant (a workspace secret `ANTHROPIC_API_KEY` wins) |
 | `SIGNALSMESH_AI_MODEL` | `claude-opus-5-5` |
 | `SIGNALSMESH_ANTHROPIC_BASE_URL` | unset; a different API endpoint or proxy for the assistant |
@@ -273,6 +306,11 @@ token or a sign-in session).
 | GET | `/api/v1/device/firmware/{id}` | For devices in a rollout: download the image (`X-Firmware-SHA256`) |
 | GET, POST | `/api/v1/workspaces/{id}/firmware` | Firmware images; upload the raw file with `?name=&version=&notes=` (admins) |
 | DELETE | `/api/v1/firmware/{id}` | Delete an image no rollout uses |
+| GET | `/api/v1/lorawan` | Whether the LoRaWAN network server is on, and its region |
+| GET, PUT, DELETE | `/api/v1/devices/{id}/lorawan` | A device's LoRaWAN identity, keys (write only) and payload format |
+| POST | `/api/v1/devices/{id}/lorawan/rejoin` | Forget an OTAA session so the device joins again |
+| GET, POST | `/api/v1/workspaces/{id}/gateways` | LoRaWAN gateways allowed to forward packets (admins add them) |
+| DELETE | `/api/v1/gateways/{eui}` | Remove a gateway |
 | GET, POST | `/api/v1/workspaces/{id}/rollouts` | Rollouts; create with `name`, `firmwareId`, `labels`, `waveSize`, `waveEvery`, `maxFailurePct` (`dryRun`) |
 | GET | `/api/v1/rollouts/{id}` | A rollout and each device's state |
 | POST | `/api/v1/rollouts/{id}/pause`, `/resume`, `/cancel` | Control a rollout |
@@ -420,6 +458,9 @@ helm install signalsmesh deploy/helm/signalsmesh \
 ```
 
 The chart expects an existing PostgreSQL with TimescaleDB. MQTT gets its own LoadBalancer service.
+With `--set lorawan.enabled=true` (and a `secretKey`) the LoRaWAN network server gets a UDP
+LoadBalancer on port 1700. Keep `replicaCount=1` while it is on: copies of one uplink that reach
+different pods are not de-duplicated.
 Images are published to `ghcr.io/k0i05/signalsmesh` when a `v*` tag is pushed.
 
 The login is saved to `~/.config/signalsmesh/cli.json` (mode 600). `SIGNALSMESH_SERVER` and
@@ -482,6 +523,8 @@ internal/mqtt        embedded MQTT broker for device ingest and commands
 internal/edge        edge node agent (buffer, pollers, forwarding)
 internal/modbus      Modbus TCP client and in-memory server
 internal/bacnet      BACnet/IP client (Who-Is, ReadProperty, WriteProperty) and test device
+internal/lorawan     LoRaWAN 1.0.x network server, payload formats, and a simulated gateway and device
+internal/lns         connects the LoRaWAN server to devices, keys, streams and downlink commands
 internal/api         REST handlers and web app serving
 internal/store       PostgreSQL access and embedded SQL migrations
 internal/model       core domain types

@@ -45,6 +45,7 @@ type Options struct {
 	AIKey      string        // Anthropic API key for the assistant when a workspace has none
 	AIModel    string        // Claude model for the assistant (default DefaultAssistantModel)
 	AIBaseURL  string        // Anthropic API address override (tests, proxies)
+	LoRaWAN    *LoRaWANInfo  // set when the LoRaWAN network server runs
 }
 
 type ctxKey struct{}
@@ -154,6 +155,14 @@ func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options
 
 	auth("GET /api/v1/devices/{id}/commands", s.listCommands)
 	auth("POST /api/v1/devices/{id}/commands", s.sendCommand)
+	auth("GET /api/v1/lorawan", s.lorawanInfo)
+	auth("GET /api/v1/devices/{id}/lorawan", s.getLoRaDevice)
+	auth("PUT /api/v1/devices/{id}/lorawan", s.putLoRaDevice)
+	auth("DELETE /api/v1/devices/{id}/lorawan", s.deleteLoRaDevice)
+	auth("POST /api/v1/devices/{id}/lorawan/rejoin", s.rejoinLoRaDevice)
+	auth("GET /api/v1/workspaces/{id}/gateways", s.listGateways)
+	auth("POST /api/v1/workspaces/{id}/gateways", s.createGateway)
+	auth("DELETE /api/v1/gateways/{eui}", s.deleteGateway)
 	auth("POST /api/v1/commands/{id}/cancel", s.cancelCommand)
 	auth("GET /api/v1/workspaces/{id}/firmware", s.listFirmware)
 	auth("POST /api/v1/workspaces/{id}/firmware", s.uploadFirmware)

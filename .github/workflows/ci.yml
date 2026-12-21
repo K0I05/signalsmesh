@@ -36,3 +36,4 @@ jobs:
       - uses: azure/setup-helm@v4
       - run: helm lint deploy/helm/signalsmesh --set database.url=postgres://example
       - run: helm template t deploy/helm/signalsmesh --set database.url=postgres://example > /dev/null
+      - run: helm template t deploy/helm/signalsmesh --set database.url=postgres://example --set lorawan.enabled=true > /dev/null
