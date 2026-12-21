@@ -135,6 +135,33 @@ SHA-256 and reports the result like any command. The next wave starts after the 
 once the current one has finished. If more of a wave fails than the limit you set, the rollout pauses
 with the reason shown; resuming accepts that wave and carries on.
 
+### Edge node and Modbus
+
+`smedge` runs next to the equipment (a Raspberry Pi is plenty). It polls Modbus TCP units, accepts
+readings from local devices on the LAN, keeps everything in a disk buffer while the link to the
+server is down, and sends it in order, with the original times, when the link is back. Each Modbus
+unit maps to one SignalsMesh device by its token.
+
+```sh
+go build -o smedge ./cmd/smedge                         # or GOOS=linux GOARCH=arm64 for a Pi
+smedge simulate -listen :5020 &                         # a fake Modbus unit to try things with
+smedge check -config deploy/edge/edge.example.yaml      # read every point once
+smedge run -config deploy/edge/edge.example.yaml
+```
+
+Points name a table (`holding`, `input`, `coil`, `discrete`), an address, a type (`uint16` default,
+`int16`, `uint32`, `int32`, `float32`, `uint64`, `int64`, `float64`), `wordSwap` for meters that put
+the low word first, and `scale`/`offset`. Neighbouring points are read in one request. Points marked
+`writable` can be set from the server with a `modbus_write` command:
+`{"stream": "setpoint", "value": 21.5}` (scale and offset are undone before writing).
+
+With `listen` set, local devices post to the edge exactly as they would to the server
+(`POST /api/v1/ingest` with their device token), and `GET /status` shows each buffer's backlog and
+the last error. The buffer is capped by `maxBufferMB`; past it the oldest data goes first. A batch the
+server refuses as invalid is dropped so it cannot block newer data; anything else (offline, 5xx,
+quota) is kept and retried. Give the edge its own `token` to get `edge.backlog_bytes`,
+`edge.dropped_samples` and `edge.poll_errors` as streams you can alarm on.
+
 ## Configuration
 
 | Variable | Default |
@@ -375,6 +402,7 @@ Point a rule at a flow's output stream to alarm on aggregates, such as an hourly
 ```
 cmd/signalsmesh        server entry point
 cmd/smctl              command-line tool (sync, ThingsBoard import, CSV import, packs, secrets)
+cmd/smedge             edge node: Modbus TCP polling, disk buffer, local ingest
 internal/auth        passwords (Argon2id), TOTP two-factor codes, secret sealing (AES-GCM)
 internal/convert     declarative converters for integrations (TTN, ChirpStack, generic JSON)
 internal/secrets     workspace secrets and ${secret:NAME} expansion
@@ -382,7 +410,9 @@ internal/packs       starter packs (embedded YAML bundles)
 internal/engine      flow runner, aggregation functions, alarm rules and notifications
 internal/access      grant evaluation: who may do what, on which stream, from when
 internal/ingest      device payload parsing shared by HTTP and MQTT
-internal/mqtt        embedded MQTT broker for device ingest
+internal/mqtt        embedded MQTT broker for device ingest and commands
+internal/edge        edge node agent (buffer, pollers, forwarding)
+internal/modbus      Modbus TCP client and in-memory server
 internal/api         REST handlers and web app serving
 internal/store       PostgreSQL access and embedded SQL migrations
 internal/model       core domain types

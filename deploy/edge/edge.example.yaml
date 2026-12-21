@@ -1,0 +1,22 @@
+# smedge configuration. Run: smedge run -config edge.yaml
+server: https://iot.example.com
+dataDir: /var/lib/smedge          # buffer; keep it on persistent storage
+maxBufferMB: 512                  # past this, the oldest buffered data is dropped
+forwardEvery: 5s
+commandsEvery: 5s
+# listen: 192.168.1.5:8090        # local ingest (POST /api/v1/ingest) and GET /status
+# token: smd_...                  # the edge node's own device, for edge.* health streams
+
+modbus:
+  - name: boiler-room
+    address: 192.168.1.20:502
+    unit: 1
+    token: smd_replace_me         # token of the SignalsMesh device these readings belong to
+    every: 10s
+    points:
+      - {stream: temperature, table: input, address: 0, type: float32}
+      - {stream: humidity, table: input, address: 2, scale: 0.1}
+      - {stream: energy_wh, table: input, address: 10, type: uint32}
+      - {stream: setpoint, table: holding, address: 100, scale: 0.1, writable: true}
+      - {stream: pump, table: coil, address: 0, writable: true}
+      - {stream: door_open, table: discrete, address: 0}
