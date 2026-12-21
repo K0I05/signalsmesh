@@ -25,10 +25,10 @@ var Version = "dev"
 
 // Server holds what the handlers need.
 type Server struct {
-	db   *store.Store
-	eng  *engine.Engine
-	now  func() time.Time
-	opts Options
+	db    *store.Store
+	eng   *engine.Engine
+	now   func() time.Time
+	opts  Options
 	sso   *ssoRegistry
 	vault *secrets.Vault
 }

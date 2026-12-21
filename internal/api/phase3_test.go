@@ -31,7 +31,7 @@ func TestSignupAndQuotas(t *testing.T) {
 
 	e.root.must(200, "PUT", "/api/v1/settings/signup", map[string]any{
 		"enabled": true, "allowedDomains": []string{"@corp.example"},
-		"quota":   map[string]any{"maxDevices": 2, "maxDashboards": 1, "maxPointsPerDay": 5},
+		"quota": map[string]any{"maxDevices": 2, "maxDashboards": 1, "maxPointsPerDay": 5},
 	})
 	anon.must(403, "POST", "/api/v1/auth/signup", map[string]any{"email": "x@other.example", "password": "long enough pass", "workspace": "X"})
 	out := anon.must(200, "POST", "/api/v1/auth/signup", body)

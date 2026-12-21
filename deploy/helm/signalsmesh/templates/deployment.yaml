@@ -45,6 +45,26 @@ spec:
                   name: {{ .Values.smtp.existingSecret | default (include "signalsmesh.fullname" .) }}
                   key: {{ .Values.smtp.existingSecretKey }}
             {{- end }}
+            - name: SIGNALSMESH_SESSION_TTL
+              value: {{ .Values.sessionTTL | quote }}
+            {{- with .Values.publicUrl }}
+            - name: SIGNALSMESH_PUBLIC_URL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- if or .Values.secretKey.value .Values.secretKey.existingSecret }}
+            - name: SIGNALSMESH_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secretKey.existingSecret | default (include "signalsmesh.fullname" .) }}
+                  key: {{ .Values.secretKey.existingSecretKey }}
+            {{- end }}
+            {{- if or .Values.oidc.providers .Values.oidc.existingSecret }}
+            - name: SIGNALSMESH_OIDC
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.oidc.existingSecret | default (include "signalsmesh.fullname" .) }}
+                  key: {{ .Values.oidc.existingSecretKey }}
+            {{- end }}
             {{- with .Values.extraEnv }}{{ toYaml . | nindent 12 }}{{ end }}
           ports:
             - { name: http, containerPort: 8080 }

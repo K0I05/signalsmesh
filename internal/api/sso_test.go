@@ -123,7 +123,7 @@ func TestSingleSignOn(t *testing.T) {
 	anon.must(401, "POST", "/api/v1/auth/sso/exchange", map[string]any{"code": code}) // one use
 	// An SSO code is not a two-factor challenge and vice versa.
 	anon.must(401, "POST", "/api/v1/auth/login/verify", map[string]any{"challenge": code, "code": "123456"})
-	me := e.as("Bearer " + out["token"].(string)).must(200, "GET", "/api/v1/me", nil)
+	me := e.as("Bearer "+out["token"].(string)).must(200, "GET", "/api/v1/me", nil)
 	if me["user"].(map[string]any)["email"] != "eve@corp.example" || !strings.Contains(stringify(me["memberships"]), `"role":"viewer"`) {
 		t.Fatalf("me: %v", me)
 	}
