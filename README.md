@@ -230,11 +230,12 @@ quota) is kept and retried. Give the edge its own `token` to get `edge.backlog_b
 ### LoRaWAN network server
 
 SignalsMesh can be the LoRaWAN network server itself, so gateways talk to it directly with no The
-Things Stack or ChirpStack in between. It speaks the Semtech UDP packet forwarder protocol, which
-almost every gateway ships with, and handles LoRaWAN 1.0.x Class A devices: over-the-air joins (OTAA)
-and personalized sessions (ABP), uplink checks and decryption, acknowledgements for confirmed
-uplinks, and downlinks in the receive windows after each uplink (RX1, falling back to RX2 when the
-gateway can't make RX1). Regions: US915 and EU868.
+Things Stack or ChirpStack in between. It speaks both gateway protocols in common use, the Semtech
+UDP packet forwarder and LoRa Basic Station, and handles LoRaWAN 1.0.x Class A and Class C devices:
+over-the-air joins (OTAA) and personalized sessions (ABP), uplink checks and decryption,
+acknowledgements for confirmed uplinks, downlinks in the receive windows after each uplink (RX1,
+falling back to RX2), immediate downlinks for Class C devices, and adaptive data rate (ADR).
+Regions: US915 and EU868.
 
 ```sh
 SIGNALSMESH_SECRET_KEY=$(openssl rand -base64 32) \
@@ -242,20 +243,32 @@ SIGNALSMESH_LORAWAN_ADDR=:1700 SIGNALSMESH_LORAWAN_REGION=US915 ./signalsmesh
 ```
 
 1. On the **LoRaWAN** page, add each gateway by its EUI. Packets from gateways not listed there are
-   ignored. Point the gateway's packet forwarder at the server, UDP port 1700.
+   ignored. Point the gateway's packet forwarder at the server, UDP port 1700, or for Basic Station
+   set its `tc.uri` to `wss://<your host>/lns` (`ws://` without TLS). Basic Station gateways get
+   their channel plan from the server; on US915 it is sub-band 2 (channels 8-15 and 65) unless
+   `SIGNALSMESH_LORAWAN_SUBBAND` says otherwise.
 2. On a device, choose **Add LoRaWAN keys**: DevEUI, JoinEUI and AppKey for OTAA, or DevAddr,
-   NwkSKey and AppSKey for ABP. Keys are stored encrypted with the server key.
+   NwkSKey and AppSKey for ABP, and the class (A for battery devices, C for mains-powered ones that
+   always listen). Keys are stored encrypted with the server key.
 3. Pick how the payload becomes streams: **Cayenne LPP** (`temperature_1`, `humidity_2`, ...), **fixed
    byte fields** (`temperature 0 int16 0.01`, one per line), or kept as hex in `payload`. Every uplink
    also records `lora.rssi` and `lora.snr`, so link quality can drive alarms.
 4. Send a `downlink` command (`{"fPort": 10, "data": "01ff"}`, add `"confirmed": true` to wait for the
-   device's acknowledgement). It goes out after the device's next uplink, and its status shows
-   whether the gateway sent it.
+   device's acknowledgement). A Class A device gets it after its next uplink; a Class C device
+   within a second or two, through the gateway that heard it last. Its status shows whether the
+   gateway sent it.
+
+Devices that set the ADR bit are moved to the fastest data rate and lowest power their link allows:
+after 20 uplinks the server compares the best SNR with what the data rate needs (keeping a 10 dB
+margin) and sends a LinkADRReq, keeping US915 devices on the sub-band they were heard on. The
+device page shows the data rate and power step ADR has set.
+
+Several servers can share the work: a frame heard by gateways connected to different servers is
+handled by whichever claims it first in the database, so it is stored and answered once.
 
 No gateway at hand? `smctl lorawan-sim --dev-eui ... --app-key ...` plays a gateway and a device:
-it joins, sends Cayenne readings and prints any downlinks. Not covered yet: Class B and C,
-LoRaWAN 1.1, ADR (devices keep the data rate they choose), and gateway protocols other than the
-UDP packet forwarder (Basic Station). Run it on one server; see [Kubernetes](#kubernetes).
+it joins, sends Cayenne readings and prints any downlinks. Not covered yet: Class B, LoRaWAN 1.1,
+and regions other than US915 and EU868.
 
 ## Configuration
 
@@ -275,6 +288,7 @@ UDP packet forwarder (Basic Station). Run it on one server; see [Kubernetes](#ku
 | `SIGNALSMESH_LORAWAN_ADDR` | unset (off); like `:1700`, the UDP address gateways send to |
 | `SIGNALSMESH_LORAWAN_REGION` | `US915` (or `EU868`) |
 | `SIGNALSMESH_LORAWAN_NETID` | `000000` (private network) |
+| `SIGNALSMESH_LORAWAN_SUBBAND` | `2` (US915 sub-band set up on Basic Station gateways) |
 | `SIGNALSMESH_ANTHROPIC_API_KEY` | unset; install-wide key for the assistant (a workspace secret `ANTHROPIC_API_KEY` wins) |
 | `SIGNALSMESH_AI_MODEL` | `claude-opus-5-5` |
 | `SIGNALSMESH_ANTHROPIC_BASE_URL` | unset; a different API endpoint or proxy for the assistant |
@@ -360,6 +374,7 @@ token or a sign-in session).
 | GET, POST | `/api/v1/workspaces/{id}/firmware` | Firmware images; upload the raw file with `?name=&version=&notes=` (admins) |
 | DELETE | `/api/v1/firmware/{id}` | Delete an image no rollout uses |
 | GET | `/api/v1/lorawan` | Whether the LoRaWAN network server is on, and its region |
+| WebSocket | `/lns/router-info`, `/lns/traffic/{eui}` | LoRa Basic Station gateways (registered ones only) |
 | GET, PUT, DELETE | `/api/v1/devices/{id}/lorawan` | A device's LoRaWAN identity, keys (write only) and payload format |
 | POST | `/api/v1/devices/{id}/lorawan/rejoin` | Forget an OTAA session so the device joins again |
 | GET, POST | `/api/v1/workspaces/{id}/gateways` | LoRaWAN gateways allowed to forward packets (admins add them) |
@@ -526,8 +541,9 @@ helm install signalsmesh deploy/helm/signalsmesh \
 
 The chart expects an existing PostgreSQL with TimescaleDB. MQTT gets its own LoadBalancer service.
 With `--set lorawan.enabled=true` (and a `secretKey`) the LoRaWAN network server gets a UDP
-LoadBalancer on port 1700. Keep `replicaCount=1` while it is on: copies of one uplink that reach
-different pods are not de-duplicated.
+LoadBalancer on port 1700 with client IP affinity, so each gateway stays on one pod; Basic Station
+gateways connect through the ingress at `/lns`. Copies of one uplink that reach different pods are
+handled once.
 Images are published to `ghcr.io/k0i05/signalsmesh` when a `v*` tag is pushed.
 
 The login is saved to `~/.config/signalsmesh/cli.json` (mode 600). `SIGNALSMESH_SERVER` and

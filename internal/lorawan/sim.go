@@ -22,6 +22,9 @@ type SimDevice struct {
 	AppSKey  Key
 	FCntUp   uint32
 	FCntDown uint32
+	// ADR sets the ADR bit on uplinks (the network may then change the
+	// device's data rate and power).
+	ADR      bool
 	devNonce uint16
 }
 
@@ -64,7 +67,11 @@ func (d *SimDevice) Uplink(port int, payload []byte, confirmed bool, fopts []byt
 	}
 	phy := []byte{mt << 5}
 	phy = append(phy, reversed(d.DevAddr[:])...)
-	phy = append(phy, byte(len(fopts)), byte(d.FCntUp), byte(d.FCntUp>>8))
+	fctrl := byte(len(fopts))
+	if d.ADR {
+		fctrl |= 0x80
+	}
+	phy = append(phy, fctrl, byte(d.FCntUp), byte(d.FCntUp>>8))
 	phy = append(phy, fopts...)
 	if port > 0 {
 		phy = append(phy, byte(port))

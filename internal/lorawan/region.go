@@ -18,6 +18,25 @@ type Region struct {
 	RX2Freq float64
 	RX2DR   int
 	TxPower int // dBm
+
+	// ADR: the fastest uplink data rate ADR moves a device to, and the
+	// highest TXPower index (each step is 2 dB below the maximum).
+	maxADRDR int
+	maxTxIdx int
+	// chMask gives the LinkADRReq channel blocks for a device heard on
+	// upFreq at upDR.
+	chMask func(upFreq float64, upDR int) []chBlock
+	// Basic Station: the region name, frequency range and concentrator
+	// setup for a sub-band (1-8, US915 only).
+	stationName string
+	freqRange   [2]int
+	sx1301      func(subBand int) map[string]any
+}
+
+// chBlock is one LinkADRReq's channel mask and ChMaskCntl.
+type chBlock struct {
+	mask uint16
+	cntl byte
 }
 
 // RX1 returns the frequency and data rate for the first receive window.
@@ -51,6 +70,24 @@ var EU868 = &Region{
 	rx1DR:   func(up int) int { return up },
 	rx1Freq: func(f float64, _ int) float64 { return f },
 	RX2Freq: 869.525, RX2DR: 0, TxPower: 14,
+	maxADRDR: 5, maxTxIdx: 7,
+	// the three default channels; devices keep any others they were given
+	chMask:      func(float64, int) []chBlock { return []chBlock{{mask: 0x0007, cntl: 0}} },
+	stationName: "EU863", freqRange: [2]int{863000000, 870000000},
+	sx1301: func(int) map[string]any {
+		conf := map[string]any{
+			"radio_0": map[string]any{"enable": true, "freq": 867500000},
+			"radio_1": map[string]any{"enable": true, "freq": 868500000},
+			"chan_Lora_std": map[string]any{"enable": true, "radio": 1, "if": -200000, "bandwidth": 250000,
+				"spread_factor": 7},
+			"chan_FSK": map[string]any{"enable": false},
+		}
+		ifs := [][2]int{{1, -400000}, {1, -200000}, {1, 0}, {0, -400000}, {0, -200000}, {0, 0}, {0, 200000}, {0, 400000}}
+		for i, c := range ifs {
+			conf[fmt.Sprintf("chan_multiSF_%d", i)] = map[string]any{"enable": true, "radio": c[0], "if": c[1]}
+		}
+		return conf
+	},
 }
 
 // US915 is the 902-928 MHz band of North America.
@@ -74,6 +111,81 @@ var US915 = &Region{
 		return round(923.3 + 0.6*float64(ch%8))
 	},
 	RX2Freq: 923.3, RX2DR: 8, TxPower: 20,
+	maxADRDR: 3, maxTxIdx: 10,
+	// Keep the device on the sub-band it was heard on: eight 125 kHz
+	// channels and their 500 kHz channel.
+	chMask: func(f float64, dr int) []chBlock {
+		sb := usSubBand(f, dr) - 1
+		return []chBlock{{mask: 1 << sb, cntl: 7}, {mask: 0xFF << (8 * (sb % 2)), cntl: byte(sb / 2)}}
+	},
+	stationName: "US902", freqRange: [2]int{902000000, 928000000},
+	sx1301: func(sb int) map[string]any {
+		f0 := 902300000 + 1600000*(sb-1) // first 125 kHz channel of the sub-band
+		conf := map[string]any{
+			"radio_0": map[string]any{"enable": true, "freq": f0 + 400000},
+			"radio_1": map[string]any{"enable": true, "freq": f0 + 1200000},
+			"chan_Lora_std": map[string]any{"enable": true, "radio": 0, "if": 300000, "bandwidth": 500000,
+				"spread_factor": 8},
+			"chan_FSK": map[string]any{"enable": false},
+		}
+		for i := 0; i < 8; i++ {
+			conf[fmt.Sprintf("chan_multiSF_%d", i)] = map[string]any{"enable": true, "radio": i / 4,
+				"if": -400000 + 200000*(i%4)}
+		}
+		return conf
+	},
+}
+
+// usSubBand is the US915 sub-band (1-8) of an uplink channel.
+func usSubBand(f float64, dr int) int {
+	if dr == 4 {
+		return int(math.Round((f-903.0)/1.6)) + 1
+	}
+	return int(math.Round((f-902.3)/0.2))/8 + 1
+}
+
+// stationDRs is the data rate table for Basic Station: [SF, BW kHz, downlink only].
+func (r *Region) stationDRs() [][3]int {
+	out := make([][3]int, 16)
+	up := map[int]string{}
+	for datr, dr := range r.up {
+		up[dr] = datr
+	}
+	for dr := range out {
+		out[dr] = [3]int{-1, 0, 0}
+		datr, dnOnly := up[dr], 0
+		if datr == "" {
+			datr, dnOnly = r.down[dr], 1
+		}
+		if sf, bw, ok := parseDatr(datr); ok {
+			out[dr] = [3]int{sf, bw, dnOnly}
+		}
+	}
+	return out
+}
+
+// parseDatr reads "SF7BW125".
+func parseDatr(s string) (sf, bw int, ok bool) {
+	n, err := fmt.Sscanf(s, "SF%dBW%d", &sf, &bw)
+	return sf, bw, err == nil && n == 2
+}
+
+// requiredSNR is the demodulation floor of a data rate, in dB.
+func (r *Region) requiredSNR(dr int) float64 {
+	sf, _, ok := parseDatr(r.datrUp(dr))
+	if !ok {
+		return 0
+	}
+	return -20 + float64(12-sf)*2.5
+}
+
+func (r *Region) datrUp(dr int) string {
+	for datr, d := range r.up {
+		if d == dr {
+			return datr
+		}
+	}
+	return ""
 }
 
 // Regions by name.

@@ -17,6 +17,8 @@ import (
 type LoRaWANInfo struct {
 	Region string `json:"region"`
 	Addr   string `json:"addr"`
+	// Station serves LoRa Basic Station gateways (under /lns) when set.
+	Station http.Handler `json:"-"`
 }
 
 func (s *Server) lorawanInfo(w http.ResponseWriter, r *http.Request, c *caller) {
@@ -24,7 +26,8 @@ func (s *Server) lorawanInfo(w http.ResponseWriter, r *http.Request, c *caller) 
 		writeJSON(w, http.StatusOK, map[string]any{"enabled": false})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"enabled": true, "region": s.opts.LoRaWAN.Region, "addr": s.opts.LoRaWAN.Addr})
+	writeJSON(w, http.StatusOK, map[string]any{"enabled": true, "region": s.opts.LoRaWAN.Region, "addr": s.opts.LoRaWAN.Addr,
+		"stationPath": "/lns"})
 }
 
 func (s *Server) getLoRaDevice(w http.ResponseWriter, r *http.Request, c *caller) {
@@ -51,7 +54,17 @@ func loraView(ld store.LoRaDevice) map[string]any {
 	return map[string]any{"deviceId": ld.ResourceID, "mode": mode, "devEui": ld.DevEUI, "joinEui": ld.JoinEUI,
 		"devAddr": ld.DevAddr, "joined": ld.DevAddr != "", "fcntUp": ld.FCntUp, "fcntDown": ld.FCntDown,
 		"relaxFCnt": ld.RelaxFCnt, "codec": ld.Codec, "joinedAt": ld.JoinedAt, "lastSeen": ld.LastSeen,
-		"lastRssi": ld.LastRSSI, "lastSnr": ld.LastSNR, "lastGateway": ld.LastGateway}
+		"lastRssi": ld.LastRSSI, "lastSnr": ld.LastSNR, "lastGateway": ld.LastGateway, "class": ld.Class,
+		"adr": adrView(ld.MACState)}
+}
+
+// adrView shows the data rate and power ADR has set, if any.
+func adrView(raw json.RawMessage) map[string]any {
+	var st lorawan.ADRState
+	if len(raw) == 0 || json.Unmarshal(raw, &st) != nil {
+		return nil
+	}
+	return map[string]any{"dr": st.DR, "txPower": st.TxPower, "pending": st.Pending != nil, "history": len(st.SNR)}
 }
 
 // putLoRaDevice sets a device's LoRaWAN identity, keys and payload format.
@@ -78,6 +91,7 @@ func (s *Server) putLoRaDevice(w http.ResponseWriter, r *http.Request, c *caller
 		NwkSKey   string         `json:"nwkSKey"`
 		AppSKey   string         `json:"appSKey"`
 		RelaxFCnt bool           `json:"relaxFCnt"`
+		Class     string         `json:"class"`
 		Codec     *lorawan.Codec `json:"codec"`
 	}
 	if !decode(w, r, &in) {
@@ -103,7 +117,16 @@ func (s *Server) putLoRaDevice(w http.ResponseWriter, r *http.Request, c *caller
 		s.fail(w, r, perr)
 		return
 	}
-	ld := store.LoRaDevice{ResourceID: d.ID, DevEUI: devEUI.String(), RelaxFCnt: in.RelaxFCnt, Codec: cj}
+	class := strings.ToUpper(in.Class)
+	switch class {
+	case "":
+		class = "A"
+	case "A", "C":
+	default:
+		bad("class is A or C")
+		return
+	}
+	ld := store.LoRaDevice{ResourceID: d.ID, DevEUI: devEUI.String(), RelaxFCnt: in.RelaxFCnt, Codec: cj, Class: class}
 	reset := false
 	abp := in.DevAddr != "" || in.NwkSKey != "" || in.AppSKey != ""
 	if abp {

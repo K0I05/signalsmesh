@@ -84,6 +84,9 @@ func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options
 	mux.HandleFunc("POST /api/v1/auth/verify/resend", s.resendVerification)
 	mux.HandleFunc("GET /api/v1/branding", s.publicBranding)
 	mux.HandleFunc("POST /api/v1/hooks/{token}", s.hook)
+	if s.opts.LoRaWAN != nil && s.opts.LoRaWAN.Station != nil {
+		mux.Handle("/lns/", s.opts.LoRaWAN.Station)
+	}
 	mux.HandleFunc("GET /api/v1/device/whoami", s.withDevice(s.deviceWhoami))
 	mux.HandleFunc("GET /api/v1/device/commands", s.withDevice(s.deviceCommands))
 	mux.HandleFunc("POST /api/v1/device/commands/{id}", s.withDevice(s.deviceCommandResult))

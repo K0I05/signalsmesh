@@ -48,6 +48,7 @@ type Data struct {
 	MType   int
 	DevAddr DevAddr
 	ADR     bool
+	ADRACK  bool // ADRACKReq: the device wants to hear from the network
 	ACK     bool
 	FOpts   []byte
 	FCnt16  uint16
@@ -76,6 +77,7 @@ func ParseData(phy []byte) (*Data, error) {
 	copy(d.DevAddr[:], reversed(phy[1:5]))
 	fctrl := phy[5]
 	d.ADR = fctrl&0x80 != 0
+	d.ADRACK = fctrl&0x40 != 0
 	d.ACK = fctrl&0x20 != 0
 	foptsLen := int(fctrl & 0x0F)
 	d.FCnt16 = binary.LittleEndian.Uint16(phy[6:8])
@@ -191,19 +193,25 @@ const (
 	cidDeviceTime = 0x0D
 )
 
-// macRequests lists the command IDs in an uplink's MAC payload. Unknown
-// commands stop the scan, since their length is unknown.
-func macRequests(b []byte) []byte {
+// macCmd is one MAC command from a device.
+type macCmd struct {
+	cid  byte
+	data []byte
+}
+
+// macCommands splits an uplink's MAC payload into commands. An unknown
+// command stops the scan, since its length is unknown.
+func macCommands(b []byte) []macCmd {
 	sizes := map[byte]int{ // uplink payload sizes, after the CID
 		0x02: 0, 0x03: 1, 0x04: 0, 0x05: 1, 0x06: 2, 0x07: 1, 0x08: 0, 0x09: 0, 0x0A: 1, 0x0B: 1, 0x0D: 0,
 	}
-	var out []byte
+	var out []macCmd
 	for len(b) > 0 {
 		n, ok := sizes[b[0]]
 		if !ok || len(b) < 1+n {
 			break
 		}
-		out = append(out, b[0])
+		out = append(out, macCmd{cid: b[0], data: b[1 : 1+n]})
 		b = b[1+n:]
 	}
 	return out

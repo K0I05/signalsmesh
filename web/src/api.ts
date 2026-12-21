@@ -376,6 +376,8 @@ export interface LoRaDevice {
   lastRssi?: number
   lastSnr?: number
   lastGateway?: string
+  class: 'A' | 'C'
+  adr?: { dr: number; txPower: number; pending: boolean; history: number } | null
 }
 
 export interface LoRaDeviceInput {
@@ -386,6 +388,7 @@ export interface LoRaDeviceInput {
   nwkSKey?: string
   appSKey?: string
   relaxFCnt?: boolean
+  class?: 'A' | 'C'
   codec?: LoRaCodec
 }
 

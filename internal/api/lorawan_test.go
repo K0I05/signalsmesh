@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -142,6 +143,35 @@ func TestLoRaWAN(t *testing.T) {
 	gw.Send(meter.Uplink(2, []byte{0x00, 0x01, 0xE2, 0x40}, false, nil), 903.1, "SF9BW125", -90, 2)
 	if v := waitLatest(t, e, abpID, "kwh")["kwh"].(map[string]any)["value"]; fmt.Sprint(v) != "1234.56" {
 		t.Errorf("kwh = %v", v)
+	}
+
+	// Class C: a queued downlink goes out right away, through the gateway
+	// that heard the device last.
+	e.root.must(400, "PUT", "/api/v1/devices/"+abpID+"/lorawan", map[string]any{"devEui": "0004A30B001C0531",
+		"devAddr": "26011BDA", "nwkSKey": nwk, "appSKey": app, "class": "B"})
+	cc := e.root.must(200, "PUT", "/api/v1/devices/"+abpID+"/lorawan", map[string]any{"devEui": "0004A30B001C0531",
+		"devAddr": "26011BDA", "nwkSKey": nwk, "appSKey": app, "class": "c"})
+	if cc["class"] != "C" {
+		t.Fatalf("class: %v", cc)
+	}
+	meter.FCntDown = 0
+	e.root.must(201, "POST", "/api/v1/devices/"+abpID+"/commands", map[string]any{"name": "downlink", "params": map[string]any{"fPort": 7, "data": "ff"}})
+	pk := next(t, gw)
+	if !pk.Imme || pk.Freq != lorawan.US915.RX2Freq {
+		t.Fatalf("class C TXPK: %+v", pk)
+	}
+	if r, err := meter.Downlink(pk.Decode()); err != nil || r.FPort != 7 {
+		t.Fatalf("class C downlink: %+v %v", r, err)
+	}
+
+	// Frames are claimed once across servers sharing the database.
+	hash := make([]byte, 32)
+	hash[0] = 1
+	if won, err := e.db.ClaimFrame(context.Background(), hash); !won || err != nil {
+		t.Fatalf("first claim: %v %v", won, err)
+	}
+	if won, _ := e.db.ClaimFrame(context.Background(), hash); won {
+		t.Fatal("second claim won")
 	}
 
 	// Removing the gateway stops traffic from it.

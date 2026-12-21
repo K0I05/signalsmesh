@@ -18,6 +18,7 @@ const blank = () => ({
   nwkSKey: '',
   appSKey: '',
   relaxFCnt: false,
+  cls: 'A' as 'A' | 'C',
   format: 'cayenne' as LoRaCodec['format'],
   fields: '',
 })
@@ -58,6 +59,7 @@ function edit() {
       joinEui: d.joinEui === '0000000000000000' ? '' : d.joinEui,
       devAddr: d.mode === 'abp' ? d.devAddr : '',
       relaxFCnt: d.relaxFCnt,
+      cls: d.class || 'A',
       format: d.codec?.format || 'hex',
       fields: fieldsText(d.codec?.fields),
     })
@@ -75,6 +77,7 @@ async function save() {
       devEui: f.devEui,
       codec,
       relaxFCnt: f.relaxFCnt,
+      class: f.cls,
       ...(f.mode === 'otaa'
         ? { joinEui: f.joinEui || undefined, appKey: f.appKey || undefined }
         : { devAddr: f.devAddr, nwkSKey: f.nwkSKey, appSKey: f.appSKey }),
@@ -119,6 +122,13 @@ async function sendDownlink() {
   }
 }
 
+const adr = computed(() => {
+  const a = dev.value?.adr
+  if (!a || (!a.history && !a.pending && !a.dr && !a.txPower)) return ''
+  if (a.pending) return 'ADR: change sent, waiting for the device.'
+  return `ADR: data rate ${a.dr}, power step ${a.txPower} (${a.history} recent uplinks).`
+})
+
 const signal = computed(() => {
   const d = dev.value
   if (d?.lastRssi === undefined || d.lastRssi === null) return ''
@@ -135,12 +145,14 @@ const signal = computed(() => {
         <span :class="['pill', dev.joined ? 'succeeded' : 'queued']">{{ dev.joined ? (dev.mode === 'abp' ? 'ABP session' : 'joined') : 'waiting to join' }}</span>
         DevEUI <code>{{ dev.devEui }}</code>
         <template v-if="dev.devAddr"> · DevAddr <code>{{ dev.devAddr }}</code></template>
+        · Class {{ dev.class || 'A' }}
         · payload {{ dev.codec?.format || 'hex' }}
       </p>
       <p class="hint">
         <template v-if="dev.lastSeen">Last uplink {{ when(dev.lastSeen) }} via <code>{{ dev.lastGateway }}</code>, {{ signal }}. </template>
         <template v-else>No uplinks yet. </template>
         Frame counters: up {{ dev.fcntUp < 0 ? '–' : dev.fcntUp }}, down {{ dev.fcntDown }}.
+        <template v-if="adr"> {{ adr }}</template>
       </p>
       <div v-if="canManage" class="row">
         <button class="small" @click="edit">Change</button>
@@ -153,7 +165,9 @@ const signal = computed(() => {
         <label class="check"><input v-model="down.confirmed" type="checkbox" /> Confirmed</label>
         <button type="submit">Queue downlink</button>
       </form>
-      <p v-if="dev.joined" class="hint">Downlinks go out right after the device's next uplink (Class A) and show under Commands.</p>
+      <p v-if="dev.joined" class="hint">
+        {{ dev.class === 'C' ? 'Downlinks go out within a second or two (Class C)' : "Downlinks go out right after the device's next uplink (Class A)" }} and show under Commands.
+      </p>
     </div>
     <p v-else-if="canManage">
       Not a LoRaWAN device. <button class="small" @click="edit">Add LoRaWAN keys</button>
@@ -183,6 +197,13 @@ const signal = computed(() => {
       <label class="wide">AppSKey <input v-model="form.appSKey" required placeholder="32 hex digits" autocomplete="off" /></label>
       <label class="check"><input v-model="form.relaxFCnt" type="checkbox" /> Allow counter resets (device forgets its counter on reboot)</label>
     </template>
+    <label>
+      Device class
+      <select v-model="form.cls">
+        <option value="A">A (listens after each uplink)</option>
+        <option value="C">C (always listening, mains powered)</option>
+      </select>
+    </label>
     <label>
       Payload format
       <select v-model="form.format">
