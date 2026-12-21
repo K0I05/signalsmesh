@@ -45,4 +45,7 @@ Summary of decisions so far (2026-12-20):
    next for the gateway; LoRaWAN is covered by the TTN/ChirpStack integrations.)* *(4c done: anomaly detection in flows with
    robust or classic scoring and daily/weekly seasonality; SVG diagram tiles with live bindings and
    click-to-command, sanitized in the browser; installable web app with a per-brand manifest and a
-   phone layout. A native app is not planned while the installable one covers alarms and dashboards.)*
+   phone layout. A native app is not planned while the installable one covers alarms and dashboards.)* *(4d done:
+   assistant on the Claude Messages API with a bring-your-own key per workspace; read-only tools that
+   call this API as the asker, so permissions need no second implementation; no conversation storage.
+   OPC UA and BACnet gateways remain on the roadmap.)*

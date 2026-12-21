@@ -538,6 +538,14 @@ export const api = {
   rollout: (id: string) => request<{ rollout: Rollout; targets: RolloutTarget[] }>(`/api/v1/rollouts/${id}`),
   rolloutAction: (id: string, action: 'pause' | 'resume' | 'cancel') => post<Rollout>(`/api/v1/rollouts/${id}/${action}`),
 
+  // Assistant (Claude, with the workspace's own API key)
+  assistantStatus: (ws: string) => request<{ ready: boolean; model: string }>(`/api/v1/workspaces/${ws}/assistant`),
+  ask: (ws: string, messages: { role: 'user' | 'assistant'; text: string }[], timeZone: string) =>
+    post<{ reply: string; toolCalls: { name: string; input: unknown; error?: string }[]; model: string }>(
+      `/api/v1/workspaces/${ws}/assistant`,
+      { messages, timeZone },
+    ),
+
   latestMany: (q: { labels?: Record<string, string>; devices?: string[]; streams?: string[] }) => {
     const p = new URLSearchParams()
     for (const [k, v] of Object.entries(q.labels ?? {})) p.append('label', `${k}=${v}`)
