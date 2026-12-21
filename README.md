@@ -268,6 +268,7 @@ token or a sign-in session).
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/healthz` | Server and database health |
+| GET | `/api/v1/live?ids=` | Server-Sent Events: changes to up to 500 resources you can see |
 | GET | `/api/v1/me` | Current user and memberships |
 | POST | `/api/v1/me/tokens` | Issue another API token |
 | POST | `/api/v1/users` | Create a user and their first token (install admins) |
@@ -484,6 +485,14 @@ Any number of servers can share one database. Each runs its own HTTP API and MQT
 behind a load balancer. Migrations run once under a lock at start-up. Flows and alarm rules run on
 exactly one server at a time, chosen with a Postgres advisory lock; if it stops, another takes over
 within one engine interval. `/healthz` shows which server leads (`engineLeader`).
+
+Pages update live: dashboards, the open device and the alarm list refresh when their data, attributes,
+commands or alarms change, whichever server wrote the change. Each server batches its changes every
+half second into a Postgres `NOTIFY` on the channel `sm_live` and every server `LISTEN`s, so no extra
+message bus is needed. Browsers follow resources with `GET /api/v1/live?ids=...` (Server-Sent Events,
+`event: change` with `{"k": "data|attributes|command|alarm", "id": ...}`); data and attribute changes
+are sent only to callers with `read_data`. A proxy in front must not buffer `text/event-stream`
+responses (the server sends `X-Accel-Buffering: no` for nginx). Pages also reload once a minute.
 
 ### Kubernetes
 

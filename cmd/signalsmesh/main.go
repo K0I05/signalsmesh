@@ -19,6 +19,7 @@ import (
 	"github.com/K0I05/signalsmesh/internal/auth"
 	"github.com/K0I05/signalsmesh/internal/config"
 	"github.com/K0I05/signalsmesh/internal/engine"
+	"github.com/K0I05/signalsmesh/internal/live"
 	"github.com/K0I05/signalsmesh/internal/lns"
 	"github.com/K0I05/signalsmesh/internal/lorawan"
 	"github.com/K0I05/signalsmesh/internal/mqtt"
@@ -117,6 +118,7 @@ func run() error {
 	srv := &http.Server{Addr: cfg.HTTPAddr, Handler: api.NewWithOptions(db, eng, ui, api.Options{
 		Sealer: sealer, SessionTTL: cfg.SessionTTL, PublicURL: cfg.PublicURL, SSO: sso,
 		AIKey: cfg.AIKey, AIModel: cfg.AIModel, AIBaseURL: cfg.AIBaseURL, LoRaWAN: lora,
+		Live: live.Start(ctx, db.Pool()),
 	}), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		<-ctx.Done()

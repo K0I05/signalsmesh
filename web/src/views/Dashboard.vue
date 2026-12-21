@@ -10,6 +10,7 @@ import DiagramWidget from '../widgets/DiagramWidget.vue'
 import { parseRules, type Binding, type Click } from '../widgets/diagram'
 import { SAMPLE_BINDINGS, SAMPLE_CLICKS, SAMPLE_SVG } from '../widgets/sampleDiagram'
 import { rangeMs } from '../widgets/format'
+import { debounce, useLive } from '../live'
 
 const route = useRoute()
 const router = useRouter()
@@ -53,12 +54,17 @@ watch(
   },
 )
 
+// Widgets reload when their devices change (live, from any server), and
+// once a minute in case the live stream is unavailable.
 let timer = 0
+const refresh = debounce(() => {
+  if (!editing.value) tick.value++
+}, 800)
 onMounted(() => {
   load()
   timer = window.setInterval(() => {
     if (!editing.value && document.visibilityState === 'visible') tick.value++
-  }, 15000)
+  }, 60000)
 })
 onUnmounted(() => clearInterval(timer))
 
@@ -68,6 +74,14 @@ const devicesOf = (w: Widget): string[] => {
   if (w.source.labels) return allDevices.value.filter((d) => Object.entries(w.source.labels!).every(([k, v]) => d.labels[k] === v)).map((d) => d.id)
   return []
 }
+// Everything the dashboard shows; alarm tiles follow every visible device.
+const followed = computed(() => {
+  const ws = dash.value?.spec.widgets ?? []
+  const ids = new Set(ws.flatMap(devicesOf))
+  if (ws.some((w) => w.type === 'alarms')) for (const d of allDevices.value) ids.add(d.id)
+  return [...ids]
+})
+useLive(followed, refresh, refresh)
 const gridRows = computed(() => Math.max(4, ...(dash.value?.spec.widgets ?? []).map((w) => w.y + w.h)) + (editing.value ? 3 : 0))
 const style = (w: Widget) => ({ gridColumn: `${w.x + 1} / span ${w.w}`, gridRow: `${w.y + 1} / span ${w.h}`, order: w.y * 12 + w.x })
 

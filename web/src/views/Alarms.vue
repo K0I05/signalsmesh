@@ -1,14 +1,23 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { api, parseLabels, formatLabels, type Alarm, type AlarmRule, type AlarmSpec } from '../api'
 import { useWorkspace, when } from '../composables'
+import { debounce, useLive } from '../live'
 
 const rules = ref<AlarmRule[]>([])
 const alarms = ref<Alarm[]>([])
 const openOnly = ref(true)
+const devices = ref<string[]>([])
 const { workspaces, current, error, canEdit, attempt, reload } = useWorkspace(async (ws) => {
   ;[rules.value, alarms.value] = await Promise.all([api.alarmRules(ws), api.alarms(ws, openOnly.value)])
+  devices.value = (await api.listDevices().catch(() => [])).filter((d) => d.access === 'owner').map((d) => d.id)
 })
+
+// Raised, cleared and acknowledged alarms show up without reloading.
+const reloadAlarms = debounce(async () => {
+  if (current.value) alarms.value = await api.alarms(current.value, openOnly.value).catch(() => alarms.value)
+}, 500)
+useLive(computed(() => devices.value), (c) => c.k === 'alarm' && reloadAlarms(), reloadAlarms)
 
 const OPS = [
   ['gt', 'above'],

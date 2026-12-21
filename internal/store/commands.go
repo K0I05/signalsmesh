@@ -47,6 +47,7 @@ func (s *Store) CreateCommand(ctx context.Context, c Command, ttl time.Duration)
 	if len(c.Params) == 0 {
 		c.Params = json.RawMessage(`{}`)
 	}
+	defer s.touch(ChangeCommand, c.ResourceID)
 	return scanCommand(s.db.QueryRow(ctx, `
 		INSERT INTO device_commands (resource_id, name, params, created_by, rollout_id, expires_at)
 		VALUES ($1, $2, $3, $4, $5, now() + $6::interval) RETURNING `+commandCols,
@@ -81,6 +82,9 @@ func (s *Store) TakeCommands(ctx context.Context, deviceID string, redeliverAfte
 	if err != nil {
 		return nil, err
 	}
+	if len(cmds) > 0 {
+		s.touch(ChangeCommand, deviceID)
+	}
 	// UPDATE ... RETURNING has no order; keep the order commands were made in.
 	for i := 1; i < len(cmds); i++ {
 		for j := i; j > 0 && cmds[j].CreatedAt.Before(cmds[j-1].CreatedAt); j-- {
@@ -112,6 +116,7 @@ func (s *Store) FinishCommand(ctx context.Context, deviceID, id string, ok bool,
 	if len(result) == 0 {
 		result = nil
 	}
+	defer s.touch(ChangeCommand, deviceID)
 	c, err := scanCommand(s.db.QueryRow(ctx, `
 		UPDATE device_commands SET status = $3, done_at = now(), result = $4, error = $5
 		WHERE id::text = $1 AND resource_id::text = $2 AND status IN ('queued', 'sent')
@@ -128,9 +133,13 @@ func (s *Store) FinishCommand(ctx context.Context, deviceID, id string, ok bool,
 
 // CancelCommand cancels a command that has not been answered.
 func (s *Store) CancelCommand(ctx context.Context, id string) (Command, error) {
-	return scanCommand(s.db.QueryRow(ctx, `
+	c, err := scanCommand(s.db.QueryRow(ctx, `
 		UPDATE device_commands SET status = 'cancelled', done_at = now()
 		WHERE id::text = $1 AND status IN ('queued', 'sent') RETURNING `+commandCols, id))
+	if err == nil {
+		s.touch(ChangeCommand, c.ResourceID)
+	}
+	return c, err
 }
 
 // ExpireCommands marks unanswered commands past their time as expired, and
