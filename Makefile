@@ -10,6 +10,7 @@ web:
 
 build:
 	go build -ldflags "$(LDFLAGS)" -o bin/signalsmesh ./cmd/signalsmesh
+	go build -o bin/smctl ./cmd/smctl
 
 test:
 	go vet ./...

@@ -6,90 +6,267 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"log/slog"
 	"net/http"
-	"regexp"
+	"slices"
 	"strings"
+	"time"
 
+	"github.com/K0I05/signalsmesh/internal/access"
+	"github.com/K0I05/signalsmesh/internal/engine"
 	"github.com/K0I05/signalsmesh/internal/model"
 	"github.com/K0I05/signalsmesh/internal/store"
 )
 
-// Workspaces is the storage the API needs; *store.Store satisfies it.
-type Workspaces interface {
-	Ping(ctx context.Context) error
-	CreateWorkspace(ctx context.Context, w model.Workspace) (model.Workspace, error)
-	ListWorkspaces(ctx context.Context) ([]model.Workspace, error)
-	GetWorkspace(ctx context.Context, id string) (model.Workspace, error)
-}
-
 // Version is set at build time.
 var Version = "dev"
 
-var slugRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?$`)
+// Server holds what the handlers need.
+type Server struct {
+	db  *store.Store
+	eng *engine.Engine
+	now func() time.Time
+}
+
+type ctxKey struct{}
+
+// caller is the signed-in user plus their resolved workspaces.
+type caller struct {
+	user    store.User
+	roles   map[string]string // workspace ID -> role, direct memberships only
+	parents map[string]string // workspace ID -> parent ID, whole install
+	teams   []string
+}
 
 // New returns the HTTP handler. web may be nil when the UI is not embedded.
-func New(ws Workspaces, web fs.FS) http.Handler {
+func New(db *store.Store, eng *engine.Engine, web fs.FS) http.Handler {
+	s := &Server{db: db, eng: eng, now: time.Now}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		status, code := "ok", http.StatusOK
-		if err := ws.Ping(r.Context()); err != nil {
-			status, code = "database unavailable", http.StatusServiceUnavailable
-		}
-		writeJSON(w, code, map[string]string{"status": status, "version": Version})
-	})
-	mux.HandleFunc("GET /api/v1/workspaces", func(w http.ResponseWriter, r *http.Request) {
-		list, err := ws.ListWorkspaces(r.Context())
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "could not list workspaces")
-			return
-		}
-		if list == nil {
-			list = []model.Workspace{}
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"items": list})
-	})
-	mux.HandleFunc("GET /api/v1/workspaces/{id}", func(w http.ResponseWriter, r *http.Request) {
-		got, err := ws.GetWorkspace(r.Context(), r.PathValue("id"))
-		if errors.Is(err, store.ErrNotFound) {
-			writeError(w, http.StatusNotFound, "workspace not found")
-			return
-		} else if err != nil {
-			writeError(w, http.StatusInternalServerError, "could not load workspace")
-			return
-		}
-		writeJSON(w, http.StatusOK, got)
-	})
-	mux.HandleFunc("POST /api/v1/workspaces", func(w http.ResponseWriter, r *http.Request) {
-		var in model.Workspace
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&in); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid JSON body")
-			return
-		}
-		in.Name = strings.TrimSpace(in.Name)
-		if in.Name == "" || len(in.Name) > 200 {
-			writeError(w, http.StatusBadRequest, "name is required (max 200 characters)")
-			return
-		}
-		if !slugRe.MatchString(in.Slug) {
-			writeError(w, http.StatusBadRequest, "slug must be lowercase letters, digits and dashes")
-			return
-		}
-		out, err := ws.CreateWorkspace(r.Context(), in)
-		switch {
-		case errors.Is(err, store.ErrConflict):
-			writeError(w, http.StatusConflict, "slug already in use")
-		case errors.Is(err, store.ErrNotFound):
-			writeError(w, http.StatusBadRequest, "parent workspace not found")
-		case err != nil:
-			writeError(w, http.StatusInternalServerError, "could not create workspace")
-		default:
-			writeJSON(w, http.StatusCreated, out)
-		}
-	})
+	mux.HandleFunc("GET /healthz", s.health)
+	mux.HandleFunc("POST /api/v1/ingest", s.ingestHTTP)
+
+	auth := func(pattern string, h func(http.ResponseWriter, *http.Request, *caller)) {
+		mux.HandleFunc(pattern, s.withCaller(h))
+	}
+	auth("GET /api/v1/me", s.me)
+	auth("POST /api/v1/me/tokens", s.createMyToken)
+	auth("POST /api/v1/users", s.createUser)
+
+	auth("GET /api/v1/workspaces", s.listWorkspaces)
+	auth("POST /api/v1/workspaces", s.createWorkspace)
+	auth("GET /api/v1/workspaces/lookup", s.lookupWorkspace)
+	auth("GET /api/v1/workspaces/{id}", s.getWorkspace)
+	auth("GET /api/v1/workspaces/{id}/members", s.listMembers)
+	auth("POST /api/v1/workspaces/{id}/members", s.setMember)
+	auth("GET /api/v1/workspaces/{id}/groups", s.listGroups)
+	auth("POST /api/v1/workspaces/{id}/groups", s.createGroup)
+	auth("GET /api/v1/workspaces/{id}/grants", s.listGrantsGiven)
+	auth("GET /api/v1/workspaces/{id}/audit", s.auditLog)
+	auth("GET /api/v1/workspaces/{id}/export", s.exportWorkspace)
+	auth("POST /api/v1/workspaces/{id}/apply", s.applyBundle)
+
+	auth("GET /api/v1/devices", s.listDevices)
+	auth("POST /api/v1/devices", s.createDevice)
+	auth("GET /api/v1/devices/{id}", s.getDevice)
+	auth("PATCH /api/v1/devices/{id}", s.updateDevice)
+	auth("DELETE /api/v1/devices/{id}", s.deleteDevice)
+	auth("POST /api/v1/devices/{id}/token", s.rotateDeviceToken)
+	auth("GET /api/v1/devices/{id}/latest", s.latest)
+	auth("GET /api/v1/devices/{id}/streams/{stream}", s.points)
+
+	auth("GET /api/v1/groups/{id}/devices", s.groupDevices)
+	auth("GET /api/v1/latest", s.latestMany)
+
+	auth("GET /api/v1/dashboards", s.listDashboards)
+	auth("POST /api/v1/dashboards", s.createDashboard)
+	auth("GET /api/v1/dashboards/{id}", s.getDashboard)
+	auth("PUT /api/v1/dashboards/{id}", s.updateDashboard)
+	auth("DELETE /api/v1/dashboards/{id}", s.deleteDashboard)
+
+	auth("GET /api/v1/workspaces/{id}/device-types", s.listDeviceTypes)
+	auth("POST /api/v1/workspaces/{id}/device-types", s.createDeviceType)
+	auth("GET /api/v1/device-types/{id}", s.getDeviceType)
+	auth("PUT /api/v1/device-types/{id}", s.updateDeviceType)
+	auth("DELETE /api/v1/device-types/{id}", s.deleteDeviceType)
+
+	auth("POST /api/v1/assets", s.createAsset)
+
+	auth("GET /api/v1/workspaces/{id}/flows", s.listFlows)
+	auth("POST /api/v1/workspaces/{id}/flows", s.createFlow)
+	auth("GET /api/v1/flows/{id}", s.getFlow)
+	auth("PUT /api/v1/flows/{id}", s.updateFlow)
+	auth("DELETE /api/v1/flows/{id}", s.deleteFlow)
+	auth("POST /api/v1/flows/{id}/backfill", s.backfillFlow)
+	auth("POST /api/v1/flows/{id}/run", s.runFlow)
+
+	auth("GET /api/v1/workspaces/{id}/alarm-rules", s.listAlarmRules)
+	auth("POST /api/v1/workspaces/{id}/alarm-rules", s.createAlarmRule)
+	auth("GET /api/v1/alarm-rules/{id}", s.getAlarmRule)
+	auth("PUT /api/v1/alarm-rules/{id}", s.updateAlarmRule)
+	auth("DELETE /api/v1/alarm-rules/{id}", s.deleteAlarmRule)
+	auth("GET /api/v1/workspaces/{id}/alarms", s.listAlarms)
+	auth("POST /api/v1/alarms/{id}/ack", s.ackAlarm)
+
+	auth("POST /api/v1/grants", s.createGrant)
+	auth("GET /api/v1/grants/received", s.listGrantsReceived)
+	auth("POST /api/v1/grants/{id}/revoke", s.revokeGrant)
+
 	if web != nil {
 		mux.Handle("/", spa(web))
 	}
 	return mux
+}
+
+func (s *Server) health(w http.ResponseWriter, r *http.Request) {
+	status, code := "ok", http.StatusOK
+	if err := s.db.Ping(r.Context()); err != nil {
+		status, code = "database unavailable", http.StatusServiceUnavailable
+	}
+	writeJSON(w, code, map[string]string{"status": status, "version": Version})
+}
+
+// withCaller authenticates a Bearer API token and loads the caller.
+func (s *Server) withCaller(h func(http.ResponseWriter, *http.Request, *caller)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if !ok || token == "" {
+			writeError(w, http.StatusUnauthorized, "missing bearer token")
+			return
+		}
+		ctx := r.Context()
+		u, err := s.db.UserByToken(ctx, token)
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusUnauthorized, "invalid or revoked token")
+			return
+		} else if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		c := &caller{user: u, roles: map[string]string{}}
+		ms, err := s.db.Memberships(ctx, u.ID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		for _, m := range ms {
+			c.roles[m.WorkspaceID] = m.Role
+		}
+		if c.parents, err = s.db.WorkspaceParents(ctx); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if c.teams, err = s.db.TeamIDs(ctx, u.ID); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		h(w, r.WithContext(context.WithValue(ctx, ctxKey{}, c)), c)
+	}
+}
+
+func (c *caller) parent(id string) (string, bool) { p, ok := c.parents[id]; return p, ok }
+
+// chain returns ws and its ancestors.
+func (c *caller) chain(ws string) []string { return access.Ancestors(ws, c.parent) }
+
+var roleRank = map[string]int{"viewer": 1, "editor": 2, "admin": 3, "owner": 4}
+
+// role is the caller's strongest role on ws, inherited from ancestors.
+// Install admins are owners everywhere.
+func (c *caller) role(ws string) string {
+	if c.user.IsAdmin {
+		return "owner"
+	}
+	best := ""
+	for _, id := range c.chain(ws) {
+		if r := c.roles[id]; roleRank[r] > roleRank[best] {
+			best = r
+		}
+	}
+	return best
+}
+
+func (c *caller) can(ws, minRole string) bool { return roleRank[c.role(ws)] >= roleRank[minRole] }
+
+// visibleWorkspace reports whether the caller is a member of ws or an ancestor.
+func (c *caller) visibleWorkspace(ws string) bool { return c.role(ws) != "" }
+
+func (c *caller) principal() access.Principal {
+	p := access.Principal{UserID: c.user.ID, Teams: c.teams}
+	for ws := range c.roles {
+		p.Workspaces = append(p.Workspaces, ws)
+	}
+	return p
+}
+
+var writePerms = []access.Permission{access.PermManage, access.PermCommand, access.PermWriteAttributes}
+
+// decide checks a permission on a resource for the caller.
+func (s *Server) decide(ctx context.Context, c *caller, res model.Resource, perm access.Permission, stream string) (access.Decision, error) {
+	if c.user.IsAdmin {
+		return access.Decision{Allowed: true, Reason: "admin"}, nil
+	}
+	p := c.principal()
+	grants, err := s.db.GrantsFor(ctx, p, res.OwnerWorkspace, s.now())
+	if err != nil {
+		return access.Decision{}, err
+	}
+	d := access.Decide(p, access.Request{Resource: res, Permission: perm, Stream: stream, Now: s.now()}, c.chain(res.OwnerWorkspace), grants)
+	if d.Allowed && d.Reason == "owner" && slices.Contains(writePerms, perm) && !c.can(res.OwnerWorkspace, "editor") {
+		return access.Decision{Allowed: false, Reason: "viewers cannot change resources"}, nil
+	}
+	return d, nil
+}
+
+// loadResource fetches a resource and checks perm, writing the error response.
+// A resource the caller cannot even view is reported as not found.
+func (s *Server) loadResource(w http.ResponseWriter, r *http.Request, c *caller, perm access.Permission, stream string) (model.Resource, access.Decision, bool) {
+	res, err := s.db.GetResource(r.Context(), r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not found")
+		return res, access.Decision{}, false
+	} else if err != nil {
+		s.fail(w, r, err)
+		return res, access.Decision{}, false
+	}
+	d, err := s.decide(r.Context(), c, res, perm, stream)
+	if err != nil {
+		s.fail(w, r, err)
+		return res, d, false
+	}
+	if !d.Allowed {
+		if v, _ := s.decide(r.Context(), c, res, access.PermView, ""); v.Allowed {
+			writeError(w, http.StatusForbidden, "not allowed: "+d.Reason)
+		} else {
+			writeError(w, http.StatusNotFound, "not found")
+		}
+		return res, d, false
+	}
+	return res, d, true
+}
+
+func (s *Server) audit(r *http.Request, c *caller, ws, action, target string, grantID *string, detail any) {
+	actor := ""
+	if c != nil {
+		actor = c.user.ID
+	}
+	if err := s.db.Audit(r.Context(), ws, actor, action, target, grantID, detail); err != nil {
+		slog.Error("audit write failed", "action", action, "err", err)
+	}
+}
+
+func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
+	slog.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
+	writeError(w, http.StatusInternalServerError, "internal error")
+}
+
+func decode(w http.ResponseWriter, r *http.Request, v any) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON body: "+err.Error())
+		return false
+	}
+	return true
 }
 
 // spa serves static files and falls back to index.html for client routes.

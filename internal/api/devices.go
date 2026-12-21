@@ -1,0 +1,481 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/K0I05/signalsmesh/internal/access"
+	"github.com/K0I05/signalsmesh/internal/ingest"
+	"github.com/K0I05/signalsmesh/internal/model"
+	"github.com/K0I05/signalsmesh/internal/store"
+)
+
+var labelKeyRe = ingest.ValidStream // same character rules as stream names
+
+func validLabels(l map[string]string) string {
+	if len(l) > 50 {
+		return "at most 50 labels"
+	}
+	for k, v := range l {
+		if !labelKeyRe(k) {
+			return "label keys use letters, digits, _ . - (max 64)"
+		}
+		if len(v) > 200 {
+			return "label values are at most 200 characters"
+		}
+	}
+	return ""
+}
+
+// parseLabelQuery reads ?label=key=value parameters.
+func parseLabelQuery(r *http.Request) (map[string]string, bool) {
+	out := map[string]string{}
+	for _, l := range r.URL.Query()["label"] {
+		k, v, ok := strings.Cut(l, "=")
+		if !ok || k == "" {
+			return nil, false
+		}
+		out[k] = v
+	}
+	return out, true
+}
+
+type deviceView struct {
+	model.Resource
+	Access     string            `json:"access"` // "owner" or "shared"
+	GrantID    string            `json:"grantId,omitempty"`
+	DeviceType *model.DeviceType `json:"deviceType,omitempty"`
+}
+
+func (s *Server) createDevice(w http.ResponseWriter, r *http.Request, c *caller) {
+	var in struct {
+		WorkspaceID  string            `json:"workspaceId"`
+		Name         string            `json:"name"`
+		Labels       map[string]string `json:"labels"`
+		DeviceTypeID *string           `json:"deviceTypeId"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	if in.DeviceTypeID != nil && *in.DeviceTypeID == "" {
+		in.DeviceTypeID = nil
+	}
+	in.Name = strings.TrimSpace(in.Name)
+	if in.Name == "" || len(in.Name) > 200 {
+		writeError(w, http.StatusBadRequest, "name is required (max 200 characters)")
+		return
+	}
+	if msg := validLabels(in.Labels); msg != "" {
+		writeError(w, http.StatusBadRequest, msg)
+		return
+	}
+	if !c.can(in.WorkspaceID, "editor") {
+		writeError(w, http.StatusForbidden, "you need the editor role on this workspace")
+		return
+	}
+	if in.DeviceTypeID != nil {
+		if msg, err := s.typeUsableBy(r, c, *in.DeviceTypeID, in.WorkspaceID); err != nil {
+			s.fail(w, r, err)
+			return
+		} else if msg != "" {
+			writeError(w, http.StatusBadRequest, msg)
+			return
+		}
+	}
+	d, token, err := s.db.CreateDevice(r.Context(), model.Resource{OwnerWorkspace: in.WorkspaceID, Name: in.Name, Labels: in.Labels, DeviceTypeID: in.DeviceTypeID})
+	switch {
+	case errors.Is(err, store.ErrConflict):
+		writeError(w, http.StatusConflict, "a device with that name already exists in this workspace")
+		return
+	case errors.Is(err, store.ErrNotFound):
+		writeError(w, http.StatusBadRequest, "workspace not found")
+		return
+	case err != nil:
+		s.fail(w, r, err)
+		return
+	}
+	s.audit(r, c, d.OwnerWorkspace, "device.create", "device:"+d.ID, nil, nil)
+	writeJSON(w, http.StatusCreated, map[string]any{"device": d, "token": token})
+}
+
+// listDevices returns devices the caller owns (through workspace membership)
+// plus devices shared with them through grants.
+func (s *Server) listDevices(w http.ResponseWriter, r *http.Request, c *caller) {
+	ctx := r.Context()
+	labels, ok := parseLabelQuery(r)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "label filters look like label=key=value")
+		return
+	}
+	onlyWS := r.URL.Query().Get("workspace")
+	devices, sharedBy, err := s.visibleDevices(ctx, c, labels, onlyWS)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	out := []deviceView{}
+	for _, d := range devices {
+		v := deviceView{Resource: d, Access: "owner"}
+		if !c.visibleWorkspace(d.OwnerWorkspace) {
+			v.Access, v.GrantID = "shared", sharedBy[d.ID]
+		}
+		out = append(out, v)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": out})
+}
+
+// visibleWorkspaces lists the workspaces the caller sees (one, if onlyWS is set).
+func (s *Server) visibleWorkspaces(ctx context.Context, c *caller, onlyWS string) ([]string, error) {
+	all, err := s.db.ListWorkspaces(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := []string{}
+	for _, ws := range all {
+		if c.visibleWorkspace(ws.ID) && (onlyWS == "" || onlyWS == ws.ID) {
+			out = append(out, ws.ID)
+		}
+	}
+	return out, nil
+}
+
+// sharedWith maps resources of a kind shared with the caller to the grant
+// that shares them. Selector grants are resolved against current labels.
+func (s *Server) sharedWith(ctx context.Context, c *caller, onlyWS string, kind model.Kind) (map[string]string, error) {
+	out := map[string]string{}
+	if c.user.IsAdmin {
+		return out, nil
+	}
+	grants, err := s.db.GrantsFor(ctx, c.principal(), onlyWS, s.now())
+	if err != nil {
+		return nil, err
+	}
+	for _, g := range grants {
+		if g.ResourceID != "" {
+			out[g.ResourceID] = g.ID // other kinds are dropped by the kind filter of the caller's query
+			continue
+		}
+		if g.Selector == nil || (g.Selector.Kind != "" && g.Selector.Kind != kind) {
+			continue
+		}
+		var matches []model.Resource
+		switch kind {
+		case model.KindDevice:
+			matches, err = s.db.ListDevices(ctx, store.DeviceFilter{Workspaces: []string{g.OwnerWorkspace}, Labels: g.Selector.Labels})
+		case model.KindDashboard:
+			var ds []model.Dashboard
+			ds, err = s.db.ListDashboards(ctx, []string{g.OwnerWorkspace}, nil)
+			for _, d := range ds {
+				matches = append(matches, d.Resource)
+			}
+		}
+		if err != nil {
+			return nil, err
+		}
+		for _, m := range matches {
+			if g.Selector.Matches(m) {
+				out[m.ID] = g.ID
+			}
+		}
+	}
+	return out, nil
+}
+
+// visibleDevices lists devices the caller owns through workspaces or that
+// are shared with them, filtered by labels.
+func (s *Server) visibleDevices(ctx context.Context, c *caller, labels map[string]string, onlyWS string) ([]model.Resource, map[string]string, error) {
+	wss, err := s.visibleWorkspaces(ctx, c, onlyWS)
+	if err != nil {
+		return nil, nil, err
+	}
+	sharedBy, err := s.sharedWith(ctx, c, onlyWS, model.KindDevice)
+	if err != nil {
+		return nil, nil, err
+	}
+	f := store.DeviceFilter{Labels: labels, Workspaces: wss}
+	for id := range sharedBy {
+		f.IDs = append(f.IDs, id)
+	}
+	devices, err := s.db.ListDevices(ctx, f)
+	return devices, sharedBy, err
+}
+
+func (s *Server) getDevice(w http.ResponseWriter, r *http.Request, c *caller) {
+	d, dec, ok := s.loadResource(w, r, c, access.PermView, "")
+	if !ok {
+		return
+	}
+	v := deviceView{Resource: d, Access: "owner"}
+	if dec.Reason == "grant" {
+		v.Access, v.GrantID = "shared", dec.GrantID
+	}
+	if d.DeviceTypeID != nil {
+		t, err := s.db.GetDeviceType(r.Context(), *d.DeviceTypeID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		v.DeviceType = &t
+	}
+	writeJSON(w, http.StatusOK, v)
+}
+
+func (s *Server) updateDevice(w http.ResponseWriter, r *http.Request, c *caller) {
+	d, _, ok := s.loadResource(w, r, c, access.PermManage, "")
+	if !ok {
+		return
+	}
+	var in struct {
+		Name         *string            `json:"name"`
+		Labels       *map[string]string `json:"labels"`
+		DeviceTypeID *string            `json:"deviceTypeId"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	if in.DeviceTypeID != nil {
+		if *in.DeviceTypeID == "" {
+			d.DeviceTypeID = nil
+		} else if msg, err := s.typeUsableBy(r, c, *in.DeviceTypeID, d.OwnerWorkspace); err != nil {
+			s.fail(w, r, err)
+			return
+		} else if msg != "" {
+			writeError(w, http.StatusBadRequest, msg)
+			return
+		} else {
+			d.DeviceTypeID = in.DeviceTypeID
+		}
+	}
+	if in.Name != nil {
+		d.Name = strings.TrimSpace(*in.Name)
+		if d.Name == "" || len(d.Name) > 200 {
+			writeError(w, http.StatusBadRequest, "name is required (max 200 characters)")
+			return
+		}
+	}
+	if in.Labels != nil {
+		if msg := validLabels(*in.Labels); msg != "" {
+			writeError(w, http.StatusBadRequest, msg)
+			return
+		}
+		d.Labels = *in.Labels
+	}
+	d, err := s.db.UpdateResource(r.Context(), d)
+	if errors.Is(err, store.ErrConflict) {
+		writeError(w, http.StatusConflict, "a device with that name already exists in this workspace")
+		return
+	} else if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.audit(r, c, d.OwnerWorkspace, "device.update", "device:"+d.ID, nil, nil)
+	writeJSON(w, http.StatusOK, d)
+}
+
+func (s *Server) deleteDevice(w http.ResponseWriter, r *http.Request, c *caller) {
+	d, _, ok := s.loadResource(w, r, c, access.PermManage, "")
+	if !ok {
+		return
+	}
+	if err := s.db.DeleteResource(r.Context(), d.ID); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.audit(r, c, d.OwnerWorkspace, "device.delete", "device:"+d.ID, nil, map[string]any{"name": d.Name})
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) rotateDeviceToken(w http.ResponseWriter, r *http.Request, c *caller) {
+	d, _, ok := s.loadResource(w, r, c, access.PermManage, "")
+	if !ok {
+		return
+	}
+	token, err := s.db.RotateDeviceToken(r.Context(), d.ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.audit(r, c, d.OwnerWorkspace, "device.token_rotate", "device:"+d.ID, nil, nil)
+	writeJSON(w, http.StatusOK, map[string]string{"token": token})
+}
+
+// latest returns the last value of each stream the caller may read.
+func (s *Server) latest(w http.ResponseWriter, r *http.Request, c *caller) {
+	d, _, ok := s.loadResource(w, r, c, access.PermReadData, "")
+	if !ok {
+		return
+	}
+	all, err := s.db.Latest(r.Context(), d.ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	out := map[string]store.Point{}
+	for stream, p := range all {
+		dec, err := s.decide(r.Context(), c, d, access.PermReadData, stream)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if dec.Allowed && !p.TS.Before(dec.DataFrom) {
+			out[stream] = p
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"streams": out})
+}
+
+// points returns one stream's history, clamped to what the caller's grant allows.
+func (s *Server) points(w http.ResponseWriter, r *http.Request, c *caller) {
+	stream := r.PathValue("stream")
+	if !ingest.ValidStream(stream) {
+		writeError(w, http.StatusBadRequest, "invalid stream name")
+		return
+	}
+	d, dec, ok := s.loadResource(w, r, c, access.PermReadData, stream)
+	if !ok {
+		return
+	}
+	q := r.URL.Query()
+	to, from := s.now(), s.now().Add(-24*time.Hour)
+	var err error
+	if v := q.Get("from"); v != "" {
+		if from, err = time.Parse(time.RFC3339, v); err != nil {
+			writeError(w, http.StatusBadRequest, "from must be RFC 3339")
+			return
+		}
+	}
+	if v := q.Get("to"); v != "" {
+		if to, err = time.Parse(time.RFC3339, v); err != nil {
+			writeError(w, http.StatusBadRequest, "to must be RFC 3339")
+			return
+		}
+	}
+	limit := 1000
+	if v := q.Get("limit"); v != "" {
+		if limit, err = strconv.Atoi(v); err != nil || limit < 1 || limit > 10000 {
+			writeError(w, http.StatusBadRequest, "limit must be 1 to 10000")
+			return
+		}
+	}
+	clamped := false
+	if from.Before(dec.DataFrom) {
+		from, clamped = dec.DataFrom, true
+	}
+	if v := q.Get("bucket"); v != "" {
+		every, err := time.ParseDuration(v)
+		fn := q.Get("fn")
+		if fn == "" {
+			fn = "avg"
+		}
+		if _, ok := store.BucketFns[fn]; err != nil || !ok || every < time.Second || to.Sub(from)/every > 10000 {
+			writeError(w, http.StatusBadRequest, "bucket is a duration of at least 1s and at most 10000 buckets; fn is avg, min, max, sum, count or last")
+			return
+		}
+		bs, err := s.db.Buckets(r.Context(), d.ID, stream, from, to, every, fn)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if dec.Reason == "grant" {
+			gid := dec.GrantID
+			s.audit(r, c, d.OwnerWorkspace, "data.read", "device:"+d.ID, &gid, map[string]any{"stream": stream, "buckets": len(bs)})
+		}
+		if bs == nil {
+			bs = []store.Bucket{}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"stream": stream, "from": from, "to": to, "clamped": clamped, "bucket": v, "fn": fn, "buckets": bs})
+		return
+	}
+	pts, err := s.db.Points(r.Context(), d.ID, stream, from, to, limit)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if dec.Reason == "grant" {
+		gid := dec.GrantID
+		s.audit(r, c, d.OwnerWorkspace, "data.read", "device:"+d.ID, &gid, map[string]any{"stream": stream, "points": len(pts)})
+	}
+	if pts == nil {
+		pts = []store.Point{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"stream": stream, "from": from, "to": to, "clamped": clamped, "points": pts})
+}
+
+// ingestHTTP accepts samples from a device authenticated by its token.
+func (s *Server) ingestHTTP(w http.ResponseWriter, r *http.Request) {
+	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Device ")
+	if !ok || token == "" {
+		writeError(w, http.StatusUnauthorized, "missing device token (Authorization: Device <token>)")
+		return
+	}
+	d, err := s.db.DeviceByToken(r.Context(), token)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusUnauthorized, "invalid device token")
+		return
+	} else if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, ingest.MaxPayload))
+	if err != nil {
+		writeError(w, http.StatusRequestEntityTooLarge, "payload too large or unreadable")
+		return
+	}
+	sample, err := ingest.Parse(body, s.now())
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	var invalid *store.InvalidError
+	if err := s.db.Ingest(r.Context(), d, sample.TS, sample.Values); errors.As(err, &invalid) {
+		writeError(w, http.StatusBadRequest, invalid.Msg)
+		return
+	} else if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]any{"accepted": len(sample.Values)})
+}
+
+// createAsset adds a site, room or other non-device resource, often used as
+// the target of group aggregations.
+func (s *Server) createAsset(w http.ResponseWriter, r *http.Request, c *caller) {
+	var in struct {
+		WorkspaceID string            `json:"workspaceId"`
+		Name        string            `json:"name"`
+		Labels      map[string]string `json:"labels"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	in.Name = strings.TrimSpace(in.Name)
+	if in.Name == "" || len(in.Name) > 200 {
+		writeError(w, http.StatusBadRequest, "name is required (max 200 characters)")
+		return
+	}
+	if msg := validLabels(in.Labels); msg != "" {
+		writeError(w, http.StatusBadRequest, msg)
+		return
+	}
+	if !c.can(in.WorkspaceID, "editor") {
+		writeError(w, http.StatusForbidden, "you need the editor role on this workspace")
+		return
+	}
+	a, err := s.db.CreateAsset(r.Context(), model.Resource{OwnerWorkspace: in.WorkspaceID, Name: in.Name, Labels: in.Labels})
+	switch {
+	case errors.Is(err, store.ErrConflict):
+		writeError(w, http.StatusConflict, "an asset with that name already exists in this workspace")
+	case errors.Is(err, store.ErrNotFound):
+		writeError(w, http.StatusBadRequest, "workspace not found")
+	case err != nil:
+		s.fail(w, r, err)
+	default:
+		s.audit(r, c, a.OwnerWorkspace, "asset.create", "asset:"+a.ID, nil, nil)
+		writeJSON(w, http.StatusCreated, a)
+	}
+}

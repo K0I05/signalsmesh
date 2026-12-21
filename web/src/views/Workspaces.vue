@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { api, type Workspace } from '../api'
+import { api, type PlanItem, type Workspace } from '../api'
 
 const items = ref<Workspace[]>([])
 const name = ref('')
@@ -40,6 +40,49 @@ async function create() {
   }
 }
 
+// Templates: export a workspace as YAML, apply YAML to another workspace.
+async function download(w: Workspace) {
+  error.value = ''
+  try {
+    const text = await api.exportWorkspace(w.id)
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(new Blob([text], { type: 'application/yaml' }))
+    a.download = `${w.slug}.yaml`
+    a.click()
+    URL.revokeObjectURL(a.href)
+  } catch (e) {
+    error.value = (e as Error).message
+  }
+}
+const target = ref<Workspace | null>(null)
+const yaml = ref('')
+const plan = ref<PlanItem[] | null>(null)
+const applied = ref(false)
+function startApply(w: Workspace) {
+  target.value = w
+  yaml.value = ''
+  plan.value = null
+  applied.value = false
+}
+async function readFile(e: Event) {
+  const f = (e.target as HTMLInputElement).files?.[0]
+  if (f) {
+    yaml.value = await f.text()
+    plan.value = null
+  }
+}
+async function apply(dryRun: boolean) {
+  error.value = ''
+  try {
+    const out = await api.applyBundle(target.value!.id, yaml.value, dryRun)
+    plan.value = out.plan
+    applied.value = !dryRun
+  } catch (e) {
+    error.value = (e as Error).message
+  }
+}
+const canEdit = (w: Workspace) => ['owner', 'admin', 'editor'].includes(w.role ?? '')
+
 onMounted(load)
 </script>
 
@@ -62,15 +105,39 @@ onMounted(load)
   </form>
 
   <table class="card">
-    <thead><tr><th>Name</th><th>Slug</th><th>Parent</th><th>Created</th></tr></thead>
+    <thead><tr><th>Name</th><th>Slug</th><th>Parent</th><th>Your role</th><th>Created</th><th>Template</th></tr></thead>
     <tbody>
       <tr v-for="w in items" :key="w.id">
         <td>{{ w.name }}</td>
         <td><code>{{ w.slug }}</code></td>
         <td>{{ nameOf(w.parentId) }}</td>
+        <td>{{ w.role }}</td>
         <td>{{ new Date(w.createdAt).toLocaleString() }}</td>
+        <td class="actions">
+          <button class="small" @click="download(w)">Export YAML</button>
+          <button v-if="canEdit(w)" class="small" @click="startApply(w)">Apply YAML</button>
+        </td>
       </tr>
-      <tr v-if="!items.length"><td colspan="4" class="empty">No workspaces yet.</td></tr>
+      <tr v-if="!items.length"><td colspan="6" class="empty">No workspaces yet.</td></tr>
     </tbody>
   </table>
+
+  <div v-if="target" class="card detail form">
+    <h2 class="wide">Apply a template to {{ target.name }}</h2>
+    <p class="hint wide">
+      Device types, flows, alarm rules and dashboards are created or updated by name; nothing else is removed. Devices
+      are referenced as <code>@name</code> and must exist in this workspace.
+    </p>
+    <label class="wide">File <input type="file" accept=".yaml,.yml,.json" @change="readFile" /></label>
+    <label class="wide">Or paste <textarea v-model="yaml" rows="8" @input="plan = null"></textarea></label>
+    <button :disabled="!yaml" @click="apply(true)">Preview changes</button>
+    <button :disabled="!plan || applied" @click="apply(false)">Apply</button>
+    <button class="link" @click="target = null">Close</button>
+    <table v-if="plan" class="wide">
+      <thead><tr><th>Change</th><th>Kind</th><th>Name</th></tr></thead>
+      <tbody>
+        <tr v-for="p in plan" :key="p.kind + p.name"><td>{{ applied && p.action !== 'unchanged' ? p.action + 'd' : p.action }}</td><td>{{ p.kind }}</td><td>{{ p.name }}</td></tr>
+      </tbody>
+    </table>
+  </div>
 </template>

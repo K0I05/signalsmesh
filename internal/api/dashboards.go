@@ -1,0 +1,321 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/K0I05/signalsmesh/internal/access"
+	"github.com/K0I05/signalsmesh/internal/ingest"
+	"github.com/K0I05/signalsmesh/internal/model"
+	"github.com/K0I05/signalsmesh/internal/store"
+)
+
+type dashboardInput struct {
+	WorkspaceID string              `json:"workspaceId"`
+	Name        string              `json:"name"`
+	Labels      map[string]string   `json:"labels"`
+	Spec        model.DashboardSpec `json:"spec"`
+	// IfUpdatedAt guards against overwriting someone else's save.
+	IfUpdatedAt *time.Time `json:"ifUpdatedAt,omitempty"`
+}
+
+func (in *dashboardInput) check() string {
+	in.Name = strings.TrimSpace(in.Name)
+	if in.Name == "" || len(in.Name) > 200 {
+		return "name is required (max 200 characters)"
+	}
+	if msg := validLabels(in.Labels); msg != "" {
+		return msg
+	}
+	for _, v := range in.Spec.Variables {
+		if msg := validLabels(v.Labels); msg != "" {
+			return msg
+		}
+	}
+	if err := in.Spec.Validate(); err != nil {
+		return err.Error()
+	}
+	return ""
+}
+
+type dashboardView struct {
+	model.Dashboard
+	Access  string `json:"access"` // owner or shared
+	CanEdit bool   `json:"canEdit"`
+}
+
+func (s *Server) listDashboards(w http.ResponseWriter, r *http.Request, c *caller) {
+	ctx := r.Context()
+	onlyWS := r.URL.Query().Get("workspace")
+	wss, err := s.visibleWorkspaces(ctx, c, onlyWS)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	shared, err := s.sharedWith(ctx, c, onlyWS, model.KindDashboard)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	ids := make([]string, 0, len(shared))
+	for id := range shared {
+		ids = append(ids, id)
+	}
+	ds, err := s.db.ListDashboards(ctx, wss, ids)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	out := []dashboardView{}
+	for _, d := range ds {
+		v := dashboardView{Dashboard: d, Access: "owner", CanEdit: c.can(d.OwnerWorkspace, "editor")}
+		if !c.visibleWorkspace(d.OwnerWorkspace) {
+			v.Access = "shared"
+		}
+		out = append(out, v)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": out})
+}
+
+func (s *Server) createDashboard(w http.ResponseWriter, r *http.Request, c *caller) {
+	var in dashboardInput
+	if !decode(w, r, &in) {
+		return
+	}
+	if !c.can(in.WorkspaceID, "editor") {
+		writeError(w, http.StatusForbidden, "you need the editor role on this workspace")
+		return
+	}
+	if msg := in.check(); msg != "" {
+		writeError(w, http.StatusBadRequest, msg)
+		return
+	}
+	if !s.checkWidgetDevices(w, r, c, in.Spec) {
+		return
+	}
+	d, err := s.db.CreateDashboard(r.Context(), model.Dashboard{
+		Resource: model.Resource{OwnerWorkspace: in.WorkspaceID, Name: in.Name, Labels: in.Labels}, Spec: in.Spec,
+	})
+	if errors.Is(err, store.ErrConflict) {
+		writeError(w, http.StatusConflict, "a dashboard with that name already exists in this workspace")
+		return
+	} else if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.audit(r, c, in.WorkspaceID, "dashboard.create", "dashboard:"+d.ID, nil, nil)
+	writeJSON(w, http.StatusCreated, dashboardView{Dashboard: d, Access: "owner", CanEdit: true})
+}
+
+// checkWidgetDevices makes sure fixed widget devices are ones the editor
+// can at least view, so a dashboard cannot be used to probe device IDs.
+func (s *Server) checkWidgetDevices(w http.ResponseWriter, r *http.Request, c *caller, spec model.DashboardSpec) bool {
+	seen := map[string]bool{}
+	for _, wd := range spec.Widgets {
+		id := wd.Source.DeviceID
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		res, err := s.db.GetResource(r.Context(), id)
+		if err == nil {
+			var dec access.Decision
+			dec, err = s.decide(r.Context(), c, res, access.PermView, "")
+			if err == nil && !dec.Allowed {
+				err = store.ErrNotFound
+			}
+		}
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusBadRequest, "widget "+wd.ID+": device not found")
+			return false
+		} else if err != nil {
+			s.fail(w, r, err)
+			return false
+		}
+	}
+	return true
+}
+
+// loadDashboard fetches a dashboard and checks perm.
+func (s *Server) loadDashboard(w http.ResponseWriter, r *http.Request, c *caller, perm access.Permission) (dashboardView, bool) {
+	d, err := s.db.GetDashboard(r.Context(), r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "dashboard not found")
+		return dashboardView{}, false
+	} else if err != nil {
+		s.fail(w, r, err)
+		return dashboardView{}, false
+	}
+	dec, err := s.decide(r.Context(), c, d.Resource, perm, "")
+	if err != nil {
+		s.fail(w, r, err)
+		return dashboardView{}, false
+	}
+	if !dec.Allowed {
+		if v, _ := s.decide(r.Context(), c, d.Resource, access.PermView, ""); v.Allowed {
+			writeError(w, http.StatusForbidden, "not allowed: "+dec.Reason)
+		} else {
+			writeError(w, http.StatusNotFound, "dashboard not found")
+		}
+		return dashboardView{}, false
+	}
+	v := dashboardView{Dashboard: d, Access: "owner", CanEdit: c.can(d.OwnerWorkspace, "editor")}
+	if dec.Reason == "grant" {
+		v.Access = "shared"
+		if m, _ := s.decide(r.Context(), c, d.Resource, access.PermManage, ""); m.Allowed {
+			v.CanEdit = true
+		}
+	}
+	return v, true
+}
+
+func (s *Server) getDashboard(w http.ResponseWriter, r *http.Request, c *caller) {
+	if v, ok := s.loadDashboard(w, r, c, access.PermView); ok {
+		writeJSON(w, http.StatusOK, v)
+	}
+}
+
+func (s *Server) updateDashboard(w http.ResponseWriter, r *http.Request, c *caller) {
+	v, ok := s.loadDashboard(w, r, c, access.PermManage)
+	if !ok {
+		return
+	}
+	var in dashboardInput
+	if !decode(w, r, &in) {
+		return
+	}
+	if msg := in.check(); msg != "" {
+		writeError(w, http.StatusBadRequest, msg)
+		return
+	}
+	if !s.checkWidgetDevices(w, r, c, in.Spec) {
+		return
+	}
+	d := v.Dashboard
+	d.Name, d.Labels, d.Spec = in.Name, in.Labels, in.Spec
+	out, err := s.db.UpdateDashboard(r.Context(), d, in.IfUpdatedAt)
+	switch {
+	case errors.Is(err, store.ErrStale):
+		writeError(w, http.StatusConflict, "someone else saved this dashboard since you opened it; reload to see their changes")
+		return
+	case errors.Is(err, store.ErrConflict):
+		writeError(w, http.StatusConflict, "a dashboard with that name already exists in this workspace")
+		return
+	case err != nil:
+		s.fail(w, r, err)
+		return
+	}
+	s.audit(r, c, d.OwnerWorkspace, "dashboard.update", "dashboard:"+d.ID, nil, nil)
+	v.Dashboard = out
+	writeJSON(w, http.StatusOK, v)
+}
+
+func (s *Server) deleteDashboard(w http.ResponseWriter, r *http.Request, c *caller) {
+	v, ok := s.loadDashboard(w, r, c, access.PermManage)
+	if !ok {
+		return
+	}
+	if err := s.db.DeleteResource(r.Context(), v.ID); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.audit(r, c, v.OwnerWorkspace, "dashboard.delete", "dashboard:"+v.ID, nil, nil)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// streamGate answers "may the caller read this stream of this device",
+// loading each owner workspace's grants once per request.
+type streamGate struct {
+	s      *Server
+	c      *caller
+	grants map[string][]access.Grant
+}
+
+func (g *streamGate) allowed(ctx context.Context, d model.Resource, stream string, ts time.Time) (bool, error) {
+	if g.c.user.IsAdmin {
+		return true, nil
+	}
+	gs, ok := g.grants[d.OwnerWorkspace]
+	if !ok {
+		var err error
+		if gs, err = g.s.db.GrantsFor(ctx, g.c.principal(), d.OwnerWorkspace, g.s.now()); err != nil {
+			return false, err
+		}
+		g.grants[d.OwnerWorkspace] = gs
+	}
+	dec := access.Decide(g.c.principal(), access.Request{Resource: d, Permission: access.PermReadData, Stream: stream, Now: g.s.now()},
+		g.c.chain(d.OwnerWorkspace), gs)
+	return dec.Allowed && !ts.Before(dec.DataFrom), nil
+}
+
+// latestMany returns the latest values of many devices in one call, for
+// tables and device pickers: ?label=k=v (repeatable), ?device=id
+// (repeatable), ?stream=name (repeatable; all streams if none).
+func (s *Server) latestMany(w http.ResponseWriter, r *http.Request, c *caller) {
+	ctx := r.Context()
+	labels, ok := parseLabelQuery(r)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "label filters look like label=key=value")
+		return
+	}
+	q := r.URL.Query()
+	ids, streams := q["device"], q["stream"]
+	if len(labels) == 0 && len(ids) == 0 {
+		writeError(w, http.StatusBadRequest, "give labels or device IDs")
+		return
+	}
+	for _, st := range streams {
+		if !ingest.ValidStream(st) {
+			writeError(w, http.StatusBadRequest, "invalid stream name")
+			return
+		}
+	}
+	devices, sharedBy, err := s.visibleDevices(ctx, c, labels, "")
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	gate := &streamGate{s: s, c: c, grants: map[string][]access.Grant{}}
+	type row struct {
+		Device  model.Resource         `json:"device"`
+		Access  string                 `json:"access"`
+		Streams map[string]store.Point `json:"streams"`
+	}
+	out := []row{}
+	for _, d := range devices {
+		if len(ids) > 0 && !slices.Contains(ids, d.ID) {
+			continue
+		}
+		if len(out) == 500 {
+			break
+		}
+		all, err := s.db.Latest(ctx, d.ID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		rw := row{Device: d, Access: "owner", Streams: map[string]store.Point{}}
+		if _, ok := sharedBy[d.ID]; ok && !c.visibleWorkspace(d.OwnerWorkspace) {
+			rw.Access = "shared"
+		}
+		for st, p := range all {
+			if len(streams) > 0 && !slices.Contains(streams, st) {
+				continue
+			}
+			ok, err := gate.allowed(ctx, d, st, p.TS)
+			if err != nil {
+				s.fail(w, r, err)
+				return
+			}
+			if ok {
+				rw.Streams[st] = p
+			}
+		}
+		out = append(out, rw)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": out})
+}

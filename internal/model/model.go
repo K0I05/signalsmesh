@@ -33,5 +33,6 @@ type Resource struct {
 	OwnerWorkspace string            `json:"ownerWorkspace"`
 	Name           string            `json:"name"`
 	Labels         map[string]string `json:"labels"`
+	DeviceTypeID   *string           `json:"deviceTypeId,omitempty"`
 	CreatedAt      time.Time         `json:"createdAt"`
 }

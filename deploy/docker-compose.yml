@@ -17,7 +17,7 @@ services:
     build: { context: .., dockerfile: deploy/Dockerfile }
     environment:
       SIGNALSMESH_DATABASE_URL: postgres://signalsmesh:signalsmesh@db:5432/signalsmesh?sslmode=disable
-    ports: ["8080:8080"]
+    ports: ["8080:8080", "1883:1883"]
     depends_on:
       db: { condition: service_healthy }
 volumes:

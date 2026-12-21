@@ -1,0 +1,158 @@
+package model
+
+import (
+	"errors"
+	"fmt"
+	"regexp"
+	"slices"
+	"time"
+)
+
+// Widget types a dashboard can hold.
+const (
+	WidgetValue  = "value"  // latest value of one or more streams of one device
+	WidgetChart  = "chart"  // history of streams, one device or a few matching labels
+	WidgetTable  = "table"  // latest values of every device matching labels
+	WidgetAlarms = "alarms" // open alarms of the dashboard's workspace
+	WidgetText   = "text"   // a note
+)
+
+var widgetTypes = []string{WidgetValue, WidgetChart, WidgetTable, WidgetAlarms, WidgetText}
+
+var (
+	varName    = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
+	streamName = regexp.MustCompile(`^[A-Za-z0-9_.\-]{1,64}$`)
+	rangeRe    = regexp.MustCompile(`^[1-9][0-9]{0,3}(m|h|d)$`)
+)
+
+// DashboardVariable lets a viewer pick a device from those matching labels,
+// so one dashboard serves every device of a kind instead of one copy each.
+type DashboardVariable struct {
+	Name   string            `json:"name"`
+	Title  string            `json:"title,omitempty"`
+	Labels map[string]string `json:"labels"`
+}
+
+// WidgetSource says which devices a widget reads: a fixed device, the
+// device picked in a variable, or (for tables and charts) labels.
+type WidgetSource struct {
+	DeviceID string            `json:"deviceId,omitempty"`
+	Variable string            `json:"variable,omitempty"`
+	Labels   map[string]string `json:"labels,omitempty"`
+}
+
+// Widget is one tile on the 12-column grid.
+type Widget struct {
+	ID      string         `json:"id"`
+	Type    string         `json:"type"`
+	Title   string         `json:"title,omitempty"`
+	X       int            `json:"x"`
+	Y       int            `json:"y"`
+	W       int            `json:"w"`
+	H       int            `json:"h"`
+	Source  WidgetSource   `json:"source"`
+	Streams []string       `json:"streams,omitempty"`
+	Options map[string]any `json:"options,omitempty"`
+}
+
+// DashboardSpec is a dashboard's layout.
+type DashboardSpec struct {
+	Range     string              `json:"range,omitempty"` // default time range, like 24h or 7d
+	Variables []DashboardVariable `json:"variables,omitempty"`
+	Widgets   []Widget            `json:"widgets"`
+}
+
+// Dashboard is a resource of kind dashboard plus its layout.
+type Dashboard struct {
+	Resource
+	Spec      DashboardSpec `json:"spec"`
+	UpdatedAt time.Time     `json:"updatedAt"`
+}
+
+// Validate checks a layout and fills defaults.
+func (s *DashboardSpec) Validate() error {
+	if s.Range == "" {
+		s.Range = "24h"
+	}
+	if !rangeRe.MatchString(s.Range) {
+		return errors.New("range looks like 30m, 24h or 7d")
+	}
+	if len(s.Variables) > 5 {
+		return errors.New("at most 5 variables")
+	}
+	vars := map[string]bool{}
+	for _, v := range s.Variables {
+		if !varName.MatchString(v.Name) {
+			return fmt.Errorf("variable name %q: use lowercase letters, digits and _", v.Name)
+		}
+		if vars[v.Name] {
+			return fmt.Errorf("variable %q is defined twice", v.Name)
+		}
+		if len(v.Labels) == 0 {
+			return fmt.Errorf("variable %q needs labels to pick devices from", v.Name)
+		}
+		vars[v.Name] = true
+	}
+	if s.Widgets == nil {
+		s.Widgets = []Widget{}
+	}
+	if len(s.Widgets) > 100 {
+		return errors.New("at most 100 widgets")
+	}
+	ids := map[string]bool{}
+	for i := range s.Widgets {
+		w := &s.Widgets[i]
+		if w.ID == "" || len(w.ID) > 40 || ids[w.ID] {
+			return fmt.Errorf("widget %d needs a unique id", i+1)
+		}
+		ids[w.ID] = true
+		if !slices.Contains(widgetTypes, w.Type) {
+			return fmt.Errorf("widget %s: type must be one of %v", w.ID, widgetTypes)
+		}
+		if len(w.Title) > 200 {
+			return fmt.Errorf("widget %s: title is too long", w.ID)
+		}
+		if w.W < 1 || w.W > 12 || w.X < 0 || w.X+w.W > 12 || w.H < 1 || w.H > 20 || w.Y < 0 || w.Y > 1000 {
+			return fmt.Errorf("widget %s: position must fit the 12-column grid (h 1 to 20)", w.ID)
+		}
+		if len(w.Streams) > 10 {
+			return fmt.Errorf("widget %s: at most 10 streams", w.ID)
+		}
+		for _, st := range w.Streams {
+			if !streamName.MatchString(st) {
+				return fmt.Errorf("widget %s: invalid stream %q", w.ID, st)
+			}
+		}
+		src := w.Source
+		set := 0
+		for _, ok := range []bool{src.DeviceID != "", src.Variable != "", len(src.Labels) > 0} {
+			if ok {
+				set++
+			}
+		}
+		if src.Variable != "" && !vars[src.Variable] {
+			return fmt.Errorf("widget %s: unknown variable %q", w.ID, src.Variable)
+		}
+		switch w.Type {
+		case WidgetValue, WidgetChart:
+			if set != 1 || (w.Type == WidgetValue && len(src.Labels) > 0) {
+				return fmt.Errorf("widget %s: pick a device or a variable", w.ID)
+			}
+			if len(w.Streams) == 0 {
+				return fmt.Errorf("widget %s: pick at least one stream", w.ID)
+			}
+		case WidgetTable:
+			if set != 1 || src.DeviceID != "" || src.Variable != "" {
+				return fmt.Errorf("widget %s: a table lists devices by labels", w.ID)
+			}
+		case WidgetAlarms, WidgetText:
+			if set != 0 {
+				return fmt.Errorf("widget %s: this widget has no data source", w.ID)
+			}
+		}
+		if t, ok := w.Options["text"].(string); ok && len(t) > 5000 {
+			return fmt.Errorf("widget %s: text is too long", w.ID)
+		}
+	}
+	return nil
+}

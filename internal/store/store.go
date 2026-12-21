@@ -26,6 +26,9 @@ var ErrNotFound = errors.New("not found")
 // ErrConflict is returned when a unique constraint is violated.
 var ErrConflict = errors.New("already exists")
 
+// ErrStale reports an update based on an outdated copy.
+var ErrStale = errors.New("changed since it was loaded")
+
 // Store wraps a connection pool.
 type Store struct{ db *pgxpool.Pool }
 
@@ -120,6 +123,17 @@ func (s *Store) ListWorkspaces(ctx context.Context) ([]model.Workspace, error) {
 func (s *Store) GetWorkspace(ctx context.Context, id string) (model.Workspace, error) {
 	var w model.Workspace
 	err := s.db.QueryRow(ctx, `SELECT id, parent_id, name, slug, created_at FROM workspaces WHERE id::text = $1`, id).
+		Scan(&w.ID, &w.ParentID, &w.Name, &w.Slug, &w.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return w, ErrNotFound
+	}
+	return w, err
+}
+
+// WorkspaceBySlug returns one workspace by slug.
+func (s *Store) WorkspaceBySlug(ctx context.Context, slug string) (model.Workspace, error) {
+	var w model.Workspace
+	err := s.db.QueryRow(ctx, `SELECT id, parent_id, name, slug, created_at FROM workspaces WHERE slug = $1`, slug).
 		Scan(&w.ID, &w.ParentID, &w.Name, &w.Slug, &w.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return w, ErrNotFound

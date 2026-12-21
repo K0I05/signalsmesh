@@ -13,6 +13,8 @@ import (
 
 	"github.com/K0I05/signalsmesh/internal/api"
 	"github.com/K0I05/signalsmesh/internal/config"
+	"github.com/K0I05/signalsmesh/internal/engine"
+	"github.com/K0I05/signalsmesh/internal/mqtt"
 	"github.com/K0I05/signalsmesh/internal/store"
 	"github.com/K0I05/signalsmesh/web"
 )
@@ -37,12 +39,27 @@ func run() error {
 	if err := db.Migrate(ctx); err != nil {
 		return err
 	}
+	if err := bootstrapAdmin(ctx, db, cfg.AdminEmail); err != nil {
+		return err
+	}
+	if cfg.MQTTAddr != "off" {
+		broker, err := mqtt.Start(cfg.MQTTAddr, db)
+		if err != nil {
+			return err
+		}
+		defer broker.Close()
+		slog.Info("mqtt broker listening", "addr", cfg.MQTTAddr, "topic", mqtt.StreamsTopic)
+	}
+
+	eng := engine.New(db)
+	go eng.Run(ctx, cfg.EngineEvery)
+	slog.Info("flow and alarm engine started", "every", cfg.EngineEvery)
 
 	ui := web.Dist()
 	if ui == nil {
 		slog.Warn("web app not built; serving API only (run `make web`)")
 	}
-	srv := &http.Server{Addr: cfg.HTTPAddr, Handler: api.New(db, ui), ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Addr: cfg.HTTPAddr, Handler: api.New(db, eng, ui), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -53,5 +70,25 @@ func run() error {
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
+	return nil
+}
+
+// bootstrapAdmin creates the first install admin on an empty database and
+// prints a one-time API token to the log.
+func bootstrapAdmin(ctx context.Context, db *store.Store, email string) error {
+	n, err := db.CountUsers(ctx)
+	if err != nil || n > 0 {
+		return err
+	}
+	u, err := db.CreateUser(ctx, store.User{Email: email, Name: "Administrator", IsAdmin: true})
+	if err != nil {
+		return err
+	}
+	token, err := db.CreateAPIToken(ctx, u.ID, "bootstrap")
+	if err != nil {
+		return err
+	}
+	slog.Warn("created the first admin; save this API token now, it is not shown again",
+		"email", u.Email, "token", token)
 	return nil
 }

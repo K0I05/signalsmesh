@@ -1,0 +1,96 @@
+package api
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/K0I05/signalsmesh/internal/engine"
+)
+
+func TestFlowsAndAlarmsAPI(t *testing.T) {
+	e := newEnv(t, "api_flows")
+	ws := e.workspace("Farm", "farm")
+	other := e.workspace("Other", "other")
+	dev, devToken := e.device(ws, "barn-sensor", map[string]string{"barn": "1"}, "")
+	foreign, _ := e.device(other, "elsewhere", nil, "")
+
+	out := e.root.must(201, "POST", "/api/v1/users", map[string]any{"email": "viewer@farm"})
+	e.root.must(200, "POST", "/api/v1/workspaces/"+ws+"/members", map[string]any{"email": "viewer@farm", "role": "viewer"})
+	viewer := e.as("Bearer " + out["token"].(string))
+
+	flow := map[string]any{
+		"name": "hourly max",
+		"spec": map[string]any{
+			"source":    map[string]any{"labels": map[string]string{"barn": "1"}, "stream": "temp"},
+			"aggregate": map[string]any{"fn": "max", "window": "1h"},
+			"output":    map[string]any{"stream": "temp_max_1h"},
+		},
+	}
+	viewer.must(403, "POST", "/api/v1/workspaces/"+ws+"/flows", flow)
+	bad := map[string]any{"name": "x", "spec": map[string]any{
+		"source":    map[string]any{"deviceId": foreign, "stream": "temp"},
+		"aggregate": map[string]any{"fn": "max", "window": "1h"},
+		"output":    map[string]any{"stream": "temp_max"},
+	}}
+	e.root.must(400, "POST", "/api/v1/workspaces/"+ws+"/flows", bad)
+	e.root.must(400, "POST", "/api/v1/workspaces/"+ws+"/flows", map[string]any{"name": "x", "spec": map[string]any{
+		"source":    map[string]any{"deviceId": dev, "stream": "temp"},
+		"aggregate": map[string]any{"fn": "median", "window": "1h"},
+		"output":    map[string]any{"stream": "temp_med"},
+	}})
+	f := e.root.must(201, "POST", "/api/v1/workspaces/"+ws+"/flows", flow)
+	id := f["id"].(string)
+	spec := f["spec"].(map[string]any)["aggregate"].(map[string]any)
+	if spec["across"] != "device" || spec["grace"] != "1m0s" {
+		t.Fatalf("defaults not filled: %v", spec)
+	}
+	e.root.must(409, "POST", "/api/v1/workspaces/"+ws+"/flows", flow)
+	if items := viewer.must(200, "GET", "/api/v1/workspaces/"+ws+"/flows", nil)["items"].([]any); len(items) != 1 {
+		t.Fatalf("flows: %v", items)
+	}
+
+	// Send data two hours back, backfill, run now, read the result.
+	from := time.Now().UTC().Add(-3 * time.Hour).Truncate(time.Hour)
+	dc := e.as("Device " + devToken)
+	for i, v := range []float64{4, 9, 7} {
+		ts := from.Add(time.Duration(i) * 20 * time.Minute).UnixMilli()
+		dc.must(202, "POST", "/api/v1/ingest", map[string]any{"ts": ts, "values": map[string]any{"temp": v}})
+	}
+	e.root.must(400, "POST", "/api/v1/flows/"+id+"/backfill", map[string]any{"from": time.Now().Add(time.Hour)})
+	e.root.must(200, "POST", "/api/v1/flows/"+id+"/backfill", map[string]any{"from": from})
+	ran := e.root.must(200, "POST", "/api/v1/flows/"+id+"/run", nil)
+	if ran["lastError"] != "" || ran["watermark"] == nil {
+		t.Fatalf("run: %v", ran)
+	}
+	pts := e.root.must(200, "GET", "/api/v1/devices/"+dev+"/streams/temp_max_1h?from="+from.Format(time.RFC3339), nil)["points"].([]any)
+	if len(pts) == 0 || pts[0].(map[string]any)["value"].(float64) != 9 {
+		t.Fatalf("hourly max: %v", pts)
+	}
+
+	// Alarm rule on the aggregate stream.
+	rule := e.root.must(201, "POST", "/api/v1/workspaces/"+ws+"/alarm-rules", map[string]any{
+		"name": "hot hour",
+		"spec": map[string]any{
+			"source":    map[string]any{"deviceId": dev, "stream": "temp_max_1h"},
+			"condition": map[string]any{"op": "gte", "value": 8},
+			"severity":  "critical",
+		},
+	})
+	e.root.must(200, "GET", "/api/v1/alarm-rules/"+rule["id"].(string), nil)
+	if err := engine.New(e.db).RunAlarms(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	alarms := viewer.must(200, "GET", "/api/v1/workspaces/"+ws+"/alarms?open=true", nil)["items"].([]any)
+	if len(alarms) != 1 {
+		t.Fatalf("alarms: %v", alarms)
+	}
+	aid := alarms[0].(map[string]any)["id"].(string)
+	viewer.must(403, "POST", "/api/v1/alarms/"+aid+"/ack", nil)
+	acked := e.root.must(200, "POST", "/api/v1/alarms/"+aid+"/ack", nil)
+	if acked["ackedAt"] == nil {
+		t.Fatal("not acked")
+	}
+	e.root.must(204, "DELETE", "/api/v1/flows/"+id, nil)
+	e.root.must(404, "GET", "/api/v1/flows/"+id, nil)
+}
