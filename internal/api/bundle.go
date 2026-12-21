@@ -491,7 +491,10 @@ func (s *Server) planBundle(ctx context.Context, c *caller, ws string, b Bundle)
 			action = "update"
 		}
 		d.Labels, d.Spec = in.Labels, in.Spec
-		add("dashboard", bd.Name, action, func(ctx context.Context, db *store.Store) error { _, err := db.UpdateDashboard(ctx, d, nil); return err })
+		add("dashboard", bd.Name, action, func(ctx context.Context, db *store.Store) error {
+			_, err := db.UpdateDashboard(ctx, d, nil)
+			return err
+		})
 	}
 	return plan, steps, nil
 }
