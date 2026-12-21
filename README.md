@@ -110,7 +110,9 @@ All `/api/v1` routes except ingest need `Authorization: Bearer <api-token>`.
 | POST | `/api/v1/grants` | Share a device or a label selector; pass on a received share with `parentGrantId` |
 | GET | `/api/v1/grants/received` | Shares you have received |
 | POST | `/api/v1/grants/{id}/revoke` | End a share now |
-| POST | `/api/v1/ingest` | Device data (`Authorization: Device <device-token>`) |
+| POST | `/api/v1/devices/bulk` | Label, retype or delete up to 5000 owned devices by labels or IDs (`dryRun`) |
+| POST | `/api/v1/devices/import?workspace=` | Create devices from CSV (`name`, `type`, `label:<key>`); returns tokens once |
+| POST | `/api/v1/ingest` | Device data (`Authorization: Device <device-token>`); one sample or a JSON array of up to 10000 |
 
 Roles: `viewer` reads, `editor` manages devices and groups, `admin` shares and manages members,
 `owner` can add owners. Roles on a workspace apply to all its child workspaces.
@@ -146,7 +148,44 @@ smctl export hangar-7 -o hangar-7.yaml
 smctl apply hangar-8 -f hangar-7.yaml --dry-run
 smctl apply hangar-8 -f hangar-7.yaml
 smctl send --device-token smd_... temperature=21.5 door=false
+smctl devices import hangar-7 -f devices.csv -o tokens.csv
+smctl sync pull ./config            # one <slug>.yaml per workspace, ready for Git
+smctl sync push ./config --dry-run  # exit code 2 when there are changes
+smctl import-thingsboard --url https://tb.example.com --workspace acme --history 720h
 ```
+
+### Moving from ThingsBoard
+
+`smctl import-thingsboard` reads a ThingsBoard server through its public REST API with a tenant
+administrator login (`TB_USERNAME` and `TB_PASSWORD`, or `TB_TOKEN`) and copies, into one workspace:
+devices (profile and label become the labels `tb.profile` and `tb.label`, each profile becomes a device
+type), assets, short server-side attributes (as `attr.<key>` labels), and with `--history` telemetry
+from that far back. Run it with `--dry-run` first. Devices that already exist are skipped, so it can be
+re-run. Devices get new SignalsMesh tokens; point them at the new server (HTTP or MQTT) when ready.
+
+### Configuration in Git
+
+`smctl sync pull DIR` writes each workspace's templates to `DIR/<slug>.yaml`; `smctl sync push DIR`
+checks every file first and then applies them. [docs/gitops/signalsmesh-sync.yml](docs/gitops/signalsmesh-sync.yml)
+is a ready workflow for a config repository: pull requests show the plan, merges apply it.
+
+## Running several servers
+
+Any number of servers can share one database. Each runs its own HTTP API and MQTT broker, so put them
+behind a load balancer. Migrations run once under a lock at start-up. Flows and alarm rules run on
+exactly one server at a time, chosen with a Postgres advisory lock; if it stops, another takes over
+within one engine interval. `/healthz` shows which server leads (`engineLeader`).
+
+### Kubernetes
+
+```sh
+helm install signalsmesh deploy/helm/signalsmesh \
+  --set database.url='postgres://user:pass@timescale:5432/signalsmesh' \
+  --set replicaCount=3
+```
+
+The chart expects an existing PostgreSQL with TimescaleDB. MQTT gets its own LoadBalancer service.
+Images are published to `ghcr.io/k0i05/signalsmesh` when a `v*` tag is pushed.
 
 The login is saved to `~/.config/signalsmesh/cli.json` (mode 600). `SIGNALSMESH_SERVER` and
 `SIGNALSMESH_TOKEN` override it.
@@ -195,7 +234,7 @@ Point a rule at a flow's output stream to alarm on aggregates, such as an hourly
 
 ```
 cmd/signalsmesh        server entry point
-cmd/smctl              command-line tool
+cmd/smctl              command-line tool (sync, ThingsBoard import, CSV import)
 internal/engine      flow runner, aggregation functions, alarm rules and notifications
 internal/access      grant evaluation: who may do what, on which stream, from when
 internal/ingest      device payload parsing shared by HTTP and MQTT
@@ -204,7 +243,7 @@ internal/api         REST handlers and web app serving
 internal/store       PostgreSQL access and embedded SQL migrations
 internal/model       core domain types
 web/                 Vue 3 + TypeScript app (Vite)
-deploy/              Dockerfile and Docker Compose
+deploy/              Dockerfile, Docker Compose and Helm chart
 ```
 
 ## Tests

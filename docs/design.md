@@ -22,8 +22,10 @@ Summary of decisions so far (2026-12-20):
 1. MVP *(done: auth, devices, labels, smart groups, grants and re-sharing, HTTP/MQTT ingest,
    grant-aware queries, device types, flows with aggregation, alarms with webhook/email, dashboards with device pickers, YAML templates, CLI)*: MQTT/HTTP ingest, device types, labels, smart groups, streams, grants, alarms, flows with
    aggregation, core widgets, dashboard templates, CLI.
-2. Migration and scale: ThingsBoard importer (public REST API), NATS cluster mode, Helm, bulk actions,
-   Git sync.
+2. Migration and scale *(done: ThingsBoard importer over its public REST API, several servers on one
+   database with a Postgres lock electing the flow/alarm leader, Helm chart, bulk actions and CSV import,
+   batch ingest, Git sync through smctl)*. NATS is deferred until live push to browsers needs a message
+   bus between servers; nothing crosses servers today except through the database.
 3. Enterprise without a paywall: SSO, 2FA, secrets, scheduler, reports, white-labeling, integrations
    and converters, template packs, self-registration, quotas and metering.
 4. Field: edge node, OTA rollouts, gateway (Modbus, OPC UA, BACnet), LoRaWAN, SCADA editor,

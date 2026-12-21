@@ -31,6 +31,8 @@ Usage:
   smctl apply WORKSPACE -f FILE [--dry-run] create or update them in a workspace from YAML (a template)
   smctl devices import WORKSPACE -f FILE.csv [-o TOKENS.csv] [--dry-run]
                                             create devices from CSV (name, type, label:<key> columns)
+  smctl sync pull DIR [--workspaces a,b]    write each workspace to DIR/<slug>.yaml (for a Git repository)
+  smctl sync push DIR [--dry-run]           apply every DIR/<slug>.yaml; a dry run with changes exits 2
   smctl send --device-token TOKEN key=value ...   send one sample as a device
   smctl import-thingsboard --url URL --workspace WORKSPACE [--history 720h] [--dry-run]
                                             copy devices, assets, attributes and history from ThingsBoard
@@ -143,7 +145,11 @@ func (l *labelFlags) String() string     { return strings.Join(*l, ",") }
 func (l *labelFlags) Set(v string) error { *l = append(*l, v); return nil }
 
 func main() {
-	if err := run(os.Args[1:], os.Stdout); err != nil {
+	err := run(os.Args[1:], os.Stdout)
+	if errors.Is(err, errChanges) {
+		os.Exit(2)
+	}
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "smctl:", err)
 		os.Exit(1)
 	}
@@ -206,6 +212,9 @@ func run(args []string, stdout io.Writer) error {
 			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", w.Slug, w.Name, w.Role, w.ID)
 		}
 		return tw.Flush()
+
+	case "sync":
+		return runSync(c, rest, stdout)
 
 	case "import-thingsboard":
 		return runImportTB(c, rest, stdout)

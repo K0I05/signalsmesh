@@ -1,0 +1,30 @@
+# Example workflow for a configuration repository that holds one
+# <workspace-slug>.yaml per workspace (create it with `smctl sync pull .`).
+# Copy to .github/workflows/ in that repository and add two secrets:
+#   SIGNALSMESH_SERVER  e.g. https://signalsmesh.example.com
+#   SIGNALSMESH_TOKEN   an API token of a user with the editor role
+# Pull requests show the planned changes; merging to main applies them.
+name: SignalsMesh sync
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    env:
+      SIGNALSMESH_SERVER: ${{ secrets.SIGNALSMESH_SERVER }}
+      SIGNALSMESH_TOKEN: ${{ secrets.SIGNALSMESH_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.25" }
+      - run: go install github.com/K0I05/signalsmesh/cmd/smctl@main
+      - name: Plan
+        if: github.event_name == 'pull_request'
+        # Exit code 2 means "changes pending", which is expected on a PR.
+        run: smctl sync push . --dry-run || [ $? -eq 2 ]
+      - name: Apply
+        if: github.event_name == 'push'
+        run: smctl sync push .
