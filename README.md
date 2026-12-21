@@ -177,6 +177,9 @@ quota) is kept and retried. Give the edge its own `token` to get `edge.backlog_b
 | `SIGNALSMESH_PUBLIC_URL` | unset; like `https://iot.example.com`, used for SSO redirects and integration URLs |
 | `SIGNALSMESH_SESSION_TTL` | `12h` (how long a web sign-in lasts) |
 | `SIGNALSMESH_OIDC`, `SIGNALSMESH_OIDC_FILE` | unset; single sign-on providers (see above) |
+| `SIGNALSMESH_ANTHROPIC_API_KEY` | unset; install-wide key for the assistant (a workspace secret `ANTHROPIC_API_KEY` wins) |
+| `SIGNALSMESH_AI_MODEL` | `claude-opus-5-5` |
+| `SIGNALSMESH_ANTHROPIC_BASE_URL` | unset; a different API endpoint or proxy for the assistant |
 
 ## API
 
@@ -244,6 +247,7 @@ token or a sign-in session).
 | GET, PUT, DELETE | `/api/v1/reports/{id}` | Read, change, pause, delete; `GET /preview`, `POST /send` |
 | GET | `/api/v1/packs`, `/api/v1/packs/{name}` | Starter packs and their YAML |
 | POST | `/api/v1/workspaces/{id}/packs/{name}` | Install a starter pack (`?dryRun=true` previews) |
+| GET, POST | `/api/v1/workspaces/{id}/assistant` | Whether the assistant is set up; ask it (`{"messages": [{"role", "text"}], "timeZone"}`) |
 | GET, POST | `/api/v1/devices/{id}/commands` | Commands sent to a device, send one (`command` permission) |
 | POST | `/api/v1/commands/{id}/cancel` | Cancel a command that has not finished |
 | GET | `/api/v1/device/whoami`, `/api/v1/device/commands` | For devices (`Authorization: Device`): identity, queued commands |
@@ -298,6 +302,21 @@ external links or remote images) and the server refuses SVG that carries script.
 The web app is installable (Add to Home Screen) and uses the host's brand for its name and colour.
 On small screens the menu folds into a top bar and dashboard tiles stack in reading order. The
 service worker caches only the app itself, never API data.
+
+## Assistant
+
+**Ask** answers plain-language questions ("which freezers were above -15 °C last night?") from the
+devices, readings, alarms and flows the person asking can see. It uses Claude through your own
+Anthropic API key: a workspace admin adds a secret named `ANTHROPIC_API_KEY` (child workspaces use
+their parent's), or the operator sets `SIGNALSMESH_ANTHROPIC_API_KEY` for the whole install.
+
+- Its tools only read, and each one is an ordinary API call made with the asker's own sign-in, so it
+  sees exactly what they may see (grants and history limits included) and can change nothing.
+- The conversation lives in the browser tab; the server stores none of it. Questions and the data
+  looked up to answer them are sent to Anthropic.
+- The default model is `claude-opus-5-5`; set `SIGNALSMESH_AI_MODEL` to use another, and
+  `SIGNALSMESH_ANTHROPIC_BASE_URL` to go through a gateway. The server never uses its own
+  `ANTHROPIC_*` environment or sign-in profiles for a workspace's requests.
 
 ## Reports
 

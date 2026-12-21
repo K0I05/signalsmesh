@@ -90,6 +90,7 @@ func run() error {
 	}
 	srv := &http.Server{Addr: cfg.HTTPAddr, Handler: api.NewWithOptions(db, eng, ui, api.Options{
 		Sealer: sealer, SessionTTL: cfg.SessionTTL, PublicURL: cfg.PublicURL, SSO: sso,
+		AIKey: cfg.AIKey, AIModel: cfg.AIModel, AIBaseURL: cfg.AIBaseURL,
 	}), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		<-ctx.Done()

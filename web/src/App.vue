@@ -70,6 +70,7 @@ async function signOut() {
       <RouterLink to="/">Overview</RouterLink>
       <RouterLink to="/workspaces">Workspaces</RouterLink>
       <RouterLink to="/dashboards">Dashboards</RouterLink>
+      <RouterLink to="/assistant">Ask</RouterLink>
       <RouterLink to="/devices">Devices</RouterLink>
       <RouterLink to="/device-types">Device types</RouterLink>
       <RouterLink to="/flows">Flows</RouterLink>

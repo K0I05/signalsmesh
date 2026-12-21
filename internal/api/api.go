@@ -31,6 +31,9 @@ type Server struct {
 	opts  Options
 	sso   *ssoRegistry
 	vault *secrets.Vault
+	// handler is the whole API, so the assistant's tools can call it as
+	// the person asking.
+	handler http.Handler
 }
 
 // Options are optional server settings.
@@ -39,6 +42,9 @@ type Options struct {
 	SessionTTL time.Duration // how long a sign-in lasts, default 12h
 	PublicURL  string        // the address users reach the server at, for SSO redirects and links
 	SSO        []SSOProvider // OpenID Connect providers for single sign-on
+	AIKey      string        // Anthropic API key for the assistant when a workspace has none
+	AIModel    string        // Claude model for the assistant (default DefaultAssistantModel)
+	AIBaseURL  string        // Anthropic API address override (tests, proxies)
 }
 
 type ctxKey struct{}
@@ -82,6 +88,8 @@ func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options
 		mux.HandleFunc(pattern, s.withCaller(h))
 	}
 	auth("GET /api/v1/me", s.me)
+	auth("GET /api/v1/workspaces/{id}/assistant", s.assistantStatus)
+	auth("POST /api/v1/workspaces/{id}/assistant", s.assistant)
 	auth("POST /api/v1/me/tokens", s.createMyToken)
 	auth("GET /api/v1/users", s.listUsers)
 	auth("POST /api/v1/users", s.createUser)
@@ -196,6 +204,7 @@ func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options
 	if web != nil {
 		mux.Handle("/", spa(web))
 	}
+	s.handler = mux
 	return mux
 }
 

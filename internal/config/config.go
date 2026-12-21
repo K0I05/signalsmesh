@@ -21,6 +21,9 @@ type Config struct {
 	SessionTTL    time.Duration // SIGNALSMESH_SESSION_TTL, how long a sign-in lasts, default 12h
 	OIDC          string        // SIGNALSMESH_OIDC, a JSON array of single sign-on providers
 	OIDCFile      string        // SIGNALSMESH_OIDC_FILE, a file holding that JSON (wins over SIGNALSMESH_OIDC)
+	AIKey         string        // SIGNALSMESH_ANTHROPIC_API_KEY, the assistant's key for workspaces without their own
+	AIModel       string        // SIGNALSMESH_AI_MODEL, the assistant's Claude model (default claude-opus-5-5)
+	AIBaseURL     string        // SIGNALSMESH_ANTHROPIC_BASE_URL, to reach the Anthropic API through a gateway
 }
 
 // FromEnv builds a Config from environment variables with defaults.
@@ -38,6 +41,9 @@ func FromEnv() Config {
 		SessionTTL:    duration("SIGNALSMESH_SESSION_TTL", 12*time.Hour),
 		OIDC:          os.Getenv("SIGNALSMESH_OIDC"),
 		OIDCFile:      os.Getenv("SIGNALSMESH_OIDC_FILE"),
+		AIKey:         os.Getenv("SIGNALSMESH_ANTHROPIC_API_KEY"),
+		AIModel:       os.Getenv("SIGNALSMESH_AI_MODEL"),
+		AIBaseURL:     os.Getenv("SIGNALSMESH_ANTHROPIC_BASE_URL"),
 	}
 }
 

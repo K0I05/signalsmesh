@@ -17,6 +17,7 @@ import Integrations from './views/Integrations.vue'
 import Reports from './views/Reports.vue'
 import Packs from './views/Packs.vue'
 import Firmware from './views/Firmware.vue'
+import Assistant from './views/Assistant.vue'
 import { auth } from './api'
 import './style.css'
 
@@ -39,6 +40,7 @@ const router = createRouter({
     { path: '/reports', component: Reports },
     { path: '/packs', component: Packs },
     { path: '/firmware', component: Firmware },
+    { path: '/assistant', component: Assistant },
   ],
 })
 router.beforeEach((to) => {
