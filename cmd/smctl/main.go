@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -28,7 +29,12 @@ Usage:
   smctl devices [--label key=value ...]     list devices you own or that are shared with you
   smctl export WORKSPACE [-o FILE]          write a workspace's device types, flows, alarm rules and dashboards as YAML
   smctl apply WORKSPACE -f FILE [--dry-run] create or update them in a workspace from YAML (a template)
+  smctl devices import WORKSPACE -f FILE.csv [-o TOKENS.csv] [--dry-run]
+                                            create devices from CSV (name, type, label:<key> columns)
   smctl send --device-token TOKEN key=value ...   send one sample as a device
+  smctl import-thingsboard --url URL --workspace WORKSPACE [--history 720h] [--dry-run]
+                                            copy devices, assets, attributes and history from ThingsBoard
+                                            (TB_USERNAME and TB_PASSWORD, or TB_TOKEN)
   smctl version
 
 WORKSPACE is a workspace slug. SIGNALSMESH_SERVER and SIGNALSMESH_TOKEN override the saved login.
@@ -201,7 +207,13 @@ func run(args []string, stdout io.Writer) error {
 		}
 		return tw.Flush()
 
+	case "import-thingsboard":
+		return runImportTB(c, rest, stdout)
+
 	case "devices":
+		if len(rest) > 0 && rest[0] == "import" {
+			return runDevicesImport(c, rest[1:], stdout)
+		}
 		var labels labelFlags
 		fs.Var(&labels, "label", "filter by label key=value (repeatable)")
 		if err := fs.Parse(rest); err != nil {
@@ -339,6 +351,74 @@ func run(args []string, stdout io.Writer) error {
 		return nil
 	}
 	return fmt.Errorf("unknown command %q; run smctl help", cmd)
+}
+
+func newFlags(name string) *flag.FlagSet { return flag.NewFlagSet(name, flag.ContinueOnError) }
+
+func runDevicesImport(c *client, args []string, stdout io.Writer) error {
+	fs := newFlags("devices import")
+	file := fs.String("f", "", "CSV file")
+	outFile := fs.String("o", "", "write the new devices' tokens to this CSV file")
+	dry := fs.Bool("dry-run", false, "check the file without creating devices")
+	slug, rest := firstArg(args)
+	if err := fs.Parse(rest); err != nil {
+		return err
+	}
+	if slug == "" || *file == "" {
+		return errors.New("devices import needs a workspace slug and -f FILE")
+	}
+	body, err := os.ReadFile(*file)
+	if err != nil {
+		return err
+	}
+	id, err := c.workspaceID(slug)
+	if err != nil {
+		return err
+	}
+	path := "/api/v1/devices/import?workspace=" + id
+	if *dry {
+		path += "&dryRun=true"
+	}
+	b, err := c.call("POST", path, "", bytes.NewReader(body), "text/csv")
+	if err != nil {
+		return err
+	}
+	var out struct {
+		Created []struct{ Name, ID, Token string }
+		Skipped []struct {
+			Line         int
+			Name, Reason string
+		}
+	}
+	if err := json.Unmarshal(b, &out); err != nil {
+		return err
+	}
+	for _, s := range out.Skipped {
+		fmt.Fprintf(stdout, "line %d (%s) skipped: %s\n", s.Line, s.Name, s.Reason)
+	}
+	if *dry {
+		fmt.Fprintf(stdout, "Dry run: %d device(s) would be created, %d skipped.\n", len(out.Created), len(out.Skipped))
+		return nil
+	}
+	fmt.Fprintf(stdout, "Created %d device(s), skipped %d.\n", len(out.Created), len(out.Skipped))
+	if len(out.Created) == 0 {
+		return nil
+	}
+	if *outFile == "" {
+		fmt.Fprintln(stdout, "Tokens are shown only once; rerun with -o tokens.csv to save them. Printing them now:")
+	}
+	var buf bytes.Buffer
+	w := csv.NewWriter(&buf)
+	_ = w.Write([]string{"name", "id", "token"})
+	for _, d := range out.Created {
+		_ = w.Write([]string{d.Name, d.ID, d.Token})
+	}
+	w.Flush()
+	if *outFile == "" {
+		_, err = stdout.Write(buf.Bytes())
+		return err
+	}
+	return os.WriteFile(*outFile, buf.Bytes(), 0o600)
 }
 
 // firstArg splits a leading positional argument from flags.

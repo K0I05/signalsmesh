@@ -140,3 +140,41 @@ func (s *Store) WorkspaceBySlug(ctx context.Context, slug string) (model.Workspa
 	}
 	return w, err
 }
+
+// engineLockKey is the advisory lock that makes one server the engine leader.
+const engineLockKey = 0x5349474e414c53 // "SIGNALS"
+
+// Leader holds the engine lock on its own connection. Postgres releases the
+// lock by itself if this server dies or loses its connection.
+type Leader struct {
+	conn interface {
+		Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+		Release()
+	}
+}
+
+// TryLeader takes the engine lock if no other server holds it.
+func (s *Store) TryLeader(ctx context.Context) (*Leader, error) {
+	conn, err := s.db.Acquire(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var ok bool
+	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, engineLockKey).Scan(&ok); err != nil || !ok {
+		conn.Release()
+		return nil, err
+	}
+	return &Leader{conn: conn}, nil
+}
+
+// Alive checks that the lock's connection still works.
+func (l *Leader) Alive(ctx context.Context) bool {
+	_, err := l.conn.Exec(ctx, `SELECT 1`)
+	return err == nil
+}
+
+// Release gives the lock up.
+func (l *Leader) Release(ctx context.Context) {
+	_, _ = l.conn.Exec(ctx, `SELECT pg_advisory_unlock($1)`, engineLockKey)
+	l.conn.Release()
+}

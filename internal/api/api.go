@@ -124,7 +124,7 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 	if err := s.db.Ping(r.Context()); err != nil {
 		status, code = "database unavailable", http.StatusServiceUnavailable
 	}
-	writeJSON(w, code, map[string]string{"status": status, "version": Version})
+	writeJSON(w, code, map[string]any{"status": status, "version": Version, "engineLeader": s.eng != nil && s.eng.Leading()})
 }
 
 // withCaller authenticates a Bearer API token and loads the caller.
