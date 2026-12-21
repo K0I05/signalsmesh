@@ -52,9 +52,15 @@ func (b *Backend) open(resourceID, field, sealed string) (lorawan.Key, error) {
 
 func (b *Backend) session(d store.LoRaDevice) (*lorawan.Session, error) {
 	s := &lorawan.Session{Ref: d.ResourceID, FCntUp: d.FCntUp, FCntDown: uint32(d.FCntDown),
-		RelaxFCnt: d.RelaxFCnt}
+		RelaxFCnt: d.RelaxFCnt, Class: d.Class}
 	dd := d
 	s.Data = &dd
+	if len(d.MACState) > 0 {
+		json.Unmarshal(d.MACState, &s.ADR)
+	}
+	if d.LastGateway != "" {
+		s.LastGateway, _ = lorawan.ParseEUI(d.LastGateway)
+	}
 	var err error
 	if s.DevEUI, err = lorawan.ParseEUI(d.DevEUI); err != nil {
 		return nil, err
@@ -117,12 +123,16 @@ func (b *Backend) ByDevAddr(ctx context.Context, addr lorawan.DevAddr) ([]*loraw
 }
 
 func (b *Backend) Save(ctx context.Context, s *lorawan.Session) error {
+	mac, err := json.Marshal(s.ADR)
+	if err != nil {
+		return err
+	}
 	joined := s.AppKey != nil && s.FCntUp < 0
 	if !joined {
-		return b.DB.SaveLoRaCounters(ctx, s.Ref, s.FCntUp, int64(s.FCntDown))
+		return b.DB.SaveLoRaCounters(ctx, s.Ref, s.FCntUp, int64(s.FCntDown), mac)
 	}
-	d := store.LoRaDevice{ResourceID: s.Ref, DevAddr: s.DevAddr.String(), FCntUp: s.FCntUp, FCntDown: int64(s.FCntDown)}
-	var err error
+	d := store.LoRaDevice{ResourceID: s.Ref, DevAddr: s.DevAddr.String(), FCntUp: s.FCntUp,
+		FCntDown: int64(s.FCntDown), MACState: mac}
 	if d.NwkSKey, err = SealKey(b.Sealer, s.Ref, "nwk_s_key", s.NwkSKey); err != nil {
 		return err
 	}
@@ -150,6 +160,26 @@ func (b *Backend) GatewaySeen(ctx context.Context, eui lorawan.EUI, addr string)
 }
 
 func (b *Backend) Joined(ctx context.Context, s *lorawan.Session) {}
+
+// Claim lets one server handle a frame heard by several.
+func (b *Backend) Claim(ctx context.Context, hash [32]byte) (bool, error) {
+	return b.DB.ClaimFrame(ctx, hash[:])
+}
+
+// ClassCPending lists Class C devices with a downlink waiting.
+func (b *Backend) ClassCPending(ctx context.Context) ([]lorawan.EUI, error) {
+	ids, err := b.DB.ClassCPending(ctx, DownlinkCommand)
+	if err != nil {
+		return nil, err
+	}
+	var out []lorawan.EUI
+	for _, id := range ids {
+		if e, err := lorawan.ParseEUI(id); err == nil {
+			out = append(out, e)
+		}
+	}
+	return out, nil
+}
 
 // Uplink decodes the payload with the device's format and stores it with
 // the radio details (lora.rssi, lora.snr).

@@ -36,6 +36,8 @@ spec:
               value: {{ .Values.lorawan.region | quote }}
             - name: SIGNALSMESH_LORAWAN_NETID
               value: {{ .Values.lorawan.netID | quote }}
+            - name: SIGNALSMESH_LORAWAN_SUBBAND
+              value: {{ .Values.lorawan.subBand | default 2 | quote }}
             {{- end }}
             - name: SIGNALSMESH_ADMIN_EMAIL
               value: {{ .Values.adminEmail | quote }}

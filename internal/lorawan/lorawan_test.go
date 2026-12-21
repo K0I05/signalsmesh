@@ -90,16 +90,47 @@ type memBackend struct {
 	uplinks  chan *Uplink
 	queue    []*Queued
 	done     chan string // "id:ok" or "id:error"
+	claimed  map[[32]byte]bool
+}
+
+func (m *memBackend) Claim(_ context.Context, h [32]byte) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.claimed[h] {
+		return false, nil
+	}
+	m.claimed[h] = true
+	return true, nil
+}
+
+func (m *memBackend) ClassCPending(context.Context) ([]EUI, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.queue) == 0 {
+		return nil, nil
+	}
+	var out []EUI
+	for e, s := range m.sessions {
+		if s.Class == "C" {
+			out = append(out, e)
+		}
+	}
+	return out, nil
 }
 
 func newMem() *memBackend {
 	return &memBackend{sessions: map[EUI]*Session{}, gateways: map[EUI]bool{}, uplinks: make(chan *Uplink, 16),
-		done: make(chan string, 16)}
+		done: make(chan string, 16), claimed: map[[32]byte]bool{}}
 }
 
 func copySession(s *Session) *Session {
 	c := *s
 	c.DevNonces = append([]uint16(nil), s.DevNonces...)
+	c.ADR.SNR = append([]float64(nil), s.ADR.SNR...)
+	if s.ADR.Pending != nil {
+		p := *s.ADR.Pending
+		c.ADR.Pending = &p
+	}
 	return &c
 }
 

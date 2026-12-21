@@ -74,4 +74,11 @@ Summary of decisions so far (2026-12-20):
    downlinks back through integrations (The Things Stack webhook push, ChirpStack v4 REST queue, or a
    generic webhook), dispatched from every server with row locks so each goes out once; PDF reports
    from a small built-in PDF writer (standard fonts, vector charts), so no rendering service is
-   needed.)*
+   needed.)* *(6d done: LoRaWAN ADR (SNR history per device, 3 dB steps with a 10 dB margin, data
+   rate first and then power, LinkADRReq blocks that keep US915 devices on their sub-band, state in a
+   `mac_state` column), ADRACKReq answers, Class C (queued downlinks sent at once in RX2 through the
+   gateway that heard the device last, by whichever server holds that gateway), de-duplication across
+   servers by claiming each frame's hash in an unlogged table, and LoRa Basic Station (router-info and
+   traffic WebSockets on the main HTTP port, router_config built from the region, frames rebuilt from
+   the station's fields, dnmsg with the uplink's xtime and rctx, dntxed as the send confirmation).
+   Class B and LoRaWAN 1.1 remain out of scope.)*

@@ -3,6 +3,7 @@ package lorawan
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
@@ -34,6 +35,14 @@ type Session struct {
 	// (ABP devices that lose their counters on reboot). It weakens replay
 	// protection, so it is off unless asked for.
 	RelaxFCnt bool
+	// Class is "A" (the default) or "C" (always listening: downlinks go
+	// out as soon as they are queued).
+	Class string
+	// ADR is the network's data rate and power state for the device.
+	ADR ADRState
+	// LastGateway heard the device most recently (Class C downlinks go
+	// through it).
+	LastGateway EUI
 	// Data is for the backend's own use (the server copies it along).
 	Data any
 }
@@ -76,6 +85,20 @@ type Backend interface {
 	DownlinkDone(ctx context.Context, s *Session, id string, err error)
 }
 
+// Claimer is implemented by backends shared by several servers: Claim
+// reports whether this server is the first to see a radio frame (by its
+// hash), so that a frame heard through gateways on different servers is
+// handled once.
+type Claimer interface {
+	Claim(ctx context.Context, hash [32]byte) (bool, error)
+}
+
+// ClassCSource is implemented by backends with Class C devices: it lists
+// the devices that have a downlink waiting.
+type ClassCSource interface {
+	ClassCPending(ctx context.Context) ([]EUI, error)
+}
+
 // Server is the network server.
 type Server struct {
 	Region  *Region
@@ -87,13 +110,23 @@ type Server struct {
 	Dedup time.Duration
 	// Now is the clock (tests replace it).
 	Now func() time.Time
+	// ADRHistory is how many uplinks ADR looks at before changing a
+	// device's data rate. Default 20.
+	ADRHistory int
+	// SubBand is the US915 sub-band (1-8) Basic Station gateways are set
+	// up for. Default 2 (channels 8-15 and 65).
+	SubBand int
+	// ClassCEvery is how often queued Class C downlinks are looked for.
+	// Default 1s.
+	ClassCEvery time.Duration
 
 	conn *net.UDPConn
 	wg   sync.WaitGroup
+	stop chan struct{}
 
 	mu       sync.Mutex
-	gateways map[EUI]*net.UDPAddr // where to send downlinks (from PULL_DATA)
-	unknown  map[EUI]bool         // unregistered gateways already logged
+	gateways map[EUI]gwLink // where to send downlinks (PULL_DATA or a Basic Station connection)
+	unknown  map[EUI]bool   // unregistered gateways already logged
 	groups   map[string]*rxGroup
 	devLocks map[EUI]*sync.Mutex
 	tx       map[uint16]*txJob // by token, until the gateway answers
@@ -117,15 +150,18 @@ type rx struct {
 	pk  RXPK
 	dr  int
 	got time.Time
+	// Basic Station's radio context and time of the uplink
+	rctx, xtime int64
 }
 
 type txJob struct {
-	gw      EUI
-	rx2     *TXPK // retried here if RX1 fails
-	session *Session
-	queued  string // queued downlink ID to report on, if any
-	confirm bool   // the queued downlink waits for the device's ACK
-	timer   *time.Timer
+	gw       EUI
+	rx2      *TXPK // retried here if RX1 fails (UDP gateways)
+	session  *Session
+	queued   string // queued downlink ID to report on, if any
+	confirm  bool   // the queued downlink waits for the device's ACK
+	silentOK bool   // no answer from the gateway counts as sent
+	timer    *time.Timer
 }
 
 // Listen starts serving gateways on addr (":1700" is the usual port).
@@ -142,6 +178,12 @@ func (s *Server) Listen(addr string) error {
 	if s.Now == nil {
 		s.Now = time.Now
 	}
+	if s.SubBand < 1 || s.SubBand > 8 {
+		s.SubBand = 2
+	}
+	if s.ClassCEvery <= 0 {
+		s.ClassCEvery = time.Second
+	}
 	ua, err := net.ResolveUDPAddr("udp", addr)
 	if err != nil {
 		return err
@@ -151,14 +193,16 @@ func (s *Server) Listen(addr string) error {
 		return err
 	}
 	s.conn = conn
-	s.gateways = map[EUI]*net.UDPAddr{}
+	s.stop = make(chan struct{})
+	s.gateways = map[EUI]gwLink{}
 	s.unknown = map[EUI]bool{}
 	s.groups = map[string]*rxGroup{}
 	s.devLocks = map[EUI]*sync.Mutex{}
 	s.tx = map[uint16]*txJob{}
 	s.awaitAck = map[EUI]string{}
-	s.wg.Add(1)
+	s.wg.Add(2)
 	go s.read()
+	go s.classCLoop()
 	return nil
 }
 
@@ -170,6 +214,7 @@ func (s *Server) Close() error {
 	s.mu.Lock()
 	s.closing = true
 	s.mu.Unlock()
+	close(s.stop)
 	err := s.conn.Close()
 	s.wg.Wait()
 	return err
@@ -212,7 +257,7 @@ func (s *Server) handleGateway(p gwmpPacket, from *net.UDPAddr) {
 			return
 		}
 		s.mu.Lock()
-		s.gateways[p.gateway] = from
+		s.gateways[p.gateway] = &udpLink{addr: from}
 		s.mu.Unlock()
 	case txAck:
 		var body txAckPayload
@@ -249,7 +294,15 @@ func (s *Server) received(gw EUI, pk RXPK) {
 		return
 	}
 	phy, err := base64.StdEncoding.DecodeString(pk.Data)
-	if err != nil || len(phy) < 12 {
+	if err != nil {
+		return
+	}
+	s.receivedFrame(phy, rx{gw: gw, pk: pk, dr: dr})
+}
+
+// receivedFrame collects copies of a frame from several gateways.
+func (s *Server) receivedFrame(phy []byte, r rx) {
+	if len(phy) < 12 {
 		return
 	}
 	key := string(phy)
@@ -271,7 +324,8 @@ func (s *Server) received(gw EUI, pk RXPK) {
 			s.process(g)
 		})
 	}
-	g.rx = append(g.rx, rx{gw: gw, pk: pk, dr: dr, got: s.Now()})
+	r.got = s.Now()
+	g.rx = append(g.rx, r)
 }
 
 // best picks the copy with the best signal, for the downlink path.
@@ -299,6 +353,13 @@ func (s *Server) lock(eui EUI) func() {
 
 func (s *Server) process(g *rxGroup) {
 	ctx := context.Background()
+	if c, ok := s.Backend.(Claimer); ok {
+		won, err := c.Claim(ctx, sha256.Sum256(g.phy))
+		if err == nil && !won {
+			s.Log.Debug("lorawan: frame handled by another server")
+			return
+		}
+	}
 	switch g.phy[0] >> 5 {
 	case JoinRequest:
 		s.join(ctx, g)
@@ -349,6 +410,8 @@ func (s *Server) join(ctx context.Context, g *rxGroup) {
 	sess.Active = true
 	sess.FCntUp = -1
 	sess.FCntDown = 0
+	sess.ADR = ADRState{}
+	sess.LastGateway = g.best().gw
 	sess.DevNonces = append(sess.DevNonces, jr.DevNonce)
 	if len(sess.DevNonces) > 1000 {
 		sess.DevNonces = sess.DevNonces[len(sess.DevNonces)-1000:]
@@ -412,6 +475,7 @@ func (s *Server) data(ctx context.Context, g *rxGroup) {
 	}
 	best := g.best()
 	sess.FCntUp = int64(fcnt)
+	sess.LastGateway = best.gw
 
 	// A confirmed downlink sent last time is settled by this uplink.
 	s.mu.Lock()
@@ -436,8 +500,11 @@ func (s *Server) data(ctx context.Context, g *rxGroup) {
 		}
 	}
 	var answers []byte
-	for _, cid := range macRequests(macIn) {
-		switch cid {
+	var adrStatus []byte
+	for _, cmd := range macCommands(macIn) {
+		switch cmd.cid {
+		case cidLinkADR:
+			adrStatus = append(adrStatus, cmd.data[0])
 		case cidLinkCheck:
 			margin := best.pk.LSNR + 20 // dB above the SF12 demodulation floor, roughly
 			if margin < 0 {
@@ -451,6 +518,14 @@ func (s *Server) data(ctx context.Context, g *rxGroup) {
 			answers = append(answers, cidDeviceTime)
 			answers = binary.LittleEndian.AppendUint32(answers, secs)
 			answers = append(answers, frac)
+		}
+	}
+	adrAnswer(&sess.ADR, adrStatus)
+	if !retry {
+		if req := s.adrUplink(&sess.ADR, s.Region, d.ADR, best.dr, best.pk.Freq, best.pk.LSNR); len(req)+len(answers) <= 15 {
+			answers = append(answers, req...)
+		} else if req != nil {
+			sess.ADR.Pending = nil // no room this time
 		}
 	}
 
@@ -487,7 +562,7 @@ func (s *Server) data(ctx context.Context, g *rxGroup) {
 			dl.FPort, dl.Payload, dl.Confirmed = queued.FPort, queued.Payload, queued.Confirmed
 		}
 	}
-	if !dl.ACK && len(dl.FOpts) == 0 && queued == nil {
+	if !dl.ACK && len(dl.FOpts) == 0 && queued == nil && !d.ADRACK {
 		if err := s.Backend.Save(ctx, sess); err != nil {
 			s.Log.Error("lorawan: could not save counters", "devEUI", sess.DevEUI.String(), "err", err)
 		}
@@ -505,22 +580,37 @@ func (s *Server) data(ctx context.Context, g *rxGroup) {
 	s.send(best, phy, rx1Delay, sess, queued)
 }
 
-// send schedules phy in RX1 after delay, keeping RX2 as the fallback.
+// send schedules phy in the device's receive windows after the uplink r.
 func (s *Server) send(r rx, phy []byte, delay time.Duration, sess *Session, q *Queued) {
-	queued, confirm := "", false
+	job := &txJob{gw: r.gw, session: sess}
 	if q != nil {
-		queued, confirm = q.ID, q.Confirmed
+		job.queued, job.confirm = q.ID, q.Confirmed
 	}
 	s.mu.Lock()
-	addr := s.gateways[r.gw]
+	link := s.gateways[r.gw]
 	s.mu.Unlock()
-	if addr == nil {
-		s.Log.Warn("lorawan: no downlink path to the gateway yet (no PULL_DATA)", "gateway", r.gw.String())
-		if queued != "" {
-			s.Backend.DownlinkDone(context.Background(), sess, queued, errors.New("the gateway has no downlink path"))
+	if link == nil {
+		s.Log.Warn("lorawan: no downlink path to the gateway yet", "gateway", r.gw.String())
+		if job.queued != "" {
+			s.Backend.DownlinkDone(context.Background(), sess, job.queued, errors.New("the gateway has no downlink path"))
 		}
 		return
 	}
+	link.classA(s, r, phy, delay, job)
+}
+
+// gwLink is a downlink path to a gateway.
+type gwLink interface {
+	// classA sends phy in RX1 (RX2 as the fallback) after the uplink r.
+	classA(s *Server, r rx, phy []byte, delay time.Duration, job *txJob)
+	// classC sends phy now, in RX2.
+	classC(s *Server, eui EUI, phy []byte, job *txJob)
+}
+
+// udpLink is a Semtech packet forwarder.
+type udpLink struct{ addr *net.UDPAddr }
+
+func (l *udpLink) classA(s *Server, r rx, phy []byte, delay time.Duration, job *txJob) {
 	freq, dr := s.Region.RX1(r.pk.Freq, r.dr)
 	data := base64.StdEncoding.EncodeToString(phy)
 	us := uint32(delay / time.Microsecond)
@@ -529,28 +619,51 @@ func (s *Server) send(r rx, phy []byte, delay time.Duration, sess *Session, q *Q
 	rx2 := rx1
 	rx2.Tmst = r.pk.Tmst + us + uint32(time.Second/time.Microsecond)
 	rx2.Freq, rx2.Datr = s.Region.RX2Freq, s.Region.Datr(s.Region.RX2DR)
-	s.transmit(r.gw, addr, rx1, &txJob{gw: r.gw, rx2: &rx2, session: sess, queued: queued, confirm: confirm})
+	job.rx2 = &rx2
+	l.transmit(s, rx1, job)
 }
 
-func (s *Server) transmit(gw EUI, addr *net.UDPAddr, pk TXPK, job *txJob) {
+func (l *udpLink) classC(s *Server, _ EUI, phy []byte, job *txJob) {
+	pk := TXPK{Imme: true, Freq: s.Region.RX2Freq, Powe: s.Region.TxPower, Modu: "LORA",
+		Datr: s.Region.Datr(s.Region.RX2DR), Codr: "4/5", IPol: true, Size: len(phy), NCRC: true,
+		Data: base64.StdEncoding.EncodeToString(phy)}
+	l.transmit(s, pk, job)
+}
+
+func (l *udpLink) transmit(s *Server, pk TXPK, job *txJob) {
 	body, _ := json.Marshal(map[string]any{"txpk": pk})
-	token := binary.BigEndian.Uint16(random(2))
-	s.mu.Lock()
-	s.tx[token] = job
-	// Older packet forwarders send no TX_ACK; take silence as success.
-	job.timer = time.AfterFunc(3*time.Second, func() { s.txResult(token, "") })
-	s.mu.Unlock()
-	s.conn.WriteToUDP(append(gwmpHeader(token, pullResp), body...), addr)
+	job.silentOK = true // older packet forwarders send no TX_ACK
+	token := s.track(job, 3*time.Second)
+	s.conn.WriteToUDP(append(gwmpHeader(token, pullResp), body...), l.addr)
 }
 
-// txResult handles a gateway's TX_ACK (or its absence).
+// track remembers a transmission until the gateway answers or wait passes.
+func (s *Server) track(job *txJob, wait time.Duration) uint16 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	token := binary.BigEndian.Uint16(random(2))
+	for s.tx[token] != nil {
+		token++
+	}
+	s.tx[token] = job
+	job.timer = time.AfterFunc(wait, func() {
+		if job.silentOK {
+			s.txResult(token, "")
+		} else {
+			s.txResult(token, "no confirmation from the gateway")
+		}
+	})
+	return token
+}
+
+// txResult handles a gateway's answer to a transmission (or its absence).
 func (s *Server) txResult(token uint16, errText string) {
 	s.mu.Lock()
 	job, ok := s.tx[token]
 	delete(s.tx, token)
-	var addr *net.UDPAddr
+	var link gwLink
 	if ok {
-		addr = s.gateways[job.gw]
+		link = s.gateways[job.gw]
 	}
 	s.mu.Unlock()
 	if !ok {
@@ -559,10 +672,10 @@ func (s *Server) txResult(token uint16, errText string) {
 	job.timer.Stop()
 	ctx := context.Background()
 	if errText != "" && errText != "NONE" {
-		if job.rx2 != nil && addr != nil {
+		if ul, isUDP := link.(*udpLink); isUDP && job.rx2 != nil {
 			s.Log.Debug("lorawan: RX1 refused by the gateway; trying RX2", "error", errText)
 			rx2 := *job.rx2
-			s.transmit(job.gw, addr, rx2, &txJob{gw: job.gw, session: job.session, queued: job.queued, confirm: job.confirm})
+			ul.transmit(s, rx2, &txJob{gw: job.gw, session: job.session, queued: job.queued, confirm: job.confirm})
 			return
 		}
 		if job.queued != "" {
@@ -581,4 +694,67 @@ func (s *Server) txResult(token uint16, errText string) {
 		return
 	}
 	s.Backend.DownlinkDone(ctx, job.session, job.queued, nil)
+}
+
+// classCLoop sends queued downlinks to Class C devices as they come.
+func (s *Server) classCLoop() {
+	defer s.wg.Done()
+	src, ok := s.Backend.(ClassCSource)
+	if !ok {
+		return
+	}
+	t := time.NewTicker(s.ClassCEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-s.stop:
+			return
+		case <-t.C:
+		}
+		euis, err := src.ClassCPending(context.Background())
+		if err != nil {
+			s.Log.Warn("lorawan: could not list Class C downlinks", "err", err)
+			continue
+		}
+		for _, eui := range euis {
+			s.classC(context.Background(), eui)
+		}
+	}
+}
+
+// classC sends one queued downlink to a Class C device, through the
+// gateway that heard it last, if that gateway is connected here.
+func (s *Server) classC(ctx context.Context, eui EUI) {
+	defer s.lock(eui)()
+	sess, err := s.Backend.ByDevEUI(ctx, eui)
+	if err != nil || sess == nil || !sess.Active || sess.Class != "C" || sess.LastGateway == (EUI{}) {
+		return
+	}
+	s.mu.Lock()
+	link := s.gateways[sess.LastGateway]
+	_, waiting := s.awaitAck[eui]
+	s.mu.Unlock()
+	if link == nil || waiting {
+		return // another server has the gateway, or a confirmed downlink is still open
+	}
+	q, err := s.Backend.NextDownlink(ctx, sess)
+	if err != nil || q == nil {
+		return
+	}
+	if limit := s.Region.MaxPayload(s.Region.RX2DR); len(q.Payload) > limit || q.FPort < 1 || q.FPort > 223 {
+		s.Backend.DownlinkDone(ctx, sess, q.ID, fmt.Errorf("needs port 1-223 and at most %d bytes at this data rate", limit))
+		return
+	}
+	phy, err := buildDownlink(Downlink{FPort: q.FPort, Payload: q.Payload, Confirmed: q.Confirmed},
+		sess.DevAddr, sess.FCntDown, sess.NwkSKey, sess.AppSKey)
+	if err != nil {
+		return
+	}
+	sess.FCntDown++
+	if err := s.Backend.Save(ctx, sess); err != nil {
+		s.Log.Error("lorawan: could not save counters", "devEUI", eui.String(), "err", err)
+		s.Backend.DownlinkDone(ctx, sess, q.ID, errors.New("could not save the device's counters"))
+		return
+	}
+	link.classC(s, eui, phy, &txJob{gw: sess.LastGateway, session: sess, queued: q.ID, confirm: q.Confirmed})
 }

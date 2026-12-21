@@ -3,6 +3,7 @@ package config
 
 import (
 	"os"
+	"strconv"
 	"time"
 )
 
@@ -15,18 +16,19 @@ type Config struct {
 	EngineEvery time.Duration // SIGNALSMESH_ENGINE_EVERY, how often flows and alarms run, default 10s
 	// SIGNALSMESH_SMTP_URL (smtp://user:pass@host:587?from=...) is read by the alarm and report mailer.
 
-	AdminPassword string        // SIGNALSMESH_ADMIN_PASSWORD, optional password for the first admin
-	SecretKey     string        // SIGNALSMESH_SECRET_KEY, base64 32 bytes; encrypts secrets and 2FA keys
-	PublicURL     string        // SIGNALSMESH_PUBLIC_URL, like https://iot.example.com, for SSO and integration URLs
-	SessionTTL    time.Duration // SIGNALSMESH_SESSION_TTL, how long a sign-in lasts, default 12h
-	OIDC          string        // SIGNALSMESH_OIDC, a JSON array of single sign-on providers
-	OIDCFile      string        // SIGNALSMESH_OIDC_FILE, a file holding that JSON (wins over SIGNALSMESH_OIDC)
-	AIKey         string        // SIGNALSMESH_ANTHROPIC_API_KEY, the assistant's key for workspaces without their own
-	AIModel       string        // SIGNALSMESH_AI_MODEL, the assistant's Claude model (default claude-opus-5-5)
-	AIBaseURL     string        // SIGNALSMESH_ANTHROPIC_BASE_URL, to reach the Anthropic API through a gateway
-	LoRaWANAddr   string        // SIGNALSMESH_LORAWAN_ADDR, UDP address for gateways (like :1700); empty is off
-	LoRaWANRegion string        // SIGNALSMESH_LORAWAN_REGION, US915 (default) or EU868
-	LoRaWANNetID  string        // SIGNALSMESH_LORAWAN_NETID, 6 hex digits (default 000000, for private networks)
+	AdminPassword  string        // SIGNALSMESH_ADMIN_PASSWORD, optional password for the first admin
+	SecretKey      string        // SIGNALSMESH_SECRET_KEY, base64 32 bytes; encrypts secrets and 2FA keys
+	PublicURL      string        // SIGNALSMESH_PUBLIC_URL, like https://iot.example.com, for SSO and integration URLs
+	SessionTTL     time.Duration // SIGNALSMESH_SESSION_TTL, how long a sign-in lasts, default 12h
+	OIDC           string        // SIGNALSMESH_OIDC, a JSON array of single sign-on providers
+	OIDCFile       string        // SIGNALSMESH_OIDC_FILE, a file holding that JSON (wins over SIGNALSMESH_OIDC)
+	AIKey          string        // SIGNALSMESH_ANTHROPIC_API_KEY, the assistant's key for workspaces without their own
+	AIModel        string        // SIGNALSMESH_AI_MODEL, the assistant's Claude model (default claude-opus-5-5)
+	AIBaseURL      string        // SIGNALSMESH_ANTHROPIC_BASE_URL, to reach the Anthropic API through a gateway
+	LoRaWANAddr    string        // SIGNALSMESH_LORAWAN_ADDR, UDP address for gateways (like :1700); empty is off
+	LoRaWANRegion  string        // SIGNALSMESH_LORAWAN_REGION, US915 (default) or EU868
+	LoRaWANNetID   string        // SIGNALSMESH_LORAWAN_NETID, 6 hex digits (default 000000, for private networks)
+	LoRaWANSubBand int           // SIGNALSMESH_LORAWAN_SUBBAND, US915 sub-band 1-8 for Basic Station gateways (default 2)
 }
 
 // FromEnv builds a Config from environment variables with defaults.
@@ -38,18 +40,19 @@ func FromEnv() Config {
 		AdminEmail:  env("SIGNALSMESH_ADMIN_EMAIL", "admin@localhost"),
 		EngineEvery: duration("SIGNALSMESH_ENGINE_EVERY", 10*time.Second),
 
-		AdminPassword: os.Getenv("SIGNALSMESH_ADMIN_PASSWORD"),
-		SecretKey:     os.Getenv("SIGNALSMESH_SECRET_KEY"),
-		PublicURL:     os.Getenv("SIGNALSMESH_PUBLIC_URL"),
-		SessionTTL:    duration("SIGNALSMESH_SESSION_TTL", 12*time.Hour),
-		OIDC:          os.Getenv("SIGNALSMESH_OIDC"),
-		OIDCFile:      os.Getenv("SIGNALSMESH_OIDC_FILE"),
-		AIKey:         os.Getenv("SIGNALSMESH_ANTHROPIC_API_KEY"),
-		AIModel:       os.Getenv("SIGNALSMESH_AI_MODEL"),
-		AIBaseURL:     os.Getenv("SIGNALSMESH_ANTHROPIC_BASE_URL"),
-		LoRaWANAddr:   os.Getenv("SIGNALSMESH_LORAWAN_ADDR"),
-		LoRaWANRegion: env("SIGNALSMESH_LORAWAN_REGION", "US915"),
-		LoRaWANNetID:  env("SIGNALSMESH_LORAWAN_NETID", "000000"),
+		AdminPassword:  os.Getenv("SIGNALSMESH_ADMIN_PASSWORD"),
+		SecretKey:      os.Getenv("SIGNALSMESH_SECRET_KEY"),
+		PublicURL:      os.Getenv("SIGNALSMESH_PUBLIC_URL"),
+		SessionTTL:     duration("SIGNALSMESH_SESSION_TTL", 12*time.Hour),
+		OIDC:           os.Getenv("SIGNALSMESH_OIDC"),
+		OIDCFile:       os.Getenv("SIGNALSMESH_OIDC_FILE"),
+		AIKey:          os.Getenv("SIGNALSMESH_ANTHROPIC_API_KEY"),
+		AIModel:        os.Getenv("SIGNALSMESH_AI_MODEL"),
+		AIBaseURL:      os.Getenv("SIGNALSMESH_ANTHROPIC_BASE_URL"),
+		LoRaWANAddr:    os.Getenv("SIGNALSMESH_LORAWAN_ADDR"),
+		LoRaWANRegion:  env("SIGNALSMESH_LORAWAN_REGION", "US915"),
+		LoRaWANNetID:   env("SIGNALSMESH_LORAWAN_NETID", "000000"),
+		LoRaWANSubBand: envInt("SIGNALSMESH_LORAWAN_SUBBAND", 2),
 	}
 }
 
@@ -63,6 +66,13 @@ func env(key, def string) string {
 func duration(key string, def time.Duration) time.Duration {
 	if d, err := time.ParseDuration(os.Getenv(key)); err == nil && d >= time.Second {
 		return d
+	}
+	return def
+}
+
+func envInt(key string, def int) int {
+	if n, err := strconv.Atoi(os.Getenv(key)); err == nil {
+		return n
 	}
 	return def
 }

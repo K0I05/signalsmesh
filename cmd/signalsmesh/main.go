@@ -97,13 +97,13 @@ func run() error {
 		if !sealer.Enabled() {
 			return errors.New("the LoRaWAN server needs SIGNALSMESH_SECRET_KEY to keep device keys encrypted")
 		}
-		ns := &lorawan.Server{Region: region, NetID: [3]byte(nid), Log: slog.Default(),
+		ns := &lorawan.Server{Region: region, NetID: [3]byte(nid), Log: slog.Default(), SubBand: cfg.LoRaWANSubBand,
 			Backend: &lns.Backend{DB: db, Sealer: sealer, Log: slog.Default()}}
 		if err := ns.Listen(cfg.LoRaWANAddr); err != nil {
 			return fmt.Errorf("lorawan: %w", err)
 		}
 		defer ns.Close()
-		lora = &api.LoRaWANInfo{Region: region.Name, Addr: cfg.LoRaWANAddr}
+		lora = &api.LoRaWANInfo{Region: region.Name, Addr: cfg.LoRaWANAddr, Station: ns.StationHandler("/lns")}
 		slog.Info("lorawan network server listening", "addr", cfg.LoRaWANAddr, "region", region.Name)
 	}
 
