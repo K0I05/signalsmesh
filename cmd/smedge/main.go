@@ -1,10 +1,11 @@
-// Command smedge is the SignalsMesh edge node. It polls Modbus TCP
-// equipment, takes readings from local devices, buffers them on disk while
-// the server is unreachable and forwards them when it is back.
+// Command smedge is the SignalsMesh edge node. It polls Modbus TCP, OPC UA
+// and BACnet/IP equipment, takes readings from local devices, buffers them
+// on disk while the server is unreachable and forwards them when it is back.
 //
 //	smedge run -config edge.yaml       run the edge node
-//	smedge check -config edge.yaml     read every Modbus point once and print it
-//	smedge simulate -listen :5020      a Modbus TCP unit with changing values, for trying things out
+//	smedge check -config edge.yaml     read every point once and print it
+//	smedge discover bacnet             list BACnet devices on the network
+//	smedge simulate                    simulated equipment with changing values, for trying things out
 package main
 
 import (
@@ -20,6 +21,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/K0I05/signalsmesh/internal/bacnet"
 	"github.com/K0I05/signalsmesh/internal/edge"
 	"github.com/K0I05/signalsmesh/internal/modbus"
 )
@@ -27,16 +29,25 @@ import (
 const usage = `smedge, the SignalsMesh edge node
 
   smedge run -config edge.yaml       run the edge node
-  smedge check -config edge.yaml     read every Modbus point once and print it
-  smedge simulate -listen :5020      a simulated Modbus TCP unit (see below)
+  smedge check -config edge.yaml     read every point once and print it
+  smedge discover bacnet [-target 192.168.1.255] [-local :47808]
+                                     list BACnet devices that answer Who-Is
+  smedge simulate [-listen :5020] [-bacnet :47808] [-bacnet-device 1001]
+                                     simulated equipment (see below)
 
-The simulator serves, on any unit ID:
+The Modbus simulator serves, on any unit ID:
   input registers 0-1    temperature, float32, around 21 C
   input register  2      humidity in tenths of a percent (uint16)
   input registers 10-11  energy counter in Wh (uint32), always rising
   holding register 100   setpoint in tenths of a degree (writable)
   coil 0                 pump on/off (writable)
   discrete input 0       door open
+
+With -bacnet it is also a BACnet device holding:
+  analog-input:1         zone temperature, around 21 C
+  analog-value:1         zone setpoint (writable)
+  binary-output:1        fan on/off (writable)
+  multi-state-value:1    mode, 1-3 (writable)
 `
 
 func main() {
@@ -50,6 +61,8 @@ func main() {
 		err = run(os.Args[2:])
 	case "check":
 		err = check(os.Args[2:])
+	case "discover":
+		err = discover(os.Args[2:])
 	case "simulate":
 		err = simulate(os.Args[2:])
 	case "-h", "--help", "help":
@@ -82,7 +95,8 @@ func run(args []string) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	slog.Info("smedge started", "server", cfg.Server, "modbus devices", len(cfg.Modbus), "buffer", cfg.DataDir)
+	slog.Info("smedge started", "server", cfg.Server, "modbus", len(cfg.Modbus), "opcua", len(cfg.OPCUA),
+		"bacnet", len(cfg.BACnet), "buffer", cfg.DataDir)
 	return a.Run(ctx)
 }
 
@@ -92,12 +106,10 @@ func check(args []string) error {
 		return err
 	}
 	failed := false
-	for i := range cfg.Modbus {
-		d := &cfg.Modbus[i]
-		c := modbus.NewClient(d.Address)
-		values, errs := edge.Read(c, d)
-		c.Close()
-		fmt.Printf("%s (%s unit %d)\n", d.Name, d.Address, d.Unit)
+	for _, src := range edge.OpenSources(cfg) {
+		values, errs := src.Read()
+		src.Close()
+		fmt.Printf("%s (%s %s)\n", src.Name(), src.Kind(), src.Address())
 		keys := make([]string, 0, len(values))
 		for k := range values {
 			keys = append(keys, k)
@@ -121,6 +133,8 @@ func check(args []string) error {
 func simulate(args []string) error {
 	fs := flag.NewFlagSet("simulate", flag.ExitOnError)
 	listen := fs.String("listen", ":5020", "address to serve Modbus TCP on")
+	bacAddr := fs.String("bacnet", "", "also be a BACnet/IP device on this address, like :47808")
+	bacDev := fs.Uint("bacnet-device", 1001, "BACnet device instance")
 	fs.Parse(args)
 	var s modbus.Server
 	if err := s.Listen(*listen); err != nil {
@@ -129,6 +143,22 @@ func simulate(args []string) error {
 	defer s.Close()
 	s.Update(func(s *modbus.Server) { s.Holding[100] = 210 })
 	fmt.Printf("simulated Modbus unit on %s (Ctrl-C to stop)\n", s.Addr())
+	var bac *bacnet.Server
+	zone := bacnet.ObjectID{Type: bacnet.AnalogInput, Instance: 1}
+	setpoint := bacnet.ObjectID{Type: bacnet.AnalogValue, Instance: 1}
+	fan := bacnet.ObjectID{Type: bacnet.BinaryOutput, Instance: 1}
+	if *bacAddr != "" {
+		bac = bacnet.NewServer(uint32(*bacDev))
+		bac.Set(zone, "Zone temperature", 21.0)
+		bac.Set(setpoint, "Zone setpoint", 21.0)
+		bac.Set(fan, "Fan", false)
+		bac.Set(bacnet.ObjectID{Type: bacnet.MultiStateValue, Instance: 1}, "Mode", 1.0)
+		if err := bac.Listen(*bacAddr); err != nil {
+			return err
+		}
+		defer bac.Close()
+		fmt.Printf("simulated BACnet device %d on %s\n", *bacDev, bac.Addr())
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	t := time.NewTicker(time.Second)
@@ -149,10 +179,49 @@ func simulate(args []string) error {
 			s.Input[10], s.Input[11] = uint16(wh>>16), uint16(wh)
 			s.Discrete[0] = int(el)%300 < 20
 		})
+		if bac != nil {
+			sp, _ := bac.Get(setpoint).(float64)
+			t := sp + math.Sin(el/45)*0.8
+			if on, _ := bac.Get(fan).(bool); on {
+				t -= 1
+			}
+			bac.Set(zone, "", math.Round(t*10)/10)
+		}
 		select {
 		case <-ctx.Done():
 			return nil
 		case <-t.C:
 		}
 	}
+}
+
+func discover(args []string) error {
+	if len(args) == 0 || args[0] != "bacnet" {
+		return fmt.Errorf("usage: smedge discover bacnet [-target 255.255.255.255] [-local :47808] [-wait 3s]")
+	}
+	fs := flag.NewFlagSet("discover", flag.ExitOnError)
+	target := fs.String("target", "255.255.255.255", "where to send Who-Is: a broadcast address, or one device")
+	local := fs.String("local", ":47808", "local address; many devices only answer to port 47808")
+	wait := fs.Duration("wait", 3*time.Second, "how long to collect answers")
+	low := fs.Int("low", -1, "lowest device instance to ask for")
+	high := fs.Int("high", -1, "highest device instance to ask for")
+	fs.Parse(args[1:])
+	found, err := bacnet.WhoIs(*local, *target, *low, *high, *wait)
+	if err != nil {
+		return err
+	}
+	if len(found) == 0 {
+		fmt.Println("no BACnet devices answered")
+		return nil
+	}
+	sort.Slice(found, func(i, j int) bool { return found[i].Device < found[j].Device })
+	fmt.Printf("%-10s %-22s %-8s %-6s %s\n", "DEVICE", "ADDRESS", "NETWORK", "MAC", "VENDOR")
+	for _, d := range found {
+		net, mac := "", ""
+		if d.Network > 0 {
+			net, mac = fmt.Sprint(d.Network), d.MAC
+		}
+		fmt.Printf("%-10d %-22s %-8s %-6s %d\n", d.Device, d.Address, net, mac, d.VendorID)
+	}
+	return nil
 }

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/K0I05/signalsmesh/internal/bacnet"
 	"github.com/K0I05/signalsmesh/internal/edge"
 	"github.com/K0I05/signalsmesh/internal/modbus"
 )
@@ -25,6 +26,17 @@ func TestEdgeNode(t *testing.T) {
 	ws := e.workspace("Plant", "plant")
 	id, tok := e.device(ws, "boiler", nil, "")
 	localID, localTok := e.device(ws, "sensor", nil, "")
+	vavID, vavTok := e.device(ws, "vav", nil, "")
+
+	vav := bacnet.NewServer(77)
+	zone := bacnet.ObjectID{Type: bacnet.AnalogInput, Instance: 1}
+	fan := bacnet.ObjectID{Type: bacnet.BinaryOutput, Instance: 1}
+	vav.Set(zone, "Zone temp", 22.5)
+	vav.Set(fan, "Fan", false)
+	if err := vav.Listen("127.0.0.1:0"); err != nil {
+		t.Fatal(err)
+	}
+	defer vav.Close()
 
 	var plc modbus.Server
 	if err := plc.Listen("127.0.0.1:0"); err != nil {
@@ -60,7 +72,14 @@ modbus:
       - {stream: temperature, table: input, address: 0, type: float32}
       - {stream: setpoint, table: holding, address: 100, scale: 0.1, writable: true}
       - {stream: pump, table: coil, address: 3, writable: true}
-`, link.URL, t.TempDir(), plc.Addr(), tok)))
+bacnet:
+  - name: vav
+    address: %s
+    token: %s
+    points:
+      - {stream: zone_temp, object: ai:1}
+      - {stream: fan, object: bo:1, writable: true}
+`, link.URL, t.TempDir(), plc.Addr(), tok, vav.Addr(), vavTok)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,6 +135,9 @@ modbus:
 	if sp := e.root.must(200, "GET", "/api/v1/devices/"+id+"/latest", nil)["streams"].(map[string]any); fmt.Sprint(sp["setpoint"].(map[string]any)["value"]) != "20" {
 		t.Errorf("setpoint scaled wrong: %v", sp["setpoint"])
 	}
+	if n := len(e.root.must(200, "GET", "/api/v1/devices/"+vavID+"/streams/zone_temp?from="+from, nil)["points"].([]any)); n != 3 {
+		t.Errorf("bacnet device: %d zone_temp points, want 3", n)
+	}
 	if n := len(e.root.must(200, "GET", "/api/v1/devices/"+localID+"/streams/rh?from="+from, nil)["points"].([]any)); n != 2 {
 		t.Errorf("local device: %d points", n)
 	}
@@ -129,7 +151,14 @@ modbus:
 	ok := e.root.must(201, "POST", "/api/v1/devices/"+id+"/commands", map[string]any{"name": "modbus_write", "params": map[string]any{"stream": "setpoint", "value": 21.5}})
 	coil := e.root.must(201, "POST", "/api/v1/devices/"+id+"/commands", map[string]any{"name": "modbus_write", "params": map[string]any{"stream": "pump", "value": true}})
 	bad := e.root.must(201, "POST", "/api/v1/devices/"+id+"/commands", map[string]any{"name": "modbus_write", "params": map[string]any{"stream": "temperature", "value": 1}})
+	fanCmd := e.root.must(201, "POST", "/api/v1/devices/"+vavID+"/commands", map[string]any{"name": "write", "params": map[string]any{"stream": "fan", "value": true}})
 	a.Commands(ctx)
+	if vav.Get(fan) != true {
+		t.Errorf("bacnet fan = %v after a write command", vav.Get(fan))
+	}
+	if c := e.root.must(200, "GET", "/api/v1/devices/"+vavID+"/commands", nil); items(c)[0]["id"] != fanCmd["id"] || items(c)[0]["status"] != "succeeded" {
+		t.Errorf("bacnet command: %v", items(c)[0])
+	}
 	plc.Update(func(s *modbus.Server) {
 		if s.Holding[100] != 215 || !s.Coils[3] {
 			t.Errorf("writes: holding=%d coil=%v", s.Holding[100], s.Coils[3])

@@ -1,0 +1,475 @@
+package edge
+
+import (
+	"context"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"sync"
+	"time"
+
+	"github.com/gopcua/opcua"
+	"github.com/gopcua/opcua/ua"
+
+	"github.com/K0I05/signalsmesh/internal/bacnet"
+	"github.com/K0I05/signalsmesh/internal/modbus"
+)
+
+// Source is one piece of equipment the edge node polls: a Modbus unit, an
+// OPC UA server or a BACnet device, mapped to one SignalsMesh device.
+type Source interface {
+	Kind() string
+	Name() string
+	Address() string
+	Token() string
+	Every() time.Duration
+	// Read reads every point once. A point that fails is left out and
+	// its error returned; the rest are still reported.
+	Read() (map[string]any, []error)
+	// Write sets a writable point to a JSON value.
+	Write(stream string, value json.RawMessage) error
+	Close()
+}
+
+// OpenSources makes a Source for every device in the config. Nothing is
+// dialled until the first Read.
+func OpenSources(cfg *Config) []Source {
+	var out []Source
+	for i := range cfg.Modbus {
+		d := &cfg.Modbus[i]
+		out = append(out, &modbusSource{dev: d, client: modbus.NewClient(d.Address)})
+	}
+	for i := range cfg.OPCUA {
+		out = append(out, &opcuaSource{dev: &cfg.OPCUA[i]})
+	}
+	for i := range cfg.BACnet {
+		d := &cfg.BACnet[i]
+		var route bacnet.Route
+		if d.Network > 0 {
+			mac, _ := hex.DecodeString(d.MAC)
+			route = bacnet.Route{Network: uint16(d.Network), MAC: mac}
+		}
+		c := bacnet.NewClient(d.Address, route)
+		if d.Timeout > 0 {
+			c.Timeout = time.Duration(d.Timeout)
+		}
+		out = append(out, &bacnetSource{dev: d, client: c})
+	}
+	return out
+}
+
+// scaled applies value = raw*scale + offset to numbers.
+func scaled(v any, scale, offset float64) any {
+	if f, ok := v.(float64); ok {
+		return f*scale + offset
+	}
+	return v
+}
+
+// ---- Modbus ----
+
+type modbusSource struct {
+	dev    *ModbusDevice
+	client *modbus.Client
+}
+
+func (s *modbusSource) Kind() string                    { return "modbus" }
+func (s *modbusSource) Name() string                    { return s.dev.Name }
+func (s *modbusSource) Address() string                 { return s.dev.Address }
+func (s *modbusSource) Token() string                   { return s.dev.Token }
+func (s *modbusSource) Every() time.Duration            { return s.dev.Every.or(10 * time.Second) }
+func (s *modbusSource) Read() (map[string]any, []error) { return Read(s.client, s.dev) }
+func (s *modbusSource) Close()                          { s.client.Close() }
+
+func (s *modbusSource) Write(stream string, value json.RawMessage) error {
+	var pt *ModbusPoint
+	for i := range s.dev.Points {
+		if s.dev.Points[i].Stream == stream {
+			pt = &s.dev.Points[i]
+		}
+	}
+	if pt == nil || !pt.Writable {
+		return fmt.Errorf("%q is not a writable point on %s", stream, s.dev.Name)
+	}
+	unit := byte(s.dev.Unit)
+	if pt.Table == "coil" {
+		var on bool
+		if err := json.Unmarshal(value, &on); err != nil {
+			return errors.New("a coil takes true or false")
+		}
+		return s.client.WriteCoil(unit, uint16(pt.Address), on)
+	}
+	var v float64
+	if err := json.Unmarshal(value, &v); err != nil {
+		return errors.New("a register takes a number")
+	}
+	regs, err := modbus.Encode(pt.Type, (v-pt.Offset)/pt.Scale, pt.WordSwap)
+	if err != nil {
+		return err
+	}
+	return s.client.WriteRegisters(unit, uint16(pt.Address), regs)
+}
+
+// ---- BACnet ----
+
+type bacnetSource struct {
+	dev    *BACnetDevice
+	client *bacnet.Client
+}
+
+func (s *bacnetSource) Kind() string         { return "bacnet" }
+func (s *bacnetSource) Name() string         { return s.dev.Name }
+func (s *bacnetSource) Address() string      { return bacnet.WithPort(s.dev.Address) }
+func (s *bacnetSource) Token() string        { return s.dev.Token }
+func (s *bacnetSource) Every() time.Duration { return s.dev.Every.or(30 * time.Second) }
+func (s *bacnetSource) Close()               { s.client.Close() }
+
+func (s *bacnetSource) Read() (map[string]any, []error) {
+	values := map[string]any{}
+	var errs []error
+	for i := range s.dev.Points {
+		p := &s.dev.Points[i]
+		v, err := s.client.ReadProperty(p.object, p.property)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s (%s): %w", p.Stream, p.Object, err))
+			if !bacnet.IsUnknown(err) && !isRefusal(err) {
+				break // the device is not answering; don't wait out every point
+			}
+			continue
+		}
+		if v == nil {
+			continue // NULL: nothing to report
+		}
+		values[p.Stream] = scaled(v, p.Scale, p.Offset)
+	}
+	return values, errs
+}
+
+func isRefusal(err error) bool {
+	var e *bacnet.Error
+	return errors.As(err, &e)
+}
+
+func (s *bacnetSource) Write(stream string, value json.RawMessage) error {
+	var pt *BACnetPoint
+	for i := range s.dev.Points {
+		if s.dev.Points[i].Stream == stream {
+			pt = &s.dev.Points[i]
+		}
+	}
+	if pt == nil || !pt.Writable {
+		return fmt.Errorf("%q is not a writable point on %s", stream, s.dev.Name)
+	}
+	var v any
+	if err := json.Unmarshal(value, &v); err != nil {
+		return errors.New("value must be JSON")
+	}
+	switch x := v.(type) {
+	case float64:
+		v = (x - pt.Offset) / pt.Scale
+	case bool, nil: // nil relinquishes the priority slot
+	default:
+		return errors.New("a BACnet point takes a number, true/false or null")
+	}
+	return s.client.WriteProperty(pt.object, pt.property, v, pt.Priority)
+}
+
+// ---- OPC UA ----
+
+type opcuaSource struct {
+	dev *OPCUADevice
+
+	mu     sync.Mutex
+	client *opcua.Client
+	types  map[string]ua.TypeID // variant type of each writable node, learned on read
+}
+
+func (s *opcuaSource) Kind() string         { return "opcua" }
+func (s *opcuaSource) Name() string         { return s.dev.Name }
+func (s *opcuaSource) Address() string      { return s.dev.Endpoint }
+func (s *opcuaSource) Token() string        { return s.dev.Token }
+func (s *opcuaSource) Every() time.Duration { return s.dev.Every.or(10 * time.Second) }
+
+func (s *opcuaSource) Close() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.drop()
+}
+
+func (s *opcuaSource) drop() {
+	if s.client != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		s.client.Close(ctx)
+		cancel()
+		s.client = nil
+	}
+}
+
+var securityModes = map[string]ua.MessageSecurityMode{
+	"none": ua.MessageSecurityModeNone, "sign": ua.MessageSecurityModeSign,
+	"encrypt": ua.MessageSecurityModeSignAndEncrypt,
+}
+
+// connect opens a session, picking the server's endpoint that matches the
+// configured security.
+func (s *opcuaSource) connect(ctx context.Context) error {
+	if s.client != nil {
+		return nil
+	}
+	d := s.dev
+	mode := securityModes[d.Security]
+	auth := ua.UserTokenTypeAnonymous
+	if d.Username != "" {
+		auth = ua.UserTokenTypeUserName
+	}
+	opts := []opcua.Option{opcua.RequestTimeout(10 * time.Second), opcua.DialTimeout(5 * time.Second),
+		opcua.AutoReconnect(false), opcua.ApplicationURI("urn:signalsmesh:smedge"),
+		opcua.SessionName("smedge")}
+	if d.CertFile != "" {
+		opts = append(opts, opcua.CertificateFile(d.CertFile), opcua.PrivateKeyFile(d.KeyFile))
+	}
+	eps, err := opcua.GetEndpoints(ctx, d.Endpoint)
+	if err != nil {
+		return err
+	}
+	policy := ""
+	if mode != ua.MessageSecurityModeNone {
+		policy = "http://opcfoundation.org/UA/SecurityPolicy#" + d.Policy
+	} else {
+		policy = ua.SecurityPolicyURINone
+	}
+	var ep *ua.EndpointDescription
+	for _, e := range eps {
+		if e.SecurityPolicyURI == policy && e.SecurityMode == mode {
+			ep = e
+			break
+		}
+	}
+	if ep == nil {
+		return fmt.Errorf("the server offers no %s endpoint with policy %s", d.Security, d.Policy)
+	}
+	// Dial the configured address even if the server advertises another
+	// host name (common behind NAT or in containers).
+	ep.EndpointURL = d.Endpoint
+	opts = append(opts, opcua.SecurityFromEndpoint(ep, auth))
+	if d.Username != "" {
+		opts = append(opts, opcua.AuthUsername(d.Username, d.Password))
+	} else {
+		opts = append(opts, opcua.AuthAnonymous())
+	}
+	c, err := opcua.NewClient(d.Endpoint, opts...)
+	if err != nil {
+		return err
+	}
+	if err := c.Connect(ctx); err != nil {
+		c.Close(ctx)
+		return err
+	}
+	s.client = c
+	return nil
+}
+
+func (s *opcuaSource) Read() (map[string]any, []error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if err := s.connect(ctx); err != nil {
+		return nil, []error{fmt.Errorf("connect %s: %w", s.dev.Endpoint, err)}
+	}
+	req := &ua.ReadRequest{TimestampsToReturn: ua.TimestampsToReturnNeither}
+	for i := range s.dev.Points {
+		req.NodesToRead = append(req.NodesToRead, &ua.ReadValueID{NodeID: s.dev.Points[i].node,
+			AttributeID: ua.AttributeIDValue})
+	}
+	res, err := s.client.Read(ctx, req)
+	if err != nil {
+		s.drop() // reconnect next round
+		return nil, []error{fmt.Errorf("read %s: %w", s.dev.Endpoint, err)}
+	}
+	values := map[string]any{}
+	var errs []error
+	if s.types == nil {
+		s.types = map[string]ua.TypeID{}
+	}
+	for i, r := range res.Results {
+		if i >= len(s.dev.Points) {
+			break
+		}
+		p := &s.dev.Points[i]
+		if r.Status != ua.StatusOK {
+			errs = append(errs, fmt.Errorf("%s (%s): %v", p.Stream, p.Node, r.Status))
+			continue
+		}
+		if r.Value == nil {
+			continue
+		}
+		s.types[p.Stream] = r.Value.Type()
+		v, err := plain(r.Value.Value())
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s (%s): %w", p.Stream, p.Node, err))
+			continue
+		}
+		values[p.Stream] = scaled(v, p.Scale, p.Offset)
+	}
+	return values, errs
+}
+
+// plain turns an OPC UA value into what a stream holds.
+func plain(v any) (any, error) {
+	switch x := v.(type) {
+	case nil:
+		return nil, errors.New("empty value")
+	case bool, string:
+		return x, nil
+	case float32:
+		return float64(x), nil
+	case float64:
+		if math.IsNaN(x) || math.IsInf(x, 0) {
+			return nil, errors.New("not a finite number")
+		}
+		return x, nil
+	case int8:
+		return float64(x), nil
+	case int16:
+		return float64(x), nil
+	case int32:
+		return float64(x), nil
+	case int64:
+		return float64(x), nil
+	case uint8:
+		return float64(x), nil
+	case uint16:
+		return float64(x), nil
+	case uint32:
+		return float64(x), nil
+	case uint64:
+		return float64(x), nil
+	case time.Time:
+		return x.UTC().Format(time.RFC3339Nano), nil
+	case *ua.LocalizedText:
+		return x.Text, nil
+	}
+	return nil, fmt.Errorf("values of type %T are not supported", v)
+}
+
+// typed converts a number or bool to the node's own variant type, which
+// servers require on write.
+func typed(v any, t ua.TypeID) (any, error) {
+	if b, ok := v.(bool); ok {
+		if t != ua.TypeIDBoolean && t != 0 {
+			return nil, errors.New("this node does not take true/false")
+		}
+		return b, nil
+	}
+	f, ok := v.(float64)
+	if !ok {
+		if s, ok := v.(string); ok && (t == ua.TypeIDString || t == 0) {
+			return s, nil
+		}
+		return nil, errors.New("value must be a number, true/false or text")
+	}
+	whole := f == math.Trunc(f)
+	in := func(lo, hi float64) bool { return whole && f >= lo && f <= hi }
+	switch t {
+	case ua.TypeIDFloat:
+		return float32(f), nil
+	case ua.TypeIDDouble, 0:
+		return f, nil
+	case ua.TypeIDSByte:
+		if in(math.MinInt8, math.MaxInt8) {
+			return int8(f), nil
+		}
+	case ua.TypeIDByte:
+		if in(0, math.MaxUint8) {
+			return uint8(f), nil
+		}
+	case ua.TypeIDInt16:
+		if in(math.MinInt16, math.MaxInt16) {
+			return int16(f), nil
+		}
+	case ua.TypeIDUint16:
+		if in(0, math.MaxUint16) {
+			return uint16(f), nil
+		}
+	case ua.TypeIDInt32:
+		if in(math.MinInt32, math.MaxInt32) {
+			return int32(f), nil
+		}
+	case ua.TypeIDUint32:
+		if in(0, math.MaxUint32) {
+			return uint32(f), nil
+		}
+	case ua.TypeIDInt64:
+		if in(-1<<53, 1<<53) {
+			return int64(f), nil
+		}
+	case ua.TypeIDUint64:
+		if in(0, 1<<53) {
+			return uint64(f), nil
+		}
+	case ua.TypeIDBoolean:
+		return nil, errors.New("this node takes true/false")
+	default:
+		return nil, fmt.Errorf("writing %v nodes is not supported", t)
+	}
+	return nil, fmt.Errorf("%v does not fit this node's type (%v)", f, t)
+}
+
+func (s *opcuaSource) Write(stream string, value json.RawMessage) error {
+	var pt *OPCUAPoint
+	for i := range s.dev.Points {
+		if s.dev.Points[i].Stream == stream {
+			pt = &s.dev.Points[i]
+		}
+	}
+	if pt == nil || !pt.Writable {
+		return fmt.Errorf("%q is not a writable point on %s", stream, s.dev.Name)
+	}
+	var v any
+	if err := json.Unmarshal(value, &v); err != nil {
+		return errors.New("value must be JSON")
+	}
+	if f, ok := v.(float64); ok {
+		v = (f - pt.Offset) / pt.Scale
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if err := s.connect(ctx); err != nil {
+		return err
+	}
+	t, known := s.types[stream]
+	if !known { // not read yet: ask the server what it holds
+		res, err := s.client.Read(ctx, &ua.ReadRequest{NodesToRead: []*ua.ReadValueID{{NodeID: pt.node,
+			AttributeID: ua.AttributeIDValue}}})
+		if err != nil {
+			s.drop()
+			return err
+		}
+		if len(res.Results) == 1 && res.Results[0].Value != nil {
+			t = res.Results[0].Value.Type()
+		}
+	}
+	tv, err := typed(v, t)
+	if err != nil {
+		return err
+	}
+	variant, err := ua.NewVariant(tv)
+	if err != nil {
+		return err
+	}
+	res, err := s.client.Write(ctx, &ua.WriteRequest{NodesToWrite: []*ua.WriteValue{{NodeID: pt.node,
+		AttributeID: ua.AttributeIDValue, Value: &ua.DataValue{EncodingMask: ua.DataValueValue, Value: variant}}}})
+	if err != nil {
+		s.drop()
+		return err
+	}
+	if len(res.Results) == 1 && res.Results[0] != ua.StatusOK {
+		return fmt.Errorf("the server refused the write: %v", res.Results[0])
+	}
+	return nil
+}
