@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -40,6 +41,51 @@ type Spec struct {
 	// Verify requires a header to equal a workspace secret, like
 	// {"header": "X-Webhook-Secret", "secret": "ttn-hook"}.
 	Verify *Verify `json:"verify,omitempty"`
+
+	// Remote and App are paths to the other system's own device and
+	// application IDs, which downlinks are addressed to.
+	Remote string `json:"remote,omitempty"`
+	App    string `json:"app,omitempty"`
+	// Downlink sends "downlink" commands for the integration's devices
+	// back through the other system.
+	Downlink *Downlink `json:"downlink,omitempty"`
+}
+
+// Downlink says how to send downlinks back.
+//
+//   - "ttn": The Things Stack webhook downlink API; URL is the cluster
+//     address (https://eu1.cloud.thethings.network), Webhook the webhook ID.
+//   - "chirpstack": the ChirpStack v4 REST API; URL is the REST API address.
+//   - "webhook": POST {"device", "remote", "app", "fPort", "data", "confirmed"}
+//     (data in base64) to URL.
+//
+// Secret names the workspace secret holding the API key, sent as a bearer
+// token; it is optional for "webhook".
+type Downlink struct {
+	Kind    string `json:"kind"`
+	URL     string `json:"url"`
+	Secret  string `json:"secret,omitempty"`
+	Webhook string `json:"webhook,omitempty"`
+}
+
+func (d *Downlink) check() error {
+	switch d.Kind {
+	case "ttn":
+		if d.Webhook == "" {
+			return errors.New("downlink: ttn needs the webhook ID")
+		}
+	case "chirpstack", "webhook":
+	default:
+		return errors.New(`downlink: kind is "ttn", "chirpstack" or "webhook"`)
+	}
+	u, err := url.Parse(d.URL)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+		return errors.New("downlink: url must be an http(s) address")
+	}
+	if d.Kind != "webhook" && d.Secret == "" {
+		return errors.New("downlink: secret (the workspace secret holding the API key) is required")
+	}
+	return nil
 }
 
 // Verify checks a shared secret sent in a header.
@@ -56,6 +102,8 @@ var Presets = map[string]Spec{
 		Time:   "received_at",
 		Values: "uplink_message.decoded_payload",
 		Need:   "uplink_message",
+		Remote: "end_device_ids.device_id",
+		App:    "end_device_ids.application_ids.application_id",
 		Fields: map[string]string{
 			"rssi": "uplink_message.rx_metadata[0].rssi",
 			"snr":  "uplink_message.rx_metadata[0].snr",
@@ -67,6 +115,8 @@ var Presets = map[string]Spec{
 		Time:   "time",
 		Values: "object",
 		Events: []string{"up"},
+		Remote: "deviceInfo.devEui",
+		App:    "deviceInfo.applicationId",
 		Fields: map[string]string{
 			"rssi": "rxInfo[0].rssi",
 			"snr":  "rxInfo[0].snr",
@@ -99,6 +149,12 @@ func (s Spec) Resolved() (Spec, error) {
 	if out.Events == nil {
 		out.Events = p.Events
 	}
+	if out.Remote == "" {
+		out.Remote = p.Remote
+	}
+	if out.App == "" {
+		out.App = p.App
+	}
 	fields := maps.Clone(p.Fields)
 	if fields == nil {
 		fields = map[string]string{}
@@ -121,7 +177,12 @@ func (s Spec) check() error {
 	if s.Verify != nil && (s.Verify.Header == "" || s.Verify.Secret == "") {
 		return errors.New("verify needs a header and a secret name")
 	}
-	for _, p := range append([]string{s.Items, s.Device, s.Time, s.Values, s.Need}, s.Skip...) {
+	if s.Downlink != nil {
+		if err := s.Downlink.check(); err != nil {
+			return err
+		}
+	}
+	for _, p := range append([]string{s.Items, s.Device, s.Time, s.Values, s.Need, s.Remote, s.App}, s.Skip...) {
 		if _, err := parsePath(p); err != nil {
 			return err
 		}
@@ -142,6 +203,8 @@ type Message struct {
 	Device string         `json:"device"`
 	TS     time.Time      `json:"ts"`
 	Values map[string]any `json:"values"`
+	Remote string         `json:"remote,omitempty"` // the other system's device ID
+	App    string         `json:"app,omitempty"`    // the other system's application ID
 }
 
 // Convert reads body with a resolved spec. Messages a filter drops are
@@ -199,6 +262,16 @@ func one(s Spec, doc any, now time.Time) (Message, bool, error) {
 		return Message{}, false, fmt.Errorf("device: %s is not a name", s.Device)
 	}
 	m := Message{Device: dev, TS: now, Values: map[string]any{}}
+	if s.Remote != "" {
+		if v, ok := Get(doc, s.Remote); ok {
+			m.Remote, _ = scalarString(v)
+		}
+	}
+	if s.App != "" {
+		if v, ok := Get(doc, s.App); ok {
+			m.App, _ = scalarString(v)
+		}
+	}
 	if s.Time != "" {
 		if tv, ok := Get(doc, s.Time); ok {
 			ts, err := parseTime(tv)
