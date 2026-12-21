@@ -27,7 +27,7 @@ const StreamsTopic = "sm/v1/streams"
 // Store is what the broker needs from storage.
 type Store interface {
 	DeviceByToken(ctx context.Context, token string) (model.Resource, error)
-	Ingest(ctx context.Context, d model.Resource, ts time.Time, values map[string]any) error
+	IngestMany(ctx context.Context, d model.Resource, samples []ingest.Sample) error
 }
 
 // Broker wraps the embedded MQTT server.
@@ -101,14 +101,14 @@ func (h *hook) OnPublish(cl *mochi.Client, pk packets.Packet) (packets.Packet, e
 	if !ok || pk.TopicName != StreamsTopic {
 		return pk, packets.ErrRejectPacket
 	}
-	sample, err := ingest.Parse(pk.Payload, time.Now())
+	samples, err := ingest.ParseMany(pk.Payload, time.Now())
 	if err != nil {
 		slog.Warn("mqtt payload rejected", "device", dev.ID, "err", err)
 		return pk, packets.ErrRejectPacket
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := h.db.Ingest(ctx, dev, sample.TS, sample.Values); err != nil {
+	if err := h.db.IngestMany(ctx, dev, samples); err != nil {
 		slog.Warn("mqtt sample not stored", "device", dev.ID, "err", err)
 		return pk, errors.Join(packets.ErrRejectPacket, err)
 	}

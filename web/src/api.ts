@@ -233,6 +233,28 @@ export const api = {
     request<{ id: string; name: string; slug: string }>(`/api/v1/workspaces/lookup?slug=${encodeURIComponent(slug)}`),
   createDevice: (d: { workspaceId: string; name: string; labels: Record<string, string>; deviceTypeId?: string }) =>
     post<{ device: Device; token: string }>('/api/v1/devices', d),
+  bulkDevices: (b: {
+    workspace?: string
+    labels?: Record<string, string>
+    ids?: string[]
+    action: 'label' | 'set_type' | 'delete'
+    addLabels?: Record<string, string>
+    removeLabels?: string[]
+    deviceTypeId?: string
+    dryRun?: boolean
+  }) => post<{ matched: number; changed: number; items: { id: string; name: string }[] }>('/api/v1/devices/bulk', b),
+  importDevices: (ws: string, csv: string, dryRun: boolean) =>
+    requestText(`/api/v1/devices/import?workspace=${ws}${dryRun ? '&dryRun=true' : ''}`, {
+      method: 'POST',
+      body: csv,
+      headers: { 'Content-Type': 'text/csv' },
+    }).then(
+      (t) =>
+        JSON.parse(t) as {
+          created: { line: number; name: string; id?: string; token?: string }[]
+          skipped: { line: number; name: string; reason: string }[]
+        },
+    ),
   deleteDevice: (id: string) => request<void>(`/api/v1/devices/${id}`, { method: 'DELETE' }),
   latest: (id: string) =>
     request<{ streams: Record<string, Point> }>(`/api/v1/devices/${id}/latest`).then((r) => r.streams),

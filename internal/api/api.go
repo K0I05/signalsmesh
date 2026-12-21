@@ -67,6 +67,8 @@ func New(db *store.Store, eng *engine.Engine, web fs.FS) http.Handler {
 
 	auth("GET /api/v1/devices", s.listDevices)
 	auth("POST /api/v1/devices", s.createDevice)
+	auth("POST /api/v1/devices/bulk", s.bulkDevices)
+	auth("POST /api/v1/devices/import", s.importDevices)
 	auth("GET /api/v1/devices/{id}", s.getDevice)
 	auth("PATCH /api/v1/devices/{id}", s.updateDevice)
 	auth("DELETE /api/v1/devices/{id}", s.deleteDevice)
