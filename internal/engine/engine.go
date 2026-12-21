@@ -215,6 +215,11 @@ func (e *Engine) computeWindows(ctx context.Context, f store.Flow, spec FlowSpec
 	return nil
 }
 
+// Tree returns ws and all its child workspaces.
+func (e *Engine) Tree(ctx context.Context, ws string) ([]string, error) {
+	return e.workspaceTree(ctx, ws)
+}
+
 // CheckScope checks that a source device and an output resource belong to
 // workspace ws or one of its children. Empty IDs are skipped.
 func (e *Engine) CheckScope(ctx context.Context, ws string, ids ...string) error {

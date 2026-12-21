@@ -62,6 +62,8 @@ func New(db *store.Store, eng *engine.Engine, web fs.FS) http.Handler {
 	auth("POST /api/v1/workspaces/{id}/groups", s.createGroup)
 	auth("GET /api/v1/workspaces/{id}/grants", s.listGrantsGiven)
 	auth("GET /api/v1/workspaces/{id}/audit", s.auditLog)
+	auth("GET /api/v1/workspaces/{id}/export", s.exportWorkspace)
+	auth("POST /api/v1/workspaces/{id}/apply", s.applyBundle)
 
 	auth("GET /api/v1/devices", s.listDevices)
 	auth("POST /api/v1/devices", s.createDevice)

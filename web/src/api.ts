@@ -178,6 +178,28 @@ export class ApiError extends Error {
   }
 }
 
+export interface PlanItem {
+  kind: string
+  name: string
+  action: 'create' | 'update' | 'unchanged'
+}
+
+// Text endpoints (YAML export and apply).
+export async function requestText(path: string, init?: RequestInit): Promise<string> {
+  const res = await fetch(path, { ...init, headers: { Authorization: `Bearer ${auth.token}`, ...(init?.headers ?? {}) } })
+  const text = await res.text()
+  if (!res.ok) {
+    let msg = `Request failed (${res.status})`
+    try {
+      msg = JSON.parse(text).error ?? msg
+    } catch {
+      /* not JSON */
+    }
+    throw new ApiError(msg, res.status)
+  }
+  return text
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
   if (auth.token) headers.Authorization = `Bearer ${auth.token}`
@@ -241,6 +263,14 @@ export const api = {
   deleteAlarmRule: (id: string) => del(`/api/v1/alarm-rules/${id}`),
   alarms: (ws: string, open = false) => items<Alarm>(`/api/v1/workspaces/${ws}/alarms?open=${open}`),
   ackAlarm: (id: string) => post<Alarm>(`/api/v1/alarms/${id}/ack`),
+
+  exportWorkspace: (ws: string) => requestText(`/api/v1/workspaces/${ws}/export`),
+  applyBundle: (ws: string, yaml: string, dryRun: boolean) =>
+    requestText(`/api/v1/workspaces/${ws}/apply${dryRun ? '?dryRun=true' : ''}`, {
+      method: 'POST',
+      body: yaml,
+      headers: { 'Content-Type': 'application/yaml' },
+    }).then((t) => JSON.parse(t) as { dryRun: boolean; plan: PlanItem[] }),
 
   dashboards: () => items<Dashboard>('/api/v1/dashboards'),
   dashboard: (id: string) => request<Dashboard>(`/api/v1/dashboards/${id}`),

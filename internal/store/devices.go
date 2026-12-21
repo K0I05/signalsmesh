@@ -265,3 +265,16 @@ func (s *Store) Points(ctx context.Context, resourceID, stream string, from, to 
 		return p, err
 	})
 }
+
+// ResourcesIn lists resources of the kinds owned by the workspaces.
+func (s *Store) ResourcesIn(ctx context.Context, workspaces []string, kinds ...model.Kind) ([]model.Resource, error) {
+	ks := make([]string, len(kinds))
+	for i, k := range kinds {
+		ks[i] = string(k)
+	}
+	rows, err := s.db.Query(ctx, `SELECT `+resourceCols+` FROM resources WHERE owner_workspace::text = ANY($1) AND kind = ANY($2) ORDER BY name`, workspaces, ks)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (model.Resource, error) { return scanResource(r) })
+}

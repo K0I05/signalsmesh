@@ -89,6 +89,8 @@ All `/api/v1` routes except ingest need `Authorization: Bearer <api-token>`.
 | GET, PUT, DELETE | `/api/v1/dashboards/{id}` | Read, save (`ifUpdatedAt` refuses stale saves), delete |
 | GET | `/api/v1/workspaces/{id}/grants` | Shares this workspace has given |
 | GET | `/api/v1/workspaces/{id}/audit` | Audit log |
+| GET | `/api/v1/workspaces/{id}/export` | Device types, flows, alarm rules and dashboards as YAML (`?format=json`) |
+| POST | `/api/v1/workspaces/{id}/apply` | Create or update them from YAML or JSON by name (`?dryRun=true` previews) |
 | GET, POST | `/api/v1/devices` | List owned and shared devices (`?label=site=hangar-7`), create a device |
 | GET, PATCH, DELETE | `/api/v1/devices/{id}` | Read, rename or relabel, delete |
 | POST | `/api/v1/devices/{id}/token` | Rotate the device access token |
@@ -122,6 +124,32 @@ so links point at one device. Dashboards are shared with grants like devices (se
 `dashboard`); each tile still reads data through the viewer's own device grants, so sharing a
 dashboard never reveals data that was not shared. Charts ask the server for about 200 buckets over the
 chosen range, so a 30-day chart stays light.
+
+## Templates as YAML
+
+A workspace's device types, flows, alarm rules and dashboards can be exported as one YAML file and
+applied to any workspace, which is how templates work: build a site once, then apply it to the next
+fifty. Items are matched by name and created or updated; nothing is deleted. Devices and assets are
+written as `@name`, so `deviceId: '@boiler'` points at the boiler of whichever workspace the file is
+applied to. Every item is checked before anything is written, and a dry run shows the plan. Keep the
+files in Git to review changes. The Workspaces page has Export YAML and Apply YAML buttons.
+
+## Command line
+
+`smctl` is built next to the server (`make build`, or `/smctl` in the container image):
+
+```sh
+smctl login --server http://localhost:8080 --token smu_...
+smctl workspaces
+smctl devices --label site=hangar-7
+smctl export hangar-7 -o hangar-7.yaml
+smctl apply hangar-8 -f hangar-7.yaml --dry-run
+smctl apply hangar-8 -f hangar-7.yaml
+smctl send --device-token smd_... temperature=21.5 door=false
+```
+
+The login is saved to `~/.config/signalsmesh/cli.json` (mode 600). `SIGNALSMESH_SERVER` and
+`SIGNALSMESH_TOKEN` override it.
 
 ## Flows and alarms
 
@@ -167,6 +195,7 @@ Point a rule at a flow's output stream to alarm on aggregates, such as an hourly
 
 ```
 cmd/signalsmesh        server entry point
+cmd/smctl              command-line tool
 internal/engine      flow runner, aggregation functions, alarm rules and notifications
 internal/access      grant evaluation: who may do what, on which stream, from when
 internal/ingest      device payload parsing shared by HTTP and MQTT
