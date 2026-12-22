@@ -245,7 +245,7 @@ func (g *streamGate) allowed(ctx context.Context, d model.Resource, stream strin
 	gs, ok := g.grants[d.OwnerWorkspace]
 	if !ok {
 		var err error
-		if gs, err = g.s.db.GrantsFor(ctx, g.c.principal(), d.OwnerWorkspace, g.s.now()); err != nil {
+		if gs, err = g.s.grantsFor(ctx, g.c, d.OwnerWorkspace); err != nil {
 			return false, err
 		}
 		g.grants[d.OwnerWorkspace] = gs

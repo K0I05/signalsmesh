@@ -8,6 +8,7 @@ body { margin: 0; }
 .brand { font-weight: 700; font-size: 20px; margin-bottom: 16px; color: #fff; }
 
 .main { padding: 32px 40px; max-width: 1000px; }
+.shared-page { margin: 0 auto; }
 .card { background: #fff; border: 1px solid #d9e2ec; border-radius: 8px; }
 .form { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; padding: 16px; margin-bottom: 24px; }
 .form label { display: flex; flex-direction: column; font-size: 13px; gap: 4px; }

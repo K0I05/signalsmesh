@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
-	"slices"
 	"strings"
 	"time"
 
@@ -59,6 +58,7 @@ type caller struct {
 	roles   map[string]string // workspace ID -> role, direct memberships only
 	parents map[string]string // workspace ID -> parent ID, whole install
 	teams   []string
+	link    *access.Grant // set for a visitor on a public link, who has no user or roles
 }
 
 // New returns the HTTP handler. web may be nil when the UI is not embedded.
@@ -94,6 +94,10 @@ func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options
 	mux.HandleFunc("GET /api/v1/device/attributes", s.withDevice(s.deviceAttributes))
 	mux.HandleFunc("POST /api/v1/device/attributes", s.withDevice(s.deviceReportAttributes))
 
+	mux.HandleFunc("GET /api/v1/auth/invites/{token}", s.showInvite)
+	mux.HandleFunc("POST /api/v1/auth/invites/{token}", s.acceptInvite)
+	mux.HandleFunc("GET /api/v1/shared/{token}", s.withLink(s.sharedLink))
+	mux.HandleFunc("GET /api/v1/shared/{token}/devices/{id}/streams/{stream}", s.withLink(s.points))
 	auth := func(pattern string, h func(http.ResponseWriter, *http.Request, *caller)) {
 		mux.HandleFunc(pattern, s.withCaller(h))
 	}
@@ -146,6 +150,11 @@ func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options
 	auth("GET /api/v1/workspaces/{id}", s.getWorkspace)
 	auth("GET /api/v1/workspaces/{id}/members", s.listMembers)
 	auth("POST /api/v1/workspaces/{id}/members", s.setMember)
+	auth("DELETE /api/v1/workspaces/{id}/members/{user}", s.removeMember)
+	auth("GET /api/v1/workspaces/{id}/invites", s.listInvites)
+	auth("POST /api/v1/workspaces/{id}/invites", s.createInvite)
+	auth("DELETE /api/v1/workspaces/{id}/invites/{invite}", s.deleteInvite)
+	auth("DELETE /api/v1/workspaces/{id}", s.deleteWorkspace)
 	auth("GET /api/v1/workspaces/{id}/groups", s.listGroups)
 	auth("POST /api/v1/workspaces/{id}/groups", s.createGroup)
 	auth("GET /api/v1/workspaces/{id}/grants", s.listGrantsGiven)
@@ -160,6 +169,7 @@ func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options
 	auth("GET /api/v1/devices/{id}", s.getDevice)
 	auth("PATCH /api/v1/devices/{id}", s.updateDevice)
 	auth("DELETE /api/v1/devices/{id}", s.deleteDevice)
+	auth("POST /api/v1/devices/{id}/move", s.moveDevice)
 	auth("POST /api/v1/devices/{id}/token", s.rotateDeviceToken)
 	auth("GET /api/v1/devices/{id}/latest", s.latest)
 	auth("GET /api/v1/resources/{id}/attributes", s.listAttributes)
@@ -310,14 +320,27 @@ func (c *caller) can(ws, minRole string) bool { return roleRank[c.role(ws)] >= r
 func (c *caller) visibleWorkspace(ws string) bool { return c.role(ws) != "" }
 
 func (c *caller) principal() access.Principal {
+	if c.link != nil {
+		return access.Principal{Public: true}
+	}
 	p := access.Principal{UserID: c.user.ID, Teams: c.teams}
 	for ws := range c.roles {
 		p.Workspaces = append(p.Workspaces, ws)
+		if c.can(ws, "editor") {
+			p.Editors = append(p.Editors, ws)
+		}
 	}
 	return p
 }
 
-var writePerms = []access.Permission{access.PermManage, access.PermCommand, access.PermWriteAttributes}
+// grantsFor returns the live grants the caller can use, optionally limited to
+// one owner workspace. A visitor on a public link has that one grant only.
+func (s *Server) grantsFor(ctx context.Context, c *caller, ownerWorkspace string) ([]access.Grant, error) {
+	if c.link != nil {
+		return []access.Grant{*c.link}, nil
+	}
+	return s.db.GrantsFor(ctx, c.principal(), ownerWorkspace, s.now())
+}
 
 // decide checks a permission on a resource for the caller.
 func (s *Server) decide(ctx context.Context, c *caller, res model.Resource, perm access.Permission, stream string) (access.Decision, error) {
@@ -325,12 +348,12 @@ func (s *Server) decide(ctx context.Context, c *caller, res model.Resource, perm
 		return access.Decision{Allowed: true, Reason: "admin"}, nil
 	}
 	p := c.principal()
-	grants, err := s.db.GrantsFor(ctx, p, res.OwnerWorkspace, s.now())
+	grants, err := s.grantsFor(ctx, c, res.OwnerWorkspace)
 	if err != nil {
 		return access.Decision{}, err
 	}
 	d := access.Decide(p, access.Request{Resource: res, Permission: perm, Stream: stream, Now: s.now()}, c.chain(res.OwnerWorkspace), grants)
-	if d.Allowed && d.Reason == "owner" && slices.Contains(writePerms, perm) && !c.can(res.OwnerWorkspace, "editor") {
+	if d.Allowed && d.Reason == "owner" && perm.Changes() && !c.can(res.OwnerWorkspace, "editor") {
 		return access.Decision{Allowed: false, Reason: "viewers cannot change resources"}, nil
 	}
 	return d, nil

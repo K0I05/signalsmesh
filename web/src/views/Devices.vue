@@ -130,6 +130,27 @@ async function remove(d: Device) {
   }
 }
 
+// ---- moving to another workspace ----
+const moveTo = ref('')
+const isAdmin = (id: string) => ['owner', 'admin'].includes(workspaces.value.find((w) => w.id === id)?.role ?? '')
+const moveTargets = computed(() =>
+  selected.value && isAdmin(selected.value.ownerWorkspace) ? workspaces.value.filter((w) => w.id !== selected.value!.ownerWorkspace && isAdmin(w.id)) : [],
+)
+async function move(d: Device) {
+  const to = wsName(moveTo.value)
+  if (!window.confirm(`Move ${d.name} and its history to ${to}? Shares made for this device end.`)) return
+  error.value = ''
+  try {
+    const res = await api.moveDevice(d.id, moveTo.value)
+    notice.value = `${d.name} now belongs to ${to}.` + (res.typeCleared ? ' Its device type is not available there, so it was removed.' : '')
+    moveTo.value = ''
+    selected.value = null
+    await load()
+  } catch (e) {
+    error.value = (e as Error).message
+  }
+}
+
 // ---- Selecting many devices ----
 const picked = ref<string[]>([])
 const owned = computed(() => devices.value.filter((d) => d.access === 'owner'))
@@ -333,6 +354,16 @@ onMounted(load)
         <tr v-if="!commands.length"><td colspan="5" class="empty">No commands sent.</td></tr>
       </tbody>
     </table>
+    <form v-if="moveTargets.length" class="form" @submit.prevent="move(selected)">
+      <label>
+        Move to another workspace
+        <select v-model="moveTo" required>
+          <option value="" disabled>Choose</option>
+          <option v-for="w in moveTargets" :key="w.id" :value="w.id">{{ w.name }}</option>
+        </select>
+      </label>
+      <button type="submit" :disabled="!moveTo">Move</button>
+    </form>
     <button v-if="selected.access === 'owner'" class="danger" @click="remove(selected)">Delete device</button>
   </div>
 </template>
