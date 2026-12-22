@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { api, type Point, type Widget } from '../api'
-import { ago, fmt } from './format'
+import { ago, fmt, readingName } from './format'
 
 const props = defineProps<{ widget: Widget; deviceId: string; tick: number }>()
 const values = ref<Record<string, Point>>({})
@@ -27,7 +27,7 @@ watch(() => [props.deviceId, props.tick, props.widget.streams?.join()], load, { 
     <p v-else-if="error" class="muted">{{ error }}</p>
     <div v-for="s in widget.streams" v-else :key="s" class="w-value">
       <div class="w-big">{{ fmt(values[s]?.value, widget) }}</div>
-      <div class="hint">{{ s }} · {{ ago(values[s]?.ts) || 'no data' }}</div>
+      <div class="hint">{{ readingName(s) }} · {{ ago(values[s]?.ts) || 'no data' }}</div>
     </div>
   </div>
 </template>

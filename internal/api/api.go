@@ -48,6 +48,10 @@ type Options struct {
 	AIBaseURL  string        // Anthropic API address override (tests, proxies)
 	Live       *live.Hub     // change notices for GET /api/v1/live; nil turns live updates off
 	LoRaWAN    *LoRaWANInfo  // set when the LoRaWAN network server runs
+	// MapTiles is the tile address for map tiles, like
+	// https://tile.example.com/{z}/{x}/{y}.png; empty draws maps without a
+	// background. MapAttribution is the credit shown on them, as HTML.
+	MapTiles, MapAttribution string
 }
 
 type ctxKey struct{}
@@ -99,6 +103,7 @@ func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options
 	}
 	auth("GET /api/v1/me", s.me)
 	auth("GET /api/v1/live", s.liveStream)
+	auth("GET /api/v1/map", s.mapSettings)
 	auth("GET /api/v1/workspaces/{id}/assistant", s.assistantStatus)
 	auth("POST /api/v1/workspaces/{id}/assistant", s.assistant)
 	auth("POST /api/v1/me/tokens", s.createMyToken)

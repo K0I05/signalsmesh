@@ -85,17 +85,35 @@ var BucketFns = map[string]string{
 	"count": "count(num)::double precision", "last": "(array_agg(num ORDER BY ts DESC))[1]",
 }
 
-// Buckets downsamples numeric samples in [from, to) into fixed intervals.
+// Buckets downsamples numeric samples in [from, to) into fixed intervals
+// that start at UTC midnight.
 func (s *Store) Buckets(ctx context.Context, resourceID, stream string, from, to time.Time, every time.Duration, fn string) ([]Bucket, error) {
+	return s.BucketsIn(ctx, resourceID, stream, from, to, every, fn, time.UTC)
+}
+
+// BucketsIn is Buckets with intervals that start at midnight in loc, so a
+// daily bucket is a local day (23 or 25 hours when the clocks change) and
+// a 7-day one starts on Monday.
+func (s *Store) BucketsIn(ctx context.Context, resourceID, stream string, from, to time.Time, every time.Duration, fn string, loc *time.Location) ([]Bucket, error) {
 	expr, ok := BucketFns[fn]
 	if !ok {
 		expr = BucketFns["avg"]
 	}
+	// Up to an hour, bins are plain intervals counted from a local midnight.
+	// Longer ones are binned on the local wall clock, which follows clock
+	// changes; hours would be merged there when clocks go back.
+	f := from.In(loc)
+	origin := any(time.Date(f.Year(), f.Month(), f.Day(), 0, 0, 0, 0, loc))
+	bin := `date_bin($5::interval, ts, $6::timestamptz)`
+	if every > time.Hour {
+		origin = loc.String()
+		bin = `date_bin($5::interval, ts AT TIME ZONE $6::text, '2001-01-01'::timestamp) AT TIME ZONE $6::text`
+	}
 	rows, err := s.db.Query(ctx, `
-		SELECT date_bin($5::interval, ts, 'epoch'::timestamptz) AS b, `+expr+`, min(num), max(num), count(num)
+		SELECT `+bin+` AS b, `+expr+`, min(num), max(num), count(num)
 		FROM stream_points
 		WHERE resource_id::text = $1 AND stream = $2 AND ts >= $3 AND ts < $4 AND num IS NOT NULL
-		GROUP BY b ORDER BY b`, resourceID, stream, from, to, every)
+		GROUP BY b ORDER BY b`, resourceID, stream, from, to, every, origin)
 	if err != nil {
 		return nil, err
 	}

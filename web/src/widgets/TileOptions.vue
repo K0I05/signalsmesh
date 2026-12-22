@@ -1,0 +1,182 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import type { Control, Threshold, Widget, WidgetOptions } from '../api'
+import { parseRules } from './diagram'
+import { COMPARE } from './timerange'
+
+// Settings of chart, gauge, status, map and control tiles.
+const props = defineProps<{ widget: Widget }>()
+const emit = defineEmits<{ change: [] }>()
+const o = computed(() => props.widget.options ?? {})
+function set(patch: Partial<WidgetOptions>) {
+  props.widget.options = { ...props.widget.options, ...patch }
+  emit('change')
+}
+const val = (e: Event) => (e.target as HTMLInputElement).value
+const num = (e: Event) => (val(e) === '' ? undefined : Number(val(e)))
+const flag = (e: Event) => (e.target as HTMLInputElement).checked || undefined
+
+const limits = computed(() => o.value.thresholds ?? [])
+const setLimit = (i: number, patch: Partial<Threshold>) => set({ thresholds: limits.value.map((t, j) => (j === i ? { ...t, ...patch } : t)) })
+const toggleRight = (s: string) => {
+  const r = o.value.right ?? []
+  set({ right: r.includes(s) ? r.filter((x) => x !== s) : [...r, s] })
+}
+
+const ruleError = computed(() => {
+  try {
+    parseRules(o.value.rules)
+    return ''
+  } catch (e) {
+    return (e as Error).message
+  }
+})
+
+const controls = computed(() => o.value.controls ?? [])
+const setControl = (i: number, patch: Partial<Control>) => set({ controls: controls.value.map((c, j) => (j === i ? { ...c, ...patch } : c)) })
+// Params are typed as text and kept once they are valid JSON.
+const drafts = ref<Record<number, string>>({})
+watch(() => props.widget.id, () => (drafts.value = {}))
+const paramsBad = (i: number) => {
+  const t = drafts.value[i]?.trim()
+  if (!t) return false
+  try {
+    const v = JSON.parse(t)
+    return controls.value[i]?.target !== 'attribute' && (v === null || typeof v !== 'object' || Array.isArray(v))
+  } catch {
+    return true
+  }
+}
+function setParams(i: number, text: string) {
+  drafts.value[i] = text
+  if (!text.trim()) setControl(i, { params: undefined })
+  else if (!paramsBad(i)) setControl(i, { params: JSON.parse(text) })
+}
+function removeControl(i: number) {
+  drafts.value = {}
+  set({ controls: controls.value.filter((_, j) => j !== i) })
+}
+</script>
+
+<template>
+  <template v-if="widget.type === 'chart'">
+    <div class="row">
+      <label>
+        Drawn as
+        <select :value="o.style || 'line'" @change="set({ style: val($event) })">
+          <option value="line">Lines</option>
+          <option value="area">Areas</option>
+          <option value="bar">Bars</option>
+        </select>
+      </label>
+      <label>
+        One point per
+        <select :value="o.bucket ?? ''" @change="set({ bucket: val($event) || undefined })">
+          <option value="">Automatic</option>
+          <option v-for="[b, name] in [['1m', 'minute'], ['5m', '5 minutes'], ['15m', '15 minutes'], ['1h', 'hour'], ['6h', '6 hours'], ['24h', 'day'], ['168h', 'week']]" :key="b" :value="b">{{ name }}</option>
+          <option v-if="o.bucket && !['1m', '5m', '15m', '1h', '6h', '24h', '168h'].includes(o.bucket)" :value="o.bucket">{{ o.bucket }}</option>
+        </select>
+      </label>
+    </div>
+    <label v-if="(o.style ?? 'line') !== 'line'" class="check"><input type="checkbox" :checked="o.stack" @change="set({ stack: flag($event) })" /> Stack the series</label>
+    <label v-if="!o.stack || (o.style ?? 'line') === 'line'">
+      Compare with
+      <select :value="o.compare ?? ''" @change="set({ compare: val($event) || undefined })">
+        <option v-for="(name, c) in COMPARE" :key="c" :value="c">{{ name }}</option>
+      </select>
+    </label>
+    <div class="row">
+      <label>Scale from <input type="number" step="any" class="num" :value="o.min" placeholder="auto" @input="set({ min: num($event) })" /></label>
+      <label>to <input type="number" step="any" class="num" :value="o.max" placeholder="auto" @input="set({ max: num($event) })" /></label>
+    </div>
+    <fieldset v-if="(widget.streams?.length ?? 0) > 1 && !(o.stack && o.style !== 'line')">
+      <legend>Use a right-hand scale for</legend>
+      <label v-for="s in widget.streams" :key="s" class="check"><input type="checkbox" :checked="o.right?.includes(s)" @change="toggleRight(s)" /> {{ s }}</label>
+      <label v-if="o.right?.length">Its unit <input size="5" :value="o.rightUnit" @input="set({ rightUnit: val($event) || undefined })" /></label>
+    </fieldset>
+    <h3>Limit lines</h3>
+    <div v-for="(t, i) in limits" :key="i" class="binding">
+      <input type="number" step="any" class="num" aria-label="Value" :value="t.value" @input="setLimit(i, { value: num($event) ?? 0 })" />
+      <input size="8" placeholder="Name" aria-label="Name" :value="t.label" @input="setLimit(i, { label: val($event) || undefined })" />
+      <input type="color" aria-label="Colour" :value="t.color || '#52606d'" @input="setLimit(i, { color: val($event) })" />
+      <button class="link" type="button" @click="set({ thresholds: limits.filter((_, j) => j !== i) })">Remove</button>
+    </div>
+    <button v-if="limits.length < 10" class="small" type="button" @click="set({ thresholds: [...limits, { value: 0 }] })">Add limit line</button>
+  </template>
+
+  <template v-if="widget.type === 'gauge'">
+    <label>
+      Drawn as
+      <select :value="o.style || 'dial'" @change="set({ style: val($event) })">
+        <option value="dial">Dial</option>
+        <option value="bar">Bar</option>
+      </select>
+    </label>
+    <div class="row">
+      <label>From <input type="number" step="any" class="num" :value="o.min" placeholder="0" @input="set({ min: num($event) })" /></label>
+      <label>to <input type="number" step="any" class="num" :value="o.max" placeholder="100" @input="set({ max: num($event) })" /></label>
+    </div>
+  </template>
+
+  <template v-if="widget.type === 'map'">
+    <div class="row">
+      <label>Latitude <input size="9" placeholder="automatic" :value="o.lat" @input="set({ lat: val($event).trim() || undefined })" /></label>
+      <label>Longitude <input size="9" placeholder="automatic" :value="o.lon" @input="set({ lon: val($event).trim() || undefined })" /></label>
+    </div>
+    <p class="hint">Automatic finds streams or attributes named latitude and longitude (or lat and lon).</p>
+    <label class="check"><input type="checkbox" :checked="o.trail" @change="set({ trail: flag($event) })" /> Draw where devices have been (first 10)</label>
+  </template>
+
+  <template v-if="['gauge', 'status', 'map'].includes(widget.type)">
+    <label>
+      Colour rules{{ widget.type === 'map' ? ' for the first stream' : '' }}
+      <textarea rows="3" placeholder='> 80 red "Too hot", > 60 orange "Warm", default green "Fine"' :value="o.rules" @input="set({ rules: val($event) || undefined })"></textarea>
+    </label>
+    <span v-if="ruleError" class="error">{{ ruleError }}</span>
+    <p v-else class="hint">The first rule that fits wins. Words in quotes are optional.</p>
+  </template>
+
+  <template v-if="widget.type === 'control'">
+    <div v-for="(c, i) in controls" :key="i" class="control-form">
+      <div class="binding">
+        <select aria-label="Kind" :value="c.kind" @change="setControl(i, { kind: val($event) as Control['kind'] })">
+          <option value="button">Button</option>
+          <option value="switch">Switch</option>
+          <option value="number">Number</option>
+        </select>
+        <input size="12" placeholder="Label" aria-label="Label" :value="c.label" @input="setControl(i, { label: val($event) })" />
+        <button class="link" type="button" @click="removeControl(i)">Remove</button>
+      </div>
+      <div class="binding">
+        <select aria-label="What it does" :value="c.target ?? 'command'" @change="setControl(i, { target: val($event) as Control['target'] })">
+          <option value="command">sends the command</option>
+          <option value="attribute">sets the shared attribute</option>
+        </select>
+        <input size="10" :placeholder="c.target === 'attribute' ? 'key' : 'command'" aria-label="Name" :value="c.name" @input="setControl(i, { name: val($event).trim() })" />
+      </div>
+      <div class="binding">
+        <input
+          v-if="c.kind === 'button' || c.target !== 'attribute'"
+          size="18"
+          aria-label="Parameters"
+          :placeholder="c.target === 'attribute' ? 'value to set, as JSON' : 'parameters: {&quot;speed&quot;: 2}'"
+          :value="drafts[i] ?? (c.params === undefined ? '' : JSON.stringify(c.params))"
+          @input="setParams(i, val($event))"
+        />
+        <input v-if="c.kind !== 'button' && c.target !== 'attribute'" size="8" placeholder="value" title="The parameter that carries the value" aria-label="Value parameter" :value="c.param" @input="setControl(i, { param: val($event).trim() || undefined })" />
+        <span v-if="paramsBad(i)" class="error">{{ c.target === 'attribute' ? 'Not valid JSON' : 'Not a JSON object' }}</span>
+      </div>
+      <div v-if="c.kind !== 'button'" class="binding">
+        <input size="18" placeholder="stream that shows the state" aria-label="State stream" :value="c.stream" @input="setControl(i, { stream: val($event).trim() || undefined })" />
+      </div>
+      <div v-if="c.kind === 'number'" class="binding">
+        <input type="number" step="any" class="num" placeholder="min" aria-label="Minimum" :value="c.min" @input="setControl(i, { min: num($event) })" />
+        <input type="number" step="any" class="num" placeholder="max" aria-label="Maximum" :value="c.max" @input="setControl(i, { max: num($event) })" />
+        <input size="4" placeholder="unit" aria-label="Unit" :value="c.unit" @input="setControl(i, { unit: val($event) || undefined })" />
+      </div>
+      <label class="check"><input type="checkbox" :checked="c.confirm" @change="setControl(i, { confirm: flag($event) })" /> Ask first</label>
+    </div>
+    <button v-if="controls.length < 12" class="small" type="button" @click="set({ controls: [...controls, { label: '', kind: 'button', target: 'command', name: '' }] })">Add control</button>
+    <p class="hint">People need permission to send commands or set attributes on the device; others see an error.</p>
+  </template>
+</template>

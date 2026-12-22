@@ -86,3 +86,9 @@ Summary of decisions so far (2026-12-20):
    halved when a device can't segment, and a remembered fallback to ReadProperty for devices without
    the service; OPC UA subscriptions in smedge (monitored items per point, absolute deadbands asked
    of the server and enforced locally, reconnect with backoff, watchdog on the connection state).)*
+7. Visualization. *(7a done: calendar and fixed time ranges in a chosen zone, with the server cutting
+   buckets at local midnight; line, area and bar charts with stacking, limit lines, a right-hand scale,
+   drag to zoom and comparison with an earlier period; gauge, status, map and control tiles; attributes
+   on any latest-value tile. Charts stay hand-drawn SVG; maps use Leaflet (BSD), loaded only by
+   dashboards that show one.)* Next: several pages per dashboard with click-through, CSV from a tile,
+   and a library of diagram symbols.

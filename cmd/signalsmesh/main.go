@@ -113,6 +113,9 @@ func run() error {
 	go (&outbound.Dispatcher{DB: db, Secrets: eng.Secrets}).Run(ctx, 2*time.Second)
 	slog.Info("flow and alarm engine started", "every", cfg.EngineEvery)
 
+	if cfg.MapTiles == "off" {
+		cfg.MapTiles, cfg.MapAttribution = "", ""
+	}
 	ui := web.Dist()
 	if ui == nil {
 		slog.Warn("web app not built; serving API only (run `make web`)")
@@ -120,6 +123,7 @@ func run() error {
 	srv := &http.Server{Addr: cfg.HTTPAddr, Handler: api.NewWithOptions(db, eng, ui, api.Options{
 		Sealer: sealer, SessionTTL: cfg.SessionTTL, PublicURL: cfg.PublicURL, SSO: sso,
 		AIKey: cfg.AIKey, AIModel: cfg.AIModel, AIBaseURL: cfg.AIBaseURL, LoRaWAN: lora,
+		MapTiles: cfg.MapTiles, MapAttribution: cfg.MapAttribution,
 		Live: live.Start(ctx, db.Pool()),
 	}), ReadHeaderTimeout: 10 * time.Second}
 	go func() {

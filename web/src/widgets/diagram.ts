@@ -77,17 +77,23 @@ export interface Rule {
   op: '>' | '>=' | '<' | '<=' | '=' | '!=' | 'default'
   value?: number | string | boolean
   color?: string
+  label?: string // words shown by a status tile
 }
 
-// parseRules reads "> 80 red, <= 10 #36c, = true green, default gray".
+// parseRules reads "> 80 red, <= 10 #36c, = true green, default gray". A
+// rule can end in words for status tiles: = true green "Running".
 export function parseRules(text = ''): Rule[] {
   const out: Rule[] = []
-  for (const part of text.split(',')) {
-    const p = part.trim()
+  if ((text.split('"').length - 1) % 2) throw new Error('A quote is not closed')
+  for (const part of text.match(/(?:"[^"]*"|[^,"])+/g) ?? []) {
+    let p = part.trim()
     if (!p) continue
+    let label: string | undefined
+    const words = /^(.*\S)\s+"([^"]*)"$/.exec(p)
+    if (words && !/^(>=|<=|!=|==|=|>|<)$/.test(words[1]!)) [, p, label] = words as unknown as [string, string, string]
     const d = /^default(?:\s+(\S+))?$/i.exec(p)
     if (d) {
-      out.push({ op: 'default', color: d[1] })
+      out.push({ op: 'default', color: d[1], label })
       continue
     }
     const m = /^(>=|<=|!=|==|=|>|<)\s*("[^"]*"|\S+)(?:\s+(\S+))?$/.exec(p)
@@ -96,7 +102,7 @@ export function parseRules(text = ''): Rule[] {
     let value: number | string | boolean = raw.replace(/^"|"$/g, '')
     if (raw === 'true' || raw === 'false') value = raw === 'true'
     else if (!raw.startsWith('"') && raw !== '' && !Number.isNaN(Number(raw))) value = Number(raw)
-    out.push({ op: (m[1] === '==' ? '=' : m[1]) as Rule['op'], value, color: m[3] })
+    out.push({ op: (m[1] === '==' ? '=' : m[1]) as Rule['op'], value, color: m[3], label })
   }
   return out
 }

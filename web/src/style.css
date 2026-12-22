@@ -38,7 +38,7 @@ th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid #e4e7eb;
 .danger { background: #ba2525; margin-top: 12px; }
 .small { padding: 4px 10px; margin: 0; font-size: 13px; }
 .inline { display: inline-flex; gap: 8px; align-items: center; margin-bottom: 12px; }
-fieldset { border: 1px solid #d9e2ec; border-radius: 6px; padding: 6px 10px; display: flex; gap: 10px; }
+fieldset { border: 1px solid #d9e2ec; border-radius: 6px; padding: 6px 10px; display: flex; flex-wrap: wrap; gap: 10px; min-width: 0; }
 legend { font-size: 13px; }
 .check { flex-direction: row !important; align-items: center; }
 tr.revoked td { color: #9aa5b1; text-decoration: line-through; }
@@ -72,18 +72,66 @@ textarea { padding: 6px 8px; border: 1px solid #bcccdc; border-radius: 6px; font
 .w-values { display: flex; gap: 24px; flex-wrap: wrap; align-items: center; height: 100%; }
 .w-big { font-size: 30px; font-weight: 700; color: #102a43; }
 .w-chart { height: 100%; display: flex; flex-direction: column; position: relative; }
-.w-chart svg { flex: 1; width: 100%; min-height: 0; }
-.w-chart .grid line, .w-chart g.grid line { stroke: #e4e7eb; }
-.w-chart g text { font-size: 10px; fill: #829ab1; }
-.w-chart .cursor { stroke: #9fb3c8; stroke-dasharray: 3 3; }
-.legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: #486581; }
-.legend i, .tip i { display: inline-block; width: 10px; height: 3px; margin-right: 4px; vertical-align: middle; }
-.tip { position: absolute; top: 4px; right: 4px; background: #fff; border: 1px solid #d9e2ec; border-radius: 6px; padding: 4px 8px; font-size: 12px; pointer-events: none; }
+.w-plot { flex: 1; min-height: 0; position: relative; }
+.w-plot > svg { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: pan-y; user-select: none; }
+.dash:not(.editing) .w-plot > svg { cursor: crosshair; }
+.w-plot .grid line { stroke: #e4e7eb; }
+.w-plot .grid line.zero { stroke: #9fb3c8; }
+.w-plot text { font-size: 11px; fill: #627d98; }
+.w-plot .limit line { stroke: #52606d; stroke-width: 1.5; stroke-dasharray: 6 4; }
+.w-plot .limit text { fill: #334e68; paint-order: stroke; stroke: #fff; stroke-width: 3px; }
+.w-plot .cursor { stroke: #829ab1; }
+.w-plot .zoom { fill: var(--accent); opacity: 0.15; }
+.w-none { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; pointer-events: none; }
+.legend { display: flex; gap: 2px 12px; flex-wrap: wrap; max-height: 40%; overflow: auto; flex: none; }
+.legend button { background: none; color: #486581; padding: 2px 0; font-size: 12px; display: inline-flex; gap: 5px; align-items: center; }
+.legend button.off { opacity: 0.45; text-decoration: line-through; }
+.tip i { display: inline-block; width: 10px; height: 3px; margin-right: 4px; vertical-align: middle; }
+.tip-time { color: #627d98; }
+.tip { position: absolute; top: 4px; z-index: 5; white-space: nowrap; box-shadow: 0 2px 8px rgba(16, 42, 67, 0.12); background: #fff; border: 1px solid #d9e2ec; border-radius: 6px; padding: 4px 8px; font-size: 12px; pointer-events: none; }
+.timerange { position: relative; display: inline-flex; gap: 8px; align-items: center; }
+.timerange-form { position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; padding: 12px; display: flex; flex-direction: column; gap: 8px; width: 230px; box-shadow: 0 8px 24px rgba(16, 42, 67, 0.15); }
+.timerange-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.editbar .zone { margin: 0 0 0 auto; flex-direction: row; align-items: center; }
+.w-gauges { display: flex; flex-wrap: wrap; gap: 4px 16px; height: 100%; align-items: center; justify-content: center; }
+.w-gauges.bars { flex-direction: column; flex-wrap: nowrap; align-items: stretch; justify-content: safe center; gap: 10px; }
+.w-dial { margin: 0; flex: 1 1 110px; max-width: 240px; height: 100%; display: flex; flex-direction: column; align-items: center; min-height: 0; }
+.w-dial svg { flex: 1; min-height: 0; width: 100%; }
+.w-dial path { fill: none; stroke-width: 9; stroke-linecap: round; }
+.w-dial .track, .w-gtrack { stroke: #e4e7eb; background: #e4e7eb; }
+.w-dial text { text-anchor: middle; fill: #627d98; font-size: 7px; }
+.w-dial .big { font-size: 17px; font-weight: 700; fill: #102a43; }
+.w-gbar-top { display: flex; justify-content: space-between; font-size: 13px; }
+.w-gtrack { height: 12px; border-radius: 6px; overflow: hidden; margin: 4px 0; }
+.w-gtrack div { height: 100%; border-radius: 6px; }
+.w-lights { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; align-content: safe center; min-height: 100%; }
+.w-light { display: flex; gap: 10px; align-items: center; background: none; color: inherit; padding: 4px; text-align: left; min-width: 0; }
+button.w-light:hover { background: #f0f4f8; }
+.w-light i { width: 16px; height: 16px; border-radius: 50%; flex: none; box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.35); }
+.w-light span { display: flex; flex-direction: column; min-width: 0; }
+.w-light b, .w-light small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.w-light small { color: #52606d; }
+.w-controls { display: flex; flex-direction: column; gap: 10px; justify-content: safe center; min-height: 100%; }
+.w-control { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; justify-content: space-between; }
+.w-control > small[role=status] { flex-basis: 100%; }
+.w-control-name { display: flex; flex-direction: column; }
+.w-set { display: inline-flex; gap: 6px; align-items: center; }
+.w-set input { width: 80px; }
+.w-switch { width: 44px; height: 24px; border-radius: 12px; padding: 2px; background: #9fb3c8; flex: none; }
+.w-switch i { display: block; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: transform 0.15s; }
+.w-switch[aria-checked=true] { background: #008a17; }
+.w-switch[aria-checked=true] i { transform: translateX(20px); }
+.control-form { border-top: 1px solid #e4e7eb; padding-top: 8px; }
+.w-map { position: relative; height: 100%; }
+.w-map-box { height: 100%; border-radius: 6px; background: #e8eef4; z-index: 0; }
+.w-map-note { position: absolute; left: 8px; bottom: 26px; margin: 0; background: #fff; border-radius: 6px; padding: 4px 8px; font-size: 12px; width: auto; max-width: 70%; }
 .w-table table th, .w-table table td { padding: 6px 8px; font-size: 13px; }
 .w-filter { width: 100%; box-sizing: border-box; margin-bottom: 6px; }
 .sortable { cursor: pointer; }
 .note { white-space: pre-wrap; margin: 0; }
 .settings { position: fixed; right: 24px; bottom: 24px; width: 300px; padding: 16px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 8px 24px rgba(16, 42, 67, 0.15); max-height: calc(100vh - 140px); overflow: auto; }
+.settings h3 { margin: 6px 0 0; font-size: 15px; }
+.settings p.hint { margin: 0; }
 .settings h2 { margin: 0; text-transform: capitalize; }
 .settings label { display: flex; flex-direction: column; font-size: 13px; gap: 4px; }
 .brand { display: flex; align-items: center; gap: 8px; }
@@ -137,6 +185,7 @@ progress { width: 10rem; }
   table { display: block; overflow-x: auto; }
   div.grid { display: flex !important; flex-direction: column; gap: 12px; }
   div.grid .tile { min-height: 180px; }
-  div.grid .tile:has(.w-diagram) { min-height: 300px; }
+  div.grid .tile:has(.w-diagram), div.grid .tile:has(.w-map), div.grid .tile:has(.w-chart) { height: 300px; }
+  .timerange-form { right: auto; left: 0; }
   .settings { position: static !important; width: auto !important; }
 }

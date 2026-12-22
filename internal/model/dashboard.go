@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -19,9 +20,21 @@ const (
 	// live values, change colour, fill like a tank, spin, or send a command
 	// when clicked.
 	WidgetDiagram = "diagram"
+	WidgetGauge   = "gauge"   // latest numbers of one device on a dial or bar
+	WidgetStatus  = "status"  // a light and a word per device, by rules
+	WidgetMap     = "map"     // devices at their coordinates, optionally with trails
+	WidgetControl = "control" // buttons, switches and setpoints for one device
 )
 
-var widgetTypes = []string{WidgetValue, WidgetChart, WidgetTable, WidgetAlarms, WidgetText, WidgetDiagram}
+var widgetTypes = []string{WidgetValue, WidgetChart, WidgetTable, WidgetAlarms, WidgetText, WidgetDiagram,
+	WidgetGauge, WidgetStatus, WidgetMap, WidgetControl}
+
+// AttrPrefix marks an attribute where a tile lists streams: "attr:site"
+// is the attribute "site".
+const AttrPrefix = "attr:"
+
+// calendarRanges are the named time ranges, next to rolling ones like 24h.
+var calendarRanges = []string{"today", "yesterday", "this-week", "last-week", "this-month", "last-month", "this-year"}
 
 var (
 	varName    = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
@@ -61,7 +74,8 @@ type Widget struct {
 
 // DashboardSpec is a dashboard's layout.
 type DashboardSpec struct {
-	Range     string              `json:"range,omitempty"` // default time range, like 24h or 7d
+	Range     string              `json:"range,omitempty"`    // default time range, like 24h, 7d or this-week
+	Timezone  string              `json:"timezone,omitempty"` // IANA name; empty shows each viewer their own
 	Variables []DashboardVariable `json:"variables,omitempty"`
 	Widgets   []Widget            `json:"widgets"`
 }
@@ -78,8 +92,13 @@ func (s *DashboardSpec) Validate() error {
 	if s.Range == "" {
 		s.Range = "24h"
 	}
-	if !rangeRe.MatchString(s.Range) {
-		return errors.New("range looks like 30m, 24h or 7d")
+	if !rangeRe.MatchString(s.Range) && !slices.Contains(calendarRanges, s.Range) {
+		return fmt.Errorf("range looks like 30m, 24h or 7d, or is one of %v", calendarRanges)
+	}
+	if s.Timezone != "" {
+		if _, err := LoadTimezone(s.Timezone); err != nil {
+			return err
+		}
 	}
 	if len(s.Variables) > 5 {
 		return errors.New("at most 5 variables")
@@ -123,8 +142,11 @@ func (s *DashboardSpec) Validate() error {
 			return fmt.Errorf("widget %s: at most 10 streams", w.ID)
 		}
 		for _, st := range w.Streams {
-			if !streamName.MatchString(st) {
+			if !validReading(st) {
 				return fmt.Errorf("widget %s: invalid stream %q", w.ID, st)
+			}
+			if w.Type == WidgetChart && strings.HasPrefix(st, AttrPrefix) {
+				return fmt.Errorf("widget %s: attributes have no history to chart", w.ID)
 			}
 		}
 		src := w.Source
@@ -138,8 +160,8 @@ func (s *DashboardSpec) Validate() error {
 			return fmt.Errorf("widget %s: unknown variable %q", w.ID, src.Variable)
 		}
 		switch w.Type {
-		case WidgetValue, WidgetChart:
-			if set != 1 || (w.Type == WidgetValue && len(src.Labels) > 0) {
+		case WidgetValue, WidgetChart, WidgetGauge, WidgetStatus:
+			if set != 1 || ((w.Type == WidgetValue || w.Type == WidgetGauge) && len(src.Labels) > 0) {
 				return fmt.Errorf("widget %s: pick a device or a variable", w.ID)
 			}
 			if len(w.Streams) == 0 {
@@ -148,6 +170,14 @@ func (s *DashboardSpec) Validate() error {
 		case WidgetTable:
 			if set != 1 || src.DeviceID != "" || src.Variable != "" {
 				return fmt.Errorf("widget %s: a table lists devices by labels", w.ID)
+			}
+		case WidgetMap:
+			if set != 1 {
+				return fmt.Errorf("widget %s: pick a device, a variable or labels", w.ID)
+			}
+		case WidgetControl:
+			if set != 1 || len(src.Labels) > 0 {
+				return fmt.Errorf("widget %s: pick a device or a variable", w.ID)
 			}
 		case WidgetDiagram:
 			if set != 1 || len(src.Labels) > 0 {
@@ -160,6 +190,9 @@ func (s *DashboardSpec) Validate() error {
 			if set != 0 {
 				return fmt.Errorf("widget %s: this widget has no data source", w.ID)
 			}
+		}
+		if err := validateOptions(w.Type, w.Options); err != nil {
+			return fmt.Errorf("widget %s: %w", w.ID, err)
 		}
 		if t, ok := w.Options["text"].(string); ok && len(t) > 5000 {
 			return fmt.Errorf("widget %s: text is too long", w.ID)
@@ -218,7 +251,7 @@ func validateDiagram(opts map[string]any) error {
 		return err
 	}
 	for i, b := range bindings {
-		if st, _ := b["stream"].(string); !streamName.MatchString(st) {
+		if st, _ := b["stream"].(string); !validReading(st) {
 			return fmt.Errorf("binding %d: invalid stream", i+1)
 		}
 		if a, _ := b["action"].(string); !slices.Contains(bindingOps, a) {

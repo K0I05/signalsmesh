@@ -80,7 +80,49 @@ export interface Flow {
   lastError: string
 }
 
-export type WidgetType = 'value' | 'chart' | 'table' | 'alarms' | 'text' | 'diagram'
+export type WidgetType = 'value' | 'chart' | 'table' | 'alarms' | 'text' | 'diagram' | 'gauge' | 'status' | 'map' | 'control'
+export interface Threshold {
+  value: number
+  label?: string
+  color?: string
+}
+export interface Control {
+  label: string
+  kind: 'button' | 'switch' | 'number'
+  target?: 'command' | 'attribute'
+  name: string
+  params?: unknown
+  param?: string
+  stream?: string
+  min?: number
+  max?: number
+  step?: number
+  unit?: string
+  confirm?: boolean
+}
+export interface WidgetOptions {
+  unit?: string
+  decimals?: number
+  fn?: string
+  text?: string
+  svg?: string
+  bindings?: unknown[]
+  clicks?: unknown[]
+  style?: string
+  stack?: boolean
+  bucket?: string
+  compare?: string
+  right?: string[]
+  rightUnit?: string
+  thresholds?: Threshold[]
+  min?: number
+  max?: number
+  rules?: string
+  lat?: string
+  lon?: string
+  trail?: boolean
+  controls?: Control[]
+}
 export interface Widget {
   id: string
   type: WidgetType
@@ -91,7 +133,7 @@ export interface Widget {
   h: number
   source: { deviceId?: string; variable?: string; labels?: Record<string, string> }
   streams?: string[]
-  options?: { unit?: string; decimals?: number; fn?: string; text?: string; svg?: string; bindings?: unknown[]; clicks?: unknown[] }
+  options?: WidgetOptions
 }
 export interface DashboardVariable {
   name: string
@@ -100,6 +142,7 @@ export interface DashboardVariable {
 }
 export interface DashboardSpec {
   range?: string
+  timezone?: string
   variables?: DashboardVariable[]
   widgets: Widget[]
 }
@@ -650,10 +693,12 @@ export const api = {
     for (const s of q.streams ?? []) p.append('stream', s)
     return items<LatestRow>(`/api/v1/latest?${p}`)
   },
-  buckets: (device: string, stream: string, from: Date, bucket: string, fn = 'avg') =>
+  mapSettings: () => request<{ tiles: string; attribution: string }>('/api/v1/map'),
+  // History in buckets that start at local midnight in tz.
+  buckets: (device: string, stream: string, q: { from: number; to: number; bucket: string; fn?: string; tz: string }) =>
     request<{ buckets: Bucket[]; clamped: boolean }>(
       `/api/v1/devices/${device}/streams/${encodeURIComponent(stream)}?` +
-        new URLSearchParams({ from: from.toISOString().replace(/\.\d+Z$/, 'Z'), bucket, fn }),
+        new URLSearchParams({ from: new Date(q.from).toISOString(), to: new Date(q.to).toISOString(), bucket: q.bucket, fn: q.fn || 'avg', tz: q.tz }),
     ),
 }
 
