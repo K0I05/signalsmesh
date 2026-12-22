@@ -23,7 +23,7 @@ type Config struct {
 	OIDC           string        // SIGNALSMESH_OIDC, a JSON array of single sign-on providers
 	OIDCFile       string        // SIGNALSMESH_OIDC_FILE, a file holding that JSON (wins over SIGNALSMESH_OIDC)
 	AIKey          string        // SIGNALSMESH_ANTHROPIC_API_KEY, the assistant's key for workspaces without their own
-	AIModel        string        // SIGNALSMESH_AI_MODEL, the assistant's Claude model (default claude-opus-5-5)
+	AIModel        string        // SIGNALSMESH_AI_MODEL, the Claude model of the assistant (default claude-opus-5-5) and of AI steps (default claude-opus-5-6)
 	AIBaseURL      string        // SIGNALSMESH_ANTHROPIC_BASE_URL, to reach the Anthropic API through a gateway
 	LoRaWANAddr    string        // SIGNALSMESH_LORAWAN_ADDR, UDP address for gateways (like :1700); empty is off
 	LoRaWANRegion  string        // SIGNALSMESH_LORAWAN_REGION, US915 (default) or EU868

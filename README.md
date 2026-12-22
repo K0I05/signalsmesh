@@ -12,6 +12,7 @@ What makes it different:
   out revocable grants to other workspaces, teams or users, limited by stream, data window and expiry.
 - **Manage by rule, not by click.** Labels, smart groups and templates let one change reach a whole fleet.
 - **Aggregation built in.** Time windows, counters, group and hierarchy rollups are flow steps, not scripts.
+- **Processing without a rule graph.** Formulas, geofences and automations are short, testable definitions.
 - **Configuration as code.** Every resource has a YAML form for review, diff and Git sync.
 - **Light to run.** One binary plus PostgreSQL (with TimescaleDB) for a site; the same code scales out.
 
@@ -294,7 +295,7 @@ and regions other than US915 and EU868.
 | `SIGNALSMESH_LORAWAN_NETID` | `000000` (private network) |
 | `SIGNALSMESH_LORAWAN_SUBBAND` | `2` (US915 sub-band set up on Basic Station gateways) |
 | `SIGNALSMESH_ANTHROPIC_API_KEY` | unset; install-wide key for the assistant (a workspace secret `ANTHROPIC_API_KEY` wins) |
-| `SIGNALSMESH_AI_MODEL` | `claude-opus-5-5` |
+| `SIGNALSMESH_AI_MODEL` | `claude-opus-5-5` for the assistant, `claude-opus-5-6` for automations; sets both |
 | `SIGNALSMESH_ANTHROPIC_BASE_URL` | unset; a different API endpoint or proxy for the assistant |
 
 ## API
@@ -320,7 +321,7 @@ token or a sign-in session).
 | GET, PUT, DELETE | `/api/v1/dashboards/{id}` | Read, save (`ifUpdatedAt` refuses stale saves), delete |
 | GET | `/api/v1/workspaces/{id}/grants` | Shares this workspace has given |
 | GET | `/api/v1/workspaces/{id}/audit` | Audit log |
-| GET | `/api/v1/workspaces/{id}/export` | Device types, flows, alarm rules and dashboards as YAML (`?format=json`) |
+| GET | `/api/v1/workspaces/{id}/export` | Device types, flows, calculations, automations, alarm rules and dashboards as YAML (`?format=json`) |
 | POST | `/api/v1/workspaces/{id}/apply` | Create or update them from YAML or JSON by name (`?dryRun=true` previews) |
 | GET, POST | `/api/v1/devices` | List owned and shared devices (`?label=site=hangar-7`), create a device |
 | GET, PATCH, DELETE | `/api/v1/devices/{id}` | Read, rename or relabel, delete |
@@ -334,6 +335,12 @@ token or a sign-in session).
 | GET, PUT, DELETE | `/api/v1/flows/{id}` | Read, change, pause (`enabled`), delete a flow |
 | POST | `/api/v1/flows/{id}/backfill` | Recompute windows from `{"from": time}` |
 | POST | `/api/v1/flows/{id}/run` | Compute due windows now |
+| GET, POST | `/api/v1/workspaces/{id}/calculations`, `.../automations` | Calculations and automations |
+| POST | `/api/v1/workspaces/{id}/calculations/test`, `.../automations/test` | Try a `spec` with a `resourceId`; nothing is written or sent |
+| GET, PUT, DELETE | `/api/v1/calculations/{id}`, `/api/v1/automations/{id}` | Read, change, pause (`enabled`), delete |
+| POST | `/api/v1/calculations/{id}/backfill` | Work out results for stored data from `{"from": time}` |
+| GET | `/api/v1/automations/{id}/runs` | Latest runs with what each step did |
+| GET | `/api/v1/workspaces/{id}/processing` | Changes waiting for calculations and automations |
 | GET, POST | `/api/v1/workspaces/{id}/alarm-rules` | Alarm rules on raw or aggregated streams |
 | GET, PUT, DELETE | `/api/v1/alarm-rules/{id}` | Read, change, delete an alarm rule |
 | GET | `/api/v1/workspaces/{id}/alarms` | Alarms, newest first (`?open=true`) |
@@ -458,7 +465,7 @@ with the average line and the min-max range), or both (`"format": "csv" | "pdf" 
 ## Quotas and usage
 
 Install admins can limit each top-level workspace (and everything under it): devices, dashboards,
-flows and data points per day. Ingest past the daily limit is refused with HTTP 429 and nothing is
+flows (calculations and automations count as flows) and data points per day. Ingest past the daily limit is refused with HTTP 429 and nothing is
 stored. Points received and notifications sent are metered per day and shown on the Admin page and
 at `/api/v1/workspaces/{id}/quota`.
 
@@ -478,7 +485,7 @@ web app or `smctl packs install cold-chain my-site`.
 
 ## Templates as YAML
 
-A workspace's device types, flows, alarm rules and dashboards can be exported as one YAML file and
+A workspace's device types, flows, calculations, automations, alarm rules and dashboards can be exported as one YAML file and
 applied to any workspace, which is how templates work: build a site once, then apply it to the next
 fifty. Items are matched by name and created or updated; nothing is deleted. Devices and assets are
 written as `@name`, so `deviceId: '@boiler'` points at the boiler of whichever workspace the file is
@@ -525,7 +532,8 @@ is a ready workflow for a config repository: pull requests show the plan, merges
 Any number of servers can share one database. Each runs its own HTTP API and MQTT broker, so put them
 behind a load balancer. Migrations run once under a lock at start-up. Flows and alarm rules run on
 exactly one server at a time, chosen with a Postgres advisory lock; if it stops, another takes over
-within one engine interval. `/healthz` shows which server leads (`engineLeader`).
+within one engine interval. That server also works out calculations, from a queue written in the same
+transaction as the data, so a crash loses nothing. Automation runs are shared between all servers. `/healthz` shows which server leads (`engineLeader`).
 
 Pages update live: dashboards, the open device and the alarm list refresh when their data, attributes,
 commands or alarms change, whichever server wrote the change. Each server batches its changes every
@@ -575,6 +583,12 @@ reset-safe), `rate`, `twa` (time-weighted average), `integral` (value × hours),
 day (`1m`, `15m`, `1h`) or are whole days. Windows inside the grace period are recomputed on every
 run, so late samples count.
 
+For local calendar periods use `"calendar": "day"`, `"week"` (from Monday), `"month"`, `"quarter"` or
+`"year"` with a `"timezone"` instead of `window`. With `"partial": true` the window in progress has a
+result too, refreshed until the window closes, such as today's energy so far. Neither works with anomaly
+detection. A month or year of fast raw data is a lot to read: point such a flow at the output of an
+hourly one.
+
 With `"shared": true` in the source, a flow also reads devices that other workspaces share with its
 workspace, as long as the share includes `read_data` on that stream. Such a flow must write one group
 result to a resource of its own (`across: "group"`), and it never reads data from before the share's
@@ -599,6 +613,90 @@ when it stops:
 
 Point a rule at a flow's output stream to alarm on aggregates, such as an hourly average.
 
+## Calculations
+
+A calculation works out new values the moment data arrives, for one device (`resourceId`) or every
+device or asset with matching labels. Its results are ordinary streams or attributes, so other
+calculations, flows, alarms and dashboards can use them.
+
+```yaml
+# expression: values from a formula
+kind: expression
+source: {labels: {kind: freezer}}
+inputs:
+  limit: {attribute: max_temp, from: {label: site}, default: -12}   # kept on the site's asset
+  recent: {stream: temperature, window: 10m}                        # a list of recent values
+when: door == 0
+outputs:
+  - {stream: margin, expr: limit - temperature}
+  - {stream: swing, expr: "round(max(recent) - min(recent), 1)"}
+```
+
+- **Names** in an expression are the source's streams unless `inputs` says otherwise. An input is a
+  stream or an attribute (`scope` server, shared or client), of the source or of another device or
+  asset (`from`), with an optional `default` and `maxAge`.
+- **`to`** writes the results elsewhere: `{label: site}` means the assets whose `site` label equals
+  the source's (add `kind: device` for devices), and `{resourceId: ...}` means one.
+- **`kind: rollup`** combines the latest values of many devices into one: `outputs` take an `fn`
+  (`avg`, `min`, `max`, `sum`, `count`, `distinct`, `median`, `stddev`), `when` leaves devices out,
+  `to` is required, and results come at most `every` 10 seconds.
+- **`kind: geofence`** compares a position with `zones` (circles and polygons, given in the
+  calculation or read from an attribute, so each site can hold its own) and writes `<zone>.inside`
+  (1 or 0) and `<zone>.event` (`entered` or `left`).
+
+Expressions have `+ - * / %`, comparisons, `and or not`, `a ? b : c`, and functions for numbers
+(`round`, `abs`, `sqrt`, `ln`, `clamp`, `distance`, ...), lists (`avg`, `median`, `stddev`, `first`,
+`last`, `increase`, `slope`, ...), text (`lower`, `contains`, `len`, ...) and local time
+(`hour(ts, 'America/Halifax')`). They cannot loop or reach anything outside their inputs. A missing
+input gives no result instead of a wrong one.
+
+Late data is worked out with the values of its own time. **Backfill** does the same for stored
+history. A value that did not change starts nothing, and a chain of calculations that comes back to
+one it already passed stops there. **Try** shows the result for a device before anything is saved.
+
+## Automations
+
+An automation does something when a condition starts to hold (`mode: change`, the default), for every
+new value (`mode: every`), or when an alarm is raised or cleared (`on: alarm`):
+
+```yaml
+source: {labels: {kind: freezer}}
+when: margin < 0
+cooldown: 10m
+steps:
+  - {type: ai, name: answer, prompt: "{{device.name}} is at {{temperature}} °C, door {{door}}. Likely cause?",
+     fields: [{name: cause}, {name: urgent, type: bool}]}
+  - type: if
+    when: answer.urgent
+    then:
+      - {type: command, command: set_speed, params: {speed: "{{min(100, abs(margin) * 10)}}"},
+         to: {label: site, labels: {role: fan}}}
+  - {type: wait, for: 15m}          # later steps see the newest values
+  - type: if
+    when: margin < 0
+    then:
+      - {type: email, emails: [ops@example.com], subject: "{{device.name}} is still warm: {{answer.cause}}"}
+```
+
+Steps are `set`, `if`, `ai`, `wait`, `write`, `command`, `webhook` and `email`. Texts and JSON bodies
+can hold `{{ expression }}`; a value that is only `{{ ... }}` keeps its type.
+
+- A failed step is tried again after 10 s, 30 s, 2 min and 10 min, and the run goes on from that step,
+  also after a restart. Webhooks carry an `Idempotency-Key` that stays the same for every attempt.
+- `maxPerHour` stops a faulty sensor from sending thousands of messages: 1000 runs an hour by default,
+  60 when there is an `ai` step. Data more than an hour old starts nothing.
+- The run log (`/api/v1/automations/{id}/runs`) shows what each step did and is kept for 7 days.
+- The `ai` step asks Claude with the same key as the [assistant](#assistant) and sends only its filled-in
+  prompt. The default model is `claude-opus-5-6`, which Anthropic offers only to organizations with 30-day
+  data retention; under zero data retention set `model` on the step or `SIGNALSMESH_AI_MODEL`. When the
+  model declines a request, Anthropic may answer it with a fallback model.
+- `${secret:NAME}` works in a webhook's address and headers, for workspace admins. It is not expanded
+  in bodies.
+
+Kafka, SQS and other brokers are reached through a webhook. Calculations and automations read devices of
+their own workspace and its children; use a flow for devices shared by others. A change on another device
+or asset read with `from` is used the next time the source itself changes.
+
 ## Layout
 
 ```
@@ -609,7 +707,9 @@ internal/auth        passwords (Argon2id), TOTP two-factor codes, secret sealing
 internal/convert     declarative converters for integrations (TTN, ChirpStack, generic JSON)
 internal/secrets     workspace secrets and ${secret:NAME} expansion
 internal/packs       starter packs (embedded YAML bundles)
-internal/engine      flow runner, aggregation functions, alarm rules and notifications
+internal/engine      flow runner, aggregation functions, calculations, automations, alarm rules and notifications
+internal/expr        the expression language of calculations and automations
+internal/ai          the AI step of automations (Claude Messages API)
 internal/access      grant evaluation: who may do what, on which stream, from when
 internal/ingest      device payload parsing shared by HTTP and MQTT
 internal/mqtt        embedded MQTT broker for device ingest and commands

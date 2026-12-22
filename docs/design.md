@@ -86,3 +86,15 @@ Summary of decisions so far (2026-12-20):
    halved when a device can't segment, and a remembered fallback to ReadProperty for devices without
    the service; OPC UA subscriptions in smedge (monitored items per point, absolute deadbands asked
    of the server and enforced locally, reconnect with backoff, watchdog on the connection state).)*
+7. Data processing *(done: calculations and automations as separate, flat definitions rather than one
+   graph of rule nodes, since most rules are "work this out" or "when this, do that". Changes go into
+   `data_queue` in the transaction that writes them, only while something is enabled and only when a
+   value differs. The engine leader works through the queue in order for each device or asset. Each
+   change carries the calculations and automations it passed through, which stops loops. Automation runs
+   are rows claimed with `SKIP LOCKED` by any server; their state is saved after every step, so retries
+   and waits survive restarts. Delivery is at least once: a crash between an action and its save can
+   repeat that action. Expressions are a small language of our own, with no loops and no access outside
+   its inputs, instead of embedded JavaScript. Labels stand in for a relation graph. Flows gained calendar
+   windows in a time zone and results for the window in progress.)* Left out: direct Kafka, SQS or MQTT
+   outputs (use a webhook), using a webhook's reply in later steps, and starting from changes on a device
+   that is only read with `from`.

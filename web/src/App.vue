@@ -74,6 +74,8 @@ async function signOut() {
       <RouterLink to="/devices">Devices</RouterLink>
       <RouterLink to="/device-types">Device types</RouterLink>
       <RouterLink to="/flows">Flows</RouterLink>
+      <RouterLink to="/calculations">Calculations</RouterLink>
+      <RouterLink to="/automations">Automations</RouterLink>
       <RouterLink to="/alarms">Alarms</RouterLink>
       <RouterLink to="/firmware">Firmware</RouterLink>
       <RouterLink to="/lorawan">LoRaWAN</RouterLink>

@@ -22,15 +22,17 @@ import (
 const BundleVersion = "signalsmesh/v1"
 
 // Bundle is a workspace's configuration as text: device types, flows,
-// alarm rules and dashboards, matched by name. Devices and assets are
+// calculations, automations, alarm rules and dashboards, matched by name. Devices and assets are
 // referenced as "@name" so a bundle can be applied to another workspace,
 // which is how templates work.
 type Bundle struct {
-	APIVersion  string       `json:"apiVersion"`
-	DeviceTypes []bundleType `json:"deviceTypes,omitempty"`
-	Flows       []bundleRule `json:"flows,omitempty"`
-	AlarmRules  []bundleRule `json:"alarmRules,omitempty"`
-	Dashboards  []bundleDash `json:"dashboards,omitempty"`
+	APIVersion   string       `json:"apiVersion"`
+	DeviceTypes  []bundleType `json:"deviceTypes,omitempty"`
+	Flows        []bundleRule `json:"flows,omitempty"`
+	Calculations []bundleRule `json:"calculations,omitempty"`
+	Automations  []bundleRule `json:"automations,omitempty"`
+	AlarmRules   []bundleRule `json:"alarmRules,omitempty"`
+	Dashboards   []bundleDash `json:"dashboards,omitempty"`
 }
 
 type bundleType struct {
@@ -166,6 +168,23 @@ func (s *Server) buildBundle(ctx context.Context, ws string) (Bundle, error) {
 		en := f.Enabled
 		b.Flows = append(b.Flows, bundleRule{Name: f.Name, Enabled: &en, Spec: spec})
 	}
+	for _, x := range []struct {
+		p   processing
+		out *[]bundleRule
+	}{{s.calculations(), &b.Calculations}, {s.automations(), &b.Automations}} {
+		items, err := s.db.Processors(ctx, x.p.kind, ws)
+		if err != nil {
+			return b, err
+		}
+		for _, it := range items {
+			spec, err := rewriteRefs(it.Spec, toName)
+			if err != nil {
+				return b, err
+			}
+			en := it.Enabled
+			*x.out = append(*x.out, bundleRule{Name: it.Name, Enabled: &en, Spec: spec})
+		}
+	}
 	rules, err := s.db.AlarmRules(ctx, ws)
 	if err != nil {
 		return b, err
@@ -239,7 +258,11 @@ func (s *Server) applyBundleText(w http.ResponseWriter, r *http.Request, c *call
 	creates := map[string]int{}
 	for _, p := range plan {
 		if p.Action == "create" {
-			creates[p.Kind]++
+			kind := p.Kind
+			if kind == "calculation" || kind == "automation" {
+				kind = "flow" // they share the flow quota
+			}
+			creates[kind]++
 		}
 	}
 	for _, kind := range []string{"flow", "dashboard"} {
@@ -411,6 +434,54 @@ func (s *Server) planBundle(ctx context.Context, c *caller, ws string, b Bundle)
 		}
 		f.Spec, f.Enabled = norm, en
 		add("flow", bf.Name, action, func(ctx context.Context, db *store.Store) error { _, err := db.UpdateFlow(ctx, f); return err })
+	}
+
+	for _, x := range []struct {
+		p  processing
+		in []bundleRule
+	}{{s.calculations(), b.Calculations}, {s.automations(), b.Automations}} {
+		have, err := s.db.Processors(ctx, x.p.kind, ws)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, bp := range x.in {
+			if err := checkName(x.p.noun, bp.Name); err != nil {
+				return nil, nil, err
+			}
+			where := fmt.Sprintf("%s %q", x.p.noun, bp.Name)
+			raw, err := rewriteRefs(bp.Spec, resolve(where))
+			if err != nil {
+				return nil, nil, err
+			}
+			norm, sec, err := x.p.checkSpec(ctx, ws, raw)
+			if err != nil {
+				return nil, nil, prefixInvalid(where, err)
+			}
+			if sec && !c.can(ws, "admin") {
+				return nil, nil, invalid("%s uses ${secret:...}; only workspace admins can apply it", where)
+			}
+			kind := x.p.kind
+			en := bp.Enabled == nil || *bp.Enabled
+			i := slices.IndexFunc(have, func(h store.Processor) bool { return h.Name == bp.Name })
+			if i < 0 {
+				n := store.Processor{WorkspaceID: ws, Name: bp.Name, Spec: norm, Enabled: en}
+				add(x.p.noun, bp.Name, "create", func(ctx context.Context, db *store.Store) error {
+					_, err := db.CreateProcessor(ctx, kind, n)
+					return err
+				})
+				continue
+			}
+			h := have[i]
+			action := "unchanged"
+			if h.Enabled != en || !sameJSON(h.Spec, norm) {
+				action = "update"
+			}
+			h.Spec, h.Enabled = norm, en
+			add(x.p.noun, bp.Name, action, func(ctx context.Context, db *store.Store) error {
+				_, err := db.UpdateProcessor(ctx, kind, h)
+				return err
+			})
+		}
 	}
 
 	rules, err := s.db.AlarmRules(ctx, ws)

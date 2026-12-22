@@ -106,7 +106,7 @@ func (s *Store) IngestMany(ctx context.Context, d model.Resource, samples []inge
 	for _, sm := range samples {
 		n += len(sm.Values)
 	}
-	batch := sampleBatch(d.ID, samples)
+	batch := sampleBatch(ctx, d.ID, samples)
 	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		if err := tx.SendBatch(ctx, batch).Close(); err != nil {
 			return err

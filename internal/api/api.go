@@ -211,6 +211,12 @@ func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options
 	auth("POST /api/v1/flows/{id}/backfill", s.backfillFlow)
 	auth("POST /api/v1/flows/{id}/run", s.runFlow)
 
+	s.calculations().routes(auth)
+	s.automations().routes(auth)
+	auth("POST /api/v1/calculations/{id}/backfill", s.backfillCalculation)
+	auth("GET /api/v1/automations/{id}/runs", s.listRuns)
+	auth("GET /api/v1/workspaces/{id}/processing", s.processingStatus)
+
 	auth("GET /api/v1/workspaces/{id}/alarm-rules", s.listAlarmRules)
 	auth("POST /api/v1/workspaces/{id}/alarm-rules", s.createAlarmRule)
 	auth("GET /api/v1/alarm-rules/{id}", s.getAlarmRule)

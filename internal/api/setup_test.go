@@ -53,3 +53,19 @@ func (e *env) device(ws, name string, labels map[string]string, typeID string) (
 }
 
 func (e *env) as(auth string) client { return client{t: e.t, base: e.srv.URL, auth: auth} }
+
+// member adds a new user with a role on a workspace and signs in as them.
+func (e *env) member(ws, role string) client {
+	e.t.Helper()
+	email := role + "-" + ws + "@test"
+	u, err := e.db.CreateUser(e.t.Context(), store.User{Email: email})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	e.root.must(200, "POST", "/api/v1/workspaces/"+ws+"/members", map[string]any{"email": email, "role": role})
+	token, err := e.db.CreateAPIToken(e.t.Context(), u.ID, "t")
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return e.as("Bearer " + token)
+}

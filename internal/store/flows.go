@@ -94,6 +94,9 @@ type RawPoint struct {
 	Txt *string
 }
 
+// MaxRawPoints is the most samples RawPoints returns.
+const MaxRawPoints = 1_000_000
+
 // RawPoints returns samples of a stream in [from, to) plus the last sample
 // before from (nil if none).
 func (s *Store) RawPoints(ctx context.Context, resourceID, stream string, from, to time.Time) ([]RawPoint, *RawPoint, error) {
@@ -107,7 +110,7 @@ func (s *Store) RawPoints(ctx context.Context, resourceID, stream string, from, 
 		return nil, nil, err
 	}
 	rows, err := s.db.Query(ctx, `SELECT ts, num, txt FROM stream_points WHERE resource_id::text = $1 AND stream = $2
-		AND ts >= $3 AND ts < $4 ORDER BY ts LIMIT 1000000`, resourceID, stream, from, to)
+		AND ts >= $3 AND ts < $4 ORDER BY ts LIMIT $5`, resourceID, stream, from, to, MaxRawPoints)
 	if err != nil {
 		return nil, nil, err
 	}

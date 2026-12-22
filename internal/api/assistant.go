@@ -197,18 +197,18 @@ var assistantTools = []assistantTool{
 	},
 	{
 		name:        "list_flows_and_rules",
-		description: "Flows (aggregations, with anomaly detection settings) and alarm rules of the current workspace, to explain what derived streams and alarms mean.",
+		description: "Flows (aggregations, with anomaly detection settings), calculations (formulas, rollups and geofences), automations and alarm rules of the current workspace, to explain where derived streams, alarms and actions come from.",
 		props:       map[string]any{},
 		run: func(ctx context.Context, x *toolCtx, in map[string]any) (any, error) {
-			flows, err := x.get(ctx, "/api/v1/workspaces/"+x.ws+"/flows", nil)
-			if err != nil {
-				return nil, err
+			out := map[string]any{}
+			for key, path := range map[string]string{"flows": "flows", "calculations": "calculations", "automations": "automations", "alarmRules": "alarm-rules"} {
+				v, err := x.get(ctx, "/api/v1/workspaces/"+x.ws+"/"+path, nil)
+				if err != nil {
+					return nil, err
+				}
+				out[key] = v
 			}
-			rules, err := x.get(ctx, "/api/v1/workspaces/"+x.ws+"/alarm-rules", nil)
-			if err != nil {
-				return nil, err
-			}
-			return map[string]any{"flows": flows, "alarmRules": rules}, nil
+			return out, nil
 		},
 	},
 }

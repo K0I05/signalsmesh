@@ -8,6 +8,8 @@ import Devices from './views/Devices.vue'
 import Sharing from './views/Sharing.vue'
 import DeviceTypes from './views/DeviceTypes.vue'
 import Flows from './views/Flows.vue'
+import Calculations from './views/Calculations.vue'
+import Automations from './views/Automations.vue'
 import Alarms from './views/Alarms.vue'
 import Dashboards from './views/Dashboards.vue'
 import DashboardView from './views/Dashboard.vue'
@@ -32,6 +34,8 @@ const router = createRouter({
     { path: '/sharing', component: Sharing },
     { path: '/device-types', component: DeviceTypes },
     { path: '/flows', component: Flows },
+    { path: '/calculations', component: Calculations },
+    { path: '/automations', component: Automations },
     { path: '/alarms', component: Alarms },
     { path: '/dashboards', component: Dashboards },
     { path: '/dashboards/:id', component: DashboardView },
