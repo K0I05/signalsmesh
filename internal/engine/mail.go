@@ -41,6 +41,11 @@ type Mailer interface {
 // is only logged.
 type SMTPMailer struct{ URL string }
 
+// Configured reports whether mail is really sent, not only logged.
+func (s SMTPMailer) Configured() bool {
+	return s.URL != "" || os.Getenv("SIGNALSMESH_SMTP_URL") != ""
+}
+
 func headerSafe(s string) string { return strings.NewReplacer("\r", " ", "\n", " ").Replace(s) }
 
 // Send delivers m.

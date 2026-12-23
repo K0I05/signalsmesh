@@ -39,6 +39,7 @@ export interface Grant {
   reshare?: boolean
   parentGrantId?: string
   grantedBy?: string
+  linkToken?: string
 }
 
 export type ValueType = 'number' | 'bool' | 'string' | 'json'
@@ -152,6 +153,28 @@ export interface Alarm {
   raiseValue?: number
   clearedAt?: string
   ackedAt?: string
+}
+
+export interface Member {
+  workspaceId: string
+  userId: string
+  email: string
+  role: string
+}
+export interface Invite {
+  id: string
+  workspaceId: string
+  workspaceName: string
+  email: string
+  role: string
+  createdAt: string
+  expiresAt: string
+}
+export interface SharedLink {
+  workspace: string
+  expiresAt?: string
+  truncated: boolean
+  items: { id: string; name: string; streams: Record<string, Point> }[]
 }
 
 export interface User {
@@ -522,6 +545,29 @@ export const api = {
   listWorkspaces: () => request<{ items: Workspace[] }>('/api/v1/workspaces').then((r) => r.items),
   createWorkspace: (w: { name: string; slug: string; parentId?: string }) => post<Workspace>('/api/v1/workspaces', w),
 
+  deleteWorkspace: (id: string, slug: string) => del(`/api/v1/workspaces/${id}?confirm=${encodeURIComponent(slug)}`),
+  members: (ws: string) => items<Member>(`/api/v1/workspaces/${ws}/members`),
+  setMember: (ws: string, email: string, role: string) => post<Member>(`/api/v1/workspaces/${ws}/members`, { email, role }),
+  removeMember: (ws: string, user: string) => del(`/api/v1/workspaces/${ws}/members/${user}`),
+  invites: (ws: string) => items<Invite>(`/api/v1/workspaces/${ws}/invites`),
+  // Adds a person with an account at once; emails anyone else a link. The
+  // token comes back only to install admins when the server cannot send mail.
+  invite: (ws: string, email: string, role: string) =>
+    post<{ member?: Member; invite?: Invite; emailed?: boolean; token?: string }>(`/api/v1/workspaces/${ws}/invites`, { email, role }),
+  deleteInvite: (ws: string, id: string) => del(`/api/v1/workspaces/${ws}/invites/${id}`),
+  showInvite: (token: string) =>
+    request<{ workspace: string; email: string; role: string; hasAccount: boolean }>(`/api/v1/auth/invites/${encodeURIComponent(token)}`),
+  acceptInvite: (token: string, b: { name?: string; password?: string }) =>
+    post<{ token?: string; joined?: boolean }>(`/api/v1/auth/invites/${encodeURIComponent(token)}`, b),
+
+  // Public links: no sign-in needed.
+  sharedLink: (token: string) => request<SharedLink>(`/api/v1/shared/${encodeURIComponent(token)}`),
+  sharedBuckets: (token: string, device: string, stream: string, from: Date, bucket: string) =>
+    request<{ buckets: { ts: string; value: number }[] }>(
+      `/api/v1/shared/${encodeURIComponent(token)}/devices/${device}/streams/${encodeURIComponent(stream)}?` +
+        new URLSearchParams({ from: from.toISOString().replace(/\.\d+Z$/, 'Z'), bucket, fn: 'avg' }),
+    ).then((r) => r.buckets),
+
   listDevices: (labels: Record<string, string> = {}) => {
     const q = new URLSearchParams()
     for (const [k, v] of Object.entries(labels)) q.append('label', `${k}=${v}`)
@@ -554,6 +600,8 @@ export const api = {
         },
     ),
   deleteDevice: (id: string) => request<void>(`/api/v1/devices/${id}`, { method: 'DELETE' }),
+  moveDevice: (id: string, workspaceId: string) =>
+    post<{ device: Device; typeCleared: boolean }>(`/api/v1/devices/${id}/move`, { workspaceId }),
   latest: (id: string) =>
     request<{ streams: Record<string, Point> }>(`/api/v1/devices/${id}/latest`).then((r) => r.streams),
 

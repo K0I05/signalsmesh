@@ -12,14 +12,14 @@ import (
 
 const grantCols = `id::text, owner_workspace::text, COALESCE(resource_id::text, ''), selector,
 	grantee_kind, COALESCE(grantee_id::text, ''), permissions, streams, data_from, expires_at, revoked_at, reshare,
-	COALESCE(parent_grant_id::text, ''), granted_by_workspace::text`
+	COALESCE(parent_grant_id::text, ''), granted_by_workspace::text, COALESCE(link_token, '')`
 
 func scanGrant(r pgx.Row) (access.Grant, error) {
 	var g access.Grant
 	var sel []byte
 	var perms []string
 	err := r.Scan(&g.ID, &g.OwnerWorkspace, &g.ResourceID, &sel, &g.GranteeKind, &g.GranteeID,
-		&perms, &g.Streams, &g.DataFrom, &g.ExpiresAt, &g.RevokedAt, &g.Reshare, &g.ParentGrantID, &g.GrantedBy)
+		&perms, &g.Streams, &g.DataFrom, &g.ExpiresAt, &g.RevokedAt, &g.Reshare, &g.ParentGrantID, &g.GrantedBy, &g.LinkToken)
 	if err != nil {
 		return g, mapErr(err)
 	}
@@ -58,19 +58,27 @@ func (s *Store) CreateGrant(ctx context.Context, g access.Grant, createdBy strin
 	if g.GrantedBy == "" {
 		g.GrantedBy = g.OwnerWorkspace
 	}
+	if g.LinkToken = ""; g.GranteeKind == access.GranteePublic {
+		g.LinkToken, _ = NewToken("sml_")
+	}
 	return scanGrant(s.db.QueryRow(ctx, `
 		INSERT INTO grants (owner_workspace, resource_id, selector, grantee_kind, grantee_id,
-			permissions, streams, data_from, expires_at, reshare, created_by, parent_grant_id, granted_by_workspace)
+			permissions, streams, data_from, expires_at, reshare, created_by, parent_grant_id, granted_by_workspace, link_token)
 		VALUES ($1, NULLIF($2, '')::uuid, $3, $4, NULLIF($5, '')::uuid, $6, $7, $8, $9, $10, NULLIF($11, '')::uuid,
-			NULLIF($12, '')::uuid, $13)
+			NULLIF($12, '')::uuid, $13, NULLIF($14, ''))
 		RETURNING `+grantCols,
 		g.OwnerWorkspace, g.ResourceID, sel, g.GranteeKind, g.GranteeID,
-		perms, g.Streams, g.DataFrom, g.ExpiresAt, g.Reshare, createdBy, g.ParentGrantID, g.GrantedBy))
+		perms, g.Streams, g.DataFrom, g.ExpiresAt, g.Reshare, createdBy, g.ParentGrantID, g.GrantedBy, g.LinkToken))
 }
 
 // GetGrant returns one grant.
 func (s *Store) GetGrant(ctx context.Context, id string) (access.Grant, error) {
 	return scanGrant(s.db.QueryRow(ctx, `SELECT `+grantCols+` FROM grants WHERE id::text = $1`, id))
+}
+
+// GrantByLink returns the public grant a link token opens, live or not.
+func (s *Store) GrantByLink(ctx context.Context, token string) (access.Grant, error) {
+	return scanGrant(s.db.QueryRow(ctx, `SELECT `+grantCols+` FROM grants WHERE link_token = $1 AND grantee_kind = 'public'`, token))
 }
 
 // RevokeGrant marks a grant and every re-share made from it revoked now.

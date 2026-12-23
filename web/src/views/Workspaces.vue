@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { api, type PlanItem, type Workspace } from '../api'
+import MembersPanel from '../components/MembersPanel.vue'
 
 const items = ref<Workspace[]>([])
 const name = ref('')
@@ -81,6 +82,27 @@ async function apply(dryRun: boolean) {
     error.value = (e as Error).message
   }
 }
+// ---- members and deletion ----
+const people = ref<Workspace | null>(null)
+const doomed = ref<Workspace | null>(null)
+const confirmSlug = ref('')
+async function remove() {
+  const w = doomed.value!
+  error.value = ''
+  try {
+    await api.deleteWorkspace(w.id, confirmSlug.value)
+    doomed.value = null
+    if (people.value?.id === w.id) people.value = null
+    if (target.value?.id === w.id) target.value = null
+    await load()
+  } catch (e) {
+    error.value = (e as Error).message
+  }
+}
+async function left() {
+  people.value = null
+  await load()
+}
 const canEdit = (w: Workspace) => ['owner', 'admin', 'editor'].includes(w.role ?? '')
 
 onMounted(load)
@@ -105,7 +127,7 @@ onMounted(load)
   </form>
 
   <table class="card">
-    <thead><tr><th>Name</th><th>Slug</th><th>Parent</th><th>Your role</th><th>Created</th><th>Template</th></tr></thead>
+    <thead><tr><th>Name</th><th>Slug</th><th>Parent</th><th>Your role</th><th>Created</th><th></th></tr></thead>
     <tbody>
       <tr v-for="w in items" :key="w.id">
         <td>{{ w.name }}</td>
@@ -114,13 +136,29 @@ onMounted(load)
         <td>{{ w.role }}</td>
         <td>{{ new Date(w.createdAt).toLocaleString() }}</td>
         <td class="actions">
+          <button class="small" @click="people = w">Members</button>
           <button class="small" @click="download(w)">Export YAML</button>
           <button v-if="canEdit(w)" class="small" @click="startApply(w)">Apply YAML</button>
+          <button v-if="w.role === 'owner'" class="danger small" @click="doomed = w; confirmSlug = ''">Delete</button>
         </td>
       </tr>
       <tr v-if="!items.length"><td colspan="6" class="empty">No workspaces yet.</td></tr>
     </tbody>
   </table>
+
+  <form v-if="doomed" class="card detail form" @submit.prevent="remove">
+    <h2 class="wide">Delete {{ doomed.name }}</h2>
+    <p class="hint wide">
+      This deletes every device, dashboard, flow and alarm rule in it, with all stored data, and ends its shares. It cannot be
+      undone. Workspaces inside it have to be deleted first.
+    </p>
+    <label>Type <code>{{ doomed.slug }}</code> to confirm <input v-model="confirmSlug" autocomplete="off" /></label>
+    <button type="submit" class="danger" :disabled="confirmSlug !== doomed.slug">Delete workspace</button>
+    <button type="button" class="link" @click="doomed = null">Cancel</button>
+    <p v-if="error" class="error">{{ error }}</p>
+  </form>
+
+  <MembersPanel v-if="people" :key="people.id" :workspace="people" @close="people = null" @left="left" />
 
   <div v-if="target" class="card detail form">
     <h2 class="wide">Apply a template to {{ target.name }}</h2>

@@ -299,7 +299,7 @@ and regions other than US915 and EU868.
 
 ## API
 
-All `/api/v1` routes except ingest, hooks and sign-in need `Authorization: Bearer <token>` (an API
+All `/api/v1` routes except ingest, hooks, public links and sign-in need `Authorization: Bearer <token>` (an API
 token or a sign-in session).
 
 | Method | Path | Purpose |
@@ -312,7 +312,12 @@ token or a sign-in session).
 | GET, POST | `/api/v1/workspaces` | List visible workspaces, create one |
 | GET | `/api/v1/workspaces/lookup?slug=` | Find a workspace by its slug (to share with it) |
 | GET | `/api/v1/workspaces/{id}` | Get one workspace |
+| DELETE | `/api/v1/workspaces/{id}?confirm=<slug>` | Delete a workspace with everything it owns (owners; child workspaces first) |
 | GET, POST | `/api/v1/workspaces/{id}/members` | List members, add or change a member's role |
+| DELETE | `/api/v1/workspaces/{id}/members/{userId}` | Remove a member, or leave |
+| GET, POST | `/api/v1/workspaces/{id}/invites` | Open invitations; add someone by email, with or without an account |
+| DELETE | `/api/v1/workspaces/{id}/invites/{inviteId}` | Withdraw an invitation |
+| GET, POST | `/api/v1/auth/invites/{token}` | Read or accept an invitation (no sign-in) |
 | GET, POST | `/api/v1/workspaces/{id}/groups` | Smart groups (saved label selectors) |
 | GET | `/api/v1/groups/{id}/devices` | Devices a smart group matches now |
 | GET | `/api/v1/latest` | Latest values of many devices (`?label=`, `?device=`, `?stream=`), grant-filtered |
@@ -324,6 +329,7 @@ token or a sign-in session).
 | POST | `/api/v1/workspaces/{id}/apply` | Create or update them from YAML or JSON by name (`?dryRun=true` previews) |
 | GET, POST | `/api/v1/devices` | List owned and shared devices (`?label=site=hangar-7`), create a device |
 | GET, PATCH, DELETE | `/api/v1/devices/{id}` | Read, rename or relabel, delete |
+| POST | `/api/v1/devices/{id}/move` | Give a device and its history to another workspace (`{"workspaceId"}`; admins of both) |
 | POST | `/api/v1/devices/{id}/token` | Rotate the device access token |
 | GET | `/api/v1/devices/{id}/latest` | Latest value of each stream you may read |
 | GET | `/api/v1/devices/{id}/streams/{stream}` | History (`from`, `to`, `limit`; `bucket=5m&fn=avg` downsamples), clamped to your grant |
@@ -341,6 +347,8 @@ token or a sign-in session).
 | POST | `/api/v1/grants` | Share a device or a label selector; pass on a received share with `parentGrantId` |
 | GET | `/api/v1/grants/received` | Shares you have received |
 | POST | `/api/v1/grants/{id}/revoke` | End a share now |
+| GET | `/api/v1/shared/{token}` | What a public link shares: devices and latest values (no sign-in) |
+| GET | `/api/v1/shared/{token}/devices/{id}/streams/{stream}` | History through a public link, with the same parameters and limits |
 | POST | `/api/v1/devices/bulk` | Label, retype or delete up to 5000 owned devices by labels or IDs (`dryRun`) |
 | POST | `/api/v1/devices/import?workspace=` | Create devices from CSV (`name`, `type`, `label:<key>`); returns tokens once |
 | POST | `/api/v1/ingest` | Device data (`Authorization: Device <device-token>`); one sample or a JSON array of up to 10000 |
@@ -388,7 +396,23 @@ token or a sign-in session).
 | POST | `/api/v1/rollouts/{id}/pause`, `/resume`, `/cancel` | Control a rollout |
 
 Roles: `viewer` reads, `editor` manages devices and groups, `admin` shares and manages members,
-`owner` can add owners. Roles on a workspace apply to all its child workspaces.
+`owner` can add and remove owners and delete the workspace. Roles on a workspace apply to all its
+child workspaces. A share with a workspace follows the same roles: its viewers only read, and commands,
+attribute changes and `manage` need the `editor` role there.
+
+**Inviting people.** Someone who already has an account joins as soon as an admin adds their email.
+Anyone else gets an email with a link that works for 7 days, which needs `SIGNALSMESH_PUBLIC_URL` and
+`SIGNALSMESH_SMTP_URL`. Without those only install admins can invite new people, and they get the link
+to pass on themselves. Removing a member ends their access at once; if single sign-on gives them a role,
+their next sign-in adds it again.
+
+**Public links.** A share with "Public link" can be opened by anyone who has the link, without an
+account. It shows device names, latest values and history, within the share's streams, start date and
+end date, and stops working when the share is revoked. Only devices can be shared this way.
+
+**Moving a device.** Its history, token, attributes and commands move with it. Shares made for that one
+device end, and label-based shares follow the new workspace's rules. The device type stays if the new
+workspace can use it.
 
 ### Anomaly detection
 
