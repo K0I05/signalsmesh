@@ -29,7 +29,7 @@ type Attribute struct {
 // Attributes lists a device's attributes, in one scope or all when scope is "".
 func (s *Store) Attributes(ctx context.Context, deviceID, scope string) ([]Attribute, error) {
 	rows, err := s.db.Query(ctx, `SELECT scope, key, value, updated_at FROM device_attributes
-		WHERE resource_id::text = $1 AND ($2 = '' OR scope = $2) ORDER BY scope, key`, deviceID, scope)
+		WHERE resource_id = $1::uuid AND ($2 = '' OR scope = $2) ORDER BY scope, key`, uid(deviceID), scope)
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -76,8 +76,8 @@ func (s *Store) SetAttributes(ctx context.Context, deviceID, scope string, value
 		}
 		var added int
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM unnest($3::text[]) k WHERE NOT EXISTS (
-			SELECT 1 FROM device_attributes WHERE resource_id::text = $1 AND scope = $2 AND key = k)`,
-			deviceID, scope, keys).Scan(&added); err != nil {
+			SELECT 1 FROM device_attributes WHERE resource_id = $1::uuid AND scope = $2 AND key = k)`,
+			uid(deviceID), scope, keys).Scan(&added); err != nil {
 			return mapErr(err)
 		}
 		if n+added > MaxAttributes {
@@ -99,7 +99,7 @@ func (s *Store) SetAttributes(ctx context.Context, deviceID, scope string, value
 			return mapErr(err)
 		}
 		if scope == ScopeShared {
-			if _, err := tx.Exec(ctx, `UPDATE resources SET shared_attrs_at = clock_timestamp() WHERE id::text = $1`, deviceID); err != nil {
+			if _, err := tx.Exec(ctx, `UPDATE resources SET shared_attrs_at = clock_timestamp() WHERE id = $1::uuid`, uid(deviceID)); err != nil {
 				return mapErr(err)
 			}
 		}
@@ -112,8 +112,8 @@ func (s *Store) SetAttributes(ctx context.Context, deviceID, scope string, value
 func (s *Store) DeleteAttribute(ctx context.Context, deviceID, scope, key string) error {
 	defer s.touch(ChangeAttributes, deviceID)
 	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `DELETE FROM device_attributes WHERE resource_id::text = $1 AND scope = $2 AND key = $3`,
-			deviceID, scope, key)
+		tag, err := tx.Exec(ctx, `DELETE FROM device_attributes WHERE resource_id = $1::uuid AND scope = $2 AND key = $3`,
+			uid(deviceID), scope, key)
 		if err != nil {
 			return mapErr(err)
 		}
@@ -121,7 +121,7 @@ func (s *Store) DeleteAttribute(ctx context.Context, deviceID, scope, key string
 			return ErrNotFound
 		}
 		if scope == ScopeShared {
-			_, err = tx.Exec(ctx, `UPDATE resources SET shared_attrs_at = clock_timestamp() WHERE id::text = $1`, deviceID)
+			_, err = tx.Exec(ctx, `UPDATE resources SET shared_attrs_at = clock_timestamp() WHERE id = $1::uuid`, uid(deviceID))
 		}
 		return mapErr(err)
 	})
@@ -132,7 +132,7 @@ func (s *Store) DeleteAttribute(ctx context.Context, deviceID, scope, key string
 // are left out.
 func (s *Store) SharedAttrsChanged(ctx context.Context, deviceIDs []string) (map[string]time.Time, error) {
 	rows, err := s.db.Query(ctx, `SELECT id::text, shared_attrs_at FROM resources
-		WHERE id::text = ANY($1) AND shared_attrs_at IS NOT NULL`, deviceIDs)
+		WHERE id = ANY($1::uuid[]) AND shared_attrs_at IS NOT NULL`, uids(deviceIDs))
 	if err != nil {
 		return nil, mapErr(err)
 	}

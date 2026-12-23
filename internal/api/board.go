@@ -86,7 +86,7 @@ func (s *Server) linkBoard(ctx context.Context, g access.Grant, d model.Dashboar
 				fixed[k] = v
 			}
 		}
-		list, err := s.db.ListDevices(ctx, store.DeviceFilter{Workspaces: []string{d.OwnerWorkspace}, Labels: fixed})
+		list, err := s.db.ListDevices(ctx, store.DeviceFilter{Workspaces: []string{d.OwnerWorkspace}, Labels: fixed, Max: maxListed})
 		return slices.DeleteFunc(list, func(r model.Resource) bool {
 			for k, name := range open {
 				if v := r.Labels[k]; v == "" || !values[name][v] {

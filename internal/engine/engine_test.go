@@ -239,31 +239,74 @@ func TestAlarmRaiseAndClear(t *testing.T) {
 	}
 }
 
-// The cold chain pack's Frozen alarm is for fridges: freezers are left out
-// once labelled, and an alarm already open on one clears.
-func TestFrozenAlarmSkipsFreezers(t *testing.T) {
-	f := newFixture(t, "engine_frozen")
-	bundle, err := packs.Bundle("cold-chain")
+// packRule adds one alarm rule of a starter pack.
+func (f *fixture) packRule(pack, rule string) {
+	f.t.Helper()
+	bundle, err := packs.Bundle(pack)
 	if err != nil {
-		t.Fatal(err)
+		f.t.Fatal(err)
 	}
-	var pack struct {
+	var b struct {
 		AlarmRules []struct {
 			Name string         `json:"name"`
 			Spec map[string]any `json:"spec"`
 		} `json:"alarmRules"`
 	}
-	if err := yaml.Unmarshal(bundle, &pack); err != nil {
-		t.Fatal(err)
+	if err := yaml.Unmarshal(bundle, &b); err != nil {
+		f.t.Fatal(err)
 	}
-	for _, r := range pack.AlarmRules {
-		if r.Name == "Frozen" {
+	for _, r := range b.AlarmRules {
+		if r.Name == rule {
 			spec, _ := json.Marshal(r.Spec)
-			if _, err := f.db.CreateAlarmRule(f.ctx, store.AlarmRule{WorkspaceID: f.ws, Name: r.Name, Spec: spec, Enabled: true}); err != nil {
-				t.Fatal(err)
+			if _, err = f.db.CreateAlarmRule(f.ctx, store.AlarmRule{WorkspaceID: f.ws, Name: r.Name, Spec: spec, Enabled: true}); err != nil {
+				f.t.Fatal(err)
 			}
+			return
 		}
 	}
+	f.t.Fatalf("%s has no alarm rule %q", pack, rule)
+}
+
+func TestFreezerTooWarm(t *testing.T) {
+	f := newFixture(t, "engine_freezer")
+	f.packRule("cold-chain", "Freezer too warm")
+	freezer := f.device("freezer", map[string]string{"kind": "cold-storage", "storage": "freezer"})
+	fridge := f.device("fridge", map[string]string{"kind": "cold-storage"})
+	// Minutes since the last step, the freezer's temperature, and whether its alarm is open after it.
+	for i, s := range []struct {
+		wait time.Duration
+		temp float64
+		open bool
+	}{
+		{0, -18, false},
+		{time.Minute, -10, false}, // a defrost
+		{20 * time.Minute, -10, false},
+		{time.Minute, -15, false}, // the limit itself is fine
+		{time.Minute, -14, false},
+		{31 * time.Minute, -9, true},
+		{time.Minute, -18, false},
+	} {
+		f.now = f.now.Add(s.wait)
+		f.write(freezer, "temperature", f.now, s.temp)
+		f.write(fridge, "temperature", f.now, 4)
+		if err := f.eng.RunAlarms(f.ctx); err != nil {
+			t.Fatal(err)
+		}
+		as, err := f.db.Alarms(f.ctx, store.AlarmFilter{Workspace: f.ws, OpenOnly: true, Limit: 10})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (len(as) == 1) != s.open || len(as) > 1 || (s.open && as[0].ResourceID != freezer) {
+			t.Fatalf("step %d: %+v", i, as)
+		}
+	}
+}
+
+// The cold chain pack's Frozen alarm is for fridges: freezers are left out
+// once labelled, and an alarm already open on one clears.
+func TestFrozenAlarmSkipsFreezers(t *testing.T) {
+	f := newFixture(t, "engine_frozen")
+	f.packRule("cold-chain", "Frozen")
 	ids := map[string]string{
 		"fridge":       f.device("fridge", map[string]string{"kind": "cold-storage", "storage": "fridge"}),
 		"plain":        f.device("plain", map[string]string{"kind": "cold-storage"}),

@@ -33,6 +33,13 @@ alarmRules:
     condition: {op: lt, value: 0}
     for: 30m
     severity: major
+- name: Freezer too warm
+  spec:
+    # 30 minutes lets a normal defrost pass. Above 8 °C, Too warm goes off as well.
+    source: {labels: {kind: cold-storage, storage: freezer}, stream: temperature}
+    condition: {op: gt, value: -15}
+    for: 30m
+    severity: major
 - name: Door left open
   spec:
     source: {labels: {kind: cold-storage}, stream: door_open}

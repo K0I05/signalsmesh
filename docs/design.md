@@ -116,7 +116,13 @@ Summary of decisions so far (2026-12-20):
    every page. Lists of devices, dashboards and alarms cover the picked workspace and everything inside it;
    pages that configure something show one workspace at a time. Forms, details and questions open in one
    kind of dialog that ×, Escape and a click outside always close; a form for something new keeps what was typed.)*
-11. Traffic management. *(11a done: `smedge` reads message signs (NTCIP 1203), vehicle detectors (1209) and
+11. Scale on one server *(done: messages that arrive while the database is busy are saved together by the next of
+   four transactions, with no added wait on a quiet server; quotas stay exact, and a group the database refuses
+   is halved until only the bad message is left out. Flows and alarm rules read and write hundreds of devices
+   per query and have no limit on the number of devices. IDs are compared as UUIDs so that lookups use their
+   index. `smload` measures the result.)* Next: spreading flows and alarm rules over several servers, since one
+   server still runs them one after another.
+12. Traffic management. *(12a done: `smedge` reads message signs (NTCIP 1203), vehicle detectors (1209) and
    road weather stations (1204) over SNMP 1, 2c and 3 with the BSD-licensed gosnmp, and puts messages on signs.
    Object numbers come from the MIBs that ITE publishes; the older objects are used where a device lacks the
    newer ones. A sign message is stored, checked by the sign, read back and only then shown, never over
