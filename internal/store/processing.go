@@ -9,7 +9,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/K0I05/signalsmesh/internal/ingest"
 	"github.com/K0I05/signalsmesh/internal/model"
 )
 
@@ -133,30 +132,6 @@ func trailOf(ctx context.Context) Trail {
 		t.IDs = []string{}
 	}
 	return t
-}
-
-// anyProcessor is true while something would read the queue. Being
-// uncorrelated, it is checked once per statement, before any other work.
-const anyProcessor = `(SELECT EXISTS (SELECT 1 FROM calculations WHERE enabled) OR EXISTS (SELECT 1 FROM automations WHERE enabled))`
-
-// queueSample puts the values of a sample that differ from what is stored
-// on the queue. It must run before the sample itself is written. Values
-// written again unchanged (a flow recomputing a window, a device sending
-// twice) are not processed twice.
-func queueSample(batch *pgx.Batch, resourceID string, t Trail, sm ingest.Sample) {
-	streams := sortedKeys(sm.Values)
-	nums := make([]*float64, len(streams))
-	txts := make([]*string, len(streams))
-	for i, k := range streams {
-		nums[i], txts[i] = splitValue(sm.Values[k])
-	}
-	batch.Queue(`INSERT INTO data_queue (resource_id, kind, ts, vals, trail, backfill)
-		SELECT $1::uuid, 'data', $2::timestamptz,
-			jsonb_object_agg(n.stream, CASE WHEN n.num IS NOT NULL THEN to_jsonb(n.num) ELSE to_jsonb(n.txt) END), $6::text[], $7::bool
-		FROM unnest($3::text[], $4::float8[], $5::text[]) AS n(stream, num, txt)
-		LEFT JOIN stream_points p ON p.resource_id = $1::uuid AND p.stream = n.stream AND p.ts = $2::timestamptz
-		WHERE `+anyProcessor+` AND (p.ts IS NULL OR p.num IS DISTINCT FROM n.num OR p.txt IS DISTINCT FROM n.txt)
-		HAVING count(*) > 0`, resourceID, sm.TS, streams, nums, txts, t.IDs, t.Backfill)
 }
 
 func sortedKeys(m map[string]any) []string {
@@ -338,8 +313,8 @@ func (s *Store) AttributesOf(ctx context.Context, resourceIDs, keys []string) (m
 
 // Labelled lists resources of one kind in the workspaces with all the labels.
 func (s *Store) Labelled(ctx context.Context, workspaces []string, kind model.Kind, labels map[string]string) ([]model.Resource, error) {
-	rows, err := s.db.Query(ctx, `SELECT `+resourceCols+` FROM resources WHERE kind = $2 AND owner_workspace::text = ANY($1)
-		AND labels @> $3 ORDER BY name, id LIMIT 5000`, workspaces, string(kind), labelsJSON(labels))
+	rows, err := s.db.Query(ctx, `SELECT `+resourceCols+` FROM resources WHERE kind = $2 AND owner_workspace = ANY($1::uuid[])
+		AND labels @> $3 ORDER BY name, id`, uids(workspaces), string(kind), labelsJSON(labels))
 	if err != nil {
 		return nil, err
 	}

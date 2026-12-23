@@ -66,7 +66,7 @@ func (s *Server) sharedLink(w http.ResponseWriter, r *http.Request, c *caller) {
 			devices = append(devices, d)
 		}
 	} else if g.Selector != nil {
-		devices, err = s.db.ListDevices(ctx, store.DeviceFilter{Workspaces: []string{g.OwnerWorkspace}, Labels: g.Selector.Labels})
+		devices, err = s.db.ListDevices(ctx, store.DeviceFilter{Workspaces: []string{g.OwnerWorkspace}, Labels: g.Selector.Labels, Max: maxListed})
 	}
 	if err != nil {
 		s.fail(w, r, err)

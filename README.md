@@ -281,7 +281,7 @@ and regions other than US915 and EU868.
 | --- | --- |
 | `SIGNALSMESH_HTTP_ADDR` | `:8080` |
 | `SIGNALSMESH_MQTT_ADDR` | `:1883` (`off` disables the broker) |
-| `SIGNALSMESH_DATABASE_URL` | `postgres://signalsmesh:signalsmesh@localhost:5432/signalsmesh?sslmode=disable` |
+| `SIGNALSMESH_DATABASE_URL` | `postgres://signalsmesh:signalsmesh@localhost:5432/signalsmesh?sslmode=disable`; a server opens up to 20 connections, or more on many processors; add `&pool_max_conns=N` to change that |
 | `SIGNALSMESH_ADMIN_EMAIL` | `admin@localhost` |
 | `SIGNALSMESH_ENGINE_EVERY` | `10s` (how often flows and alarm rules run) |
 | `SIGNALSMESH_SMTP_URL` | unset; `smtp://user:pass@host:587?from=alerts@example.com` sends alarm and report emails |
@@ -911,8 +911,8 @@ bin/smload run -f load.json --mqtt localhost:1883 --rates 250,500,1000,2000,4000
 
 Every device keeps its own MQTT connection open and publishes with QoS 1. The server answers once a reading
 is stored, so the times shown are times to a durable write. Run it on another computer than the server where
-you can: on the same one, the two compete for the processor. Try one workspace as well as many, because a
-workspace's daily count of readings is one row that its writes take turns to update.
+you can: on the same one, the two compete for the processor. Try one workspace as well as many, because all
+of a workspace's writes update the same daily count of readings.
 
 ## License
 

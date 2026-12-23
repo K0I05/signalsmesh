@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/K0I05/signalsmesh/internal/model"
 )
 
 // Quota limits a top-level workspace and everything under it. Nil means no limit.
@@ -195,19 +197,44 @@ func (s *Store) pointsLimit(ctx context.Context, ownerWS string) (string, *int64
 	return top, q.MaxPointsPerDay, nil
 }
 
-// meterPoints adds n points to today's usage inside tx and fails with a
-// QuotaError, rolling the write back, if that passes the daily limit.
-func meterPoints(ctx context.Context, tx pgx.Tx, top string, limit *int64, n int) error {
-	var total int64
-	err := tx.QueryRow(ctx, `
-		INSERT INTO workspace_usage (workspace_id, day, points_in) VALUES ($1, (now() AT TIME ZONE 'utc')::date, $2)
-		ON CONFLICT (workspace_id, day) DO UPDATE SET points_in = workspace_usage.points_in + EXCLUDED.points_in
-		RETURNING points_in`, top, n).Scan(&total)
+// typeCache remembers device types briefly, so ingest does not read one on
+// every message. Another server's change to a type is seen within typeCacheTTL.
+type typeCache struct {
+	mu sync.Mutex
+	m  map[string]typeEntry
+}
+
+type typeEntry struct {
+	t       model.DeviceType
+	expires time.Time
+}
+
+const typeCacheTTL = 5 * time.Second
+
+func (c *typeCache) forget() {
+	c.mu.Lock()
+	c.m = nil
+	c.mu.Unlock()
+}
+
+// typeForIngest is GetDeviceType through the cache.
+func (s *Store) typeForIngest(ctx context.Context, id string) (model.DeviceType, error) {
+	c := s.typeCache
+	c.mu.Lock()
+	e, ok := c.m[id]
+	c.mu.Unlock()
+	if ok && time.Now().Before(e.expires) {
+		return e.t, nil
+	}
+	t, err := s.GetDeviceType(ctx, id)
 	if err != nil {
-		return err
+		return t, err
 	}
-	if limit != nil && total > *limit {
-		return &QuotaError{Msg: fmt.Sprintf("daily data quota reached (%d points)", *limit)}
+	c.mu.Lock()
+	if c.m == nil {
+		c.m = map[string]typeEntry{}
 	}
-	return nil
+	c.m[id] = typeEntry{t: t, expires: time.Now().Add(typeCacheTTL)}
+	c.mu.Unlock()
+	return t, nil
 }

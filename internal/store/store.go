@@ -42,7 +42,9 @@ type Store struct {
 	db         dbtx
 	pool       *pgxpool.Pool
 	quotaCache *quotaCache
+	typeCache  *typeCache
 	live       *liveBuf
+	ingest     *ingester // nil inside InTx
 }
 
 // InTx runs fn with a Store whose every call is part of one transaction,
@@ -50,13 +52,27 @@ type Store struct {
 // InTx it uses a savepoint.
 func (s *Store) InTx(ctx context.Context, fn func(tx *Store) error) error {
 	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		return fn(&Store{db: tx, pool: s.pool, quotaCache: s.quotaCache, live: s.live})
+		return fn(&Store{db: tx, pool: s.pool, quotaCache: s.quotaCache, typeCache: s.typeCache, live: s.live})
 	})
 }
 
+// minPool is the least number of database connections a server may use when
+// its address does not set pool_max_conns. pgx's own default follows the
+// number of processors, but these connections mostly wait for the database,
+// and two of them are always taken: one holds the engine lock and one
+// listens for live changes.
+const minPool = 20
+
 // Open connects to Postgres and checks the connection.
 func Open(ctx context.Context, url string) (*Store, error) {
-	db, err := pgxpool.New(ctx, url)
+	cfg, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		return nil, err
+	}
+	if !strings.Contains(url, "pool_max_conns") {
+		cfg.MaxConns = max(cfg.MaxConns, minPool)
+	}
+	db, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -64,13 +80,15 @@ func Open(ctx context.Context, url string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("connect to database: %w", err)
 	}
-	s := &Store{db: db, pool: db, quotaCache: &quotaCache{}}
+	s := &Store{db: db, pool: db, quotaCache: &quotaCache{}, typeCache: &typeCache{}}
 	s.startLive()
+	s.startIngest()
 	return s, nil
 }
 
 // Close releases the pool.
 func (s *Store) Close() {
+	s.stopIngest()
 	s.stopLive()
 	s.pool.Close()
 }

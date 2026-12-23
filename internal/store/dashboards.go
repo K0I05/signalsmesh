@@ -112,8 +112,8 @@ func (s *Store) BucketsIn(ctx context.Context, resourceID, stream string, from, 
 	rows, err := s.db.Query(ctx, `
 		SELECT `+bin+` AS b, `+expr+`, min(num), max(num), count(num)
 		FROM stream_points
-		WHERE resource_id::text = $1 AND stream = $2 AND ts >= $3 AND ts < $4 AND num IS NOT NULL
-		GROUP BY b ORDER BY b`, resourceID, stream, from, to, every, origin)
+		WHERE resource_id = $1::uuid AND stream = $2 AND ts >= $3 AND ts < $4 AND num IS NOT NULL
+		GROUP BY b ORDER BY b`, uid(resourceID), stream, from, to, every, origin)
 	if err != nil {
 		return nil, err
 	}

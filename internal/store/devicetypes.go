@@ -33,6 +33,7 @@ func (s *Store) CreateDeviceType(ctx context.Context, t model.DeviceType) (model
 
 // UpdateDeviceType replaces a device type's name, description and spec.
 func (s *Store) UpdateDeviceType(ctx context.Context, t model.DeviceType) (model.DeviceType, error) {
+	defer s.typeCache.forget()
 	spec, _ := json.Marshal(t.Spec)
 	return scanType(s.db.QueryRow(ctx, `
 		UPDATE device_types SET name = $2, description = $3, spec = $4, updated_at = now() WHERE id::text = $1
@@ -55,6 +56,7 @@ func (s *Store) DeviceTypes(ctx context.Context, workspaceIDs ...string) ([]mode
 
 // DeleteDeviceType removes a type no device uses; ErrConflict otherwise.
 func (s *Store) DeleteDeviceType(ctx context.Context, id string) error {
+	defer s.typeCache.forget()
 	tag, err := s.db.Exec(ctx, `DELETE FROM device_types WHERE id::text = $1`, id)
 	if err != nil {
 		var e = mapErr(err)
@@ -83,7 +85,7 @@ func (s *Store) Ingest(ctx context.Context, d model.Resource, ts time.Time, valu
 // them all in one round trip. Nothing is stored if any sample is invalid.
 func (s *Store) IngestMany(ctx context.Context, d model.Resource, samples []ingest.Sample) error {
 	if d.DeviceTypeID != nil {
-		t, err := s.GetDeviceType(ctx, *d.DeviceTypeID)
+		t, err := s.typeForIngest(ctx, *d.DeviceTypeID)
 		if err != nil {
 			return err
 		}
@@ -106,13 +108,7 @@ func (s *Store) IngestMany(ctx context.Context, d model.Resource, samples []inge
 	for _, sm := range samples {
 		n += len(sm.Values)
 	}
-	batch := sampleBatch(ctx, d.ID, samples)
-	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		if err := tx.SendBatch(ctx, batch).Close(); err != nil {
-			return err
-		}
-		return meterPoints(ctx, tx, top, limit, n)
-	})
+	err = s.store(ctx, &write{resource: d.ID, samples: samples, trail: trailOf(ctx), top: top, limit: limit, points: n})
 	if err == nil {
 		s.touch(ChangeData, d.ID)
 	}

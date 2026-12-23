@@ -56,8 +56,8 @@ func (s *Store) CreateCommand(ctx context.Context, c Command, ttl time.Duration)
 
 // Commands lists a device's newest commands.
 func (s *Store) Commands(ctx context.Context, deviceID string, limit int) ([]Command, error) {
-	rows, err := s.db.Query(ctx, `SELECT `+commandCols+` FROM device_commands WHERE resource_id::text = $1
-		ORDER BY created_at DESC LIMIT $2`, deviceID, limit)
+	rows, err := s.db.Query(ctx, `SELECT `+commandCols+` FROM device_commands WHERE resource_id = $1::uuid
+		ORDER BY created_at DESC LIMIT $2`, uid(deviceID), limit)
 	return collectCommands(rows, err)
 }
 
@@ -74,10 +74,10 @@ func (s *Store) TakeCommands(ctx context.Context, deviceID string, redeliverAfte
 		UPDATE device_commands SET status = 'sent', sent_at = now()
 		WHERE id IN (
 			SELECT id FROM device_commands
-			WHERE resource_id::text = $1 AND expires_at > now()
+			WHERE resource_id = $1::uuid AND expires_at > now()
 			  AND (status = 'queued' OR (status = 'sent' AND sent_at < now() - $2::interval))
 			ORDER BY created_at LIMIT 100 FOR UPDATE SKIP LOCKED)
-		RETURNING `+commandCols, deviceID, redeliverAfter.String())
+		RETURNING `+commandCols, uid(deviceID), redeliverAfter.String())
 	cmds, err := collectCommands(rows, err)
 	if err != nil {
 		return nil, err
@@ -98,8 +98,8 @@ func (s *Store) TakeCommands(ctx context.Context, deviceID string, redeliverAfte
 func (s *Store) PendingFor(ctx context.Context, deviceIDs []string, redeliverAfter time.Duration) ([]string, error) {
 	rows, err := s.db.Query(ctx, `
 		SELECT DISTINCT resource_id::text FROM device_commands
-		WHERE resource_id::text = ANY($1) AND expires_at > now()
-		  AND (status = 'queued' OR (status = 'sent' AND sent_at < now() - $2::interval))`, deviceIDs, redeliverAfter.String())
+		WHERE resource_id = ANY($1::uuid[]) AND expires_at > now()
+		  AND (status = 'queued' OR (status = 'sent' AND sent_at < now() - $2::interval))`, uids(deviceIDs), redeliverAfter.String())
 	if err != nil {
 		return nil, err
 	}

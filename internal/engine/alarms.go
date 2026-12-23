@@ -140,13 +140,17 @@ func (e *Engine) RunAlarmRule(ctx context.Context, r store.AlarmRule) error {
 	if err != nil {
 		return err
 	}
+	ids := make([]string, len(devs))
+	for i, d := range devs {
+		ids[i] = d.ID
+	}
+	latest, err := e.db.LatestOf(ctx, ids, []string{spec.Source.Stream})
+	if err != nil {
+		return err
+	}
 	for _, d := range devs {
-		latest, err := e.db.Latest(ctx, d.ID)
-		if err != nil {
-			return err
-		}
-		p, ok := latest[spec.Source.Stream]
-		v, isNum := toFloat(p.Value)
+		p, ok := latest[d.ID][spec.Source.Stream]
+		v, isNum := toFloat(p.Value())
 		holds := ok && isNum && spec.Condition.Holds(v)
 		a, isOpen := open[d.ID]
 		if !holds {
