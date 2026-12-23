@@ -143,8 +143,9 @@ func (s *Store) saveGroups() {
 	}
 }
 
-// errOverQuota means that other servers used up a quota while a group was
-// being saved, so the group must be worked out again.
+// errOverQuota means that other transactions used up a quota while a group
+// was being saved, so the group must be worked out again, this time holding
+// the tenants' rows of today from the start.
 var errOverQuota = errors.New("quota passed while saving")
 
 // save stores a group in one transaction and sets each write's err. When the
@@ -152,9 +153,10 @@ var errOverQuota = errors.New("quota passed while saving")
 // it is halved until only the writes at fault are left out.
 func (s *Store) save(ctx context.Context, group []*write) {
 	var err error
+	lock := false
 	for range 5 {
 		tctx, cancel := context.WithTimeout(ctx, groupTimeout)
-		err = pgx.BeginFunc(tctx, s.db, func(tx pgx.Tx) error { return saveGroup(tctx, tx, group) })
+		err = pgx.BeginFunc(tctx, s.db, func(tx pgx.Tx) error { return saveGroup(tctx, tx, group, lock) })
 		cancel()
 		if err == nil {
 			return
@@ -162,7 +164,11 @@ func (s *Store) save(ctx context.Context, group []*write) {
 		var pg *pgconn.PgError
 		// Classes 08, 53 and 57 are about the server, not about the data.
 		refused := errors.As(err, &pg) && !slices.Contains([]string{"08", "53", "57"}, pg.Code[:2])
-		if errors.Is(err, errOverQuota) || (refused && pg.Code == "40P01") { // deadlock
+		if errors.Is(err, errOverQuota) {
+			lock = true // others keep using the quota up: wait for them instead
+			continue
+		}
+		if refused && pg.Code == "40P01" { // deadlock
 			continue
 		}
 		if refused && len(group) > 1 {
@@ -178,8 +184,8 @@ func (s *Store) save(ctx context.Context, group []*write) {
 	}
 }
 
-func saveGroup(ctx context.Context, tx pgx.Tx, group []*write) error {
-	accepted, use, err := withinQuota(ctx, tx, group)
+func saveGroup(ctx context.Context, tx pgx.Tx, group []*write, lock bool) error {
+	accepted, use, err := withinQuota(ctx, tx, group, lock)
 	if err != nil || len(accepted) == 0 {
 		return err
 	}
@@ -193,13 +199,33 @@ func saveGroup(ctx context.Context, tx pgx.Tx, group []*write) error {
 }
 
 // withinQuota returns the writes that fit their tenant's daily quota, with
-// the points they add for each tenant, and marks the others as refused.
-func withinQuota(ctx context.Context, tx pgx.Tx, group []*write) ([]*write, map[string]int64, error) {
-	var limited []string
+// the points they add for each tenant, and marks the others as refused. With
+// lock, it first locks today's row of every tenant in the group, so that no
+// other transaction can use the quota up before this one ends.
+func withinQuota(ctx context.Context, tx pgx.Tx, group []*write, lock bool) ([]*write, map[string]int64, error) {
+	var limited, tops []string
 	for _, w := range group {
 		w.err = nil
 		if w.limit != nil && !slices.Contains(limited, w.top) {
 			limited = append(limited, w.top)
+		}
+		if w.top != "" && !slices.Contains(tops, w.top) {
+			tops = append(tops, w.top)
+		}
+	}
+	if lock && len(limited) > 0 {
+		// Every tenant of the group, in the order meter locks them, so that
+		// the locks taken here and there cannot wait on each other.
+		slices.Sort(tops)
+		if _, err := tx.Exec(ctx, `INSERT INTO workspace_usage (workspace_id, day, points_in)
+			SELECT t, (now() AT TIME ZONE 'utc')::date, 0 FROM unnest($1::uuid[]) AS t
+			ON CONFLICT (workspace_id, day) DO NOTHING`, tops); err != nil {
+			return nil, nil, err
+		}
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM workspace_usage
+			WHERE workspace_id = ANY($1::uuid[]) AND day = (now() AT TIME ZONE 'utc')::date
+			ORDER BY workspace_id FOR UPDATE`, tops); err != nil {
+			return nil, nil, err
 		}
 	}
 	used := map[string]int64{}
