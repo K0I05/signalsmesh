@@ -166,15 +166,35 @@ func (e *Engine) RunAlarmRule(ctx context.Context, r store.AlarmRule) error {
 	for _, d := range devs {
 		watched[d.ID] = true
 	}
+	// The device list is capped, so look at a missing device's own labels
+	// before giving up its alarm.
+	dropped := func(id string) (bool, error) {
+		if watched[id] {
+			return false, nil
+		}
+		d, err := e.db.GetResource(ctx, id)
+		if errors.Is(err, store.ErrNotFound) {
+			return false, nil // deleted just now, and its alarms with it
+		}
+		return err == nil && !(labelsMatch(d.Labels, spec.Source.Labels) && (len(spec.Except) == 0 || !labelsMatch(d.Labels, spec.Except))), err
+	}
 	for id := range pending {
-		if !watched[id] {
+		gone, err := dropped(id)
+		if err != nil {
+			return err
+		}
+		if gone {
 			if err := e.db.ClearPending(ctx, r.ID, id); err != nil {
 				return err
 			}
 		}
 	}
 	for id, a := range open {
-		if !watched[id] {
+		gone, err := dropped(id)
+		if err != nil {
+			return err
+		}
+		if gone {
 			cleared, err := e.db.ClearAlarm(ctx, a.ID, now)
 			if err != nil {
 				return err
