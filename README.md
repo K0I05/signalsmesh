@@ -571,8 +571,9 @@ Ready-made device types, flows, alarm rules and dashboards: **environment monito
 web app or `smctl packs install cold-chain my-site`.
 
 In the cold chain pack, also give freezers the label `storage=freezer`: the Frozen alarm (below 0 °C)
-skips them. Units without it count as fridges. Installing a pack again updates it, and puts back the
-pack's own limits and notification settings on items that still have their original names.
+skips them, and Freezer too warm (above -15 °C for 30 minutes) watches them. Units without it count as
+fridges. Installing a pack again updates it, and puts back the pack's own limits and notification
+settings on items that still have their original names.
 
 ## Templates as YAML
 
