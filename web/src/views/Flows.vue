@@ -22,11 +22,13 @@ const FNS = [
   ['twa', 'Time-weighted average'],
   ['integral', 'Integral per hour (W to Wh)'],
   ['time_in_state', 'Seconds in a state'],
+  ['wind', 'Wind: speed and direction as vectors'],
 ]
 const blank = () => ({
   name: '',
   labels: '',
   stream: '',
+  direction: '',
   fn: 'avg',
   window: '15m',
   across: 'device' as 'device' | 'group',
@@ -40,7 +42,15 @@ const blank = () => ({
   threshold: 3.5,
 })
 const form = ref(blank())
-const outputHint = computed(() => form.value.output || (form.value.stream ? `${form.value.stream}_${form.value.fn}_${form.value.window}` : ''))
+// One flow is created per window, so "2m, 10m, 1h" makes three.
+const windows = computed(() => [...new Set(form.value.window.split(',').map((w) => w.trim()).filter(Boolean))])
+function outputFor(window: string) {
+  const f = form.value
+  if (f.output) return windows.value.length > 1 ? `${f.output}_${window}` : f.output
+  if (!f.stream) return ''
+  return f.fn === 'wind' ? `wind_${window}` : `${f.stream}_${f.fn}_${window}`
+}
+const outputHint = computed(() => outputFor(windows.value[0] ?? ''))
 
 function stateValue(s: string): unknown {
   if (s === 'true' || s === 'false') return s === 'true'
@@ -49,14 +59,32 @@ function stateValue(s: string): unknown {
 
 async function create() {
   const f = form.value
-  const spec: FlowSpec = {
-    source: { labels: parseLabels(f.labels), stream: f.stream, ...(f.across === 'group' && f.shared ? { shared: true } : {}) },
-    aggregate: { fn: f.fn, window: f.window, across: f.across, ...(f.grace ? { grace: f.grace } : {}) },
-    output: { stream: outputHint.value, ...(f.across === 'group' ? { resourceId: f.resourceId } : {}) },
+  const specFor = (window: string): FlowSpec => ({
+    source: {
+      labels: parseLabels(f.labels),
+      stream: f.stream,
+      ...(f.fn === 'wind' ? { directionStream: f.direction } : {}),
+      ...(f.across === 'group' && f.shared ? { shared: true } : {}),
+    },
+    aggregate: { fn: f.fn, window, across: f.across, ...(f.grace ? { grace: f.grace } : {}), ...(f.fn === 'time_in_state' ? { state: stateValue(f.state) } : {}) },
+    output: { stream: outputFor(window), ...(f.across === 'group' ? { resourceId: f.resourceId } : {}) },
+    ...(f.detect ? { detect: { seasonal: f.seasonal || undefined, threshold: Number(f.threshold) } } : {}),
+  })
+  const all = windows.value
+  const todo = all.map((w) => ({ window: w, name: all.length > 1 ? `${f.name} ${w}` : f.name, spec: specFor(w) }))
+  while (todo.length) {
+    const next = todo[0]
+    if (!(await attempt(() => api.createFlow(current.value, { name: next.name, spec: next.spec })))) {
+      // Leave only what is still to do, so a second try does not repeat the rest.
+      if (todo.length < all.length) {
+        f.window = todo.map((t) => t.window).join(', ')
+        if (todo.length === 1) Object.assign(f, { name: next.name, output: next.spec.output.stream })
+      }
+      return
+    }
+    todo.shift()
   }
-  if (f.fn === 'time_in_state') spec.aggregate.state = stateValue(f.state)
-  if (f.detect) spec.detect = { seasonal: f.seasonal || undefined, threshold: Number(f.threshold) }
-  if (await attempt(() => api.createFlow(current.value, { name: f.name, spec }))) form.value = blank()
+  form.value = blank()
 }
 
 async function newAsset() {
@@ -77,7 +105,7 @@ async function remove(f: Flow) {
   if (window.confirm(`Delete the flow ${f.name}? Results already written stay.`)) await attempt(() => api.deleteFlow(f.id))
 }
 const describe = (s: FlowSpec) =>
-  `${s.aggregate.fn} of ${s.source.stream} every ${s.aggregate.window}` +
+  `${s.aggregate.fn} of ${s.source.stream}${s.source.directionStream ? ` and ${s.source.directionStream}` : ''} every ${s.aggregate.window}` +
   (s.aggregate.across === 'group' ? ', across the group' : ', per device') +
   (s.source.shared ? ', including shared devices' : '')
 const from = (s: FlowSpec) => (s.source.deviceId ? `device ${s.source.deviceId.slice(0, 8)}` : formatLabels(s.source.labels))
@@ -99,13 +127,17 @@ const from = (s: FlowSpec) => (s.source.deviceId ? `device ${s.source.deviceId.s
   <form v-if="canEdit" class="card form" @submit.prevent="create">
     <label>Name <input v-model="form.name" required placeholder="Hourly energy" /></label>
     <label class="wide">Devices with labels <input v-model="form.labels" required placeholder="site=hangar-7, kind=meter" /></label>
-    <label>Stream <input v-model="form.stream" required placeholder="energy" /></label>
+    <label>
+      {{ form.fn === 'wind' ? 'Speed stream' : 'Stream' }}
+      <input v-model="form.stream" required :placeholder="form.fn === 'wind' ? 'wind_speed' : 'energy'" />
+    </label>
+    <label v-if="form.fn === 'wind'">Direction stream (degrees) <input v-model="form.direction" required placeholder="wind_direction" /></label>
     <label>
       Function
       <select v-model="form.fn"><option v-for="[v, l] in FNS" :key="v" :value="v">{{ l }}</option></select>
     </label>
     <label v-if="form.fn === 'time_in_state'">State <input v-model="form.state" required placeholder="running" /></label>
-    <label>Window <input v-model="form.window" required size="6" placeholder="15m" /></label>
+    <label>Window <input v-model="form.window" required size="12" placeholder="15m or 2m, 10m, 1h" /></label>
     <label>
       Result
       <select v-model="form.across">
@@ -138,7 +170,15 @@ const from = (s: FlowSpec) => (s.source.deviceId ? `device ${s.source.deviceId.s
         <code>{{ outputHint || 'output' }}.anomaly</code> (1 or 0). Add an alarm rule on either.
       </p>
     </template>
-    <button type="submit">Create flow</button>
+    <p v-if="windows.length > 1" class="hint wide">
+      Creates {{ windows.length }} flows, writing <code>{{ windows.map(outputFor).join(', ') }}</code>.
+    </p>
+    <p v-if="form.fn === 'wind'" class="hint wide">
+      <code>{{ outputHint || 'wind_10m' }}</code> is the average speed. Also writes <code>.min</code>, <code>.max</code>,
+      <code>.max_dir</code> (direction at the highest speed), <code>.stddev</code>, <code>.dir</code> (average direction),
+      <code>.dir_stddev</code> and <code>.vector_speed</code>.
+    </p>
+    <button type="submit">Create {{ windows.length > 1 ? `${windows.length} flows` : 'flow' }}</button>
   </form>
 
   <table class="card">
@@ -152,6 +192,7 @@ const from = (s: FlowSpec) => (s.source.deviceId ? `device ${s.source.deviceId.s
         <td>{{ from(f.spec) }}</td>
         <td>
           {{ f.spec.output.stream }}
+          <div v-if="f.spec.aggregate.fn === 'wind'" class="hint">+ .min, .max, .max_dir, .stddev, .dir, .dir_stddev, .vector_speed</div>
           <div v-if="f.spec.detect" class="hint">
             + .score, .anomaly{{ f.spec.detect.seasonal ? ` (vs ${f.spec.detect.seasonal === 'daily' ? 'earlier days' : 'earlier weeks'})` : '' }}
           </div>

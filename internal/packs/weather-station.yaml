@@ -1,0 +1,47 @@
+apiVersion: signalsmesh/v1
+deviceTypes:
+- name: Weather station
+  description: Outdoor station with wind speed and direction, temperature, humidity and pressure.
+  spec:
+    strict: false
+    streams:
+    - {name: wind_speed, type: number, unit: m/s}
+    - {name: wind_direction, type: number, unit: "°"}
+    - {name: temperature, type: number, unit: "°C"}
+    - {name: humidity, type: number, unit: "%"}
+    - {name: pressure, type: number, unit: hPa}
+flows:
+- name: Wind 2 minutes
+  spec:
+    source: {labels: {kind: weather-station}, stream: wind_speed, directionStream: wind_direction}
+    aggregate: {fn: wind, window: 2m, across: device, grace: 1m}
+    output: {stream: wind_2m}
+- name: Wind 10 minutes
+  spec:
+    source: {labels: {kind: weather-station}, stream: wind_speed, directionStream: wind_direction}
+    aggregate: {fn: wind, window: 10m, across: device, grace: 1m}
+    output: {stream: wind_10m}
+- name: Wind hourly
+  spec:
+    source: {labels: {kind: weather-station}, stream: wind_speed, directionStream: wind_direction}
+    aggregate: {fn: wind, window: 1h, across: device, grace: 5m}
+    output: {stream: wind_1h}
+alarmRules:
+- name: Gale
+  spec:
+    source: {labels: {kind: weather-station}, stream: wind_10m}
+    condition: {op: gte, value: 17.2}
+    severity: major
+dashboards:
+- name: Weather station
+  spec:
+    range: 24h
+    variables:
+    - {name: station, title: Station, labels: {kind: weather-station}}
+    widgets:
+    - {id: now, type: value, title: Wind now (2 min), x: 0, y: 0, w: 4, h: 3, source: {variable: station}, streams: [wind_2m, wind_2m.dir, wind_2m.max]}
+    - {id: speed, type: chart, title: Wind speed (10 min), x: 4, y: 0, w: 8, h: 3, source: {variable: station}, streams: [wind_10m, wind_10m.max, wind_10m.min]}
+    - {id: dir, type: chart, title: Wind direction (10 min), x: 0, y: 3, w: 6, h: 3, source: {variable: station}, streams: [wind_10m.dir], options: {fn: last}}
+    - {id: air, type: chart, title: Temperature, x: 6, y: 3, w: 6, h: 3, source: {variable: station}, streams: [temperature]}
+    - {id: alarms, type: alarms, title: Open alarms, x: 0, y: 6, w: 4, h: 3, source: {}}
+    - {id: all, type: table, title: Hourly wind by station, x: 4, y: 6, w: 8, h: 3, source: {labels: {kind: weather-station}}, streams: [wind_1h, wind_1h.dir, wind_1h.max, wind_1h.stddev, wind_1h.dir_stddev]}

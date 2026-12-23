@@ -264,7 +264,7 @@ func TestReportsAndPacks(t *testing.T) {
 
 	// Packs: list, dry run, install, install again changes nothing.
 	ps := items(e.root.must(200, "GET", "/api/v1/packs", nil))
-	if len(ps) != 3 {
+	if len(ps) != 4 {
 		t.Fatal(ps)
 	}
 	for _, p := range ps {
@@ -281,6 +281,12 @@ func TestReportsAndPacks(t *testing.T) {
 		}
 	}
 	e.root.must(404, "POST", "/api/v1/workspaces/"+ws+"/packs/nope", nil)
+	// Packs write a bare "y:", which YAML 1.1 reads as true; rows must survive.
+	var stacked int
+	if err := e.dbQueryRow(`SELECT count(*) FROM resources r, jsonb_path_query(to_jsonb(r), '$.**.widgets[*]') w
+		WHERE r.kind = 'dashboard' AND (w->>'y')::int > 0`, &stacked); err != nil || stacked < len(ps) {
+		t.Fatalf("%d widgets below the first row (%v)", stacked, err)
+	}
 
 	_, tok := e.device(ws, "fridge-1", map[string]string{"kind": "cold-storage"}, "")
 	e.device(ws, "fridge-2", map[string]string{"kind": "cold-storage"}, "")

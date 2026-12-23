@@ -10,7 +10,7 @@ Summary of decisions so far (2026-12-20):
 - **Core model:** one owner workspace per resource; revocable grants (target resource or smart-group
   selector, grantee, permissions, stream scope, data window, expiry, re-share flag) checked at query
   time, so data is never copied between workspaces. Nested workspaces: a parent sees its children.
-- **Aggregation:** a built-in flow step (time windows, counters and rates, time-weighted, across a
+- **Aggregation:** a built-in flow step (time windows, counters and rates, time-weighted, wind vectors, across a
   group, group-by label, hierarchy rollups, state duration), results written as new streams.
 - **Stack:** Go backend, Vue 3 + TypeScript frontend, PostgreSQL + TimescaleDB, in-process bus on one
   node and NATS JetStream on a cluster, embedded MQTT broker.
