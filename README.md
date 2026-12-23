@@ -293,6 +293,8 @@ and regions other than US915 and EU868.
 | `SIGNALSMESH_LORAWAN_REGION` | `US915` (or `EU868`) |
 | `SIGNALSMESH_LORAWAN_NETID` | `000000` (private network) |
 | `SIGNALSMESH_LORAWAN_SUBBAND` | `2` (US915 sub-band set up on Basic Station gateways) |
+| `SIGNALSMESH_MAP_TILES` | `https://tile.openstreetmap.org/{z}/{x}/{y}.png`; your own tile server for private or offline sites, `off` for no background |
+| `SIGNALSMESH_MAP_ATTRIBUTION` | OpenStreetMap's credit; the credit your tile server asks for, as HTML |
 | `SIGNALSMESH_ANTHROPIC_API_KEY` | unset; install-wide key for the assistant (a workspace secret `ANTHROPIC_API_KEY` wins) |
 | `SIGNALSMESH_AI_MODEL` | `claude-opus-5-5` |
 | `SIGNALSMESH_ANTHROPIC_BASE_URL` | unset; a different API endpoint or proxy for the assistant |
@@ -320,7 +322,8 @@ token or a sign-in session).
 | GET, POST | `/api/v1/auth/invites/{token}` | Read or accept an invitation (no sign-in) |
 | GET, POST | `/api/v1/workspaces/{id}/groups` | Smart groups (saved label selectors) |
 | GET | `/api/v1/groups/{id}/devices` | Devices a smart group matches now |
-| GET | `/api/v1/latest` | Latest values of many devices (`?label=`, `?device=`, `?stream=`), grant-filtered |
+| GET | `/api/v1/latest` | Latest values of many devices (`?label=`, `?device=`, `?stream=`, attributes as `stream=attr:<key>`), grant-filtered |
+| GET | `/api/v1/map` | Where the web app gets map tiles, and their credit |
 | GET, POST | `/api/v1/dashboards` | List owned and shared dashboards, create one |
 | GET, PUT, DELETE | `/api/v1/dashboards/{id}` | Read, save (`ifUpdatedAt` refuses stale saves), delete |
 | GET | `/api/v1/workspaces/{id}/grants` | Shares this workspace has given |
@@ -332,7 +335,7 @@ token or a sign-in session).
 | POST | `/api/v1/devices/{id}/move` | Give a device and its history to another workspace (`{"workspaceId"}`; admins of both) |
 | POST | `/api/v1/devices/{id}/token` | Rotate the device access token |
 | GET | `/api/v1/devices/{id}/latest` | Latest value of each stream you may read |
-| GET | `/api/v1/devices/{id}/streams/{stream}` | History (`from`, `to`, `limit`; `bucket=5m&fn=avg` downsamples), clamped to your grant |
+| GET | `/api/v1/devices/{id}/streams/{stream}` | History (`from`, `to`, `limit`; `bucket=5m&fn=avg` downsamples, `tz=America/Halifax` starts days at local midnight), clamped to your grant |
 | GET, POST | `/api/v1/workspaces/{id}/device-types` | Device types (streams, units, strict mode), including inherited ones |
 | GET, PUT, DELETE | `/api/v1/device-types/{id}` | Read, change, delete a device type |
 | POST | `/api/v1/assets` | Create an asset (for example to hold group results) |
@@ -431,13 +434,39 @@ Put an alarm rule on either. Scoring starts once five earlier windows exist.
 
 ## Dashboards
 
-A dashboard is a set of tiles on a 12-column grid: latest values, line charts, a table of every
-device matching labels, open alarms, and notes. Instead of copying a dashboard per device, add a
+A dashboard is a set of tiles on a 12-column grid: latest values, charts, gauges, status lights, maps,
+controls, a table of every device matching labels, open alarms, diagrams and notes. Instead of copying a dashboard per device, add a
 device picker (a variable with labels): viewers choose the device, and the choice is kept in the URL
 so links point at one device. Dashboards are shared with grants like devices (selector kind
 `dashboard`); each tile still reads data through the viewer's own device grants, so sharing a
 dashboard never reveals data that was not shared. Charts ask the server for about 200 buckets over the
 chosen range, so a 30-day chart stays light.
+
+**Time.** Pick a rolling range (last 24h, 30d), a calendar one (today, last week, this month) or two
+dates. Drag across a chart to zoom every chart into that stretch; **Reset zoom** or a double-click goes
+back. The range is part of the link. A dashboard can fix a time zone; otherwise each viewer sees their
+own. Days and weeks start at midnight and on Monday in that zone, also when the clocks change.
+
+**Charts** (`chart`) draw lines, areas or bars, optionally stacked, with one point per minute, hour,
+day or week, or an automatic size. They can add named limit lines, put some streams on a right-hand
+scale, fix the scale's ends, and draw the period before (or the same time a day, week, month or year
+earlier) as a dashed line. A device that went silent leaves a gap. Click a name in the legend to hide it.
+
+**Gauges** (`gauge`) show numbers on a dial or a bar. **Status** tiles (`status`) show a light and a
+word for one device or every device with labels. Both, and map markers, are coloured by rules where
+the first match wins: `> 80 red "Too hot", > 60 orange "Warm", default green "Fine"`.
+
+**Maps** (`map`) place devices by streams or attributes named `latitude`/`longitude` (or `lat`/`lon`,
+or names you give) and can draw where the first ten have been in the chosen range. Click a marker, a
+light or a table row to pick that device. Map backgrounds come from OpenStreetMap, straight to the
+viewer's browser, unless `SIGNALSMESH_MAP_TILES` says otherwise.
+
+**Controls** (`control`) are buttons, switches and number fields. Each sends a command or sets a shared
+attribute of the device, shows the present state from a stream or attribute, can ask first, and reports
+the device's answer. The usual `command` and `write_attributes` permissions apply.
+
+Tiles that show latest values can show attributes too: write `attr:site` where a stream goes. If a key
+exists in more than one scope, client wins over shared, and shared over server.
 
 ### Diagrams (SCADA view)
 

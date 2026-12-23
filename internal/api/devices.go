@@ -379,7 +379,14 @@ func (s *Server) points(w http.ResponseWriter, r *http.Request, c *caller) {
 			writeError(w, http.StatusBadRequest, "bucket is a duration of at least 1s and at most 10000 buckets; fn is avg, min, max, sum, count or last")
 			return
 		}
-		bs, err := s.db.Buckets(r.Context(), d.ID, stream, from, to, every, fn)
+		loc := time.UTC
+		if tz := q.Get("tz"); tz != "" {
+			if loc, err = model.LoadTimezone(tz); err != nil {
+				writeError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+		}
+		bs, err := s.db.BucketsIn(r.Context(), d.ID, stream, from, to, every, fn, loc)
 		if err != nil {
 			s.fail(w, r, err)
 			return

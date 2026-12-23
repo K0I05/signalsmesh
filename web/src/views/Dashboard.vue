@@ -9,7 +9,14 @@ import AlarmsWidget from '../widgets/AlarmsWidget.vue'
 import DiagramWidget from '../widgets/DiagramWidget.vue'
 import { parseRules, type Binding, type Click } from '../widgets/diagram'
 import { SAMPLE_BINDINGS, SAMPLE_CLICKS, SAMPLE_SVG } from '../widgets/sampleDiagram'
-import { rangeMs } from '../widgets/format'
+import GaugeWidget from '../widgets/GaugeWidget.vue'
+import StatusWidget from '../widgets/StatusWidget.vue'
+import MapWidget from '../widgets/MapWidget.vue'
+import ControlWidget from '../widgets/ControlWidget.vue'
+import TileOptions from '../widgets/TileOptions.vue'
+import TimeRange from '../components/TimeRange.vue'
+import { browserZone, fixedRange, isFixed, isRange, resolveRange } from '../widgets/timerange'
+import { readingName } from '../widgets/format'
 import { debounce, useLive } from '../live'
 
 const route = useRoute()
@@ -22,6 +29,25 @@ const tick = ref(0)
 const range = ref('24h')
 const ROW = 64
 
+// The time shown by charts and trails, in the dashboard's time zone or the
+// viewer's own.
+const zone = computed(() => dash.value?.spec.timezone || browserZone())
+const timeWindow = computed(() => (void tick.value, resolveRange(range.value, zone.value)))
+const beforeZoom = ref('')
+function zoom(from: number, to: number) {
+  if (!beforeZoom.value) beforeZoom.value = range.value
+  range.value = fixedRange(from, to)
+}
+function unzoom() {
+  if (beforeZoom.value) range.value = beforeZoom.value
+  beforeZoom.value = ''
+}
+// Picking another range ends the zoom.
+watch(range, (r) => {
+  if (!isFixed(r)) beforeZoom.value = ''
+})
+const zones = (Intl as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.('timeZone') ?? []
+
 // Devices each variable can pick from, and the current picks (kept in the URL).
 const options = reactive<Record<string, Device[]>>({})
 const picks = reactive<Record<string, string>>({})
@@ -33,7 +59,8 @@ async function load() {
   try {
     const d = await api.dashboard(route.params.id as string)
     dash.value = d
-    range.value = (route.query.range as string) || d.spec.range || '24h'
+    const asked = String(route.query.range ?? '')
+    range.value = isRange(asked) ? asked : d.spec.range || '24h'
     dirty.value = false
     allDevices.value = await api.listDevices().catch(() => [])
     for (const v of d.spec.variables ?? []) {
@@ -85,7 +112,7 @@ useLive(followed, refresh, refresh)
 const gridRows = computed(() => Math.max(4, ...(dash.value?.spec.widgets ?? []).map((w) => w.y + w.h)) + (editing.value ? 3 : 0))
 const style = (w: Widget) => ({ gridColumn: `${w.x + 1} / span ${w.w}`, gridRow: `${w.y + 1} / span ${w.h}`, order: w.y * 12 + w.x })
 
-// A table row click picks that device in the first variable that offers it.
+// A click on a table row, light or map marker picks that device in the first variable that offers it.
 function pickFromTable(id: string) {
   for (const v of dash.value?.spec.variables ?? []) {
     if (options[v.name]?.some((d) => d.id === id)) {
@@ -154,6 +181,22 @@ const DEFAULTS: Record<WidgetType, Partial<Widget>> = {
   alarms: { w: 6, h: 3 },
   text: { w: 4, h: 2, options: { text: 'Notes' } },
   diagram: { w: 6, h: 5, streams: [], options: { bindings: [], clicks: [] } },
+  gauge: { w: 3, h: 3, streams: [] },
+  status: { w: 4, h: 2, streams: [] },
+  map: { w: 6, h: 6, streams: [], source: { labels: {} } },
+  control: { w: 4, h: 3, options: { controls: [{ label: '', kind: 'button', target: 'command', name: '' }] } },
+}
+const ONE_DEVICE: WidgetType[] = ['value', 'chart', 'diagram', 'gauge', 'status', 'control']
+const BY_LABELS: WidgetType[] = ['chart', 'status', 'map'] // may also show every device with labels
+const WITH_STREAMS: WidgetType[] = ['value', 'chart', 'table', 'gauge', 'status', 'map']
+const TILES: Record<WidgetType, string> = {
+  value: 'Values', chart: 'Chart', gauge: 'Gauge', status: 'Status', table: 'Table', map: 'Map',
+  control: 'Controls', alarms: 'Alarms', diagram: 'Diagram', text: 'Text',
+}
+function heading(w: Widget) {
+  if (w.title) return w.title
+  if (w.type === 'text' || w.type === 'diagram') return ''
+  return (w.type === 'control' ? '' : (w.streams ?? []).map(readingName).join(', ')) || TILES[w.type]
 }
 function addWidget(type: WidgetType) {
   const d = dash.value!
@@ -166,7 +209,7 @@ function addWidget(type: WidgetType) {
     y: gridRows.value - 3,
     w: 4,
     h: 2,
-    source: type === 'value' || type === 'chart' || type === 'diagram' ? (firstVar ? { variable: firstVar } : { deviceId: '' }) : {},
+    source: ONE_DEVICE.includes(type) ? (firstVar ? { variable: firstVar } : { deviceId: '' }) : {},
     ...structuredClone(DEFAULTS[type]),
   } as Widget
   d.spec.widgets.push(w)
@@ -203,6 +246,18 @@ const opt = (k: 'unit' | 'fn' | 'text') =>
     () => (selected.value?.options?.[k] as string) ?? '',
     (v) => (selected.value!.options = { ...selected.value!.options, [k]: v || undefined }),
   )
+const timezoneText = computed({
+  get: () => dash.value?.spec.timezone ?? '',
+  set: (v: string) => {
+    try {
+      if (v) new Intl.DateTimeFormat('en', { timeZone: v })
+      dash.value!.spec.timezone = v || undefined
+      dirty.value = true
+    } catch {
+      /* keep typing */
+    }
+  },
+})
 const unitText = opt('unit')
 const fnText = opt('fn')
 const noteText = opt('text')
@@ -276,7 +331,8 @@ async function save() {
   error.value = ''
   try {
     const d = dash.value!
-    d.spec.range = range.value
+    // Fixed dates are for looking, not a default for everyone.
+    if (!isFixed(range.value)) d.spec.range = range.value
     dash.value = await api.saveDashboard(d)
     dirty.value = false
     editing.value = false
@@ -310,9 +366,8 @@ async function cancel() {
             <option v-if="!options[v.name]?.length" value="" disabled>no devices match</option>
           </select>
         </label>
-        <select v-model="range" aria-label="Time range">
-          <option v-for="r in ['1h', '6h', '24h', '7d', '30d']" :key="r" :value="r">Last {{ r }}</option>
-        </select>
+        <TimeRange v-model="range" :timezone="zone" />
+        <button v-if="beforeZoom" class="link" @click="unzoom">Reset zoom</button>
         <template v-if="dash.canEdit">
           <button v-if="!editing" @click="editing = true">Edit</button>
           <template v-else>
@@ -326,8 +381,13 @@ async function cancel() {
 
     <div v-if="editing" class="card form editbar">
       <span>Add</span>
-      <button v-for="t in ['value', 'chart', 'table', 'alarms', 'text', 'diagram'] as WidgetType[]" :key="t" class="small" @click="addWidget(t)">{{ t }}</button>
+      <button v-for="(name, t) in TILES" :key="t" class="small" @click="addWidget(t)">{{ name }}</button>
       <span class="hint">Drag a tile's top bar to move it and its corner to resize it.</span>
+      <label class="inline zone">
+        Time zone
+        <input v-model="timezoneText" list="zones" placeholder="each viewer's own" size="18" />
+        <datalist id="zones"><option v-for="z in zones" :key="z" :value="z" /></datalist>
+      </label>
     </div>
     <div v-if="editing" class="card form editbar">
       <strong>Device pickers</strong>
@@ -351,12 +411,16 @@ async function cancel() {
         @click="editing && (selected = w)"
       >
         <header class="tile-head" @pointerdown="startDrag($event, w, 'move')">
-          <span>{{ w.title || (w.type === 'text' || w.type === 'diagram' ? '' : (w.streams ?? []).join(', ') || w.type) }}</span>
+          <span>{{ heading(w) }}</span>
           <button v-if="editing" class="link" @pointerdown.stop @click.stop="removeWidget(w)">Remove</button>
         </header>
         <div class="tile-body">
           <ValueWidget v-if="w.type === 'value'" :widget="w" :device-id="devicesOf(w)[0] ?? ''" :tick="tick" />
-          <ChartWidget v-else-if="w.type === 'chart'" :widget="w" :device-ids="devicesOf(w)" :names="names" :range-ms="rangeMs(range)" :tick="tick" />
+          <ChartWidget v-else-if="w.type === 'chart'" :widget="w" :device-ids="devicesOf(w)" :names="names" :window="timeWindow" :timezone="zone" :tick="tick" :editing="editing" @zoom="zoom" @unzoom="unzoom" />
+          <GaugeWidget v-else-if="w.type === 'gauge'" :widget="w" :device-id="devicesOf(w)[0] ?? ''" :tick="tick" />
+          <StatusWidget v-else-if="w.type === 'status'" :widget="w" :device-id="devicesOf(w)[0] ?? ''" :tick="tick" @pick="pickFromTable" />
+          <MapWidget v-else-if="w.type === 'map'" :widget="w" :device-id="devicesOf(w)[0] ?? ''" :window="timeWindow" :timezone="zone" :tick="tick" @pick="pickFromTable" />
+          <ControlWidget v-else-if="w.type === 'control'" :widget="w" :device-id="devicesOf(w)[0] ?? ''" :tick="tick" :editing="editing" />
           <TableWidget v-else-if="w.type === 'table'" :widget="w" :tick="tick" @pick="pickFromTable" />
           <AlarmsWidget v-else-if="w.type === 'alarms'" :workspace="dash.ownerWorkspace" :tick="tick" />
           <DiagramWidget
@@ -374,15 +438,15 @@ async function cancel() {
     </div>
 
     <aside v-if="editing && selected" class="card settings">
-      <h2>{{ selected.type }} tile</h2>
+      <h2>{{ TILES[selected.type] }} tile</h2>
       <label>Title <input v-model="selected.title" @input="dirty = true" /></label>
-      <template v-if="selected.type === 'value' || selected.type === 'chart' || selected.type === 'diagram'">
+      <template v-if="ONE_DEVICE.includes(selected.type) || selected.type === 'map'">
         <label>
           Shows
           <select v-model="sourceMode">
             <option value="variable" :disabled="!dash.spec.variables?.length">The device picked above</option>
             <option value="device">One fixed device</option>
-            <option v-if="selected.type === 'chart'" value="labels">Devices with labels (up to 10)</option>
+            <option v-if="BY_LABELS.includes(selected.type)" value="labels">Devices with labels{{ selected.type === 'chart' ? ' (up to 10)' : '' }}</option>
           </select>
         </label>
         <label v-if="sourceMode === 'variable'">
@@ -400,7 +464,10 @@ async function cancel() {
         <label v-else>Labels <input v-model="labelsText" placeholder="kind=truck" /></label>
       </template>
       <label v-if="selected.type === 'table'">Devices with labels <input v-model="labelsText" placeholder="kind=truck" /></label>
-      <label v-if="['value', 'chart', 'table'].includes(selected.type)">Streams <input v-model="streamsText" placeholder="speed, fuel" /></label>
+      <label v-if="WITH_STREAMS.includes(selected.type)">
+        Streams <input v-model="streamsText" placeholder="speed, fuel" />
+        <span v-if="selected.type !== 'chart'" class="hint">Write attr:name to show an attribute.</span>
+      </label>
       <label v-if="selected.type === 'chart'">
         Points show
         <select v-model="fnText">
@@ -409,12 +476,14 @@ async function cancel() {
           <option value="max">Maximum</option>
           <option value="sum">Sum</option>
           <option value="last">Last value</option>
+          <option value="count">Number of readings</option>
         </select>
       </label>
-      <div v-if="['value', 'chart', 'table'].includes(selected.type)" class="row">
+      <div v-if="WITH_STREAMS.includes(selected.type)" class="row">
         <label>Unit <input v-model="unitText" size="5" /></label>
         <label>Decimals <input v-model="decimals" type="number" min="0" max="6" style="width: 5em" /></label>
       </div>
+      <TileOptions :widget="selected" @change="dirty = true" />
       <label v-if="selected.type === 'text'">Text <textarea v-model="noteText" rows="5"></textarea></label>
       <template v-if="selected.type === 'diagram'">
         <label>Picture (SVG) <input type="file" accept=".svg,image/svg+xml" @change="readSvg" /></label>
