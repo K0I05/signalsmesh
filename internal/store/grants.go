@@ -81,6 +81,14 @@ func (s *Store) GrantByLink(ctx context.Context, token string) (access.Grant, er
 	return scanGrant(s.db.QueryRow(ctx, `SELECT `+grantCols+` FROM grants WHERE link_token = $1 AND grantee_kind = 'public'`, token))
 }
 
+// HasPublicLink reports whether a live public link opens the resource itself.
+func (s *Store) HasPublicLink(ctx context.Context, resourceID string, now time.Time) (bool, error) {
+	var ok bool
+	err := s.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM grants WHERE resource_id::text = $1 AND grantee_kind = 'public'
+		AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $2))`, resourceID, now).Scan(&ok)
+	return ok, err
+}
+
 // RevokeGrant marks a grant and every re-share made from it revoked now.
 // Revoking twice is a no-op.
 func (s *Store) RevokeGrant(ctx context.Context, id string) (access.Grant, error) {

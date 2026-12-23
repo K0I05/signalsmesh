@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { api, type SharedLink } from '../api'
+import { ApiError, api, type SharedLink } from '../api'
 import { brand, logo } from '../brand'
+import Dashboard from './Dashboard.vue'
 
 const token = String(useRoute().params.token)
 const data = ref<SharedLink | null>(null)
@@ -14,6 +15,7 @@ async function load() {
     error.value = ''
   } catch (e) {
     error.value = (e as Error).message
+    if (!(e instanceof ApiError) || e.status !== 404) return // keep what is shown until the next try
     data.value = null // revoked or expired while open
     picked.value = null
   }
@@ -54,19 +56,21 @@ onMounted(() => {
   load()
   timer = window.setInterval(() => {
     if (document.visibilityState === 'visible' && data.value) load()
-  }, 30000)
+  }, 60000)
 })
 onUnmounted(() => clearInterval(timer))
 </script>
 
 <template>
-  <main class="main shared-page">
+  <main class="main" :class="{ 'shared-page': !data?.dashboard }">
     <div class="signin-brand">
       <img v-if="logo" :src="logo" alt="" class="logo" />
       <h1>{{ data ? `Shared by ${data.workspace}` : brand.name }}</h1>
     </div>
     <p v-if="error" class="error">{{ error }}</p>
-    <template v-if="data">
+    <Dashboard v-if="data?.dashboard" :shared="{ token, page: data }" />
+    <p v-if="data?.dashboard && data.expiresAt" class="hint">This link works until {{ time(data.expiresAt) }}.</p>
+    <template v-if="data && !data.dashboard">
       <p v-if="data.expiresAt" class="hint">This link works until {{ time(data.expiresAt) }}.</p>
       <section v-if="picked" class="card detail">
         <div class="section-head">

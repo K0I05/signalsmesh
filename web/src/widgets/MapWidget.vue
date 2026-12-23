@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import type * as Leaflet from 'leaflet'
-import { api, type LatestRow, type Widget } from '../api'
+import { type LatestRow, type Widget } from '../api'
 import { match, parseRules, type Rule } from './diagram'
 import { ago, colorOf, fmt, readingName, toNumber } from './format'
+import { reading, timeCells, timeHead, type Csv } from './csv'
+import { useReader } from '../reader'
 import { bucketSeconds, type TimeWindow } from './timerange'
 
+const reader = useReader()
 const props = defineProps<{ widget: Widget; deviceId: string; window: TimeWindow; timezone: string; tick: number }>()
 const emit = defineEmits<{ pick: [deviceId: string] }>()
 const el = ref<HTMLElement | null>(null)
@@ -43,11 +46,12 @@ async function trail(id: string, by: readonly [string, string]): Promise<[number
   if (by[0].startsWith('attr:')) return [] // attributes keep no history
   const w = props.window
   const q = { from: w.from, to: w.to, bucket: `${bucketSeconds('', w.to - w.from, 300)}s`, fn: 'last', tz: props.timezone }
-  const [lat, lon] = await Promise.all(by.map((s) => api.buckets(id, s, q).then((r) => r.buckets)))
+  const [lat, lon] = await Promise.all(by.map((s) => reader.buckets(id, s, q).then((r) => r.buckets)))
   const at = new Map(lon!.map((b) => [b.ts, b.value]))
   return lat!.filter((b) => at.has(b.ts)).map((b) => [b.value, at.get(b.ts)!])
 }
 
+const located = shallowRef<{ r: LatestRow; at: ReturnType<typeof place> }[]>([])
 let run = 0
 async function load() {
   if (!map || !L.value) return
@@ -55,19 +59,22 @@ async function load() {
   const src = props.widget.source
   if (src.labels ? !Object.keys(src.labels).length : !props.deviceId) {
     layer!.clearLayers()
+    located.value = []
     count.value = null
     return
   }
   try {
     const shownStreams = props.widget.streams ?? []
-    const rows = await api.latestMany({
+    const rows = await reader.latestMany({
       ...(src.labels ? { labels: src.labels } : { devices: [props.deviceId] }),
       streams: [...new Set([...shownStreams, ...pairs.value.flat()])] as string[],
     })
-    const placed = rows.map((r) => ({ r, at: place(r) })).filter((x): x is { r: LatestRow; at: NonNullable<ReturnType<typeof place>> } => !!x.at)
+    const all = rows.map((r) => ({ r, at: place(r) }))
+    const placed = all.filter((x): x is { r: LatestRow; at: NonNullable<ReturnType<typeof place>> } => !!x.at)
     const trails = props.widget.options?.trail ? await Promise.all(placed.slice(0, 10).map((p) => trail(p.r.device.id, p.at.by).catch(() => []))) : []
     if (mine !== run || !map || !layer) return
     error.value = ''
+    located.value = all
     count.value = { placed: placed.length, total: rows.length }
     layer.clearLayers()
     const bounds = L.value.latLngBounds([])
@@ -121,7 +128,7 @@ function tip(r: LatestRow, hit?: Rule) {
 let alive = true
 onMounted(async () => {
   try {
-    const [mod, set] = await Promise.all([import('leaflet'), api.mapSettings(), import('leaflet/dist/leaflet.css')])
+    const [mod, set] = await Promise.all([import('leaflet'), reader.mapSettings(), import('leaflet/dist/leaflet.css')])
     if (!alive || !el.value) return
     const lib = ((mod as { default?: typeof Leaflet }).default ?? mod) as typeof Leaflet
     L.value = lib
@@ -154,6 +161,19 @@ watch(
     ]),
   load,
 )
+
+defineExpose({
+  csv: (): Csv => {
+    const streams = props.widget.streams ?? []
+    return [
+      ['Device', 'Latitude', 'Longitude', ...streams.map(readingName), ...timeHead(props.timezone)],
+      ...located.value.map(({ r, at }) => [
+        r.device.name, at?.lat, at?.lon, ...streams.map((s) => reading(r.streams[s]?.value)),
+        ...timeCells(Object.values(r.streams).map((p) => p.ts).sort().pop(), props.timezone),
+      ]),
+    ]
+  },
+})
 </script>
 
 <template>

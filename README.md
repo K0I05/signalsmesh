@@ -357,7 +357,8 @@ token or a sign-in session).
 | POST | `/api/v1/grants` | Share a device or a label selector; pass on a received share with `parentGrantId` |
 | GET | `/api/v1/grants/received` | Shares you have received |
 | POST | `/api/v1/grants/{id}/revoke` | End a share now |
-| GET | `/api/v1/shared/{token}` | What a public link shares: devices and latest values (no sign-in) |
+| GET | `/api/v1/shared/{token}` | What a public link shares: devices and latest values, or a dashboard's layout and devices (no sign-in) |
+| GET | `/api/v1/shared/{token}/latest`, `/api/v1/shared/{token}/alarms` | Latest values (as `/api/v1/latest`) and open alarms of a public dashboard |
 | GET | `/api/v1/shared/{token}/devices/{id}/streams/{stream}` | History through a public link, with the same parameters and limits |
 | POST | `/api/v1/devices/bulk` | Label, retype or delete up to 5000 owned devices by labels or IDs (`dryRun`) |
 | POST | `/api/v1/devices/import?workspace=` | Create devices from CSV (`name`, `type`, `label:<key>`); returns tokens once |
@@ -418,7 +419,8 @@ their next sign-in adds it again.
 
 **Public links.** A share with "Public link" can be opened by anyone who has the link, without an
 account. It shows device names, latest values and history, within the share's streams, start date and
-end date, and stops working when the share is revoked. Only devices can be shared this way.
+end date, and stops working when the share is revoked. Devices are shared this way from the Sharing
+page, a whole dashboard with its **Share** button (see [Public dashboards](#public-dashboards)).
 
 **Moving a device.** Its history, token, attributes and commands move with it. Shares made for that one
 device end, and label-based shares follow the new workspace's rules. The device type stays if the new
@@ -448,6 +450,18 @@ so links point at one device. Dashboards are shared with grants like devices (se
 `dashboard`); each tile still reads data through the viewer's own device grants, so sharing a
 dashboard never reveals data that was not shared. Charts ask the server for about 200 buckets over the
 chosen range, so a 30-day chart stays light.
+
+**Pages and clicking through.** A dashboard can have up to 20 pages, shown as tabs; a page can also be
+hidden so it only opens from a click. Any tile can open a page, and what was clicked goes along: a
+table row, light or map marker picks its device there. A picker can also pick a label value instead of
+a device (`by: building`), and `$building` in the labels of a tile, or of a later picker, stands for
+what is picked. A table can show one row per label value (average, minimum, maximum or sum of its
+devices). Together they go from site to building to device with one set of tiles. The page is part of
+the link, and the browser's Back button returns to the page before.
+
+**Download.** Every tile with data has a CSV button. A chart gives the points as drawn or every stored
+reading of the period (up to 200,000). Times come in the dashboard's zone and in UTC, and text that a
+spreadsheet would run as a formula is quoted.
 
 **Time.** Pick a rolling range (last 24h, 30d), a calendar one (today, last week, this month) or two
 dates. Drag across a chart to zoom every chart into that stretch; **Reset zoom** or a double-click goes
@@ -480,10 +494,28 @@ exists in more than one scope, client wins over shared, and shared over server.
 A **diagram** tile shows an SVG picture (drawn in Inkscape, draw.io or any editor) whose elements,
 found by their `id`, follow live data: show a value with its unit, change fill or outline colour by
 rules (`> 80 red, < 10 #36c, default gray`), appear only when a rule holds, fill like a tank between a
-minimum and maximum, or spin while a pump runs. Elements can also send a device command when clicked,
-with an optional confirmation; the usual `command` permission applies. **Start from a sample** loads a
+minimum and maximum, spin while a pump runs, or show flow in a pipe. Elements can also send a device
+command when clicked, with an optional confirmation (the usual `command` permission applies), or open
+another page of the dashboard. **Start from a sample** loads a
 small tank, pump and valve picture. Pictures are sanitized in the browser (no scripts, event handlers,
 external links or remote images) and the server refuses SVG that carries script.
+
+The **drawing board** makes such a picture without another program: drag tanks, pumps, valves, boilers,
+breakers and other symbols (33 of them, drawn for this project) onto a grid, join them with pipes, and
+name the stream behind each moving part. It writes ordinary SVG and the same live values, so a drawing
+can be exported, versioned as YAML and edited again, and a picture from elsewhere can be its background.
+
+### Public dashboards
+
+An admin of the workspace that owns a dashboard can make public links to it with **Share**, optionally
+with a start of the history and an end date. A visitor sees every page without an account, and can
+change the period, use the pickers, click through and download. The server works out from the tiles
+what the link opens, on each request: only devices of the dashboard's own workspace that a tile or
+picker covers, only the streams and attributes the tiles show, and open alarms on those streams if
+there is an alarm tile. The labels a visitor sees are the ones the dashboard filters, picks or groups
+by. Controls and commands are left out, and visitors get fresh values once a minute rather than live.
+What tiles show is what is public, so while a link works only admins can change the dashboard, in the
+app or through YAML. Someone a dashboard was shared with cannot make it public.
 
 ### On a phone
 

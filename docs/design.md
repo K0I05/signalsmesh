@@ -90,8 +90,11 @@ Summary of decisions so far (2026-12-20):
    buckets at local midnight; line, area and bar charts with stacking, limit lines, a right-hand scale,
    drag to zoom and comparison with an earlier period; gauge, status, map and control tiles; attributes
    on any latest-value tile. Charts stay hand-drawn SVG; maps use Leaflet (BSD), loaded only by
-   dashboards that show one.)* Next: several pages per dashboard with click-through, CSV from a tile,
-   and a library of diagram symbols.
+   dashboards that show one.)* *(7b done: pages with click-through, pickers for label values
+   and tables grouped by a label; public links to a dashboard, where the server derives one narrow
+   grant per device from the tiles so the usual access checks apply, and only admins may change what is
+   public; CSV from a tile; a drawing board with an original symbol library that writes plain SVG.)*
+   Next: custom widgets.
 8. Data processing *(done: calculations and automations as separate, flat definitions rather than one
    graph of rule nodes, since most rules are "work this out" or "when this, do that". Changes go into
    `data_queue` in the transaction that writes them, only while something is enabled and only when a

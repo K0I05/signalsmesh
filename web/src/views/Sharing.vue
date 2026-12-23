@@ -9,6 +9,7 @@ const owner = ref('')
 const given = ref<Grant[]>([])
 const received = ref<Grant[]>([])
 const error = ref('')
+const dashboards = ref<Record<string, string>>({}) // names of dashboards that are shared
 
 const PERMS = ['view', 'read_data', 'write_attributes', 'command']
 const perms = computed(() => (form.value.granteeKind === 'public' ? PERMS.slice(0, 2) : PERMS))
@@ -66,6 +67,7 @@ async function load() {
     allWorkspaces.value = workspaces.value
     if (!owner.value && adminOf.value[0]) owner.value = adminOf.value[0].id
     received.value = await api.grantsReceived()
+    dashboards.value = Object.fromEntries((await api.dashboards()).map((d) => [d.id, `dashboard ${d.name}`]))
     given.value = owner.value ? await api.grantsGiven(owner.value) : []
   } catch (e) {
     error.value = (e as Error).message
@@ -123,7 +125,7 @@ async function revoke(g: Grant) {
   }
 }
 
-const target = (g: Grant) => (g.resourceId ? `device ${g.resourceId.slice(0, 8)}` : `devices with ${formatLabels(g.selector?.labels)}`)
+const target = (g: Grant) => (g.resourceId ? (dashboards.value[g.resourceId] ?? `device ${g.resourceId.slice(0, 8)}`) : `devices with ${formatLabels(g.selector?.labels)}`)
 const grantee = (g: Grant) => (g.granteeKind === 'public' ? 'anyone with the link' : g.granteeKind === 'workspace' ? wsName(g.granteeId) : `${g.granteeKind} ${g.granteeId}`)
 const day = (s?: string) => (s ? new Date(s).toLocaleDateString() : '')
 
@@ -172,7 +174,8 @@ onMounted(load)
         <input v-model="form.reshare" type="checkbox" /> They may pass it on (narrower only)
       </label>
       <p v-if="form.granteeKind === 'public'" class="hint wide">
-        Anyone who has the link can see these devices without signing in, until the end date or until you revoke it.
+        Anyone who has the link can see these devices without signing in, until the end date or until you revoke it. To
+        share a whole dashboard this way, open it and choose Share.
       </p>
       <button type="submit" :disabled="form.granteeKind !== 'public' && !form.granteeId">Share</button>
     </form>

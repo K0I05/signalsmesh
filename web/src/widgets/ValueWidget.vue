@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import { api, type Point, type Widget } from '../api'
+import { type Point, type Widget } from '../api'
 import { ago, fmt, readingName } from './format'
+import { reading, timeCells, timeHead, type Csv } from './csv'
+import { useReader } from '../reader'
 
-const props = defineProps<{ widget: Widget; deviceId: string; tick: number }>()
+const reader = useReader()
+const props = defineProps<{ widget: Widget; deviceId: string; name: string; timezone: string; tick: number }>()
 const values = ref<Record<string, Point>>({})
 const error = ref('')
 
@@ -11,7 +14,7 @@ async function load() {
   error.value = ''
   if (!props.deviceId) return
   try {
-    const rows = await api.latestMany({ devices: [props.deviceId], streams: props.widget.streams })
+    const rows = await reader.latestMany({ devices: [props.deviceId], streams: props.widget.streams })
     values.value = rows[0]?.streams ?? {}
     if (!rows.length) error.value = 'No access to this device'
   } catch (e) {
@@ -19,6 +22,13 @@ async function load() {
   }
 }
 watch(() => [props.deviceId, props.tick, props.widget.streams?.join()], load, { immediate: true })
+
+defineExpose({
+  csv: (): Csv => [
+    ['Device', 'Reading', 'Value', 'Unit', ...timeHead(props.timezone)],
+    ...(props.widget.streams ?? []).map((s) => [props.name, readingName(s), reading(values.value[s]?.value), props.widget.options?.unit, ...timeCells(values.value[s]?.ts, props.timezone)]),
+  ],
+})
 </script>
 
 <template>

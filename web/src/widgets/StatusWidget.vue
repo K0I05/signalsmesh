@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { api, type LatestRow, type Widget } from '../api'
+import { type LatestRow, type Widget } from '../api'
 import { match, parseRules, type Rule } from './diagram'
 import { ago, fmt, readingName } from './format'
+import { reading, timeCells, timeHead, type Csv } from './csv'
+import { useReader } from '../reader'
 
-const props = defineProps<{ widget: Widget; deviceId: string; tick: number }>()
+const reader = useReader()
+const props = defineProps<{ widget: Widget; deviceId: string; timezone: string; tick: number }>()
 const emit = defineEmits<{ pick: [deviceId: string] }>()
 const rows = ref<LatestRow[]>([])
 const error = ref('')
@@ -15,7 +18,7 @@ async function load() {
   if (fleet.value ? !Object.keys(props.widget.source.labels!).length : !props.deviceId) return void (rows.value = [])
   try {
     const q = fleet.value ? { labels: props.widget.source.labels } : { devices: [props.deviceId] }
-    const out = await api.latestMany({ ...q, streams: props.widget.streams })
+    const out = await reader.latestMany({ ...q, streams: props.widget.streams })
     if (mine !== run) return
     rows.value = out
     error.value = out.length ? '' : fleet.value ? 'No devices match.' : 'No access to this device'
@@ -46,10 +49,20 @@ const lights = computed(() =>
         color: hit?.color ?? (!rules.value.length && on ? '#008a17' : '#9fb3c8'),
         text: p ? (hit?.label ?? fmt(p.value, props.widget)) : 'no data',
         ts: p?.ts,
+        device: r.device.name,
+        stream: s,
+        value: p?.value,
       }
     }),
   ),
 )
+
+defineExpose({
+  csv: (): Csv => [
+    ['Device', 'Reading', 'State', 'Value', ...timeHead(props.timezone)],
+    ...lights.value.map((l) => [l.device, readingName(l.stream), l.text, reading(l.value), ...timeCells(l.ts, props.timezone)]),
+  ],
+})
 </script>
 
 <template>

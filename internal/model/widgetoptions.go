@@ -67,6 +67,8 @@ type widgetOptions struct {
 	Lat        string           `json:"lat"`
 	Lon        string           `json:"lon"`
 	Controls   []Control        `json:"controls"`
+	GroupBy    string           `json:"groupBy"` // table: one row per value of this label
+	Fn         string           `json:"fn"`
 }
 
 var (
@@ -78,7 +80,7 @@ var (
 // structured ones. Unknown options are kept as they are.
 func validateOptions(kind string, opts map[string]any) error {
 	switch kind {
-	case WidgetChart, WidgetGauge, WidgetStatus, WidgetMap, WidgetControl:
+	case WidgetChart, WidgetGauge, WidgetStatus, WidgetMap, WidgetControl, WidgetTable:
 	default:
 		return nil
 	}
@@ -117,6 +119,13 @@ func validateOptions(kind string, opts map[string]any) error {
 			if len(t.Label) > 100 || (t.Color != "" && !colorRe.MatchString(t.Color)) {
 				return fmt.Errorf("threshold %d: label is at most 100 characters and color looks like #e12d39 or red", i+1)
 			}
+		}
+	case WidgetTable:
+		if o.GroupBy != "" && !labelKey.MatchString(o.GroupBy) {
+			return fmt.Errorf("%q is not a label key", o.GroupBy)
+		}
+		if o.GroupBy != "" && !slices.Contains([]string{"", "avg", "min", "max", "sum"}, o.Fn) {
+			return errors.New("a grouped table shows avg, min, max or sum")
 		}
 	case WidgetGauge:
 		if !slices.Contains([]string{"", "dial", "bar"}, o.Style) {

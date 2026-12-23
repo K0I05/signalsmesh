@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { api, type LatestRow, type Widget } from '../api'
+import { type LatestRow, type Point, type Widget } from '../api'
 import { ago, fmt, readingName } from './format'
+import { reading, timeCells, timeHead, type Csv } from './csv'
+import { useReader } from '../reader'
 
-const props = defineProps<{ widget: Widget; tick: number }>()
-const emit = defineEmits<{ pick: [deviceId: string] }>()
+const reader = useReader()
+const props = defineProps<{ widget: Widget; timezone: string; tick: number }>()
+const emit = defineEmits<{ pick: [deviceId: string]; group: [label: string, value: string] }>()
 const rows = ref<LatestRow[]>([])
 const error = ref('')
 const sortBy = ref('')
@@ -12,8 +15,10 @@ const filter = ref('')
 
 async function load() {
   error.value = ''
+  const labels = props.widget.source.labels ?? {}
+  if (!Object.keys(labels).length) return void (rows.value = [])
   try {
-    rows.value = await api.latestMany({ labels: props.widget.source.labels, streams: props.widget.streams })
+    rows.value = await reader.latestMany({ labels, streams: props.widget.streams })
   } catch (e) {
     error.value = (e as Error).message
   }
@@ -21,9 +26,44 @@ async function load() {
 watch(() => [props.tick, JSON.stringify(props.widget.source), props.widget.streams?.join()], load, { immediate: true })
 
 const streams = computed(() => props.widget.streams?.length ? props.widget.streams : [...new Set(rows.value.flatMap((r) => Object.keys(r.streams)))].sort())
+
+interface Line {
+  key: string
+  name: string
+  shared: boolean
+  count: number
+  streams: Record<string, { value: unknown; ts?: string }>
+}
+const newest = (ps: { ts?: string }[]) => ps.map((p) => p.ts ?? '').sort().pop() || undefined
+const FNS: Record<string, (ns: number[]) => number> = {
+  avg: (ns) => ns.reduce((a, b) => a + b, 0) / ns.length,
+  sum: (ns) => ns.reduce((a, b) => a + b, 0),
+  min: (ns) => Math.min(...ns),
+  max: (ns) => Math.max(...ns),
+}
+// One value for a whole group: numbers combined, or how many are on.
+function combine(ps: Point[]) {
+  const nums = ps.map((p) => p.value).filter((v): v is number => typeof v === 'number')
+  const flags = ps.map((p) => p.value).filter((v) => typeof v === 'boolean')
+  const value = nums.length ? FNS[props.widget.options?.fn || 'avg']!(nums) : flags.length ? `${flags.filter(Boolean).length} of ${flags.length} on` : undefined
+  return { value, ts: newest(ps) }
+}
+const by = computed(() => props.widget.options?.groupBy ?? '')
+const lines = computed<Line[]>(() => {
+  if (!by.value) return rows.value.map((r) => ({ key: r.device.id, name: r.device.name, shared: r.access === 'shared', count: 1, streams: r.streams }))
+  const groups = new Map<string, LatestRow[]>()
+  for (const r of rows.value) {
+    const g = r.device.labels[by.value]
+    if (g) groups.set(g, [...(groups.get(g) ?? []), r])
+  }
+  return [...groups].sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true })).map(([g, rs]) => ({
+    key: g, name: g, shared: false, count: rs.length,
+    streams: Object.fromEntries(streams.value.map((s) => [s, combine(rs.map((r) => r.streams[s]).filter((p): p is Point => !!p))])),
+  }))
+})
 const shown = computed(() => {
   const f = filter.value.toLowerCase()
-  const out = rows.value.filter((r) => !f || r.device.name.toLowerCase().includes(f))
+  const out = lines.value.filter((r) => !f || r.name.toLowerCase().includes(f))
   const k = sortBy.value
   if (k) {
     out.sort((a, b) => {
@@ -35,31 +75,38 @@ const shown = computed(() => {
   }
   return out
 })
-const lastSeen = (r: LatestRow) => {
-  const ts = Object.values(r.streams).map((p) => p.ts).sort().pop()
-  return ago(ts)
-}
+const seen = (r: Line) => newest(Object.values(r.streams))
+const pick = (r: Line) => (by.value ? emit('group', by.value, r.key) : emit('pick', r.key))
+
+defineExpose({
+  csv: (): Csv => [
+    [...(by.value ? [by.value, 'Devices'] : ['Device']), ...streams.value.map(readingName), ...timeHead(props.timezone)],
+    ...shown.value.map((r) => [r.name, ...(by.value ? [r.count] : []), ...streams.value.map((s) => reading(r.streams[s]?.value)), ...timeCells(seen(r), props.timezone)]),
+  ],
+})
 </script>
 
 <template>
   <div class="w-table">
     <p v-if="error" class="muted">{{ error }}</p>
-    <input v-if="rows.length > 8" v-model="filter" class="w-filter" placeholder="Filter by name" />
+    <input v-if="lines.length > 8" v-model="filter" class="w-filter" placeholder="Filter by name" />
     <table>
       <thead>
         <tr>
-          <th>Device</th>
+          <th>{{ by || 'Device' }}</th>
+          <th v-if="by">Devices</th>
           <th v-for="s in streams" :key="s" class="sortable" @click="sortBy = sortBy === s ? '' : s">{{ readingName(s) }}{{ sortBy === s ? ' ↓' : '' }}</th>
           <th>Seen</th>
         </tr>
       </thead>
       <tbody>
-        <tr v-for="r in shown" :key="r.device.id" class="clickable" @click="emit('pick', r.device.id)">
-          <td>{{ r.device.name }} <span v-if="r.access === 'shared'" class="pill shared">shared</span></td>
+        <tr v-for="r in shown" :key="r.key" class="clickable" tabindex="0" @click="pick(r)" @keydown.enter="pick(r)">
+          <td>{{ r.name }} <span v-if="r.shared" class="pill shared">shared</span></td>
+          <td v-if="by">{{ r.count }}</td>
           <td v-for="s in streams" :key="s">{{ fmt(r.streams[s]?.value, widget) }}</td>
-          <td class="hint">{{ lastSeen(r) }}</td>
+          <td class="hint">{{ ago(seen(r)) }}</td>
         </tr>
-        <tr v-if="!shown.length"><td :colspan="streams.length + 2" class="empty">No devices match.</td></tr>
+        <tr v-if="!shown.length"><td :colspan="streams.length + (by ? 3 : 2)" class="empty">{{ by && rows.length ? `None of these devices has the label ${by}.` : 'No devices match.' }}</td></tr>
       </tbody>
     </table>
   </div>
