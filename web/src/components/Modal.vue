@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, onUnmounted, ref, useId } from 'vue'
 
-// A dialog over the page. The ×, Escape and a click outside all close it;
-// pages keep what was typed, so nothing is lost by closing. side puts it
+// A dialog over the page. The ×, Escape and a click outside all close it.
+// Pages hold the fields of a form for something new, so closing it by
+// accident does not lose what was typed. side puts it
 // against the right edge, for looking at one item of a list.
 defineProps<{ title: string; side?: boolean; wide?: boolean }>()
 // What went wrong in here. It starts and ends empty, so one dialog's error
