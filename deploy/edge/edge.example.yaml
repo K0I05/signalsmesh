@@ -52,7 +52,7 @@ ntcip:
     address: 10.20.0.12           # port 161 unless given
     token: smd_replace_me
     writable: true                # let the server put messages on it
-    writeCommunity: ${SIGN_COMMUNITY}
+    # writeCommunity: ${SIGN_COMMUNITY}    # SNMP community for writing; default the one for reading
     # slot: 20                    # message number on the sign to use; default its last, if free
   - name: km-41-loops
     kind: detector
