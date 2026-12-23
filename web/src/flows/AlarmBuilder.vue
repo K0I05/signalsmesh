@@ -30,7 +30,7 @@ const blocks = computed(() => {
   const f = form.value
   const to = [f.webhook ? 'webhook' : '', ...f.emails.split(',').map((e) => e.trim())].filter(Boolean)
   return [
-    { id: 'devices' as Block, title: 'Devices', main: f.pick === 'one' ? (props.names.get(f.deviceId) ?? f.deviceId.slice(0, 8)) : f.labels, sub: found.value },
+    { id: 'devices' as Block, title: 'Devices', main: f.pick === 'one' ? (props.names.get(f.deviceId) ?? f.deviceId.slice(0, 8)) : f.labels + (f.except.trim() ? `, except ${f.except}` : ''), sub: found.value },
     { id: 'reading' as Block, title: 'Reading', main: f.stream, sub: sends(f.stream) },
     { id: 'limit' as Block, title: 'Raise when', main: `${OPS.find(([v]) => v === f.op)?.[1]} ${f.value}`, sub: f.for ? `for ${f.for}` : 'at once' },
     { id: 'tell' as Block, title: 'Tell', main: to.length ? to.join(', ') : 'Nobody', sub: `${f.severity} alarm`, idle: !to.length },
@@ -123,7 +123,10 @@ async function save() {
     <p v-if="error" class="error">{{ error }}</p>
     <BlockRow v-model="block" :blocks="blocks" :missing="missing" />
     <div class="block-fields form" role="tabpanel">
-      <DeviceFields v-if="block === 'devices'" v-model="form" :devices="devices" :names="names" :rows="rows" :looked="looked" />
+      <template v-if="block === 'devices'">
+        <DeviceFields v-model="form" :devices="devices" :names="names" :rows="rows" :looked="looked" />
+        <label v-if="form.pick === 'labels'" class="wide">Except those with labels <input v-model="form.except" placeholder="None, or labels such as storage=freezer" /></label>
+      </template>
       <template v-else-if="block === 'reading'">
         <label>Stream <input v-model="form.stream" placeholder="temperature" /></label>
         <div v-if="streams.length" class="full chips">
