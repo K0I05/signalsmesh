@@ -485,6 +485,8 @@ written as `@name`, so `deviceId: '@boiler'` points at the boiler of whichever w
 applied to. Every item is checked before anything is written, all changes are made in one database
 transaction (so a failed apply changes nothing), and a dry run shows the plan. Keep the
 files in Git to review changes. The Workspaces page has Export YAML and Apply YAML buttons.
+Files are read as YAML 1.2: only `true` and `false` are booleans, so keys and values such as `y`,
+`yes`, `no`, `on` and `off` stay text.
 
 ## Command line
 
