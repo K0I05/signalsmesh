@@ -46,6 +46,9 @@ type dashboardView struct {
 	model.Dashboard
 	Access  string `json:"access"` // owner or shared
 	CanEdit bool   `json:"canEdit"`
+	// Public is set for the owner's members while a public link shows the
+	// dashboard. Only admins can change it then.
+	Public bool `json:"public,omitempty"`
 }
 
 func (s *Server) listDashboards(w http.ResponseWriter, r *http.Request, c *caller) {
@@ -173,6 +176,15 @@ func (s *Server) loadDashboard(w http.ResponseWriter, r *http.Request, c *caller
 			v.CanEdit = true
 		}
 	}
+	public, err := s.db.HasPublicLink(r.Context(), d.ID, s.now())
+	if err != nil {
+		s.fail(w, r, err)
+		return dashboardView{}, false
+	}
+	if public && !c.can(d.OwnerWorkspace, "admin") {
+		v.CanEdit = false
+	}
+	v.Public = public && c.visibleWorkspace(d.OwnerWorkspace)
 	return v, true
 }
 
@@ -185,6 +197,10 @@ func (s *Server) getDashboard(w http.ResponseWriter, r *http.Request, c *caller)
 func (s *Server) updateDashboard(w http.ResponseWriter, r *http.Request, c *caller) {
 	v, ok := s.loadDashboard(w, r, c, access.PermManage)
 	if !ok {
+		return
+	}
+	if !v.CanEdit { // manage was allowed, so a public link is what stands in the way
+		writeError(w, http.StatusForbidden, publicBoardMsg)
 		return
 	}
 	var in dashboardInput
@@ -306,7 +322,10 @@ func (s *Server) latestMany(w http.ResponseWriter, r *http.Request, c *caller) {
 			return
 		}
 		rw := row{Device: d, Access: "owner", Streams: map[string]store.Point{}}
-		if _, ok := sharedBy[d.ID]; ok && !c.visibleWorkspace(d.OwnerWorkspace) {
+		if c.board != nil {
+			rw.Device = model.Resource{ID: d.ID, Kind: d.Kind, Name: d.Name, Labels: c.board.labels(d)}
+		}
+		if _, ok := sharedBy[d.ID]; ok && c.board == nil && !c.visibleWorkspace(d.OwnerWorkspace) {
 			rw.Access = "shared"
 		}
 		for st, p := range all {
@@ -338,6 +357,12 @@ func (s *Server) latestMany(w http.ResponseWriter, r *http.Request, c *caller) {
 // exists in several scopes, what the device reports wins over what it was
 // told (shared), and that over what people noted (server).
 func (s *Server) addAttributes(ctx context.Context, c *caller, d model.Resource, keys []string, out map[string]store.Point) error {
+	if c.link != nil { // a visitor only gets the attributes a tile shows
+		keys = slices.DeleteFunc(slices.Clone(keys), func(k string) bool { return c.board == nil || !c.board.attrs[d.ID][k] })
+		if len(keys) == 0 {
+			return nil
+		}
+	}
 	dec, err := s.decide(ctx, c, d, access.PermReadData, "")
 	if err != nil || !dec.Allowed {
 		return err

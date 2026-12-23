@@ -1,0 +1,47 @@
+import { inject, provide, type InjectionKey } from 'vue'
+import { api, type Alarm, type Bucket, type Device, type LatestRow, type Point, type SharedLink } from './api'
+
+// What tiles read data with: the signed-in API, or a public link that only
+// opens what its dashboard shows.
+export interface Reader {
+  latestMany(q: { labels?: Record<string, string>; devices?: string[]; streams?: string[] }): Promise<LatestRow[]>
+  buckets(device: string, stream: string, q: { from: number; to: number; bucket: string; fn?: string; tz: string }): Promise<{ buckets: Bucket[] }>
+  points(device: string, stream: string, from: string, to: string, limit: number): Promise<Point[]>
+  mapSettings(): Promise<{ tiles: string; attribution: string }>
+  openAlarms(workspace: string): Promise<Pick<Alarm, 'id' | 'severity' | 'ruleName' | 'resourceName' | 'raisedAt' | 'ackedAt'>[]>
+  listDevices(labels?: Record<string, string>): Promise<Pick<Device, 'id' | 'name' | 'labels'>[]>
+  visitor: boolean
+}
+
+const KEY: InjectionKey<Reader> = Symbol('reader')
+const signedIn: Reader = {
+  latestMany: api.latestMany,
+  buckets: api.buckets,
+  points: api.points,
+  mapSettings: api.mapSettings,
+  openAlarms: (ws) => api.alarms(ws, true),
+  listDevices: api.listDevices,
+  visitor: false,
+}
+
+export const matches = (labels: Record<string, string>, want: Record<string, string>) => Object.entries(want).every(([k, v]) => labels[k] === v)
+
+// visitorReader reads through a public link to a dashboard.
+export function visitorReader(token: string, page: () => SharedLink): Reader {
+  const base = `/api/v1/shared/${encodeURIComponent(token)}`
+  return {
+    latestMany: (q) => api.latestMany(q, base),
+    buckets: (d, s, q) => api.buckets(d, s, q, base),
+    points: (d, s, from, to, limit) => api.points(d, s, from, to, limit, base),
+    mapSettings: async () => page().map ?? { tiles: '', attribution: '' },
+    openAlarms: () => api.sharedAlarms(token),
+    listDevices: async (labels = {}) => (page().devices ?? []).filter((d) => matches(d.labels, labels)),
+    visitor: true,
+  }
+}
+
+export const provideReader = (r: Reader | undefined) => {
+  provide(KEY, r ?? signedIn)
+  return r ?? signedIn
+}
+export const useReader = () => inject(KEY, signedIn)

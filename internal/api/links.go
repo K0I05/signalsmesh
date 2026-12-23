@@ -27,7 +27,18 @@ func (s *Server) withLink(h func(http.ResponseWriter, *http.Request, *caller)) h
 			s.fail(w, r, err)
 			return
 		}
-		h(w, r, &caller{link: &g})
+		c := &caller{link: &g}
+		if g.ResourceID != "" {
+			d, err := s.db.GetDashboard(r.Context(), g.ResourceID)
+			if err == nil {
+				c.board, err = s.linkBoard(r.Context(), g, d)
+			}
+			if err != nil && !errors.Is(err, store.ErrNotFound) { // not found: the link is for a device
+				s.fail(w, r, err)
+				return
+			}
+		}
+		h(w, r, c)
 	}
 }
 
@@ -38,6 +49,14 @@ func (s *Server) sharedLink(w http.ResponseWriter, r *http.Request, c *caller) {
 	ws, err := s.db.GetWorkspace(ctx, g.OwnerWorkspace)
 	if err != nil {
 		s.fail(w, r, err)
+		return
+	}
+	if c.board != nil {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"workspace": ws.Name, "expiresAt": g.ExpiresAt, "truncated": c.board.truncated,
+			"dashboard": map[string]any{"name": c.board.name, "spec": c.board.spec}, "devices": c.board.devices,
+			"map": map[string]string{"tiles": s.opts.MapTiles, "attribution": s.opts.MapAttribution},
+		})
 		return
 	}
 	var devices []model.Resource

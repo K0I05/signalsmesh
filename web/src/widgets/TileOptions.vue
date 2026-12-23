@@ -104,6 +104,22 @@ function removeControl(i: number) {
     <button v-if="limits.length < 10" class="small" type="button" @click="set({ thresholds: [...limits, { value: 0 }] })">Add limit line</button>
   </template>
 
+  <template v-if="widget.type === 'table'">
+    <div class="row">
+      <label>One row per label <input size="10" placeholder="each device" :value="o.groupBy" @input="set({ groupBy: val($event).trim() || undefined })" /></label>
+      <label v-if="o.groupBy">
+        Numbers show
+        <select :value="o.fn ?? ''" @change="set({ fn: val($event) || undefined })">
+          <option value="">Average</option>
+          <option value="min">Minimum</option>
+          <option value="max">Maximum</option>
+          <option value="sum">Sum</option>
+        </select>
+      </label>
+    </div>
+    <p v-if="o.groupBy" class="hint">Devices with the same {{ o.groupBy }} are added up into one row.</p>
+  </template>
+
   <template v-if="widget.type === 'gauge'">
     <label>
       Drawn as

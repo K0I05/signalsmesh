@@ -63,6 +63,7 @@ type caller struct {
 	parents map[string]string // workspace ID -> parent ID, whole install
 	teams   []string
 	link    *access.Grant // set for a visitor on a public link, who has no user or roles
+	board   *linkBoard    // set when that link shows a dashboard
 }
 
 // New returns the HTTP handler. web may be nil when the UI is not embedded.
@@ -102,6 +103,8 @@ func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options
 	mux.HandleFunc("POST /api/v1/auth/invites/{token}", s.acceptInvite)
 	mux.HandleFunc("GET /api/v1/shared/{token}", s.withLink(s.sharedLink))
 	mux.HandleFunc("GET /api/v1/shared/{token}/devices/{id}/streams/{stream}", s.withLink(s.points))
+	mux.HandleFunc("GET /api/v1/shared/{token}/latest", s.withLink(s.boardLatest))
+	mux.HandleFunc("GET /api/v1/shared/{token}/alarms", s.withLink(s.boardAlarms))
 	auth := func(pattern string, h func(http.ResponseWriter, *http.Request, *caller)) {
 		mux.HandleFunc(pattern, s.withCaller(h))
 	}
@@ -347,6 +350,9 @@ func (c *caller) principal() access.Principal {
 // grantsFor returns the live grants the caller can use, optionally limited to
 // one owner workspace. A visitor on a public link has that one grant only.
 func (s *Server) grantsFor(ctx context.Context, c *caller, ownerWorkspace string) ([]access.Grant, error) {
+	if c.board != nil {
+		return c.board.grants, nil
+	}
 	if c.link != nil {
 		return []access.Grant{*c.link}, nil
 	}

@@ -257,6 +257,17 @@ export interface WidgetOptions {
   lon?: string
   trail?: boolean
   controls?: Control[]
+  groupBy?: string
+}
+// Opens a page; set picks label values by variable name.
+export interface PageLink {
+  page: string
+  set?: Record<string, string>
+}
+export interface DashboardPage {
+  id: string
+  name: string
+  hidden?: boolean
 }
 export interface Widget {
   id: string
@@ -269,15 +280,19 @@ export interface Widget {
   source: { deviceId?: string; variable?: string; labels?: Record<string, string> }
   streams?: string[]
   options?: WidgetOptions
+  page?: string
+  open?: PageLink
 }
 export interface DashboardVariable {
   name: string
   title?: string
   labels: Record<string, string>
+  by?: string // picks a value of this label instead of a device
 }
 export interface DashboardSpec {
   range?: string
   timezone?: string
+  pages?: DashboardPage[]
   variables?: DashboardVariable[]
   widgets: Widget[]
 }
@@ -290,6 +305,7 @@ export interface Dashboard {
   updatedAt: string
   access: 'owner' | 'shared'
   canEdit: boolean
+  public?: boolean
 }
 export interface LatestRow {
   device: Device
@@ -351,6 +367,10 @@ export interface SharedLink {
   expiresAt?: string
   truncated: boolean
   items: { id: string; name: string; streams: Record<string, Point> }[]
+  // Set instead of items when the link shows a dashboard.
+  dashboard?: { name: string; spec: DashboardSpec }
+  devices?: { id: string; name: string; labels: Record<string, string> }[]
+  map?: { tiles: string; attribution: string }
 }
 
 export interface User {
@@ -753,6 +773,7 @@ export const api = {
       `/api/v1/shared/${encodeURIComponent(token)}/devices/${device}/streams/${encodeURIComponent(stream)}?` +
         new URLSearchParams({ from: from.toISOString().replace(/\.\d+Z$/, 'Z'), bucket, fn: 'avg' }),
     ).then((r) => r.buckets),
+  sharedAlarms: (token: string) => items<Alarm>(`/api/v1/shared/${encodeURIComponent(token)}/alarms`),
 
   listDevices: (labels: Record<string, string> = {}) => {
     const q = new URLSearchParams()
@@ -889,20 +910,26 @@ export const api = {
       { messages, timeZone },
     ),
 
-  latestMany: (q: { labels?: Record<string, string>; devices?: string[]; streams?: string[] }) => {
+  // base is /api/v1, or a public link's address.
+  latestMany: (q: { labels?: Record<string, string>; devices?: string[]; streams?: string[] }, base = '/api/v1') => {
     const p = new URLSearchParams()
     for (const [k, v] of Object.entries(q.labels ?? {})) p.append('label', `${k}=${v}`)
     for (const d of q.devices ?? []) p.append('device', d)
     for (const s of q.streams ?? []) p.append('stream', s)
-    return items<LatestRow>(`/api/v1/latest?${p}`)
+    return items<LatestRow>(`${base}/latest?${p}`)
   },
   mapSettings: () => request<{ tiles: string; attribution: string }>('/api/v1/map'),
   // History in buckets that start at local midnight in tz.
-  buckets: (device: string, stream: string, q: { from: number; to: number; bucket: string; fn?: string; tz: string }) =>
+  buckets: (device: string, stream: string, q: { from: number; to: number; bucket: string; fn?: string; tz: string }, base = '/api/v1') =>
     request<{ buckets: Bucket[]; clamped: boolean }>(
-      `/api/v1/devices/${device}/streams/${encodeURIComponent(stream)}?` +
+      `${base}/devices/${device}/streams/${encodeURIComponent(stream)}?` +
         new URLSearchParams({ from: new Date(q.from).toISOString(), to: new Date(q.to).toISOString(), bucket: q.bucket, fn: q.fn || 'avg', tz: q.tz }),
     ),
+  // Readings as stored, oldest first.
+  points: (device: string, stream: string, from: string, to: string, limit: number, base = '/api/v1') =>
+    request<{ points: Point[] }>(
+      `${base}/devices/${device}/streams/${encodeURIComponent(stream)}?` + new URLSearchParams({ from, to, limit: String(limit) }),
+    ).then((r) => r.points),
 }
 
 // "site=hangar-7, model=th-200" <-> { site: 'hangar-7', model: 'th-200' }

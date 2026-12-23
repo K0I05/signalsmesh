@@ -39,15 +39,35 @@ var calendarRanges = []string{"today", "yesterday", "this-week", "last-week", "t
 var (
 	varName    = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
 	streamName = regexp.MustCompile(`^[A-Za-z0-9_.\-]{1,64}$`)
+	labelKey   = regexp.MustCompile(`^[A-Za-z0-9_.\-]{1,64}$`)
+	pageID     = regexp.MustCompile(`^[A-Za-z0-9_\-]{1,40}$`)
 	rangeRe    = regexp.MustCompile(`^[1-9][0-9]{0,3}(m|h|d)$`)
 )
 
 // DashboardVariable lets a viewer pick a device from those matching labels,
 // so one dashboard serves every device of a kind instead of one copy each.
+// With By it picks one value of that label (a building, say) instead, which
+// the labels of tiles and later variables use by writing $name.
 type DashboardVariable struct {
 	Name   string            `json:"name"`
 	Title  string            `json:"title,omitempty"`
 	Labels map[string]string `json:"labels"`
+	By     string            `json:"by,omitempty"`
+}
+
+// DashboardPage is one of a dashboard's pages. A hidden page is only
+// reached by clicking through from another one.
+type DashboardPage struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Hidden bool   `json:"hidden,omitempty"`
+}
+
+// PageLink opens a page when a tile is clicked. The device that was clicked
+// goes along; Set picks label values by variable name.
+type PageLink struct {
+	Page string            `json:"page"`
+	Set  map[string]string `json:"set,omitempty"`
 }
 
 // WidgetSource says which devices a widget reads: a fixed device, the
@@ -62,6 +82,7 @@ type WidgetSource struct {
 type Widget struct {
 	ID      string         `json:"id"`
 	Type    string         `json:"type"`
+	Page    string         `json:"page,omitempty"` // page ID; only when the dashboard has pages
 	Title   string         `json:"title,omitempty"`
 	X       int            `json:"x"`
 	Y       int            `json:"y"`
@@ -70,12 +91,14 @@ type Widget struct {
 	Source  WidgetSource   `json:"source"`
 	Streams []string       `json:"streams,omitempty"`
 	Options map[string]any `json:"options,omitempty"`
+	Open    *PageLink      `json:"open,omitempty"`
 }
 
 // DashboardSpec is a dashboard's layout.
 type DashboardSpec struct {
 	Range     string              `json:"range,omitempty"`    // default time range, like 24h, 7d or this-week
 	Timezone  string              `json:"timezone,omitempty"` // IANA name; empty shows each viewer their own
+	Pages     []DashboardPage     `json:"pages,omitempty"`    // none means a single page
 	Variables []DashboardVariable `json:"variables,omitempty"`
 	Widgets   []Widget            `json:"widgets"`
 }
@@ -103,26 +126,52 @@ func (s *DashboardSpec) Validate() error {
 	if len(s.Variables) > 5 {
 		return errors.New("at most 5 variables")
 	}
-	vars := map[string]bool{}
+	vars := map[string]bool{} // name -> picks a label value
 	for _, v := range s.Variables {
 		if !varName.MatchString(v.Name) {
 			return fmt.Errorf("variable name %q: use lowercase letters, digits and _", v.Name)
 		}
-		if vars[v.Name] {
+		if _, dup := vars[v.Name]; dup {
 			return fmt.Errorf("variable %q is defined twice", v.Name)
 		}
 		if len(v.Labels) == 0 {
 			return fmt.Errorf("variable %q needs labels to pick devices from", v.Name)
 		}
-		vars[v.Name] = true
+		if v.By != "" && !labelKey.MatchString(v.By) {
+			return fmt.Errorf("variable %q: %q is not a label key", v.Name, v.By)
+		}
+		for _, ref := range LabelRefs(v.Labels, s.Variables) {
+			if !vars[ref] {
+				return fmt.Errorf("variable %q can only use $%s if that variable comes before it", v.Name, ref)
+			}
+		}
+		vars[v.Name] = v.By != ""
+	}
+	pages, err := s.validatePages()
+	if err != nil {
+		return err
+	}
+	checkLink := func(l PageLink) error {
+		if !pages[l.Page] {
+			return fmt.Errorf("it opens the unknown page %q", l.Page)
+		}
+		for name, v := range l.Set {
+			if !vars[name] {
+				return fmt.Errorf("a click can only set variables that pick a label value, not %q", name)
+			}
+			if len(v) > 200 {
+				return errors.New("a label value is too long")
+			}
+		}
+		return nil
 	}
 	if s.Widgets == nil {
 		s.Widgets = []Widget{}
 	}
-	if len(s.Widgets) > 100 {
-		return errors.New("at most 100 widgets")
+	if len(s.Widgets) > 300 {
+		return errors.New("at most 300 widgets")
 	}
-	ids := map[string]bool{}
+	ids, onPage := map[string]bool{}, map[string]int{}
 	for i := range s.Widgets {
 		w := &s.Widgets[i]
 		if w.ID == "" || len(w.ID) > 40 || ids[w.ID] {
@@ -131,6 +180,20 @@ func (s *DashboardSpec) Validate() error {
 		ids[w.ID] = true
 		if !slices.Contains(widgetTypes, w.Type) {
 			return fmt.Errorf("widget %s: type must be one of %v", w.ID, widgetTypes)
+		}
+		if len(s.Pages) > 0 && w.Page == "" {
+			w.Page = s.Pages[0].ID
+		}
+		if w.Page != "" && !pages[w.Page] {
+			return fmt.Errorf("widget %s: unknown page %q", w.ID, w.Page)
+		}
+		if onPage[w.Page]++; onPage[w.Page] > 100 {
+			return errors.New("at most 100 widgets on a page")
+		}
+		if w.Open != nil {
+			if err := checkLink(*w.Open); err != nil {
+				return fmt.Errorf("widget %s: %w", w.ID, err)
+			}
 		}
 		if len(w.Title) > 200 {
 			return fmt.Errorf("widget %s: title is too long", w.ID)
@@ -156,8 +219,8 @@ func (s *DashboardSpec) Validate() error {
 				set++
 			}
 		}
-		if src.Variable != "" && !vars[src.Variable] {
-			return fmt.Errorf("widget %s: unknown variable %q", w.ID, src.Variable)
+		if picksLabel, ok := vars[src.Variable]; src.Variable != "" && (!ok || picksLabel) {
+			return fmt.Errorf("widget %s: %q is not a variable that picks a device", w.ID, src.Variable)
 		}
 		switch w.Type {
 		case WidgetValue, WidgetChart, WidgetGauge, WidgetStatus:
@@ -183,7 +246,7 @@ func (s *DashboardSpec) Validate() error {
 			if set != 1 || len(src.Labels) > 0 {
 				return fmt.Errorf("widget %s: pick a device or a variable", w.ID)
 			}
-			if err := validateDiagram(w.Options); err != nil {
+			if err := validateDiagram(w.Options, checkLink); err != nil {
 				return fmt.Errorf("widget %s: %w", w.ID, err)
 			}
 		case WidgetAlarms, WidgetText:
@@ -201,19 +264,91 @@ func (s *DashboardSpec) Validate() error {
 	return nil
 }
 
+// validatePages checks the pages and returns their IDs.
+func (s *DashboardSpec) validatePages() (map[string]bool, error) {
+	if len(s.Pages) > 20 {
+		return nil, errors.New("at most 20 pages")
+	}
+	pages, shown := map[string]bool{}, false
+	for i := range s.Pages {
+		p := &s.Pages[i]
+		p.Name = strings.TrimSpace(p.Name)
+		if !pageID.MatchString(p.ID) || pages[p.ID] {
+			return nil, fmt.Errorf("page %d needs a unique id of letters, digits, - and _", i+1)
+		}
+		if p.Name == "" || len(p.Name) > 100 {
+			return nil, fmt.Errorf("page %q needs a name of at most 100 characters", p.ID)
+		}
+		pages[p.ID] = true
+		shown = shown || !p.Hidden
+	}
+	if len(s.Pages) > 0 && !shown {
+		return nil, errors.New("at least one page must not be hidden")
+	}
+	return pages, nil
+}
+
+// LabelRefs returns the label-picking variables that labels refer to, as in
+// {"building": "$building"}. A value that names no such variable is taken
+// as it is written.
+func LabelRefs(labels map[string]string, vars []DashboardVariable) []string {
+	var out []string
+	for _, value := range labels {
+		name, ok := strings.CutPrefix(value, "$")
+		if ok && slices.ContainsFunc(vars, func(v DashboardVariable) bool { return v.By != "" && v.Name == name }) {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// positionStreams are the pairs a map looks for when none is set. The web
+// app's MapWidget has the same list.
+var positionStreams = []string{"latitude", "longitude", "lat", "lon", "lng",
+	"attr:latitude", "attr:longitude", "attr:lat", "attr:lon", "attr:lng"}
+
+// Readings returns the streams and attributes (as attr:<key>) the tile
+// shows of its devices. all means every stream, but no attributes.
+func (w Widget) Readings() (names []string, all bool) {
+	switch w.Type {
+	case WidgetValue, WidgetChart, WidgetGauge, WidgetStatus:
+		return w.Streams, false
+	case WidgetTable:
+		return w.Streams, len(w.Streams) == 0
+	case WidgetMap:
+		names = slices.Clone(w.Streams)
+		lat, _ := w.Options["lat"].(string)
+		lon, _ := w.Options["lon"].(string)
+		if lat != "" && lon != "" {
+			return append(names, lat, lon), false
+		}
+		return append(names, positionStreams...), false
+	case WidgetDiagram:
+		bindings, _ := w.Options["bindings"].([]any)
+		for _, b := range bindings {
+			if m, ok := b.(map[string]any); ok {
+				if st, _ := m["stream"].(string); st != "" {
+					names = append(names, st)
+				}
+			}
+		}
+	}
+	return names, false
+}
+
 // MaxDiagramSVG is the largest diagram picture, in bytes.
 const MaxDiagramSVG = 512 << 10
 
 var (
 	elementID  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.:\-]{0,99}$`)
 	unsafeSVG  = regexp.MustCompile(`(?i)<\s*(script|foreignobject|iframe|object|embed)|javascript:|\son[a-z]+\s*=`)
-	bindingOps = []string{"text", "fill", "stroke", "visible", "level", "spin"}
+	bindingOps = []string{"text", "fill", "stroke", "visible", "level", "spin", "flow"}
 )
 
 // validateDiagram checks a diagram's picture and bindings. The browser
 // also sanitizes the SVG before showing it; refusing obvious script here
 // keeps it out of storage and exports.
-func validateDiagram(opts map[string]any) error {
+func validateDiagram(opts map[string]any, checkLink func(PageLink) error) error {
 	svg, _ := opts["svg"].(string)
 	if svg == "" {
 		return errors.New("a diagram needs an SVG picture")
@@ -266,6 +401,25 @@ func validateDiagram(opts map[string]any) error {
 		return err
 	}
 	for i, c := range clicks {
+		if page, _ := c["page"].(string); page != "" { // opens a page instead
+			l := PageLink{Page: page}
+			if set, ok := c["set"].(map[string]any); ok {
+				l.Set = map[string]string{}
+				for k, v := range set {
+					s, ok := v.(string)
+					if !ok {
+						return fmt.Errorf("click %d: label values are text", i+1)
+					}
+					l.Set[k] = s
+				}
+			} else if c["set"] != nil {
+				return fmt.Errorf("click %d: set must be an object", i+1)
+			}
+			if err := checkLink(l); err != nil {
+				return fmt.Errorf("click %d: %w", i+1, err)
+			}
+			continue
+		}
 		if name, _ := c["command"].(string); !ValidCommandName(name) {
 			return fmt.Errorf("click %d: invalid command name", i+1)
 		}

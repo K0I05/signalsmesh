@@ -4,7 +4,7 @@
 export interface Binding {
   element: string
   stream: string
-  action: 'text' | 'fill' | 'stroke' | 'visible' | 'level' | 'spin'
+  action: 'text' | 'fill' | 'stroke' | 'visible' | 'level' | 'spin' | 'flow'
   rules?: string
   min?: number
   max?: number
@@ -12,9 +12,12 @@ export interface Binding {
 }
 export interface Click {
   element: string
-  command: string
+  command?: string
   params?: Record<string, unknown>
   confirm?: boolean
+  // Opens a page of the dashboard instead of sending a command.
+  page?: string
+  set?: Record<string, string>
 }
 
 // Elements allowed in a diagram. Anything else (script, foreignObject,
@@ -39,6 +42,12 @@ export function sanitizeSvg(text: string): { svg: SVGSVGElement; ids: string[] }
   }
   const ids: string[] = []
   const clean = (el: Element) => {
+    // Comments and processing instructions are read differently by an HTML
+    // parser, which can turn their text into elements.
+    for (const node of Array.from(el.childNodes)) {
+      if (node.nodeType === Node.CDATA_SECTION_NODE) node.replaceWith(doc.createTextNode(node.nodeValue ?? ''))
+      else if (node.nodeType !== Node.ELEMENT_NODE && node.nodeType !== Node.TEXT_NODE) node.remove()
+    }
     for (const child of Array.from(el.children)) {
       if (!ALLOWED.has(child.localName.toLowerCase()) || child.namespaceURI !== 'http://www.w3.org/2000/svg') {
         child.remove()

@@ -591,6 +591,11 @@ func (s *Server) planBundle(ctx context.Context, c *caller, ws string, b Bundle)
 		action := "unchanged"
 		if !sameJSON(d.Labels, in.Labels) || !sameJSON(d.Spec, in.Spec) {
 			action = "update"
+			if public, err := s.db.HasPublicLink(ctx, d.ID, s.now()); err != nil {
+				return nil, nil, err
+			} else if public && !c.can(ws, "admin") {
+				return nil, nil, invalid("dashboard %q: %s", bd.Name, publicBoardMsg)
+			}
 		}
 		d.Labels, d.Spec = in.Labels, in.Spec
 		add("dashboard", bd.Name, action, func(ctx context.Context, db *store.Store) error {

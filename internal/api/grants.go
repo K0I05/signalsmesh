@@ -112,12 +112,19 @@ func (s *Server) createGrant(w http.ResponseWriter, r *http.Request, c *caller) 
 			in.Selector.Kind = model.KindDevice
 		}
 		if in.Selector != nil && in.Selector.Kind != model.KindDevice {
-			writeError(w, http.StatusBadRequest, "public links can only share devices")
+			writeError(w, http.StatusBadRequest, "a public link shares devices by label, or one device or dashboard")
 			return
 		}
 		if in.ResourceID != "" {
-			if res, err := s.db.GetResource(ctx, in.ResourceID); err != nil || res.Kind != model.KindDevice {
-				writeError(w, http.StatusBadRequest, "public links can only share devices")
+			res, err := s.db.GetResource(ctx, in.ResourceID)
+			if err != nil || (res.Kind != model.KindDevice && res.Kind != model.KindDashboard) {
+				writeError(w, http.StatusBadRequest, "a public link shares devices by label, or one device or dashboard")
+				return
+			}
+			// A dashboard link also shows the data behind the tiles, which
+			// a share of the dashboard alone never gave away.
+			if res.Kind == model.KindDashboard && parent != nil {
+				writeError(w, http.StatusBadRequest, "only the workspace that owns a dashboard can make a public link to it")
 				return
 			}
 		}

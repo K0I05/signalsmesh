@@ -1,20 +1,29 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import { api, type Alarm } from '../api'
 import { ago } from './format'
+import { timeCells, timeHead, type Csv } from './csv'
+import { useReader } from '../reader'
 
-const props = defineProps<{ workspace: string; tick: number }>()
-const alarms = ref<Alarm[]>([])
+const reader = useReader()
+const props = defineProps<{ workspace: string; timezone: string; tick: number }>()
+const alarms = ref<Awaited<ReturnType<typeof reader.openAlarms>>>([])
 const error = ref('')
 async function load() {
   try {
-    alarms.value = await api.alarms(props.workspace, true)
+    alarms.value = await reader.openAlarms(props.workspace)
     error.value = ''
   } catch {
     error.value = 'Alarms of this workspace are not visible to you.'
   }
 }
 watch(() => [props.workspace, props.tick], load, { immediate: true })
+
+defineExpose({
+  csv: (): Csv => [
+    ['Severity', 'Alarm', 'Device', 'Acknowledged', ...timeHead(props.timezone)],
+    ...alarms.value.map((a) => [a.severity, a.ruleName, a.resourceName, !!a.ackedAt, ...timeCells(a.raisedAt, props.timezone)]),
+  ],
+})
 </script>
 
 <template>
