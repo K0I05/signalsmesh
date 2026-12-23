@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
-import { api, parseLabels, type Device, type Flow, type FlowPreview, type LatestRow } from '../api'
-import { fmtAxis } from '../widgets/format'
+import { api, type Device, type Flow, type FlowPreview } from '../api'
+import BlockRow from './BlockRow.vue'
+import DeviceFields from './DeviceFields.vue'
 import PreviewChart from './PreviewChart.vue'
 import { FNS, WIND_EXTRA, outputFor, toSpec, windowsOf, type FlowForm } from './spec'
+import { hasDevices, show, useStreams } from './streams'
 
 // Builds one flow as a row of blocks, and shows what it would write for
 // the latest readings before it is saved.
@@ -20,42 +22,13 @@ const windows = computed(() => windowsOf(form.value))
 const output = computed(() => outputFor(form.value, windows.value[0] ?? ''))
 const editing = computed(() => !!props.flow)
 
-// ---- Devices and their streams ----
-const rows = ref<LatestRow[]>([])
-const looked = ref(false)
-let look = 0
-async function findDevices() {
-  const f = form.value
-  const mine = ++look
-  const labels = parseLabels(f.labels)
-  const some = f.pick === 'one' ? !!f.deviceId : Object.values(labels).some(Boolean)
-  // One by one, because lists leave out assets.
-  const one = async (id: string): Promise<LatestRow[]> => {
-    const [device, streams] = await Promise.all([api.getResource(id), api.latest(id)])
-    return [{ device, access: device.access ?? 'owner', streams }]
-  }
-  const found = some ? await (f.pick === 'one' ? one(f.deviceId) : api.latestMany({ labels })).catch(() => []) : []
-  if (mine !== look) return
-  rows.value = found
-  looked.value = some
-}
-let lookTimer = 0
-watch(() => [form.value.pick, form.value.labels, form.value.deviceId], () => {
-  clearTimeout(lookTimer)
-  lookTimer = window.setTimeout(findDevices, 300)
-}, { immediate: true })
-const streams = computed(() => {
-  const out = new Map<string, { n: number; value: unknown }>()
-  for (const r of rows.value) for (const [s, p] of Object.entries(r.streams)) out.set(s, { n: (out.get(s)?.n ?? 0) + 1, value: out.get(s)?.value ?? p.value })
-  return [...out].sort(([a], [b]) => a.localeCompare(b))
-})
-const show = (v: unknown) => (typeof v === 'number' ? fmtAxis(v) : typeof v === 'object' ? '…' : String(v))
+const { rows, looked, streams, found, sends } = useStreams(() => form.value)
 
 // ---- What is still missing, by block ----
 const missing = computed(() => {
   const f = form.value
   const out: Partial<Record<Block | 'name', string>> = {}
-  if (f.pick === 'one' ? !f.deviceId : !Object.values(parseLabels(f.labels)).some(Boolean)) out.devices = 'Choose devices'
+  if (!hasDevices(f)) out.devices = 'Choose devices'
   if (!f.stream) out.reading = 'Choose a stream'
   else if (f.fn === 'wind' && !f.direction) out.reading = 'Choose the direction stream'
   if (!windows.value.length) out.work = 'Set a window'
@@ -73,19 +46,17 @@ const firstMissing = computed(() => Object.values(missing.value)[0] ?? '')
 const fnName = computed(() => FNS.find(([v]) => v === form.value.fn)?.[1].replace(/ \(.*| of a counter.*|:.*/, '') ?? form.value.fn)
 const blocks = computed(() => {
   const f = form.value
-  const n = rows.value.length
-  const sending = rows.value.filter((r) => r.streams[f.stream]).length
   const where = f.pick === 'one' ? (props.names.get(f.deviceId) ?? f.deviceId.slice(0, 8)) : f.labels
   return [
-    { id: 'devices', title: 'Devices', main: where, sub: looked.value ? (f.pick === 'one' ? 'One device or asset' : `${n === 500 ? '500 or more' : n} match`) : '' },
-    { id: 'reading', title: 'Reading', main: f.fn === 'wind' && f.direction ? `${f.stream}, ${f.direction}` : f.stream, sub: !f.stream || !n ? '' : f.pick === 'one' ? (sending ? 'Has readings' : 'No readings yet') : `${sending} of ${n} send it` },
+    { id: 'devices', title: 'Devices', main: where, sub: found.value },
+    { id: 'reading', title: 'Reading', main: f.fn === 'wind' && f.direction ? `${f.stream}, ${f.direction}` : f.stream, sub: sends(f.stream) },
     { id: 'work', title: 'Work out', main: fnName.value, sub: windows.value.length ? `every ${windows.value.join(', ')}` : '' },
     {
-      id: 'check', title: 'Spot anomalies', main: f.detect && !f.period ? `Score ${f.threshold} or more` : 'Off',
+      id: 'check', idle: !(f.detect && !f.period), title: 'Spot anomalies', main: f.detect && !f.period ? `Score ${f.threshold} or more` : 'Off',
       sub: f.detect && !f.period ? (f.seasonal === 'daily' ? 'vs earlier days' : f.seasonal === 'weekly' ? 'vs earlier weeks' : 'vs the windows before') : 'Optional',
     },
     { id: 'result', title: 'Result', main: output.value, sub: f.across === 'group' ? `on ${props.names.get(f.resourceId) ?? (f.resourceId.slice(0, 8) || '…')}` : f.pick === 'one' ? 'on the same device' : 'on each device' },
-  ] as { id: Block; title: string; main: string; sub: string }[]
+  ] as { id: Block; title: string; main: string; sub: string; idle?: boolean }[]
 })
 
 // ---- Preview ----
@@ -163,9 +134,7 @@ watch(form, () => {
 }, { immediate: true, deep: true })
 onUnmounted(() => {
   clearTimeout(timer)
-  clearTimeout(lookTimer)
   run++
-  look++
   emit('draft', null)
 })
 
@@ -228,43 +197,10 @@ const tooMany = computed(() => editing.value && windows.value.length > 1)
     <p v-if="error" class="error">{{ error }}</p>
     <p v-else-if="tooMany" class="error">A saved flow has one window. Create a new flow for the others.</p>
 
-    <div class="blocks" role="tablist" aria-label="Steps of the flow">
-      <template v-for="(b, i) in blocks" :key="b.id">
-        <span v-if="i" class="arrow" aria-hidden="true">→</span>
-        <button
-          type="button" role="tab" class="block" :class="{ on: block === b.id, todo: missing[b.id], idle: b.id === 'check' && !(form.detect && !form.period) }"
-          :aria-selected="block === b.id" @click="block = b.id"
-        >
-          <small>{{ b.title }}</small>
-          <strong :title="b.main">{{ missing[b.id] ?? b.main }}</strong>
-          <span>{{ b.sub || '\u00a0' }}</span>
-        </button>
-      </template>
-    </div>
+    <BlockRow v-model="block" :blocks="blocks" :missing="missing" />
 
     <div class="block-fields form" role="tabpanel">
-      <template v-if="block === 'devices'">
-        <label>
-          Read
-          <select v-model="form.pick">
-            <option value="labels">Devices with labels</option>
-            <option value="one">One device or asset</option>
-          </select>
-        </label>
-        <label v-if="form.pick === 'labels'" class="wide">Labels <input v-model="form.labels" placeholder="site=hangar-7, kind=meter" /></label>
-        <label v-else class="wide">
-          Device
-          <select v-model="form.deviceId">
-            <option value="" disabled>Choose…</option>
-            <option v-if="form.deviceId && !devices.some((d) => d.id === form.deviceId)" :value="form.deviceId">{{ names.get(form.deviceId) ?? form.deviceId }}</option>
-            <option v-for="d in devices" :key="d.id" :value="d.id">{{ d.name }}</option>
-          </select>
-        </label>
-        <p v-if="looked && form.pick === 'labels'" class="hint full">
-          <template v-if="rows.length">{{ rows.slice(0, 8).map((r) => r.device.name).join(', ') }}{{ rows.length > 8 ? ` and ${rows.length - 8} more` : '' }}</template>
-          <template v-else>No device you can see has these labels yet.</template>
-        </p>
-      </template>
+      <DeviceFields v-if="block === 'devices'" v-model="form" :devices="devices" :names="names" :rows="rows" :looked="looked" />
 
       <template v-else-if="block === 'reading'">
         <label>{{ form.fn === 'wind' ? 'Speed stream' : 'Stream' }} <input v-model="form.stream" :placeholder="form.fn === 'wind' ? 'wind_speed' : 'energy'" /></label>
@@ -272,7 +208,7 @@ const tooMany = computed(() => editing.value && windows.value.length > 1)
         <div v-if="streams.length" class="full chips">
           <span class="hint">These devices send:</span>
           <button v-for="[s, v] in streams.slice(0, 60)" :key="s" type="button" class="chip" :class="{ on: s === form.stream || (form.fn === 'wind' && s === form.direction) }" @click="form.fn === 'wind' && form.stream && s !== form.stream && !form.direction ? (form.direction = s) : (form.stream = s)">
-            {{ s }} <small>{{ show(v.value) }}</small>
+            {{ s }} <small>{{ show(v) }}</small>
           </button>
         </div>
       </template>

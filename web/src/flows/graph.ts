@@ -13,10 +13,19 @@ export interface Who {
   kind?: 'device' | 'asset'
   shared?: boolean
 }
-interface Use {
+export interface Use {
   who: Who
   stream: string
 }
+// What an alarm rule passes on; no stream can have this name.
+export const ALARM = '(alarm)'
+export const streamName = (s: string) => (s === ALARM ? 'alarm raised or cleared' : s)
+export type Made = 'flow' | 'alarm' | 'calculation' | 'automation'
+export type Draft =
+  | { kind: 'flow'; item: Flow }
+  | { kind: 'alarm'; item: AlarmRule }
+  | { kind: 'calculation'; item: Processor<CalcSpec> }
+  | { kind: 'automation'; item: Processor<AutomationSpec> }
 export type NodeKind = 'source' | 'flow' | 'calculation' | 'automation' | 'alarm'
 export interface MapNode {
   key: string
@@ -49,7 +58,7 @@ export interface FlowMap {
 }
 export interface MapInput {
   flows: Flow[]
-  draft: Flow | null // being built; replaces the saved flow with its ID
+  draft: Draft | null // being built; replaces the saved one with its ID
   rules: AlarmRule[]
   calculations: Processor<CalcSpec>[]
   automations: Processor<AutomationSpec>[]
@@ -62,11 +71,17 @@ export const portY = (n: MapNode, out: number) => n.y + CARD.head + CARD.row * o
 export const inY = (n: MapNode) => n.y + CARD.head / 2
 
 const known = (w: Who) => !!w.id || !!w.labels
-// A flow can read this: labels only ever pick devices.
-export const canFeed = (w: Who) => !!w.id || (!!Object.keys(w.labels ?? {}).length && w.kind !== 'asset')
+// What can be made from a stream: flows and alarm rules only pick devices by
+// label, and only automations start on alarms.
+export function canMake(u: Use): Made[] {
+  if (u.stream === ALARM) return ['automation']
+  if (u.who.id) return ['flow', 'alarm', 'calculation', 'automation']
+  if (!Object.keys(u.who.labels ?? {}).length) return []
+  return u.who.kind === 'asset' ? ['calculation', 'automation'] : u.who.shared ? ['flow'] : ['flow', 'alarm', 'calculation', 'automation']
+}
 
 const fits = (have: Record<string, string>, want: Record<string, string>) => Object.entries(want).every(([k, v]) => have[k] === v)
-function overlap(a: Who, b: Who, labelsOf: MapInput['labelsOf']): boolean {
+export function overlap(a: Who, b: Who, labelsOf: MapInput['labelsOf']): boolean {
   if (!known(a) || !known(b)) return true
   if (a.id && b.id) return a.id === b.id
   if (a.id || b.id) {
@@ -80,7 +95,7 @@ function overlap(a: Who, b: Who, labelsOf: MapInput['labelsOf']): boolean {
 }
 
 const ofSource = (s: Source): Who => (s.deviceId ? { id: s.deviceId } : { labels: s.labels ?? {}, shared: s.shared || undefined })
-const ofSelector = (s: ResourceSelector): Who => (s.resourceId ? { id: s.resourceId } : { labels: s.labels ?? {}, kind: s.kind })
+export const ofSelector = (s: ResourceSelector): Who => (s.resourceId ? { id: s.resourceId } : { labels: s.labels ?? {}, kind: s.kind })
 const ofTarget = (t: Target | undefined, self: Who): Who => (!t ? self : t.resourceId ? { id: t.resourceId } : {})
 
 // Stream names in an expression: words that are not text, calls or inputs.
@@ -93,7 +108,7 @@ const stepExprs = (steps: Step[] = []): string[] => steps.flatMap((s) => [s.when
 const stepWrites = (steps: Step[] = []): Step[] =>
   steps.flatMap((s) => [...(s.type === 'write' && s.stream ? [s] : []), ...stepWrites(s.then), ...stepWrites(s.else)])
 
-export function flowNode(f: Flow, draft = false): Omit<MapNode, 'outs' | 'x' | 'y' | 'h'> {
+function flowNode(f: Flow): Omit<MapNode, 'outs' | 'x' | 'y' | 'h'> {
   const s = f.spec
   const who = ofSource(s.source)
   const to: Who = s.aggregate.across === 'group' ? (s.output.resourceId ? { id: s.output.resourceId } : { id: `new:${f.id}` }) : who
@@ -106,7 +121,7 @@ export function flowNode(f: Flow, draft = false): Omit<MapNode, 'outs' | 'x' | '
     detail: `${s.aggregate.fn} every ${s.aggregate.calendar ?? (shortDuration(s.aggregate.window) || '…')}${s.aggregate.across === 'group' ? ', whole group' : ''}`,
     off: !f.enabled,
     error: f.lastError,
-    draft,
+    draft: false,
     reads: [s.source.stream, s.source.directionStream].filter((x): x is string => !!x).map((stream) => ({ who, stream })),
     writes: (s.output.stream ? ['', ...extra] : []).map((e) => ({ who: to, stream: s.output.stream + e })),
   }
@@ -115,44 +130,52 @@ export function flowNode(f: Flow, draft = false): Omit<MapNode, 'outs' | 'x' | '
 export function buildMap(o: MapInput): FlowMap {
   const nodes: MapNode[] = []
   const add = (n: Omit<MapNode, 'outs' | 'x' | 'y' | 'h'>) => nodes.push({ ...n, outs: [], x: 0, y: 0, h: 0 })
-  for (const f of o.flows) if (f.id !== o.draft?.id) add(flowNode(f))
-  if (o.draft) add(flowNode(o.draft, true))
-  for (const c of o.calculations) {
+  const drafted = <T extends { id: string }>(kind: Made, list: T[]): T[] =>
+    o.draft?.kind === kind ? [...list.filter((x) => x.id !== o.draft!.item.id), o.draft.item as unknown as T] : list
+  for (const f of drafted('flow', o.flows)) add(flowNode(f))
+  for (const c of drafted('calculation', o.calculations)) {
     const self = ofSelector(c.spec.source)
     const inputs = c.spec.inputs ?? {}
     const outs = c.spec.outputs ?? []
     const words = [c.spec.when, c.spec.position?.lat, c.spec.position?.lon, ...outs.map((x) => x.expr)].flatMap((x) => wordsOf(x, inputs))
     add({
-      key: `calculation:${c.id}`, kind: 'calculation', id: c.id, title: c.name, detail: c.spec.kind, off: !c.enabled, error: c.lastError, draft: false,
+      key: `calculation:${c.id}`, kind: 'calculation', id: c.id, title: c.name || 'New calculation', detail: c.spec.kind, off: !c.enabled, error: c.lastError, draft: false,
       reads: [
         ...Object.values(inputs).filter((i) => i.stream).map((i) => ({ who: ofTarget(i.from, self), stream: i.stream! })),
         ...[...new Set(words)].map((stream) => ({ who: self, stream })),
       ],
-      writes: outs.filter((x) => x.stream).map((x) => ({ who: ofTarget(c.spec.to, self), stream: x.stream! })),
+      writes: [
+        ...outs.filter((x) => x.stream).map((x) => ({ who: ofTarget(c.spec.to, self), stream: x.stream! })),
+        ...(c.spec.zones ?? []).filter((z) => z.name).flatMap((z) => ['.inside', '.event'].map((e) => ({ who: self, stream: z.name + e }))),
+      ],
     })
   }
-  for (const a of o.automations) {
+  for (const a of drafted('automation', o.automations)) {
     const self = ofSelector(a.spec.source)
     const inputs = a.spec.inputs ?? {}
     const names = [...(a.spec.streams ?? []), ...[a.spec.when, ...stepExprs(a.spec.steps)].flatMap((x) => wordsOf(x, inputs))]
     add({
-      key: `automation:${a.id}`, kind: 'automation', id: a.id, title: a.name, detail: a.spec.on === 'alarm' ? 'runs on alarms' : `${a.spec.steps.length} step${a.spec.steps.length === 1 ? '' : 's'}`,
+      key: `automation:${a.id}`, kind: 'automation', id: a.id, title: a.name || 'New automation', detail: a.spec.on === 'alarm' ? 'runs on alarms' : `${a.spec.steps.length} step${a.spec.steps.length === 1 ? '' : 's'}`,
       off: !a.enabled, error: a.lastError, draft: false,
       reads: [
         ...Object.values(inputs).filter((i) => i.stream).map((i) => ({ who: ofTarget(i.from, self), stream: i.stream! })),
-        ...(a.spec.on === 'alarm' ? [] : [...new Set(names)].map((stream) => ({ who: self, stream }))),
+        ...(a.spec.on === 'alarm' ? [{ who: self, stream: ALARM }] : [...new Set(names)].map((stream) => ({ who: self, stream }))),
       ],
       writes: stepWrites(a.spec.steps).map((x) => ({ who: ofTarget(x.to, self), stream: x.stream! })),
     })
   }
   const OPS: Record<string, string> = { gt: '>', gte: '≥', lt: '<', lte: '≤', eq: '=', ne: '≠' }
-  for (const r of o.rules) {
+  for (const r of drafted('alarm', o.rules)) {
     const s = r.spec
     add({
-      key: `alarm:${r.id}`, kind: 'alarm', id: r.id, title: r.name, detail: `${s.source.stream} ${OPS[s.condition.op] ?? s.condition.op} ${s.condition.value}, ${s.severity}`,
-      off: !r.enabled, error: '', draft: false, reads: [{ who: ofSource(s.source), stream: s.source.stream }], writes: [],
+      key: `alarm:${r.id}`, kind: 'alarm', id: r.id, title: r.name || 'New alarm rule', detail: `${s.source.stream} ${OPS[s.condition.op] ?? s.condition.op} ${s.condition.value}, ${s.severity}`,
+      off: !r.enabled, error: '', draft: false, reads: s.source.stream ? [{ who: ofSource(s.source), stream: s.source.stream }] : [],
+      writes: [{ who: ofSource(s.source), stream: ALARM }],
     })
   }
+
+  const draft = o.draft && nodes.find((n) => n.key === `${o.draft!.kind}:${o.draft!.item.id}`)
+  if (draft) draft.draft = true
 
   // Connect every read to the nodes that write it, or to the devices.
   const edges: MapEdge[] = []
@@ -174,7 +197,7 @@ export function buildMap(o: MapInput): FlowMap {
     for (const r of n.reads) {
       const from = (writers.get(r.stream) ?? []).filter(([m, w]) => m !== n && overlap(w.who, r.who, o.labelsOf))
       for (const [m, w] of from) connect(m, n, w)
-      if (from.length) continue
+      if (from.length || r.stream === ALARM) continue
       const key = `source:${JSON.stringify([r.who.id, Object.entries(r.who.labels ?? {}).sort(), r.who.kind ?? 'device', !!r.who.shared])}`
       let s = sources.get(key)
       if (!s) {

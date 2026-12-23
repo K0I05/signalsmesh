@@ -74,3 +74,46 @@ func TestFlowPreview(t *testing.T) {
 	e.root.must(200, "POST", "/api/v1/workspaces/"+ws+"/members", map[string]any{"email": "viewer@farm", "role": "viewer"})
 	e.as("Bearer "+user["token"].(string)).must(403, "POST", path, spec(barn(), map[string]any{"fn": "avg", "window": "1h"}))
 }
+
+// TestAlarmPreview says when an unsaved rule would have raised alarms, and
+// raises none.
+func TestAlarmPreview(t *testing.T) {
+	e := newEnv(t, "api_alarm_preview")
+	ws := e.workspace("Farm", "farm")
+	other := e.workspace("Other", "other")
+	_, calm := e.device(ws, "a-calm", map[string]string{"room": "cold"}, "")
+	_, warm := e.device(ws, "b-warm", map[string]string{"room": "cold"}, "")
+	foreign, _ := e.device(other, "elsewhere", nil, "")
+	now := time.Now().UTC()
+	for m := 100; m > 0; m -= 10 {
+		v := -20.0
+		if m <= 60 && m > 30 {
+			v = -5
+		}
+		ts := now.Add(-time.Duration(m) * time.Minute).UnixMilli()
+		e.as("Device "+calm).must(202, "POST", "/api/v1/ingest", map[string]any{"ts": ts, "values": map[string]any{"temp": -20}})
+		e.as("Device "+warm).must(202, "POST", "/api/v1/ingest", map[string]any{"ts": ts, "values": map[string]any{"temp": v}})
+	}
+	path := "/api/v1/workspaces/" + ws + "/alarm-rules/preview"
+	body := func(src map[string]any, hold string) map[string]any {
+		src["stream"] = "temp"
+		return map[string]any{"hours": 6, "spec": map[string]any{"source": src, "condition": map[string]any{"op": "gt", "value": -10}, "for": hold,
+			"notify": map[string]any{"emails": []string{"half typed"}}}}
+	}
+	cold := func() map[string]any { return map[string]any{"labels": map[string]string{"room": "cold"}} }
+	out := e.root.must(200, "POST", path, body(cold(), "15m"))
+	first := out["devices"].([]any)[0].(map[string]any)
+	if out["raised"].(float64) != 1 || out["alarmed"].(float64) != 1 || out["used"].(float64) != 2 || first["name"] != "b-warm" {
+		t.Fatalf("preview: %v", out)
+	}
+	if out = e.root.must(200, "POST", path, body(cold(), "45m")); out["raised"].(float64) != 0 || len(out["devices"].([]any)[1].(map[string]any)["spans"].([]any)) != 1 {
+		t.Fatalf("held 30 minutes, needs 45: %v", out)
+	}
+	if items := e.root.must(200, "GET", "/api/v1/workspaces/"+ws+"/alarms", nil)["items"].([]any); len(items) != 0 {
+		t.Fatalf("preview raised %v", items)
+	}
+	e.root.must(400, "POST", path, body(map[string]any{"deviceId": foreign}, "15m"))
+	user := e.root.must(201, "POST", "/api/v1/users", map[string]any{"email": "viewer@farm"})
+	e.root.must(200, "POST", "/api/v1/workspaces/"+ws+"/members", map[string]any{"email": "viewer@farm", "role": "viewer"})
+	e.as("Bearer "+user["token"].(string)).must(403, "POST", path, body(cold(), "15m"))
+}

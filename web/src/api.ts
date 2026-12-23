@@ -106,6 +106,24 @@ export interface FlowPreview {
   results: { id: string; name: string; streams?: Record<string, PreviewPoint[]> }[]
 }
 
+export interface AlarmPreview {
+  from: string
+  to: string
+  matched: number
+  sending: number
+  used: number
+  raised: number
+  alarmed: number
+  devices: {
+    id: string
+    name: string
+    points: PreviewPoint[]
+    texts?: string[]
+    spans: { from: string; to: string; raisedAt?: string }[] // when the condition held
+    raised: number
+  }[]
+}
+
 // What a calculation or automation runs on, and where it writes.
 export interface ResourceSelector {
   resourceId?: string
@@ -862,7 +880,9 @@ export const api = {
   alarmRules: (ws: string) => items<AlarmRule>(`/api/v1/workspaces/${ws}/alarm-rules`),
   createAlarmRule: (ws: string, r: { name: string; spec: AlarmSpec; enabled?: boolean }) =>
     post<AlarmRule>(`/api/v1/workspaces/${ws}/alarm-rules`, r),
-  updateAlarmRule: (r: AlarmRule) => put<AlarmRule>(`/api/v1/alarm-rules/${r.id}`, { name: r.name, spec: r.spec, enabled: r.enabled }),
+  previewAlarmRule: (ws: string, spec: AlarmSpec, hours: number) =>
+    post<AlarmPreview>(`/api/v1/workspaces/${ws}/alarm-rules/preview`, { spec, hours }),
+  updateAlarmRule: (r: Pick<AlarmRule, 'id' | 'name' | 'spec' | 'enabled'>) => put<AlarmRule>(`/api/v1/alarm-rules/${r.id}`, { name: r.name, spec: r.spec, enabled: r.enabled }),
   deleteAlarmRule: (id: string) => del(`/api/v1/alarm-rules/${id}`),
   alarms: (ws: string, open = false) => items<Alarm>(`/api/v1/workspaces/${ws}/alarms?open=${open}`),
   ackAlarm: (id: string) => post<Alarm>(`/api/v1/alarms/${id}/ack`),

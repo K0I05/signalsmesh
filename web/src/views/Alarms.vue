@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { api, parseLabels, formatLabels, type Alarm, type AlarmRule, type AlarmSpec } from '../api'
 import { useWorkspace, when } from '../composables'
+import { OPS, SEVERITIES, describeAlarm } from '../flows/alarm'
 import { debounce, useLive } from '../live'
 
 const rules = ref<AlarmRule[]>([])
@@ -19,15 +20,6 @@ const reloadAlarms = debounce(async () => {
 }, 500)
 useLive(computed(() => devices.value), (c) => c.k === 'alarm' && reloadAlarms(), reloadAlarms)
 
-const OPS = [
-  ['gt', 'above'],
-  ['gte', 'at or above'],
-  ['lt', 'below'],
-  ['lte', 'at or below'],
-  ['eq', 'equal to'],
-  ['ne', 'not equal to'],
-]
-const SEVERITIES = ['info', 'warning', 'minor', 'major', 'critical']
 const blank = () => ({ name: '', labels: '', stream: '', op: 'gt', value: 0, for: '5m', severity: 'warning', webhook: '', emails: '' })
 const form = ref(blank())
 
@@ -51,9 +43,6 @@ const toggle = (r: AlarmRule) => attempt(() => api.updateAlarmRule({ ...r, enabl
 async function remove(r: AlarmRule) {
   if (window.confirm(`Delete the rule ${r.name} and its alarm history?`)) await attempt(() => api.deleteAlarmRule(r.id))
 }
-const opText = (op: string) => OPS.find(([v]) => v === op)?.[1] ?? op
-const describe = (s: AlarmSpec) =>
-  `${s.source.stream} ${opText(s.condition.op)} ${s.condition.value}` + (s.for && s.for !== '0s' ? ` for ${s.for}` : '')
 </script>
 
 <template>
@@ -108,11 +97,12 @@ const describe = (s: AlarmSpec) =>
     <thead><tr><th>Rule</th><th>Devices</th><th>Severity</th><th>Notifies</th><th></th></tr></thead>
     <tbody>
       <tr v-for="r in rules" :key="r.id">
-        <td>{{ r.name }} <span v-if="!r.enabled" class="pill">paused</span><div class="hint">{{ describe(r.spec) }}</div></td>
+        <td>{{ r.name }} <span v-if="!r.enabled" class="pill">paused</span><div class="hint">{{ describeAlarm(r.spec) }}</div></td>
         <td>{{ r.spec.source.deviceId ? 'one device' : formatLabels(r.spec.source.labels) }}</td>
         <td><span class="pill" :class="'sev-' + r.spec.severity">{{ r.spec.severity }}</span></td>
         <td>{{ [r.spec.notify.webhook ? 'webhook' : '', ...(r.spec.notify.emails ?? [])].filter(Boolean).join(', ') || 'nobody' }}</td>
         <td class="actions" v-if="canEdit">
+          <RouterLink class="button small" :to="{ path: '/flows', query: { workspace: current, edit: `alarm:${r.id}` } }">Edit</RouterLink>
           <button class="small" @click="toggle(r)">{{ r.enabled ? 'Pause' : 'Resume' }}</button>
           <button class="danger small" @click="remove(r)">Delete</button>
         </td>

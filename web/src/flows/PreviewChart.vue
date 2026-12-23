@@ -1,28 +1,19 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, ref } from 'vue'
 import type { FlowPreview, PreviewPoint } from '../api'
-import { fmtAxis, niceTicks } from '../widgets/format'
+import { fmtAxis } from '../widgets/format'
 import { fmtTime, timeTicks } from '../widgets/timerange'
+import { LEFT, RIGHT, ms, scale, useWidth } from './chart'
 
 // Readings on top, what the flow makes of them below, on one time axis.
 // Pointing at a window marks it in both.
 const props = defineProps<{ preview: FlowPreview; stream: string; inputName: string; device: string; anomalies: boolean; timezone: string }>()
 
 const box = ref<HTMLElement | null>(null)
-const width = ref(700)
-let watcher: ResizeObserver | null = null
-onMounted(() => {
-  watcher = new ResizeObserver(([e]) => e!.contentRect.width > 0 && (width.value = e!.contentRect.width))
-  watcher.observe(box.value!)
-})
-onUnmounted(() => watcher?.disconnect())
-
-const LEFT = 56
-const RIGHT = 12
+const width = useWidth(box)
 const TOP = { y: 22, h: 110 }
 const LOW = { y: 168, h: 110 }
 const HEIGHT = 304
-const ms = (s: string) => new Date(s).getTime()
 const span = computed(() => ({ from: ms(props.preview.from), to: ms(props.preview.to) }))
 const x = (t: number) => LEFT + ((t - span.value.from) / (span.value.to - span.value.from || 1)) * (width.value - LEFT - RIGHT)
 
@@ -30,16 +21,6 @@ const inputs = computed(() => props.preview.inputs.filter((d) => !props.device |
 const result = computed(() => props.preview.results.find((r) => !props.device || r.id === props.device))
 const points = computed(() => result.value?.streams?.[props.stream] ?? [])
 
-function scale(values: number[], area: { y: number; h: number }) {
-  let lo = Infinity
-  let hi = -Infinity
-  for (const v of values) (lo = Math.min(lo, v)), (hi = Math.max(hi, v))
-  if (!Number.isFinite(lo)) return null
-  if (lo === hi) (lo -= Math.abs(lo) * 0.1 || 1), (hi += Math.abs(hi) * 0.1 || 1)
-  const pad = (hi - lo) * 0.08
-  ;(lo -= pad), (hi += pad)
-  return { y: (v: number) => area.y + area.h - ((v - lo) / (hi - lo)) * area.h, ticks: niceTicks(lo, hi, 3) }
-}
 const upper = computed(() => scale(inputs.value.flatMap((d) => d.points.map((p) => p.value)), TOP))
 const lower = computed(() => scale(points.value.map((p) => p.value), LOW))
 const path = (pts: PreviewPoint[]) => pts.map((p, i) => `${i ? 'L' : 'M'}${x(ms(p.ts)).toFixed(1)},${upper.value!.y(p.value).toFixed(1)}`).join('')

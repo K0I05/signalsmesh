@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { CARD, canFeed, inY, portY, reaches, type FlowMap, type MapNode, type Who } from './graph'
+import MakeMenu from './MakeMenu.vue'
+import { CARD, canMake, inY, portY, reaches, streamName, type FlowMap, type Made, type MapNode, type Use } from './graph'
 
-// Draws the flow map. A stream's dot can be dragged to a flow, to make the
-// flow read it, or to an empty place, to start a new flow from it.
+// Draws the flow map. A stream's dot can be dragged to a card, to make it
+// read the stream, or to an empty place, to make something new from it.
 const props = defineProps<{ map: FlowMap; picked: string; canEdit: boolean; search: string }>()
 const emit = defineEmits<{
   pick: [key: string]
-  start: [from: { who: Who; stream: string }]
-  connect: [from: { who: Who; stream: string }, flow: string]
+  start: [from: Use, kind: Made]
+  connect: [from: Use, to: MapNode]
   refuse: [why: string]
 }>()
 
@@ -41,7 +42,7 @@ function wheel(e: WheelEvent) {
 const building = computed(() => props.map.nodes.find((n) => n.draft && n.key === props.picked))
 const lit = computed(() => {
   const q = props.search.trim().toLowerCase()
-  const text = (n: MapNode) => `${n.title} ${n.detail} ${n.outs.map((o) => o.stream).join(' ')}`.toLowerCase()
+  const text = (n: MapNode) => `${n.title} ${n.detail} ${n.outs.map((o) => streamName(o.stream)).join(' ')}`.toLowerCase()
   const seeds = q ? props.map.nodes.filter((n) => text(n).includes(q)).map((n) => n.key) : props.picked && !building.value ? [props.picked] : []
   if (!q && !seeds.length) return null
   const on = new Set(seeds)
@@ -65,7 +66,7 @@ watch(
   () => props.search,
   async () => {
     const q = props.search.trim().toLowerCase()
-    const n = q && props.map.nodes.find((x) => `${x.title} ${x.detail} ${x.outs.map((o) => o.stream).join(' ')}`.toLowerCase().includes(q))
+    const n = q && props.map.nodes.find((x) => `${x.title} ${x.detail} ${x.outs.map((o) => streamName(o.stream)).join(' ')}`.toLowerCase().includes(q))
     if (n) box.value?.scrollTo({ left: n.x * zoom.value - 60, top: n.y * zoom.value - 60, behavior: 'smooth' })
   },
 )
@@ -99,7 +100,7 @@ interface Pull {
   out: number
   x: number
   y: number
-  over: string // flow under the pointer
+  over: string // card under the pointer
   moved: boolean
 }
 const pull = ref<Pull | null>(null)
@@ -131,19 +132,42 @@ function drop(e: PointerEvent) {
   dragged = true
   const r = box.value!.getBoundingClientRect()
   if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return
-  if (!p.over) return begin(p.node, p.out)
+  if (!p.over) return begin(p.node, p.out, p)
   const target = props.map.nodes.find((n) => n.key === p.over)
   if (!target || target === p.node) return
-  if (target.kind !== 'flow') return emit('refuse', target.kind === 'source' ? 'Devices are where data starts. Drop the line on a flow or on an empty place.' : `Change what the ${target.kind} reads on its own page.`)
+  if (target.kind === 'source') return emit('refuse', 'Devices are where data starts. Drop the line on another card or on an empty place.')
   if (reaches(props.map, target.key, p.node.key)) return emit('refuse', `${p.node.title} already depends on ${target.title}, so this would go in a circle.`)
   const use = p.node.outs[p.out]!
-  if (!canFeed(use.who)) return emit('refuse', 'Flows read devices by label, or one device or asset by ID, so they cannot follow this result.')
-  emit('connect', use, target.id)
+  if (!canMake(use).includes(target.kind)) return emit('refuse', why(use, target.kind))
+  emit('connect', use, target)
 }
-function begin(node: MapNode, out: number) {
+const why = (use: Use, kind: Made) =>
+  streamName(use.stream) !== use.stream
+    ? 'Only automations start on alarms.'
+    : use.who.shared
+      ? 'Devices shared by other workspaces can only feed flows.'
+      : use.who.kind === 'asset' && (kind === 'flow' || kind === 'alarm')
+        ? `A${kind === 'flow' ? ' flow' : 'n alarm rule'} picks devices by label, not assets. Read one asset, or use a calculation.`
+        : 'This result goes to devices that are only known when it runs, so nothing can follow it here.'
+const menu = ref<{ use: Use; only: Made[]; x: number; y: number } | null>(null)
+watch(() => props.map, () => (menu.value = null))
+function begin(node: MapNode, out: number, place = { x: node.x + CARD.w + 14, y: portY(node, out) - 10 }) {
   const use = node.outs[out]!
-  if (!canFeed(use.who)) return emit('refuse', 'Flows read devices by label, or one device or asset by ID, so they cannot follow this result.')
-  emit('start', use)
+  const only = canMake(use)
+  if (!only.length) return emit('refuse', why(use, 'flow'))
+  emit('pick', '')
+  const b = box.value!
+  // Inside the part of the map in view.
+  menu.value = {
+    use, only,
+    x: Math.max(8, Math.min(place.x * zoom.value - b.scrollLeft, b.clientWidth - 290)),
+    y: Math.max(8, Math.min(place.y * zoom.value - b.scrollTop, b.clientHeight - 58 * only.length - 50)),
+  }
+}
+function make(kind: Made) {
+  const m = menu.value
+  menu.value = null
+  if (m) emit('start', m.use, kind)
 }
 function clickPort(node: MapNode, out: number) {
   if (dragged) dragged = false
@@ -177,11 +201,14 @@ const NAMES = { source: 'Devices', flow: 'Flow', calculation: 'Calculation', aut
       <button type="button" class="secondary small" aria-label="Zoom in" @click="setZoom(zoom + 0.1)">+</button>
       <button type="button" class="secondary small" @click="fit">Fit</button>
     </div>
-    <div ref="box" class="flowmap-box" @wheel="wheel" @pointerdown="panStart" @pointermove="panMove" @pointerup="panEnd">
+    <div v-if="menu" class="mapmenu" :style="{ left: `${menu.x}px`, top: `${menu.y}px` }">
+      <MakeMenu :only="menu.only" @make="make" @close="menu = null" />
+    </div>
+    <div ref="box" class="flowmap-box" @scroll="menu = null" @wheel="wheel" @pointerdown="panStart" @pointermove="panMove" @pointerup="panEnd">
       <div :style="{ width: `${map.width * zoom}px`, height: `${map.height * zoom}px` }">
         <div ref="board" class="flowmap-board" :style="{ width: `${map.width}px`, height: `${map.height}px`, transform: `scale(${zoom})` }">
           <svg :width="map.width" :height="map.height" aria-hidden="true">
-            <path v-for="l in lines" :key="l.key" :d="l.d" :class="{ dim: l.dim, draft: l.to.draft || l.from.draft, off: l.to.off || l.from.off }"><title>{{ l.stream }}</title></path>
+            <path v-for="l in lines" :key="l.key" :d="l.d" :class="{ dim: l.dim, draft: l.to.draft || l.from.draft, off: l.to.off || l.from.off }"><title>{{ streamName(l.stream) }}</title></path>
             <path v-if="pull?.moved" class="pull" :d="curve(pull.node.x + CARD.w, portY(pull.node, pull.out), pull.x, pull.y)" />
           </svg>
           <div
@@ -189,7 +216,7 @@ const NAMES = { source: 'Devices', flow: 'Flow', calculation: 'Calculation', aut
             :key="n.key"
             :data-node="n.key"
             class="fnode"
-            :class="[n.kind, { picked: n.key === picked, dim: dim(n.key), off: n.off, draft: n.draft, target: pull?.moved && pull.over === n.key && n.kind === 'flow' }]"
+            :class="[n.kind, { picked: n.key === picked, dim: dim(n.key), off: n.off, draft: n.draft, target: pull?.moved && pull.over === n.key && n.kind !== 'source' }]"
             :style="{ left: `${n.x}px`, top: `${n.y}px`, width: `${CARD.w}px`, height: `${n.h}px` }"
           >
             <i v-if="n.kind !== 'source'" class="fin" />
@@ -199,13 +226,13 @@ const NAMES = { source: 'Devices', flow: 'Flow', calculation: 'Calculation', aut
               <span v-if="n.kind !== 'source'" :title="n.detail">{{ n.detail }}</span>
             </button>
             <div v-for="(o, i) in n.outs" :key="o.stream" class="fout" :style="{ height: `${CARD.row}px` }">
-              <code :title="o.stream">{{ o.stream }}</code>
+              <code :title="streamName(o.stream)">{{ streamName(o.stream) }}</code>
               <button
                 v-if="canEdit && !n.draft"
                 type="button"
                 class="fport"
-                :aria-label="`New flow from ${o.stream} of ${n.title}`"
-                title="Click for a new flow from this stream, or drag it to a flow"
+                :aria-label="`Use ${streamName(o.stream)} of ${n.title}`"
+                title="Click to make something from this, or drag it to a card"
                 @pointerdown.stop="grab($event, n, i)"
                 @pointermove="drag"
                 @pointerup="drop"

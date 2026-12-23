@@ -324,3 +324,35 @@ button.tile-csv, .tile-csv summary { background: none; color: #627d98; padding: 
   .block { flex: none; }
   .fport { width: 28px; height: 28px; right: -15px; top: -1px; }
 }
+.builder.alarm { border-color: #c65d21; }
+.builder.calculation { border-color: #6a4ce2; }
+.builder.automation { border-color: #008a17; }
+.builder .block-fields .step { background: #fff; }
+.builder-preview > .trial { border-top: 0; padding-top: 0; }
+.newmenu { position: relative; }
+.newmenu .makemenu { position: absolute; left: 0; top: calc(100% + 6px); z-index: 30; }
+.mapmenu { position: absolute; z-index: 5; }
+.makemenu { width: 280px; box-sizing: border-box; padding: 6px; box-shadow: 0 8px 24px rgba(16, 42, 67, 0.18); display: flex; flex-direction: column; }
+.makemenu button { background: none; color: inherit; text-align: left; display: flex; flex-direction: column; padding: 7px 10px; border-left: 4px solid var(--node); border-radius: 4px; margin: 1px 0; }
+.makemenu button:hover, .makemenu button:focus-visible { background: #eaf4fc; }
+.makemenu small { color: #52606d; }
+.makemenu .flow { --node: var(--accent); }
+.makemenu .calculation { --node: #6a4ce2; }
+.makemenu .automation { --node: #008a17; }
+.makemenu .alarm { --node: #c65d21; }
+.verdict { margin: 0 0 8px; }
+.alarmchart { min-height: 242px; }
+.flowchart .raw.strong { stroke: var(--accent); }
+.flowchart .cursor { stroke: #829ab1; }
+.flowchart .onband { fill: #ba2525; opacity: 0.1; }
+.flowchart .bar { fill: #e4e7eb; }
+.flowchart .wait, .key.wait { fill: #f0b429; background: #f0b429; }
+.flowchart .on, .key.on { fill: #ba2525; background: #ba2525; }
+.flowchart .cursor, .flowchart .tip { pointer-events: none; }
+.limitline { cursor: ns-resize; touch-action: none; }
+.limitline .hit { stroke: transparent; stroke-width: 18; pointer-events: stroke; }
+.limitline .mark { stroke: #ba2525; stroke-width: 2; stroke-dasharray: 7 4; }
+.limitline text { font-weight: 600; fill: #8a1c1c; paint-order: stroke; stroke: #fff; stroke-width: 3px; }
+.key { display: inline-block; width: 14px; height: 10px; border-radius: 2px; margin: 0 2px 0 6px; vertical-align: -1px; }
+.key:first-child { margin-left: 0; }
+@media (max-width: 760px) { .newmenu .makemenu { left: auto; right: 0; } }

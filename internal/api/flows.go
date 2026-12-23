@@ -298,6 +298,34 @@ func (s *Server) createAlarmRule(w http.ResponseWriter, r *http.Request, c *call
 	writeJSON(w, http.StatusCreated, a)
 }
 
+// previewAlarmRule works out when an unsaved rule would have raised alarms
+// over the last hours. Nothing is saved or sent.
+func (s *Server) previewAlarmRule(w http.ResponseWriter, r *http.Request, c *caller) {
+	ws := r.PathValue("id")
+	if !c.can(ws, "editor") {
+		writeError(w, http.StatusForbidden, "you need the editor role on this workspace")
+		return
+	}
+	var in struct {
+		Spec  json.RawMessage `json:"spec"`
+		Hours int             `json:"hours"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	if in.Hours == 0 {
+		in.Hours = 24
+	}
+	if in.Hours < 1 || in.Hours > 720 {
+		writeError(w, http.StatusBadRequest, "hours must be between 1 and 720")
+		return
+	}
+	out, err := s.eng.PreviewAlarm(r.Context(), ws, in.Spec, time.Duration(in.Hours)*time.Hour)
+	if s.valid(w, r, err) {
+		writeJSON(w, http.StatusOK, out)
+	}
+}
+
 func (s *Server) loadAlarmRule(w http.ResponseWriter, r *http.Request, c *caller, minRole string) (store.AlarmRule, bool) {
 	a, err := s.db.GetAlarmRule(r.Context(), r.PathValue("id"))
 	if errors.Is(err, store.ErrNotFound) || (err == nil && !c.visibleWorkspace(a.WorkspaceID)) {
