@@ -1,9 +1,12 @@
 package mqtt
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/jpeg"
 	"net"
 	"testing"
 	"time"
@@ -237,4 +240,47 @@ func TestAttributesOverMQTT(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	t.Fatal("client attributes not stored")
+}
+
+func TestPicturesOverMQTT(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.Open(ctx, testdb.URL(t, "mqtt_images"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	ws, _ := db.CreateWorkspace(ctx, model.Workspace{Name: "Site", Slug: "site"})
+	dev, token, err := db.CreateDevice(ctx, model.Resource{OwnerWorkspace: ws.ID, Name: "cam"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := freePort(t)
+	b, err := Start(addr, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	time.Sleep(100 * time.Millisecond)
+	c, err := connect(addr, token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Disconnect(100)
+	var pic bytes.Buffer
+	jpeg.Encode(&pic, image.NewGray(image.Rect(0, 0, 320, 240)), nil)
+	c.Publish(ImagesTopic, 1, false, []byte("not a picture")).WaitTimeout(time.Second)
+	c.Publish(ImagesTopic, 1, false, pic.Bytes()).WaitTimeout(5 * time.Second)
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		got, err := db.Images(ctx, store.ImageFilter{DeviceID: dev.ID, Limit: 10})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) == 1 && got[0].Width == 320 {
+			return
+		}
+	}
+	t.Fatal("the picture was not stored")
 }

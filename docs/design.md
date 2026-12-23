@@ -122,3 +122,10 @@ Summary of decisions so far (2026-12-20):
    per query and have no limit on the number of devices. IDs are compared as UUIDs so that lookups use their
    index. `smload` measures the result.)* Next: spreading flows and alarm rules over several servers, since one
    server still runs them one after another.
+12. Cameras *(done: still pictures from any device over HTTP, MQTT or `smedge`, which reads a camera's snapshot
+   address with Basic or Digest sign-in and buffers on disk. Pictures live in Postgres, in a table apart from
+   their details, so one backup covers everything and nothing new has to be run; the store is behind a few
+   functions, so object storage can replace it for large fleets. Each picture writes its size to the stream
+   `image`, which lets shares, flows, limits on it and "last seen" work without a second set of rules. Retention per
+   camera with pictures kept by hand, a quota in megabytes, a camera tile, public links.)* Left out: live video,
+   object storage, pictures attached to alarms, camera movement (PTZ).

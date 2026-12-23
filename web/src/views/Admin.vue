@@ -15,7 +15,7 @@ const signup = ref<SignupSettings>({ enabled: false, allowedDomains: [], quota: 
 const domains = ref('')
 const branding = ref<Branding>({ name: '' })
 const secretsEnabled = ref(false)
-const quotas = ref<Record<string, { quota: Quota; used: { devices: number; dashboards: number; flows: number }; today: number }>>({})
+const quotas = ref<Record<string, { quota: Quota; used: { devices: number; dashboards: number; flows: number; imageMB: number }; today: number }>>({})
 const newUser = ref({ email: '', name: '', password: '', isAdmin: false })
 const newToken = ref('')
 const top = computed(() => workspaces.value.filter((w) => !w.parentId))
@@ -53,6 +53,7 @@ const cleanQuota = (q: Quota): Quota => ({
   maxDashboards: num(q.maxDashboards),
   maxFlows: num(q.maxFlows),
   maxPointsPerDay: num(q.maxPointsPerDay),
+  maxImageMB: num(q.maxImageMB),
 })
 
 const addUser = () =>
@@ -141,7 +142,7 @@ onMounted(() => attempt(load))
   <h2>Quotas and usage</h2>
   <p>Limits for each top-level workspace and everything under it. Leave a box empty for no limit.</p>
   <table class="card">
-    <thead><tr><th>Workspace</th><th>Devices</th><th>Dashboards</th><th>Flows</th><th>Points per day</th><th></th></tr></thead>
+    <thead><tr><th>Workspace</th><th>Devices</th><th>Dashboards</th><th>Flows</th><th>Points per day</th><th>Pictures, MB</th><th></th></tr></thead>
     <tbody>
       <tr v-for="w in top" :key="w.id">
         <template v-if="quotas[w.id]">
@@ -150,6 +151,7 @@ onMounted(() => attempt(load))
           <td>{{ quotas[w.id]!.used.dashboards }} / <input v-model="quotas[w.id]!.quota.maxDashboards" type="number" min="0" class="num" placeholder="∞" /></td>
           <td>{{ quotas[w.id]!.used.flows }} / <input v-model="quotas[w.id]!.quota.maxFlows" type="number" min="0" class="num" placeholder="∞" /></td>
           <td>{{ quotas[w.id]!.today }} / <input v-model="quotas[w.id]!.quota.maxPointsPerDay" type="number" min="0" class="num" placeholder="∞" /></td>
+          <td>{{ quotas[w.id]!.used.imageMB }} / <input v-model="quotas[w.id]!.quota.maxImageMB" type="number" min="0" class="num" placeholder="∞" /></td>
           <td><button class="small" @click="saveQuota(w.id)">Save</button></td>
         </template>
       </tr>
@@ -165,6 +167,7 @@ onMounted(() => attempt(load))
     <label>Dashboards <input v-model="signup.quota.maxDashboards" type="number" min="0" class="num" placeholder="∞" /></label>
     <label>Flows <input v-model="signup.quota.maxFlows" type="number" min="0" class="num" placeholder="∞" /></label>
     <label>Points per day <input v-model="signup.quota.maxPointsPerDay" type="number" min="0" class="num" placeholder="∞" /></label>
+    <label>Pictures, MB <input v-model="signup.quota.maxImageMB" type="number" min="0" class="num" placeholder="∞" /></label>
     <button type="submit">Save</button>
     <p class="hint wide">New workspaces get these limits. Email addresses are not verified yet, so keep limits modest on a public server.</p>
   </form>

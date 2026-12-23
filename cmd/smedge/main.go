@@ -1,5 +1,5 @@
 // Command smedge is the SignalsMesh edge node. It polls Modbus TCP, OPC UA
-// and BACnet/IP equipment, takes readings from local devices, buffers them
+// and BACnet/IP equipment and network cameras, takes readings from local devices, buffers them
 // on disk while the server is unreachable and forwards them when it is back.
 //
 //	smedge run -config edge.yaml       run the edge node
@@ -96,7 +96,7 @@ func run(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	slog.Info("smedge started", "server", cfg.Server, "modbus", len(cfg.Modbus), "opcua", len(cfg.OPCUA),
-		"bacnet", len(cfg.BACnet), "buffer", cfg.DataDir)
+		"bacnet", len(cfg.BACnet), "cameras", len(cfg.Cameras), "buffer", cfg.DataDir)
 	return a.Run(ctx)
 }
 
@@ -123,6 +123,17 @@ func check(args []string) error {
 			failed = true
 			fmt.Printf("  error: %v\n", e)
 		}
+	}
+	for i := range cfg.Cameras {
+		c := &cfg.Cameras[i]
+		fmt.Printf("%s (camera)\n", c.Name)
+		data, err := c.Snapshot(context.Background())
+		if err != nil {
+			failed = true
+			fmt.Printf("  error: %v\n", err)
+			continue
+		}
+		fmt.Printf("  %-24s %d KB\n", "picture", len(data)/1000)
 	}
 	if failed {
 		return fmt.Errorf("some points could not be read")

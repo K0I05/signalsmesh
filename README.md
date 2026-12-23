@@ -91,6 +91,40 @@ mosquitto_pub -h localhost -u <device-token> -t sm/v1/streams -m '{"ts": 1798772
 A payload is either a flat object of stream values or `{"ts": ..., "values": {...}}`, where `ts` is
 Unix milliseconds or RFC 3339.
 
+### Cameras
+
+Any device can send pictures as well as readings. Pictures are JPEG or PNG, up to 10 MiB and
+25 megapixels each. This is for still pictures; live video is not supported.
+
+```sh
+# HTTP; ?ts= gives the time it was taken, otherwise it is now
+curl --data-binary @photo.jpg -H "Authorization: Device <device-token>" \
+  "http://localhost:8080/api/v1/device/images?ts=1798772645000"
+
+# MQTT: the file itself on sm/v1/images
+mosquitto_pub -h localhost -u <device-token> -t sm/v1/images -f photo.jpg
+```
+
+Cameras that upload by themselves can use the same address with the token as password (Basic
+sign-in), and may send the picture as a form file. Cameras that only serve a picture on their own
+network are read by the [edge node](#edge-node-modbus-opc-ua-and-bacnet). The same picture sent
+twice for the same time is stored once.
+
+**Looking at them.** The Cameras page shows the newest picture of every camera. A device's Pictures tab
+goes back in time, filters by day, adds a note, downloads, deletes and marks pictures to keep for good.
+A `camera` dashboard tile shows one camera or every camera with certain labels.
+
+**How long they stay.** Pictures are deleted after 30 days (`SIGNALSMESH_IMAGE_KEEP_DAYS`), or after
+the time set on the camera's Pictures tab, except those marked to keep. They are stored in PostgreSQL,
+so they are in its backups and they make it grow: a camera that sends a 200 kB picture every five minutes
+adds about 1.7 GB in 30 days. Install admins can limit the megabytes per top-level workspace.
+
+**Quiet cameras and sharing.** Each picture also writes its size in kB to the stream `image`. A camera
+that stops sending shows up as quiet on the Overview page after an hour, but alarm rules compare values and
+cannot raise an alarm for silence. Shares treat pictures like that stream: a share without a list of
+streams includes them, a share with one includes them only if it lists `image`, and its start date applies.
+Pictures are stored as sent, including any location the camera wrote into the file.
+
 ### Integrations (TTN, ChirpStack, any webhook)
 
 An integration is a secret URL (`/api/v1/hooks/smi_...`) that another system posts JSON to, plus a
@@ -220,6 +254,11 @@ Controllers behind a BACnet router, such as MS/TP field devices, also need `netw
 true/false. Points are read with ReadPropertyMultiple, many at a time, and long answers arrive in
 segments; controllers without it are read one property at a time, which smedge works out by itself.
 
+**Cameras** give the `url` of their still picture, `every` how often to take one (5 minutes unless
+stated), and `username` and `password` if they ask for a sign-in (Basic or Digest). `skipTLSVerify`
+accepts a camera's own certificate. A `snapshot` command, or **Take a picture** in the app, takes one
+right away. Pictures wait on disk while the link is down, up to `maxImageBufferMB` (512).
+
 Points marked `writable` can be set from the server with a `write` command:
 `{"stream": "setpoint", "value": 21.5}`. Scale and offset are undone before writing; OPC UA writes
 use the node's own type, and BACnet writes go at `priority` 16 unless the point says otherwise
@@ -294,6 +333,7 @@ and regions other than US915 and EU868.
 | `SIGNALSMESH_LORAWAN_REGION` | `US915` (or `EU868`) |
 | `SIGNALSMESH_LORAWAN_NETID` | `000000` (private network) |
 | `SIGNALSMESH_LORAWAN_SUBBAND` | `2` (US915 sub-band set up on Basic Station gateways) |
+| `SIGNALSMESH_IMAGE_KEEP_DAYS` | `30` (days camera pictures are kept; `0` keeps them for good) |
 | `SIGNALSMESH_MAP_TILES` | `https://tile.openstreetmap.org/{z}/{x}/{y}.png`; your own tile server for private or offline sites, `off` for no background |
 | `SIGNALSMESH_MAP_ATTRIBUTION` | OpenStreetMap's credit; the credit your tile server asks for, as HTML |
 | `SIGNALSMESH_ANTHROPIC_API_KEY` | unset; install-wide key for the assistant (a workspace secret `ANTHROPIC_API_KEY` wins) |
@@ -362,9 +402,17 @@ token or a sign-in session).
 | GET | `/api/v1/shared/{token}` | What a public link shares: devices and latest values, or a dashboard's layout and devices (no sign-in) |
 | GET | `/api/v1/shared/{token}/latest`, `/api/v1/shared/{token}/alarms` | Latest values (as `/api/v1/latest`) and open alarms of a public dashboard |
 | GET | `/api/v1/shared/{token}/devices/{id}/streams/{stream}` | History through a public link, with the same parameters and limits |
+| GET | `/api/v1/shared/{token}/cameras`, `/api/v1/shared/{token}/devices/{id}/images` | Pictures through a public link; add `/{image}/file` or `/thumb` for one |
 | POST | `/api/v1/devices/bulk` | Label, retype or delete up to 5000 owned devices by labels or IDs (`dryRun`) |
 | POST | `/api/v1/devices/import?workspace=` | Create devices from CSV (`name`, `type`, `label:<key>`); returns tokens once |
 | POST | `/api/v1/ingest` | Device data (`Authorization: Device <device-token>`); one sample or a JSON array of up to 10000 |
+| POST | `/api/v1/device/images` | For devices: one JPEG or PNG as the body or a form file (`?ts=`) |
+| GET | `/api/v1/cameras` | Devices that send pictures, with their newest one (`?device=`) |
+| GET, POST | `/api/v1/devices/{id}/images` | Pictures, newest first (`from`, `to`, `limit`, `kept=true`, `order=oldest`, `after=<next>`); add one |
+| GET | `/api/v1/devices/{id}/images/{image}/file`, `.../thumb` | The picture, or a small preview |
+| PATCH | `/api/v1/devices/{id}/images/{image}` | Set `kept` and `note` |
+| POST | `/api/v1/devices/{id}/images/delete` | Delete pictures by `ids` |
+| GET, PUT | `/api/v1/devices/{id}/images/settings` | How long this camera's pictures stay (`keepDays`), and what they take up |
 | POST | `/api/v1/auth/login`, `/auth/login/verify` | Email and password, then a two-factor or recovery code if on |
 | GET | `/api/v1/auth/providers` | Sign-in options (SSO providers, sign-up open) and branding |
 | GET | `/api/v1/auth/oidc/{id}/start` | Start single sign-on; `/callback` finishes it, then `POST /auth/sso/exchange` |
@@ -484,6 +532,9 @@ or names you give) and can draw where the first ten have been in the chosen rang
 light or a table row to pick that device. Map backgrounds come from OpenStreetMap, straight to the
 viewer's browser, unless `SIGNALSMESH_MAP_TILES` says otherwise.
 
+**Cameras** (`camera`) show the newest picture of one device, or of every device with labels. Click a
+picture to open it and step back through the older ones.
+
 **Controls** (`control`) are buttons, switches and number fields. Each sends a command or sets a shared
 attribute of the device, shows the present state from a stream or attribute, can ask first, and reports
 the device's answer. The usual `command` and `write_attributes` permissions apply.
@@ -515,7 +566,7 @@ change the period, use the pickers, click through and download. The server works
 what the link opens, on each request: only devices of the dashboard's own workspace that a tile or
 picker covers, only the streams and attributes the tiles show, and open alarms on those streams if
 there is an alarm tile. The labels a visitor sees are the ones the dashboard filters, picks or groups
-by. Controls and commands are left out, and visitors get fresh values once a minute rather than live.
+by. Pictures open only for the devices on a camera tile, without their notes. Controls and commands are left out, and visitors get fresh values once a minute rather than live.
 What tiles show is what is public, so while a link works only admins can change the dashboard, in the
 app or through YAML. Someone a dashboard was shared with cannot make it public.
 
@@ -552,7 +603,7 @@ with the average line and the min-max range), or both (`"format": "csv" | "pdf" 
 ## Quotas and usage
 
 Install admins can limit each top-level workspace (and everything under it): devices, dashboards,
-flows (calculations and automations count as flows) and data points per day. Ingest past the daily limit is refused with HTTP 429 and nothing is
+flows (calculations and automations count as flows), data points per day and megabytes of pictures. Ingest past the daily limit is refused with HTTP 429 and nothing is
 stored. Points received and notifications sent are metered per day and shown on the Admin page and
 at `/api/v1/workspaces/{id}/quota`.
 
@@ -875,7 +926,7 @@ or asset read with `from` is used the next time the source itself changes.
 cmd/signalsmesh        server entry point
 cmd/smctl              command-line tool (sync, ThingsBoard import, CSV import, packs, secrets)
 cmd/smload             load test tool
-cmd/smedge             edge node: Modbus TCP, OPC UA and BACnet polling, disk buffer, local ingest
+cmd/smedge             edge node: Modbus TCP, OPC UA and BACnet polling, cameras, disk buffer, local ingest
 internal/auth        passwords (Argon2id), TOTP two-factor codes, secret sealing (AES-GCM)
 internal/convert     declarative converters for integrations (TTN, ChirpStack, generic JSON)
 internal/secrets     workspace secrets and ${secret:NAME} expansion
@@ -887,6 +938,7 @@ internal/access      grant evaluation: who may do what, on which stream, from wh
 internal/ingest      device payload parsing shared by HTTP and MQTT
 internal/mqtt        embedded MQTT broker for device ingest and commands
 internal/edge        edge node agent (buffer, pollers, forwarding)
+internal/images      camera picture checks and previews
 internal/modbus      Modbus TCP client and in-memory server
 internal/bacnet      BACnet/IP client (Who-Is, ReadProperty(Multiple), WriteProperty, segmentation) and test device
 internal/lorawan     LoRaWAN 1.0.x network server, payload formats, and a simulated gateway and device

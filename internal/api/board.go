@@ -31,6 +31,7 @@ type linkBoard struct {
 	grants    []access.Grant             // one per device, so the usual checks apply
 	attrs     map[string]map[string]bool // device ID -> attribute keys shown
 	keys      map[string]bool            // label keys the dashboard itself uses
+	cameras   map[string]bool            // device IDs whose pictures a camera tile shows
 	truncated bool
 }
 
@@ -53,7 +54,8 @@ func (b *linkBoard) labels(d model.Resource) map[string]string {
 
 // linkBoard works out what grant g on dashboard d opens right now.
 func (s *Server) linkBoard(ctx context.Context, g access.Grant, d model.Dashboard) (*linkBoard, error) {
-	b := &linkBoard{name: d.Name, attrs: map[string]map[string]bool{}, keys: map[string]bool{}, devices: []boardDevice{}}
+	b := &linkBoard{name: d.Name, attrs: map[string]map[string]bool{}, keys: map[string]bool{},
+		cameras: map[string]bool{}, devices: []boardDevice{}}
 	type shown struct {
 		device  model.Resource
 		streams map[string]bool
@@ -144,6 +146,9 @@ func (s *Server) linkBoard(ctx context.Context, g access.Grant, d model.Dashboar
 		for _, r := range list {
 			x := add(r)
 			x.all = x.all || all
+			if w.Type == model.WidgetCamera {
+				b.cameras[r.ID] = true
+			}
 			for _, n := range names {
 				if key, ok := strings.CutPrefix(n, model.AttrPrefix); !ok {
 					x.streams[n] = true

@@ -29,14 +29,18 @@ type Engine struct {
 	Mail       Mailer         // sends scheduled reports
 	AI         AI             // answers the AI step of automations; nil fails those steps
 	HTTP       *http.Client   // sends webhooks of automations; nil uses a client with a 15s timeout
+	KeepImages int            // days pictures of cameras without their own setting are kept; 0 is for good
 	leading    atomic.Bool
 	pruned     time.Time            // when old automation runs were last deleted
 	partials   map[string]time.Time // when each flow last refreshed its open window
 }
 
+// DefaultKeepImages is how many days pictures are kept unless set otherwise.
+const DefaultKeepImages = 30
+
 // New returns an engine using the wall clock.
 func New(db *store.Store) *Engine {
-	return &Engine{db: db, Now: time.Now, MaxWindows: 2000, partials: map[string]time.Time{}, Notify: &DefaultNotifier{}, Mail: SMTPMailer{}}
+	return &Engine{db: db, Now: time.Now, MaxWindows: 2000, KeepImages: DefaultKeepImages, partials: map[string]time.Time{}, Notify: &DefaultNotifier{}, Mail: SMTPMailer{}}
 }
 
 // Run calls RunOnce every interval until ctx ends. With several servers on
@@ -107,6 +111,11 @@ func (e *Engine) RunOnce(ctx context.Context) error {
 	if now := e.Now(); now.Sub(e.pruned) > time.Hour {
 		if err := e.db.PruneRuns(ctx, now.Add(-runRetention)); err != nil {
 			return err
+		}
+		if n, err := e.db.PruneImages(ctx, now, e.KeepImages); err != nil {
+			return err
+		} else if n > 0 {
+			slog.Info("old pictures deleted", "count", n)
 		}
 		e.pruned = now
 	}
