@@ -280,6 +280,13 @@ func TestReportsAndPacks(t *testing.T) {
 			t.Fatalf("%s reinstall changed things: %s", name, out)
 		}
 	}
+	// Installing over the older cold chain pack changes only the Frozen rule.
+	if _, err := e.dbExec(`UPDATE alarm_rules SET spec = spec - 'except' WHERE name = 'Frozen'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, out := e.root.raw("POST", "/api/v1/workspaces/"+ws+"/packs/cold-chain", ""); strings.Count(out, `"update"`) != 1 || strings.Contains(out, `"create"`) {
+		t.Fatalf("cold chain upgrade: %s", out)
+	}
 	e.root.must(404, "POST", "/api/v1/workspaces/"+ws+"/packs/nope", nil)
 	// Packs write a bare "y:", which YAML 1.1 reads as true; rows must survive.
 	var stacked int

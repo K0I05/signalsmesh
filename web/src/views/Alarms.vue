@@ -144,7 +144,7 @@ async function remove(r: AlarmRule) {
       <tbody>
         <tr v-for="r in rules" :key="r.id">
           <td>{{ r.name }} <span v-if="!r.enabled" class="pill">paused</span><div class="hint">{{ describeAlarm(r.spec) }}</div></td>
-          <td>{{ r.spec.source.deviceId ? 'one device' : formatLabels(r.spec.source.labels) }}</td>
+          <td>{{ r.spec.source.deviceId ? 'one device' : formatLabels(r.spec.source.labels) + (r.spec.except ? `, except ${formatLabels(r.spec.except)}` : '') }}</td>
           <td><span class="pill" :class="'sev-' + r.spec.severity">{{ r.spec.severity }}</span></td>
           <td>{{ [r.spec.notify.webhook ? 'webhook' : '', ...(r.spec.notify.emails ?? [])].filter(Boolean).join(', ') || 'nobody' }}</td>
           <td class="actions" v-if="canEdit">
