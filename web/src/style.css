@@ -134,6 +134,8 @@ button.w-light:hover { background: #f0f4f8; }
 .settings h3 { margin: 6px 0 0; font-size: 15px; }
 .settings p.hint { margin: 0; }
 .settings h2 { margin: 0; text-transform: capitalize; }
+.settings-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.settings-head .close { font-size: 22px; line-height: 1; padding: 0 4px; text-decoration: none; }
 .settings label { display: flex; flex-direction: column; font-size: 13px; gap: 4px; }
 .brand { display: flex; align-items: center; gap: 8px; }
 .logo { max-height: 32px; max-width: 140px; object-fit: contain; }
