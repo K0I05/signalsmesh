@@ -10,6 +10,8 @@
 // A device subscribed to "sm/v1/attributes/<device ID>" receives all its
 // shared attributes as one JSON object when it subscribes and whenever
 // they change, whichever server the change was made on.
+//
+// Cameras publish pictures, as plain JPEG or PNG bytes, on "sm/v1/images".
 package mqtt
 
 import (
@@ -25,6 +27,7 @@ import (
 	"github.com/mochi-mqtt/server/v2/listeners"
 	"github.com/mochi-mqtt/server/v2/packets"
 
+	"github.com/K0I05/signalsmesh/internal/images"
 	"github.com/K0I05/signalsmesh/internal/ingest"
 	"github.com/K0I05/signalsmesh/internal/model"
 	"github.com/K0I05/signalsmesh/internal/store"
@@ -33,6 +36,7 @@ import (
 // Topics.
 const (
 	StreamsTopic       = "sm/v1/streams"         // devices publish samples here
+	ImagesTopic        = "sm/v1/images"          // cameras publish pictures here
 	CommandsPrefix     = "sm/v1/commands/"       // + device ID: devices subscribe here
 	CommandResultTopic = "sm/v1/commands/result" // devices answer commands here
 	AttributesTopic    = "sm/v1/attributes"      // devices report client attributes here
@@ -50,6 +54,7 @@ const redeliverAfter = 2 * time.Minute
 type Store interface {
 	DeviceByToken(ctx context.Context, token string) (model.Resource, error)
 	IngestMany(ctx context.Context, d model.Resource, samples []ingest.Sample) error
+	AddImage(ctx context.Context, d model.Resource, ts time.Time, p images.Picture) (store.Image, error)
 	PendingFor(ctx context.Context, deviceIDs []string, redeliverAfter time.Duration) ([]string, error)
 	TakeCommands(ctx context.Context, deviceID string, redeliverAfter time.Duration) ([]store.Command, error)
 	FinishCommand(ctx context.Context, deviceID, id string, ok bool, result json.RawMessage, errMsg string) (store.Command, error)
@@ -225,7 +230,7 @@ func (h *hook) OnACLCheck(cl *mochi.Client, topic string, write bool) bool {
 		return true
 	}
 	if write {
-		return topic == StreamsTopic || topic == CommandResultTopic || topic == AttributesTopic
+		return topic == StreamsTopic || topic == CommandResultTopic || topic == AttributesTopic || topic == ImagesTopic
 	}
 	h.mu.Lock()
 	dev, ok := h.devices[cl.ID]
@@ -318,6 +323,9 @@ func (h *hook) OnPublish(cl *mochi.Client, pk packets.Packet) (packets.Packet, e
 	if ok && pk.TopicName == AttributesTopic {
 		return pk, h.clientAttributes(dev, pk.Payload)
 	}
+	if ok && pk.TopicName == ImagesTopic {
+		return pk, h.image(dev, pk.Payload)
+	}
 	if !ok || pk.TopicName != StreamsTopic {
 		return pk, packets.ErrRejectPacket
 	}
@@ -333,6 +341,21 @@ func (h *hook) OnPublish(cl *mochi.Client, pk packets.Packet) (packets.Packet, e
 		return pk, errors.Join(packets.ErrRejectPacket, err)
 	}
 	return pk, nil
+}
+
+func (h *hook) image(dev model.Resource, payload []byte) error {
+	pic, err := images.Parse(payload)
+	if err != nil {
+		slog.Warn("mqtt picture rejected", "device", dev.ID, "err", err)
+		return packets.ErrRejectPacket
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if _, err := h.db.AddImage(ctx, dev, time.Now(), pic); err != nil {
+		slog.Warn("mqtt picture not stored", "device", dev.ID, "err", err)
+		return errors.Join(packets.ErrRejectPacket, err)
+	}
+	return nil
 }
 
 func (h *hook) commandResult(dev model.Resource, payload []byte) error {

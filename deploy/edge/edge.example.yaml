@@ -69,3 +69,12 @@ ntcip:
     # username: smedge
     # authPassword: ${STATION_AUTH}
     # privPassword: ${STATION_PRIV}
+
+cameras:
+  - name: gate-camera
+    url: http://192.168.1.60/snapshot.jpg    # where the camera serves a still picture
+    token: smd_replace_me
+    every: 5m                     # a "snapshot" command takes one right away
+    # username: smedge            # Basic or Digest, whichever the camera asks for
+    # password: ${CAMERA_PASSWORD}
+    # skipTLSVerify: true         # for an https camera with its own certificate

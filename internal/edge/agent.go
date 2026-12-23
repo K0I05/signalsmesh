@@ -33,6 +33,8 @@ type Agent struct {
 	mu     sync.Mutex
 	queues map[string]*queueState // by device token
 	polls  map[string]*pollState  // by source name
+
+	cameras []*cameraState // fixed after New
 }
 
 type queueState struct {
@@ -64,6 +66,13 @@ func New(cfg *Config, log *slog.Logger) (*Agent, error) {
 			return nil, err
 		}
 		a.polls[src.Name()] = &pollState{src: src}
+	}
+	for i := range cfg.Cameras {
+		c, err := openCamera(cfg, &cfg.Cameras[i])
+		if err != nil {
+			return nil, err
+		}
+		a.cameras = append(a.cameras, c)
 	}
 	if cfg.Token != "" {
 		if _, err := a.queue(cfg.Token, "edge"); err != nil {
@@ -161,7 +170,13 @@ func (a *Agent) Run(ctx context.Context) error {
 		every(ps.src.Every(), func(context.Context) { a.Poll(ps) })
 	}
 	every(a.cfg.ForwardEvery.or(5*time.Second), func(ctx context.Context) { a.Forward(ctx) })
-	if len(a.polls) > 0 {
+	for _, c := range a.cameras {
+		every(c.dev.Every.or(5*time.Minute), func(ctx context.Context) { a.capture(ctx, c) })
+	}
+	if len(a.cameras) > 0 {
+		every(a.cfg.ForwardEvery.or(5*time.Second), func(ctx context.Context) { a.ForwardImages(ctx) })
+	}
+	if len(a.polls)+len(a.cameras) > 0 {
 		every(a.cfg.CommandsEvery.or(5*time.Second), func(ctx context.Context) { a.Commands(ctx) })
 	}
 	if a.cfg.Token != "" {
@@ -461,13 +476,28 @@ type command struct {
 
 // Commands fetches and carries out pending commands for every source.
 func (a *Agent) Commands(ctx context.Context) {
+	type target struct {
+		name, token string
+		execute     func(command) error
+	}
+	var targets []target
 	for _, ps := range a.polls {
-		token := ps.src.Token()
+		targets = append(targets, target{ps.src.Name(), ps.src.Token(), func(c command) error { return a.execute(ps, c) }})
+	}
+	for _, cam := range a.cameras {
+		targets = append(targets, target{cam.dev.Name, cam.dev.Token, func(c command) error {
+			if c.Name != SnapshotCommand {
+				return fmt.Errorf("a camera only handles %s", SnapshotCommand)
+			}
+			return a.capture(ctx, cam)
+		}})
+	}
+	for _, tg := range targets {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.cfg.Server+"/api/v1/device/commands", nil)
 		if err != nil {
 			return
 		}
-		req.Header.Set("Authorization", "Device "+token)
+		req.Header.Set("Authorization", "Device "+tg.token)
 		res, err := a.http.Do(req)
 		if err != nil {
 			return // offline; try again next round
@@ -482,12 +512,12 @@ func (a *Agent) Commands(ctx context.Context) {
 		}
 		for _, c := range out.Items {
 			result := map[string]any{"ok": true}
-			if err := a.execute(ps, c); err != nil {
+			if err := tg.execute(c); err != nil {
 				result = map[string]any{"ok": false, "error": err.Error()}
 			}
 			b, _ := json.Marshal(result)
-			if _, msg, err := a.post(ctx, "/api/v1/device/commands/"+c.ID, token, b); err != nil {
-				a.log.Warn("could not report a command result", "device", ps.src.Name(), "err", err, "msg", msg)
+			if _, msg, err := a.post(ctx, "/api/v1/device/commands/"+c.ID, tg.token, b); err != nil {
+				a.log.Warn("could not report a command result", "device", tg.name, "err", err, "msg", msg)
 			}
 		}
 	}
@@ -613,6 +643,10 @@ func (a *Agent) Status() Status {
 	for _, ps := range a.polls {
 		s.Sources = append(s.Sources, PollStatus{Kind: ps.src.Kind(), Name: ps.src.Name(), Address: ps.src.Address(),
 			LastPoll: timePtr(ps.lastPoll), LastError: ps.lastErr, Errors: ps.errors})
+	}
+	for _, c := range a.cameras {
+		b, p := c.status()
+		s.Buffers, s.Sources = append(s.Buffers, b), append(s.Sources, p)
 	}
 	sort.Slice(s.Buffers, func(i, j int) bool { return s.Buffers[i].Name < s.Buffers[j].Name })
 	sort.Slice(s.Sources, func(i, j int) bool { return s.Sources[i].Name < s.Sources[j].Name })

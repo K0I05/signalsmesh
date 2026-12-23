@@ -11,18 +11,19 @@ import { browserZone, resolveRange } from '../widgets/timerange'
 import ChartWidget from '../widgets/ChartWidget.vue'
 import AttributesPanel from './AttributesPanel.vue'
 import LoRaWANPanel from './LoRaWANPanel.vue'
+import PicturesPanel from './PicturesPanel.vue'
 import Modal from './Modal.vue'
 
 // Everything about one device, beside the list it was opened from.
-const props = defineProps<{ device: Device }>()
+const props = defineProps<{ device: Device; start?: Tab }>()
 const emit = defineEmits<{ close: []; changed: [] }>()
 const owned = computed(() => props.device.access === 'owner')
 const canEdit = computed(() => owned.value && hasRole(props.device.ownerWorkspace, 'editor'))
 const error = ref('')
 const loading = ref(true)
-const TABS = { readings: 'Readings', attributes: 'Attributes', commands: 'Commands', lorawan: 'LoRaWAN', settings: 'Settings' }
+const TABS = { readings: 'Readings', pictures: 'Pictures', attributes: 'Attributes', commands: 'Commands', lorawan: 'LoRaWAN', settings: 'Settings' }
 type Tab = keyof typeof TABS
-const tab = ref<Tab>('readings')
+const tab = ref<Tab>(props.start ?? 'readings')
 const tabs = computed(() => (Object.keys(TABS) as Tab[]).filter((t) => t !== 'settings' || canEdit.value))
 
 async function run(fn: () => Promise<unknown>, done = '') {
@@ -52,7 +53,7 @@ onMounted(async () => {
 // ---- readings ----
 const latest = ref<Record<string, Point>>({})
 const streams = computed(() => Object.keys(latest.value).sort())
-const unitOf = (s: string) => type.value?.spec.streams.find((x) => x.name === s)?.unit
+const unitOf = (s: string) => type.value?.spec.streams.find((x) => x.name === s)?.unit ?? (s === 'image' ? 'kB' : undefined)
 const drawable = (s: string) => typeof latest.value[s]?.value !== 'object' && toNumber(latest.value[s]?.value) !== null
 const picked = ref('')
 const stream = computed(() => (picked.value && latest.value[picked.value] ? picked.value : (streams.value.find(drawable) ?? '')))
@@ -66,6 +67,7 @@ const show = (s: string) => fmt(latest.value[s]!.value, { options: { unit: unitO
 
 // Live: values, attributes and commands update as they change.
 const attrBump = ref(0)
+const pictures = computed(() => (void tick.value, Date.parse(latest.value.image?.ts ?? '') || 0)) // changes with each new one
 const reloadLatest = debounce(async () => {
   latest.value = await api.latest(props.device.id).catch(() => latest.value)
   tick.value++
@@ -178,6 +180,7 @@ async function remove() {
       </table>
     </template>
 
+    <PicturesPanel v-else-if="tab === 'pictures'" :device="device.id" :name="device.name" :can-edit="canEdit" :bump="pictures" @commanded="refreshCommands" />
     <AttributesPanel v-else-if="tab === 'attributes'" :bump="attrBump" :resource-id="device.id" :is-device="true" :can-server="owned" :can-shared="true" />
     <LoRaWANPanel v-else-if="tab === 'lorawan'" :device-id="device.id" :can-manage="owned" @sent="refreshCommands" />
 

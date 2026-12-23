@@ -18,6 +18,7 @@ type Quota struct {
 	MaxDashboards   *int   `json:"maxDashboards"`
 	MaxFlows        *int   `json:"maxFlows"`
 	MaxPointsPerDay *int64 `json:"maxPointsPerDay"`
+	MaxImageMB      *int64 `json:"maxImageMB"` // camera pictures, in MB
 }
 
 // UsageDay is one day of metered use for a top-level workspace.
@@ -47,9 +48,9 @@ func (s *Store) TopWorkspace(ctx context.Context, id string) (string, error) {
 // GetQuota returns the quota of a top-level workspace; no row means no limits.
 func (s *Store) GetQuota(ctx context.Context, topID string) (Quota, error) {
 	q := Quota{WorkspaceID: topID}
-	err := s.db.QueryRow(ctx, `SELECT max_devices, max_dashboards, max_flows, max_points_per_day
+	err := s.db.QueryRow(ctx, `SELECT max_devices, max_dashboards, max_flows, max_points_per_day, max_image_mb
 		FROM workspace_quotas WHERE workspace_id = $1`, topID).
-		Scan(&q.MaxDevices, &q.MaxDashboards, &q.MaxFlows, &q.MaxPointsPerDay)
+		Scan(&q.MaxDevices, &q.MaxDashboards, &q.MaxFlows, &q.MaxPointsPerDay, &q.MaxImageMB)
 	if err == pgx.ErrNoRows {
 		return q, nil
 	}
@@ -59,12 +60,12 @@ func (s *Store) GetQuota(ctx context.Context, topID string) (Quota, error) {
 // SetQuota replaces the quota of a top-level workspace.
 func (s *Store) SetQuota(ctx context.Context, q Quota) error {
 	_, err := s.db.Exec(ctx, `
-		INSERT INTO workspace_quotas (workspace_id, max_devices, max_dashboards, max_flows, max_points_per_day)
-		VALUES ($1, $2, $3, $4, $5)
+		INSERT INTO workspace_quotas (workspace_id, max_devices, max_dashboards, max_flows, max_points_per_day, max_image_mb)
+		VALUES ($1, $2, $3, $4, $5, $6)
 		ON CONFLICT (workspace_id) DO UPDATE SET max_devices = EXCLUDED.max_devices,
 			max_dashboards = EXCLUDED.max_dashboards, max_flows = EXCLUDED.max_flows,
-			max_points_per_day = EXCLUDED.max_points_per_day, updated_at = now()`,
-		q.WorkspaceID, q.MaxDevices, q.MaxDashboards, q.MaxFlows, q.MaxPointsPerDay)
+			max_points_per_day = EXCLUDED.max_points_per_day, max_image_mb = EXCLUDED.max_image_mb, updated_at = now()`,
+		q.WorkspaceID, q.MaxDevices, q.MaxDashboards, q.MaxFlows, q.MaxPointsPerDay, q.MaxImageMB)
 	s.quotaCache.forget()
 	return mapErr(err)
 }

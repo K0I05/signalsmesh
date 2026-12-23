@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { ApiError, api, type SharedLink } from '../api'
+import { ApiError, api, type CameraImage, type SharedLink } from '../api'
 import { brand, logo } from '../brand'
+import { provideReader, visitorReader } from '../reader'
+import PictureViewer from '../components/PictureViewer.vue'
 import Dashboard from './Dashboard.vue'
 
 const token = String(useRoute().params.token)
@@ -18,6 +20,7 @@ async function load() {
     if (!(e instanceof ApiError) || e.status !== 404) return // keep what is shown until the next try
     data.value = null // revoked or expired while open
     picked.value = null
+    viewing.value = null
   }
 }
 
@@ -48,6 +51,18 @@ const chart = computed(() => {
   const line = pts.value.map((p) => `${(((p.t - t0) / (t1 - t0)) * W).toFixed(1)},${(H - 6 - ((p.v - lo) / (hi - lo || 1)) * (H - 12)).toFixed(1)}`).join(' ')
   return { line, lo, hi, t0, t1 }
 })
+// ---- pictures of a camera ----
+const reader = provideReader(visitorReader(token, () => data.value!))
+const viewing = ref<{ id: string; name: string; start: CameraImage } | null>(null)
+async function look(id: string, name: string) {
+  try {
+    const start = (await reader.images(id, { limit: 1 })).items[0]
+    if (start) viewing.value = { id, name, start }
+    else error.value = 'There are no pictures any more.'
+  } catch (e) {
+    error.value = (e as Error).message
+  }
+}
 const num = (v: number) => String(Number(v.toFixed(2)))
 const time = (t: number | string) => new Date(t).toLocaleString()
 
@@ -95,7 +110,8 @@ onUnmounted(() => clearInterval(timer))
               <td><code>{{ s }}</code></td>
               <td>{{ p.value }}</td>
               <td>{{ time(p.ts) }}</td>
-              <td><button v-if="typeof p.value === 'number'" class="small" @click="show(d.id, d.name, String(s))">History</button></td>
+              <td v-if="s === 'image'"><button class="small" @click="look(d.id, d.name)">Pictures</button></td>
+              <td v-else><button v-if="typeof p.value === 'number'" class="small" @click="show(d.id, d.name, String(s))">History</button></td>
             </tr>
           </tbody>
         </table>
@@ -104,6 +120,7 @@ onUnmounted(() => clearInterval(timer))
       <p v-if="data.truncated" class="hint">Only the first {{ data.items.length }} devices are shown.</p>
       <p v-if="!data.items.length" class="empty">No devices are shared through this link right now.</p>
     </template>
+    <PictureViewer v-if="viewing" :device="viewing.id" :name="viewing.name" :start="viewing.start" @close="viewing = null" />
     <p v-if="brand.footer" class="hint footer">{{ brand.footer }}</p>
   </main>
 </template>
