@@ -45,3 +45,27 @@ bacnet:
       - {stream: supply_temp, object: ai:1}
       - {stream: setpoint, object: av:1, writable: true, priority: 8}
       - {stream: fan, object: bo:1, writable: true}
+
+ntcip:
+  - name: sign-12
+    kind: sign                    # sign, detector or weather
+    address: 10.20.0.12           # port 161 unless given
+    token: smd_replace_me
+    writable: true                # let the server put messages on it
+    writeCommunity: ${SIGN_COMMUNITY}
+    # slot: 20                    # message number on the sign to use; default its last, if free
+  - name: km-41-loops
+    kind: detector
+    address: 10.20.0.41
+    token: smd_replace_me
+    every: 20s                    # at least once per sample period of the detector
+    # zones: [1, 2, 3]            # default all
+  - name: summit-weather
+    kind: weather
+    address: 10.20.0.77
+    token: smd_replace_me
+    every: 60s
+    # version: "3"                # SNMP: 1 (default), 2c, or 3 with a user:
+    # username: smedge
+    # authPassword: ${STATION_AUTH}
+    # privPassword: ${STATION_PRIV}

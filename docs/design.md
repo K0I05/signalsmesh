@@ -116,3 +116,12 @@ Summary of decisions so far (2026-12-20):
    every page. Lists of devices, dashboards and alarms cover the picked workspace and everything inside it;
    pages that configure something show one workspace at a time. Forms, details and questions open in one
    kind of dialog that ×, Escape and a click outside always close; a form for something new keeps what was typed.)*
+11. Traffic management. *(11a done: `smedge` reads message signs (NTCIP 1203), vehicle detectors (1209) and
+   road weather stations (1204) over SNMP 1, 2c and 3 with the BSD-licensed gosnmp, and puts messages on signs.
+   Object numbers come from the MIBs that ITE publishes; the older objects are used where a device lacks the
+   newer ones. A sign message is stored, checked by the sign, read back and only then shown, never over
+   another owner's stored message, and ends by itself unless told otherwise, so that a lost link does not
+   leave a stale warning up. The simulator is an SNMP agent with the sign's own message states.)*
+   Next: fixed safety rules in the edge node (queue end, stopped vehicle, wrong way), an operator's approval
+   before an automation acts, a corridor starter pack, and exchange between centers (ngTMDD). Signal timing
+   stays in the signal controllers.

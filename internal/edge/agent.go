@@ -447,8 +447,8 @@ func (a *Agent) trim() {
 // ---- commands ----
 
 // WriteCommand is what the edge node does with commands: set a writable
-// point on a Modbus, OPC UA or BACnet source. Params: {"stream":
-// "setpoint", "value": 21.5}. The older name modbus_write is still taken.
+// point on a Modbus, OPC UA or BACnet source, or the message on a sign.
+// Params: {"stream": "setpoint", "value": 21.5}. The older name modbus_write is still taken.
 const WriteCommand = "write"
 
 const legacyWriteCommand = "modbus_write"
