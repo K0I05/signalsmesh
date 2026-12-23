@@ -200,8 +200,8 @@ const from = (s: FlowSpec) => (s.source.deviceId ? `device ${s.source.deviceId.s
     </p>
     <p v-if="form.fn === 'wind'" class="hint wide">
       <code>{{ outputHint || 'wind_10m' }}</code> is the average speed. Also writes <code>.min</code>, <code>.max</code>,
-      <code>.max_dir</code> (direction at the highest speed), <code>.stddev</code>, <code>.dir</code> (average direction),
-      <code>.dir_stddev</code> and <code>.vector_speed</code>.
+      <code>.max_dir</code> (direction at the highest speed), <code>.stddev</code>, <code>.dir</code> (average direction,
+      weighted by speed), <code>.unit_dir</code> (average direction, not weighted), <code>.dir_stddev</code>, <code>.dir_stddev_w</code> and <code>.vector_speed</code>.
     </p>
     <button type="submit">Create {{ windows.length > 1 ? `${windows.length} flows` : 'flow' }}</button>
   </form>
@@ -217,7 +217,7 @@ const from = (s: FlowSpec) => (s.source.deviceId ? `device ${s.source.deviceId.s
         <td>{{ from(f.spec) }}</td>
         <td>
           {{ f.spec.output.stream }}
-          <div v-if="f.spec.aggregate.fn === 'wind'" class="hint">+ .min, .max, .max_dir, .stddev, .dir, .dir_stddev, .vector_speed</div>
+          <div v-if="f.spec.aggregate.fn === 'wind'" class="hint">+ .min, .max, .max_dir, .stddev, .dir, .unit_dir, .dir_stddev, .dir_stddev_w, .vector_speed</div>
           <div v-if="f.spec.detect" class="hint">
             + .score, .anomaly{{ f.spec.detect.seasonal ? ` (vs ${f.spec.detect.seasonal === 'daily' ? 'earlier days' : 'earlier weeks'})` : '' }}
           </div>
