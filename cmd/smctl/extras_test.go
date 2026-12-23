@@ -40,7 +40,7 @@ func TestPacksAndSecrets(t *testing.T) {
 		t.Fatalf("list: %v %s", err, out.String())
 	}
 	out.Reset()
-	if err := cmdPacks(c, []string{"install", "cold-chain", "site-a", "--dry-run"}, &out); err != nil || !strings.Contains(out.String(), "Dry run: 7 change(s)") {
+	if err := cmdPacks(c, []string{"install", "cold-chain", "site-a", "--dry-run"}, &out); err != nil || !strings.Contains(out.String(), "Dry run: 8 change(s)") {
 		t.Fatalf("dry install: %v %s", err, out.String())
 	}
 	out.Reset()
