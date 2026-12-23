@@ -358,6 +358,7 @@ export interface Bucket {
 
 export interface AlarmSpec {
   source: Source
+  except?: Record<string, string> // devices with all of these labels are left out
   condition: { op: string; value: number }
   for?: string
   severity: string

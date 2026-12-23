@@ -31,7 +31,7 @@ var All = []Pack{
 		Description: "kWh counters, power and voltage: energy per hour and day, peak power, voltage alarms (230 V ±10%), and a dashboard.",
 		Label:       "kind=energy-meter"},
 	{Name: "cold-chain", Title: "Cold chain",
-		Description: "Fridge and freezer probes with door contacts: temperature excursion and door alarms, door-open time, and a dashboard.",
+		Description: "Fridge and freezer probes with door contacts: temperature excursion and door alarms, door-open time, and a dashboard. Label freezers storage=freezer too, so the Frozen alarm skips them.",
 		Label:       "kind=cold-storage"},
 }
 

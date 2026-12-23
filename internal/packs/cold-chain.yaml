@@ -1,7 +1,7 @@
 apiVersion: signalsmesh/v1
 deviceTypes:
 - name: Cold storage sensor
-  description: Fridge or freezer probe with a door contact.
+  description: Fridge or freezer probe with a door contact. Give freezers the label storage=freezer.
   spec:
     strict: false
     streams:
@@ -27,7 +27,9 @@ alarmRules:
     severity: critical
 - name: Frozen
   spec:
+    # Freezers are meant to be below zero. A unit without the label counts as a fridge.
     source: {labels: {kind: cold-storage}, stream: temperature}
+    except: {storage: freezer}
     condition: {op: lt, value: 0}
     for: 30m
     severity: major

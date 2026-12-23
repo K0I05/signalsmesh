@@ -66,7 +66,7 @@ func (e *Engine) PreviewAlarm(ctx context.Context, ws string, raw json.RawMessag
 	if err := e.CheckScope(ctx, ws, spec.Source.DeviceID); err != nil {
 		return out, err
 	}
-	devs, err := e.sources(ctx, ws, spec.Source.DeviceID, spec.Source.Labels)
+	devs, err := e.alarmSources(ctx, ws, spec)
 	if err != nil {
 		return out, err
 	}

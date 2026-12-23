@@ -570,6 +570,10 @@ Ready-made device types, flows, alarm rules and dashboards: **environment monito
 (`kind=cold-storage`). A pack works on every device in the workspace with its label. Install from the
 web app or `smctl packs install cold-chain my-site`.
 
+In the cold chain pack, also give freezers the label `storage=freezer`: the Frozen alarm (below 0 °C)
+skips them. Units without it count as fridges. Installing a pack again updates it, and puts back the
+pack's own limits and notification settings on items that still have their original names.
+
 ## Templates as YAML
 
 A workspace's device types, flows, calculations, automations, alarm rules and dashboards can be exported as one YAML file and
@@ -773,6 +777,10 @@ when it stops:
   }
 }
 ```
+
+To leave out some of the matching devices, add `except` with the labels they have, such as
+`"except": { "storage": "freezer" }`; a device is left out when it has all of them. When a rule stops
+covering a device, its open alarm clears.
 
 Point a rule at a flow's output stream to alarm on aggregates, such as an hourly average.
 

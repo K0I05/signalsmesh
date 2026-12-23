@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -10,8 +11,10 @@ import (
 	"time"
 
 	"github.com/K0I05/signalsmesh/internal/model"
+	"github.com/K0I05/signalsmesh/internal/packs"
 	"github.com/K0I05/signalsmesh/internal/store"
 	"github.com/K0I05/signalsmesh/internal/testdb"
+	"sigs.k8s.io/yaml"
 )
 
 type fixture struct {
@@ -236,6 +239,75 @@ func TestAlarmRaiseAndClear(t *testing.T) {
 	}
 }
 
+// The cold chain pack's Frozen alarm is for fridges: freezers are left out
+// once labelled, and an alarm already open on one clears.
+func TestFrozenAlarmSkipsFreezers(t *testing.T) {
+	f := newFixture(t, "engine_frozen")
+	bundle, err := packs.Bundle("cold-chain")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pack struct {
+		AlarmRules []struct {
+			Name string         `json:"name"`
+			Spec map[string]any `json:"spec"`
+		} `json:"alarmRules"`
+	}
+	if err := yaml.Unmarshal(bundle, &pack); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range pack.AlarmRules {
+		if r.Name == "Frozen" {
+			spec, _ := json.Marshal(r.Spec)
+			if _, err := f.db.CreateAlarmRule(f.ctx, store.AlarmRule{WorkspaceID: f.ws, Name: r.Name, Spec: spec, Enabled: true}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	ids := map[string]string{
+		"fridge":       f.device("fridge", map[string]string{"kind": "cold-storage", "storage": "fridge"}),
+		"plain":        f.device("plain", map[string]string{"kind": "cold-storage"}),
+		"freezer":      f.device("freezer", map[string]string{"kind": "cold-storage", "storage": "freezer"}),
+		"late-freezer": f.device("late-freezer", map[string]string{"kind": "cold-storage"}),
+	}
+	step := func(advance time.Duration) map[string]bool {
+		f.now = f.now.Add(advance)
+		for _, id := range ids {
+			f.write(id, "temperature", f.now, -18)
+		}
+		if err := f.eng.RunAlarms(f.ctx); err != nil {
+			t.Fatal(err)
+		}
+		as, err := f.db.Alarms(f.ctx, store.AlarmFilter{Workspace: f.ws, OpenOnly: true, Limit: 10})
+		if err != nil {
+			t.Fatal(err)
+		}
+		open := map[string]bool{}
+		for _, a := range as {
+			open[a.ResourceName] = true
+		}
+		return open
+	}
+	step(0)
+	if got, want := step(31*time.Minute), map[string]bool{"fridge": true, "plain": true, "late-freezer": true}; !maps.Equal(got, want) {
+		t.Fatalf("open: %v, want %v", got, want)
+	}
+	late := []string{ids["late-freezer"]}
+	if _, err := f.db.BulkLabel(f.ctx, late, map[string]string{"storage": "freezer"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := step(time.Minute), map[string]bool{"fridge": true, "plain": true}; !maps.Equal(got, want) {
+		t.Fatalf("open after labelling: %v, want %v", got, want)
+	}
+	// Taking the label off starts the wait again.
+	if _, err := f.db.BulkLabel(f.ctx, late, nil, []string{"storage"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := step(time.Minute); got["late-freezer"] {
+		t.Fatalf("raised at once: %v", got)
+	}
+}
+
 func TestAlarmSpecValidate(t *testing.T) {
 	bad := []string{
 		`{"source":{"stream":"t"},"condition":{"op":"gt","value":1}}`,
@@ -243,6 +315,8 @@ func TestAlarmSpecValidate(t *testing.T) {
 		`{"source":{"deviceId":"x","stream":"t"},"condition":{"op":"gt","value":1},"severity":"huge"}`,
 		`{"source":{"deviceId":"x","stream":"t"},"condition":{"op":"gt","value":1},"notify":{"emails":["Bob <b@x.io>"]}}`,
 		`{"source":{"deviceId":"x","stream":"t"},"condition":{"op":"gt","value":1},"notify":{"webhook":"file:///etc/passwd"}}`,
+		`{"source":{"deviceId":"x","stream":"t"},"except":{"a":"b"},"condition":{"op":"gt","value":1}}`,
+		`{"source":{"labels":{"a":"b"},"stream":"t"},"except":{"c":""},"condition":{"op":"gt","value":1}}`,
 	}
 	for _, b := range bad {
 		if _, err := DecodeAlarmSpec(json.RawMessage(b)); err == nil {

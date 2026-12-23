@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/K0I05/signalsmesh/internal/ingest"
+	"github.com/K0I05/signalsmesh/internal/model"
 	"github.com/K0I05/signalsmesh/internal/store"
 )
 
@@ -50,11 +51,14 @@ type AlarmNotify struct {
 // AlarmSpec is an alarm rule. The stream may be a raw stream or the output of
 // a flow, so rules on aggregates (such as a 15 minute average) work the same.
 type AlarmSpec struct {
-	Source    FlowSource  `json:"source"`
-	Condition Condition   `json:"condition"`
-	For       Duration    `json:"for,omitempty"`
-	Severity  string      `json:"severity"`
-	Notify    AlarmNotify `json:"notify"`
+	Source FlowSource `json:"source"`
+	// Except leaves out the devices that have all of these labels, out of
+	// those Source.Labels picks.
+	Except    map[string]string `json:"except,omitempty"`
+	Condition Condition         `json:"condition"`
+	For       Duration          `json:"for,omitempty"`
+	Severity  string            `json:"severity"`
+	Notify    AlarmNotify       `json:"notify"`
 }
 
 var severities = []string{"info", "warning", "minor", "major", "critical"}
@@ -63,6 +67,14 @@ var severities = []string{"info", "warning", "minor", "major", "critical"}
 func (s *AlarmSpec) Validate() error {
 	if (s.Source.DeviceID == "") == (len(s.Source.Labels) == 0) {
 		return errors.New("source needs either deviceId or labels")
+	}
+	if len(s.Except) > 0 && s.Source.DeviceID != "" {
+		return errors.New("except only works with source.labels")
+	}
+	for k, v := range s.Except {
+		if k == "" || v == "" {
+			return errors.New("except needs a name and a value for each label")
+		}
 	}
 	if !ingest.ValidStream(s.Source.Stream) {
 		return errors.New("source.stream is not a valid stream name")
@@ -105,6 +117,15 @@ func DecodeAlarmSpec(raw json.RawMessage) (AlarmSpec, error) {
 	return s, s.Validate()
 }
 
+// alarmSources lists the devices a rule watches.
+func (e *Engine) alarmSources(ctx context.Context, ws string, spec AlarmSpec) ([]model.Resource, error) {
+	devs, err := e.sources(ctx, ws, spec.Source.DeviceID, spec.Source.Labels)
+	if err != nil || len(spec.Except) == 0 {
+		return devs, err
+	}
+	return slices.DeleteFunc(devs, func(d model.Resource) bool { return labelsMatch(d.Labels, spec.Except) }), nil
+}
+
 // RunAlarms evaluates every enabled rule once.
 func (e *Engine) RunAlarms(ctx context.Context) error {
 	rules, err := e.db.EnabledAlarmRules(ctx)
@@ -121,14 +142,15 @@ func (e *Engine) RunAlarms(ctx context.Context) error {
 
 // RunAlarmRule checks the latest value of each matching device. A condition
 // must hold for the rule's "for" duration before an alarm is raised; the
-// alarm clears as soon as the condition stops holding.
+// alarm clears as soon as the condition stops holding, or the rule no longer
+// covers the device.
 func (e *Engine) RunAlarmRule(ctx context.Context, r store.AlarmRule) error {
 	spec, err := DecodeAlarmSpec(r.Spec)
 	if err != nil {
 		return err
 	}
 	now := e.Now().UTC()
-	devs, err := e.sources(ctx, r.WorkspaceID, spec.Source.DeviceID, spec.Source.Labels)
+	devs, err := e.alarmSources(ctx, r.WorkspaceID, spec)
 	if err != nil {
 		return err
 	}
@@ -139,6 +161,26 @@ func (e *Engine) RunAlarmRule(ctx context.Context, r store.AlarmRule) error {
 	open, err := e.db.OpenAlarms(ctx, r.ID)
 	if err != nil {
 		return err
+	}
+	watched := make(map[string]bool, len(devs))
+	for _, d := range devs {
+		watched[d.ID] = true
+	}
+	for id := range pending {
+		if !watched[id] {
+			if err := e.db.ClearPending(ctx, r.ID, id); err != nil {
+				return err
+			}
+		}
+	}
+	for id, a := range open {
+		if !watched[id] {
+			cleared, err := e.db.ClearAlarm(ctx, a.ID, now)
+			if err != nil {
+				return err
+			}
+			e.notify(ctx, spec, Event{Kind: "cleared", Alarm: cleared})
+		}
 	}
 	for _, d := range devs {
 		latest, err := e.db.Latest(ctx, d.ID)
