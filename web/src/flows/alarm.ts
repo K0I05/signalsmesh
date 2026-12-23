@@ -1,0 +1,53 @@
+import { formatLabels, parseLabels, type AlarmSpec } from '../api'
+import { shortDuration } from './spec'
+
+export const OPS = [
+  ['gt', 'above'],
+  ['gte', 'at or above'],
+  ['lt', 'below'],
+  ['lte', 'at or below'],
+  ['eq', 'equal to'],
+  ['ne', 'not equal to'],
+] as const
+export const SEVERITIES = ['info', 'warning', 'minor', 'major', 'critical']
+export const blankAlarm = () => ({
+  name: '',
+  pick: 'labels' as 'labels' | 'one',
+  labels: '',
+  deviceId: '',
+  stream: '',
+  op: 'gt',
+  value: '' as number | '',
+  for: '5m',
+  severity: 'warning',
+  webhook: '',
+  emails: '',
+})
+export type AlarmForm = ReturnType<typeof blankAlarm>
+
+export const toAlarmSpec = (f: AlarmForm, was?: AlarmSpec): AlarmSpec => ({
+  source: { ...(f.pick === 'one' ? { deviceId: f.deviceId } : { labels: parseLabels(f.labels) }), stream: f.stream },
+  condition: { op: f.op, value: Number(f.value) },
+  for: f.for.trim() || undefined,
+  severity: f.severity,
+  notify: {
+    webhook: f.webhook.trim() || undefined,
+    headers: f.webhook.trim() ? was?.notify.headers : undefined, // not shown here, so kept
+    emails: f.emails ? f.emails.split(',').map((e) => e.trim()).filter(Boolean) : undefined,
+  },
+})
+export const toAlarmForm = (name: string, s: AlarmSpec): AlarmForm => ({
+  name,
+  pick: s.source.deviceId ? 'one' : 'labels',
+  labels: formatLabels(s.source.labels),
+  deviceId: s.source.deviceId ?? '',
+  stream: s.source.stream,
+  op: s.condition.op,
+  value: s.condition.value,
+  for: s.for && s.for !== '0s' ? shortDuration(s.for) : '',
+  severity: s.severity,
+  webhook: s.notify.webhook ?? '',
+  emails: (s.notify.emails ?? []).join(', '),
+})
+export const describeAlarm = (s: AlarmSpec) =>
+  `${s.source.stream} ${OPS.find(([v]) => v === s.condition.op)?.[1] ?? s.condition.op} ${s.condition.value}` + (s.for && s.for !== '0s' ? ` for ${shortDuration(s.for)}` : '')

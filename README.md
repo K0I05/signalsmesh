@@ -341,6 +341,7 @@ token or a sign-in session).
 | GET, PUT, DELETE | `/api/v1/device-types/{id}` | Read, change, delete a device type |
 | POST | `/api/v1/assets` | Create an asset (for example to hold group results) |
 | GET, POST | `/api/v1/workspaces/{id}/flows` | Flows: windowed aggregation per device or across a group |
+| POST | `/api/v1/workspaces/{id}/flows/preview` | What an unsaved `spec` would write for recent samples; writes nothing |
 | GET, PUT, DELETE | `/api/v1/flows/{id}` | Read, change, pause (`enabled`), delete a flow |
 | POST | `/api/v1/flows/{id}/backfill` | Recompute windows from `{"from": time}` |
 | POST | `/api/v1/flows/{id}/run` | Compute due windows now |
@@ -351,6 +352,7 @@ token or a sign-in session).
 | GET | `/api/v1/automations/{id}/runs` | Latest runs with what each step did |
 | GET | `/api/v1/workspaces/{id}/processing` | Changes waiting for calculations and automations |
 | GET, POST | `/api/v1/workspaces/{id}/alarm-rules` | Alarm rules on raw or aggregated streams |
+| POST | `/api/v1/workspaces/{id}/alarm-rules/preview` | When an unsaved `spec` would have raised alarms over the last `hours`; writes nothing |
 | GET, PUT, DELETE | `/api/v1/alarm-rules/{id}` | Read, change, delete an alarm rule |
 | GET | `/api/v1/workspaces/{id}/alarms` | Alarms, newest first (`?open=true`) |
 | POST | `/api/v1/alarms/{id}/ack` | Acknowledge an alarm |
@@ -663,6 +665,23 @@ fixed window as a new stream:
   }
 }
 ```
+
+The **Flows** page draws every flow, calculation, automation and alarm rule as a map, with a line for
+each stream one of them reads from another. Press **New…**, or the **+** beside a stream, to build any of
+the four there. Click a card to edit, pause or delete it. Drag a stream's **+** onto a card to make that
+card read it; on a calculation or automation it becomes an extra input. The **+** on an alarm rule starts
+an automation that runs when alarms are raised or cleared. The map is worked out from the definitions, so
+cards have no positions to keep.
+
+A flow is built block by block: devices, reading, function and window, anomalies, result. A chart shows
+the stored readings and what the flow would make of them before anything is saved. An alarm rule shows
+when it would have raised alarms over the last day, week or month, and its limit can be dragged in the
+chart. Calculations and automations can be tried on one device's latest values.
+
+The flow preview covers up to the last 48 windows, fewer when they hold more than 200,000 samples, and ends
+at the devices' last sample when they went quiet. It shows five devices one by one, or reads up to 200 for a group result.
+The alarm preview checks up to 50 devices, looks back less far when there are more than 200,000 samples,
+and draws five devices.
 
 Functions: `avg`, `min`, `max`, `sum`, `count`, `first`, `last`, `stddev`, `delta` (counter increase,
 reset-safe), `rate`, `twa` (time-weighted average), `integral` (value × hours), `time_in_state`,

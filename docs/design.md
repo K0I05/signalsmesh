@@ -107,3 +107,8 @@ Summary of decisions so far (2026-12-20):
    windows in a time zone and results for the window in progress.)* Left out: direct Kafka, SQS or MQTT
    outputs (use a webhook), using a webhook's reply in later steps, and starting from changes on a device
    that is only read with `from`.
+9. Visual flows *(done: the Flows page is a map derived from the definitions on every load, not a stored
+   graph. A line means "reads this stream, and the two selectors can pick the same device", so it can show
+   a link that no device uses yet. The builder previews an unsaved flow with the engine's own window
+   code. Alarm rules, calculations and automations are made and edited on the same map. An alarm rule's
+   preview replays stored readings against its condition, so a limit can be set by looking.)*

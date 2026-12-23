@@ -223,6 +223,7 @@ func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options
 
 	auth("GET /api/v1/workspaces/{id}/flows", s.listFlows)
 	auth("POST /api/v1/workspaces/{id}/flows", s.createFlow)
+	auth("POST /api/v1/workspaces/{id}/flows/preview", s.previewFlow)
 	auth("GET /api/v1/flows/{id}", s.getFlow)
 	auth("PUT /api/v1/flows/{id}", s.updateFlow)
 	auth("DELETE /api/v1/flows/{id}", s.deleteFlow)
@@ -237,6 +238,7 @@ func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options
 
 	auth("GET /api/v1/workspaces/{id}/alarm-rules", s.listAlarmRules)
 	auth("POST /api/v1/workspaces/{id}/alarm-rules", s.createAlarmRule)
+	auth("POST /api/v1/workspaces/{id}/alarm-rules/preview", s.previewAlarmRule)
 	auth("GET /api/v1/alarm-rules/{id}", s.getAlarmRule)
 	auth("PUT /api/v1/alarm-rules/{id}", s.updateAlarmRule)
 	auth("DELETE /api/v1/alarm-rules/{id}", s.deleteAlarmRule)

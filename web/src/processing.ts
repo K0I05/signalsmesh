@@ -1,11 +1,14 @@
 import { computed, ref } from 'vue'
-import { api, type Device, type Processor, type Trial } from './api'
+import { api, type AutomationSpec, type CalcSpec, type Device, type Processor, type Trial } from './api'
 import { useWorkspace } from './composables'
 
 // Optional settings left empty in a form are left out, not sent as "".
 const OPTIONAL = ['when', 'every', 'cooldown', 'maxPerHour', 'model', 'maxAge', 'ttl', 'description']
-const clean = <S>(spec: unknown) =>
+export const clean = <S>(spec: unknown) =>
   JSON.parse(JSON.stringify(spec, (k, v) => (v === '' && OPTIONAL.includes(k) ? undefined : v))) as S
+
+export const blankCalculation = (): CalcSpec => ({ kind: 'expression', source: { kind: 'device' }, outputs: [{ stream: '', expr: '' }] })
+export const blankAutomation = (): AutomationSpec => ({ source: { kind: 'device' }, on: 'data', when: '', steps: [] })
 
 interface Endpoints<S> {
   list: (ws: string) => Promise<Processor<S>[]>
