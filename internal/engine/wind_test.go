@@ -75,6 +75,60 @@ func TestWindDirStddevMatchesPlain(t *testing.T) {
 	}
 }
 
+// The published formulas, worked by hand: 2 at 0° and 6 at 90°.
+func TestWindReferenceFormulas(t *testing.T) {
+	_, extra, _ := windStats(wind([2]float64{2, 0}, [2]float64{6, 90}))
+	u := math.Sqrt(6*6+2*2) / 2 // resultant speed; the mean speed is 4
+	want := map[string]float64{
+		windVectorSpeed: u,
+		windDir:         71.57, // atan2(6, 2): the strong wind counts more
+		windUnitDir:     45,    // both count the same
+		windDirStddevW:  180 / math.Pi * math.Sqrt(2*(1-u/4)),
+	}
+	for k, w := range want {
+		if !near(extra[k], w) {
+			t.Errorf("%s = %v, want %v", k, extra[k], w)
+		}
+	}
+	// 359° and 1° average to north.
+	_, extra, _ = windStats(wind([2]float64{5, 359}, [2]float64{5, 1}))
+	if extra[windDir] != 0 || extra[windUnitDir] != 0 {
+		t.Errorf("359° and 1°: %v", extra)
+	}
+	// Calm readings and speeds without a direction leave the deviation alone.
+	rs := wind([2]float64{5, 80}, [2]float64{7, 100})
+	_, a, _ := windStats(rs)
+	_, b, _ := windStats(append(rs, windReading{speed: 0, dir: 200, hasDir: true}, windReading{speed: 9}))
+	if !near(a[windDirStddevW], b[windDirStddevW]) || !near(a[windDirStddev], b[windDirStddev]) {
+		t.Errorf("deviation moved: %v, %v", a, b)
+	}
+	// For small swings both deviations agree with each other: about 10°.
+	if math.Abs(a[windDirStddevW]-10) > 0.3 || math.Abs(a[windDirStddev]-10) > 0.3 {
+		t.Errorf("deviations %v and %v, want about 10", a[windDirStddevW], a[windDirStddev])
+	}
+}
+
+// The README's calculation for sensors that report components.
+func TestWindFromComponents(t *testing.T) {
+	c, err := CompileCalc([]byte(`{"source": {"labels": {"kind": "sonic"}}, "outputs": [
+		{"stream": "wind_speed", "expr": "sqrt(wind_u * wind_u + wind_v * wind_v)"},
+		{"stream": "wind_direction", "expr": "(degrees(atan2(-wind_u, -wind_v)) + 360) % 360"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range []struct{ u, v, speed, dir float64 }{
+		{0, -5, 5, 0}, {-5, 0, 5, 90}, {0, 5, 5, 180}, {5, 0, 5, 270}, {3, 4, 5, 216.86989764584402},
+	} {
+		env := map[string]any{"wind_u": x.u, "wind_v": x.v}
+		for i, want := range []float64{x.speed, x.dir} {
+			got, err := c.outputs[i].Eval(env)
+			if f, _ := got.(float64); err != nil || !near(f, want) {
+				t.Errorf("u %v v %v: %v (%v), want %v", x.u, x.v, got, err, want)
+			}
+		}
+	}
+}
+
 func TestPairWind(t *testing.T) {
 	sec := func(s int, v float64) Sample {
 		return Sample{TS: t0.Add(time.Duration(s) * time.Second), Num: v, IsN: true}

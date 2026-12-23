@@ -16,9 +16,11 @@ const (
 	windDir         = ".dir"          // vector mean direction, degrees in [0, 360)
 	windDirStddev   = ".dir_stddev"   // standard deviation of the direction, degrees (Yamartino)
 	windVectorSpeed = ".vector_speed" // length of the mean wind vector
+	windUnitDir     = ".unit_dir"     // mean direction with every reading counted equally
+	windDirStddevW  = ".dir_stddev_w" // standard deviation of the direction weighted by speed, degrees
 )
 
-var windSuffixes = []string{windMin, windMax, windMaxDir, windStddev, windDir, windDirStddev, windVectorSpeed}
+var windSuffixes = []string{windMin, windMax, windMaxDir, windStddev, windDir, windDirStddev, windVectorSpeed, windUnitDir, windDirStddevW}
 
 // windPairGap is how far apart in time a speed and a direction sample may
 // be and still count as one reading, for stations that send them separately.
@@ -67,6 +69,13 @@ func pairWind(speeds, dirs []Sample, prevDir *Sample) []windReading {
 	return out
 }
 
+// The two pairs of direction results follow the wind vector calculations
+// Campbell Scientific documents for its loggers: the unit vector mean goes
+// with the Yamartino deviation, and the speed-weighted (resultant) mean
+// with a deviation taken from how much shorter the mean vector is than the
+// mean speed. With small deviations cos d = 1 - d²/2, so for mean vector
+// length U and mean speed S the variance is 2(1 - U/S).
+
 // windStats summarises one window of readings: the scalar mean speed, and
 // the other results keyed by stream suffix. Directions are averaged as
 // vectors, so 350° and 10° average to 0° and not 180°. Results that have no
@@ -78,6 +87,7 @@ func windStats(rs []windReading) (mean float64, extra map[string]float64, ok boo
 	speeds := make([]Sample, len(rs))
 	top := rs[0]
 	var east, north, sin, cos float64 // sums of speed-weighted and unit components
+	var pairedSpeed float64           // sum of the speeds in east and north
 	var paired, moving int
 	for i, r := range rs {
 		speeds[i] = Sample{Num: r.speed, IsN: true}
@@ -94,6 +104,7 @@ func windStats(rs []windReading) (mean float64, extra map[string]float64, ok boo
 		s, c := math.Sincos(r.dir * math.Pi / 180)
 		east += r.speed * s
 		north += r.speed * c
+		pairedSpeed += r.speed
 		sin += s
 		cos += c
 		paired++
@@ -117,8 +128,13 @@ func windStats(rs []windReading) (mean float64, extra map[string]float64, ok boo
 			extra[windDir] = compass(east, north)
 		}
 		sa, ca := sin/float64(moving), cos/float64(moving)
+		if math.Hypot(sa, ca) > 1e-9 {
+			extra[windUnitDir] = compass(sa, ca)
+		}
 		eps := math.Sqrt(math.Max(0, 1-(sa*sa+ca*ca)))
 		extra[windDirStddev] = math.Asin(eps) * (1 + (2/math.Sqrt(3)-1)*eps*eps*eps) * 180 / math.Pi
+		ratio := math.Hypot(east, north) / pairedSpeed
+		extra[windDirStddevW] = math.Sqrt(2*math.Max(0, 1-ratio)) * 180 / math.Pi
 	}
 	return mean, extra, true
 }

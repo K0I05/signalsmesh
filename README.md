@@ -673,9 +673,31 @@ Directions can't be averaged like other numbers: 350° and 10° average to north
 | `wind_10m.min`, `wind_10m.max` | Lowest and highest speed sample |
 | `wind_10m.max_dir` | Direction at the highest speed |
 | `wind_10m.stddev` | Standard deviation of the speed |
-| `wind_10m.dir` | Average direction, weighted by speed, 0 to 360° (360 is written as 0) |
-| `wind_10m.dir_stddev` | Standard deviation of the direction in degrees (Yamartino method) |
+| `wind_10m.dir` | Average direction weighted by speed (resultant), 0 to 360° (360 is written as 0) |
+| `wind_10m.unit_dir` | Average direction with every reading counted equally (unit vector mean) |
+| `wind_10m.dir_stddev` | Standard deviation of the direction in degrees, readings counted equally (Yamartino method) |
+| `wind_10m.dir_stddev_w` | The same weighted by speed: 81 × √(1 − vector speed ÷ average speed) |
 | `wind_10m.vector_speed` | Speed of the average wind vector; lower than the average speed when the wind turns |
+
+The results match the `WindVector` options of Campbell Scientific loggers
+([formulas](https://help.campbellsci.com/crbasic/cr6/Content/Info/wv_calculations.htm)): use `unit_dir`
+with `dir_stddev` for option 0, which Campbell describes as following EPA guidelines for straight-line
+Gaussian dispersion models, and `vector_speed`, `dir` and `dir_stddev_w` for option 2. `dir_stddev_w`
+is an approximation for deviations up to about 40°.
+
+If a sensor reports east and north components instead (`wind_u` and `wind_v`, the direction the air
+moves towards), add a calculation that turns them into speed and direction, and point the flow at those:
+
+```json
+{
+  "kind": "expression",
+  "source": { "labels": { "kind": "sonic" } },
+  "outputs": [
+    { "stream": "wind_speed", "expr": "sqrt(wind_u * wind_u + wind_v * wind_v)" },
+    { "stream": "wind_direction", "expr": "(degrees(atan2(-wind_u, -wind_v)) + 360) % 360" }
+  ]
+}
+```
 
 Use one flow per window, such as `2m`, `10m` and `1h`; the web app creates them together when the
 window field lists several. Windows follow the clock and do not overlap. Speeds keep the unit they
