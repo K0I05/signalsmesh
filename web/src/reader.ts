@@ -8,7 +8,7 @@ export interface Reader {
   buckets(device: string, stream: string, q: { from: number; to: number; bucket: string; fn?: string; tz: string }): Promise<{ buckets: Bucket[] }>
   points(device: string, stream: string, from: string, to: string, limit: number): Promise<Point[]>
   mapSettings(): Promise<{ tiles: string; attribution: string }>
-  openAlarms(workspace: string): Promise<Pick<Alarm, 'id' | 'severity' | 'ruleName' | 'resourceName' | 'raisedAt' | 'ackedAt'>[]>
+  openAlarms(workspace: string): Promise<Pick<Alarm, 'id' | 'severity' | 'ruleName' | 'resourceName' | 'workspaceId' | 'workspaceName' | 'raisedAt' | 'ackedAt'>[]>
   listDevices(labels?: Record<string, string>): Promise<Pick<Device, 'id' | 'name' | 'labels'>[]>
   visitor: boolean
 }
@@ -19,8 +19,8 @@ const signedIn: Reader = {
   buckets: api.buckets,
   points: api.points,
   mapSettings: api.mapSettings,
-  openAlarms: (ws) => api.alarms(ws, true),
-  listDevices: api.listDevices,
+  openAlarms: (ws) => api.alarms(ws, { open: true, below: true }),
+  listDevices: (labels) => api.listDevices(labels),
   visitor: false,
 }
 

@@ -354,7 +354,7 @@ token or a sign-in session).
 | GET, POST | `/api/v1/workspaces/{id}/alarm-rules` | Alarm rules on raw or aggregated streams |
 | POST | `/api/v1/workspaces/{id}/alarm-rules/preview` | When an unsaved `spec` would have raised alarms over the last `hours`; writes nothing |
 | GET, PUT, DELETE | `/api/v1/alarm-rules/{id}` | Read, change, delete an alarm rule |
-| GET | `/api/v1/workspaces/{id}/alarms` | Alarms, newest first (`?open=true`) |
+| GET | `/api/v1/workspaces/{id}/alarms` | Alarms, newest first (`?open=true` for open ones, `&below=true` to include the workspaces inside) |
 | POST | `/api/v1/alarms/{id}/ack` | Acknowledge an alarm |
 | POST | `/api/v1/grants` | Share a device or a label selector; pass on a received share with `parentGrantId` |
 | GET | `/api/v1/grants/received` | Shares you have received |

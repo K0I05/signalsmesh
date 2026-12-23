@@ -387,7 +387,9 @@ func (s *Server) deleteAlarmRule(w http.ResponseWriter, r *http.Request, c *call
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// listAlarms returns a workspace's alarms; ?open=true for uncleared only.
+// listAlarms returns a workspace's alarms; ?open=true for uncleared only,
+// ?below=true to include the workspaces inside it (a role reaches down the
+// tree, so whoever sees a workspace sees those too).
 func (s *Server) listAlarms(w http.ResponseWriter, r *http.Request, c *caller) {
 	id := r.PathValue("id")
 	if !c.visibleWorkspace(id) {
@@ -398,7 +400,9 @@ func (s *Server) listAlarms(w http.ResponseWriter, r *http.Request, c *caller) {
 	if limit <= 0 || limit > 1000 {
 		limit = 200
 	}
-	as, err := s.db.Alarms(r.Context(), id, r.URL.Query().Get("open") == "true", limit)
+	as, err := s.db.Alarms(r.Context(), store.AlarmFilter{
+		Workspace: id, Below: r.URL.Query().Get("below") == "true", OpenOnly: r.URL.Query().Get("open") == "true", Limit: limit,
+	})
 	if err != nil {
 		s.fail(w, r, err)
 		return

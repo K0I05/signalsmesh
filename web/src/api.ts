@@ -17,6 +17,9 @@ export interface Device {
   access?: 'owner' | 'shared'
   grantId?: string
   deviceTypeId?: string
+  // Asked for with activity, and only on owned devices.
+  lastSeen?: string
+  openAlarms?: number
 }
 
 export interface Selector {
@@ -371,6 +374,8 @@ export interface Alarm {
   id: string
   ruleId: string
   ruleName: string
+  workspaceId: string
+  workspaceName: string
   resourceId: string
   resourceName: string
   severity: string
@@ -692,6 +697,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, { ...init, headers: { ...headers, ...(init?.headers ?? {}) } })
   if (res.status === 204) return undefined as T
   const body = await res.json().catch(() => ({}))
+  // The sign-in ran out: the app shell sends the user to sign in again.
+  if (res.status === 401 && headers.Authorization) window.dispatchEvent(new Event('signed-out'))
   if (!res.ok) throw new ApiError(body.error ?? `Request failed (${res.status})`, res.status)
   return body as T
 }
@@ -809,8 +816,9 @@ export const api = {
   sharedAlarms: (token: string) => items<Alarm>(`/api/v1/shared/${encodeURIComponent(token)}/alarms`),
 
   getResource: (id: string) => request<Device>(`/api/v1/devices/${id}`), // a device or an asset
-  listDevices: (labels: Record<string, string> = {}) => {
+  listDevices: (labels: Record<string, string> = {}, activity = false) => {
     const q = new URLSearchParams()
+    if (activity) q.set('activity', 'true')
     for (const [k, v] of Object.entries(labels)) q.append('label', `${k}=${v}`)
     return request<{ items: Device[] }>(`/api/v1/devices?${q}`).then((r) => r.items)
   },
@@ -840,6 +848,9 @@ export const api = {
           skipped: { line: number; name: string; reason: string }[]
         },
     ),
+  updateDevice: (id: string, d: { name?: string; labels?: Record<string, string>; deviceTypeId?: string }) =>
+    request<Device>(`/api/v1/devices/${id}`, { method: 'PATCH', body: JSON.stringify(d) }),
+  newDeviceToken: (id: string) => post<{ token: string }>(`/api/v1/devices/${id}/token`),
   deleteDevice: (id: string) => request<void>(`/api/v1/devices/${id}`, { method: 'DELETE' }),
   moveDevice: (id: string, workspaceId: string) =>
     post<{ device: Device; typeCleared: boolean }>(`/api/v1/devices/${id}/move`, { workspaceId }),
@@ -884,7 +895,9 @@ export const api = {
     post<AlarmPreview>(`/api/v1/workspaces/${ws}/alarm-rules/preview`, { spec, hours }),
   updateAlarmRule: (r: Pick<AlarmRule, 'id' | 'name' | 'spec' | 'enabled'>) => put<AlarmRule>(`/api/v1/alarm-rules/${r.id}`, { name: r.name, spec: r.spec, enabled: r.enabled }),
   deleteAlarmRule: (id: string) => del(`/api/v1/alarm-rules/${id}`),
-  alarms: (ws: string, open = false) => items<Alarm>(`/api/v1/workspaces/${ws}/alarms?open=${open}`),
+  // below also lists the alarms of the workspaces inside ws.
+  alarms: (ws: string, q: { open?: boolean; below?: boolean; limit?: number } = {}) =>
+    items<Alarm>(`/api/v1/workspaces/${ws}/alarms?` + new URLSearchParams({ open: String(!!q.open), below: String(!!q.below), limit: String(q.limit ?? 200) })),
   ackAlarm: (id: string) => post<Alarm>(`/api/v1/alarms/${id}/ack`),
 
   exportWorkspace: (ws: string) => requestText(`/api/v1/workspaces/${ws}/export`),

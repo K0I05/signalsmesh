@@ -1,17 +1,101 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
-import { api, formatLabels, parseLabels, type Command, type Device, type DeviceType, type Point, type Workspace } from '../api'
-import AttributesPanel from '../components/AttributesPanel.vue'
-import LoRaWANPanel from '../components/LoRaWANPanel.vue'
-import { debounce, useLive, type Change } from '../live'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { api, parseLabels, type Device, type DeviceType } from '../api'
+import { PULSE, pulseOf } from '../attention'
+import { when } from '../composables'
+import { confirm, copyText, say } from '../dialogs'
+import { ago } from '../widgets/format'
+import { current, hasRole, loadWorkspaces, nameOf, tree } from '../workspace'
+import DevicePanel from '../components/DevicePanel.vue'
+import Modal from '../components/Modal.vue'
+import PageHead from '../components/PageHead.vue'
+import Pager from '../components/Pager.vue'
+import ScopeTabs, { type Scope } from '../components/ScopeTabs.vue'
 
+const route = useRoute()
+const router = useRouter()
 const devices = ref<Device[]>([])
-const workspaces = ref<Workspace[]>([])
-const filter = ref('')
 const error = ref('')
+const loading = ref(true)
+const editable = computed(() => tree.value.filter((t) => hasRole(t.ws.id, 'editor')))
 
+async function load() {
+  try {
+    ;[devices.value] = await Promise.all([api.listDevices({}, true), loadWorkspaces()])
+    if (!current.value) where.value = 'all' // in no workspace: only shares
+    error.value = ''
+  } catch (e) {
+    error.value = (e as Error).message
+  }
+  loading.value = false
+}
+const timer = setInterval(() => !document.hidden && load(), 60000)
+onUnmounted(() => clearInterval(timer))
+
+// ---- Which devices are listed ----
+const startScope = String(route.query.scope ?? '')
+const where = ref<Scope>(startScope === 'shared' || startScope === 'all' ? startScope : 'here')
+const inScope = ref<Device[]>([])
+const search = ref(String(route.query.q ?? ''))
+const STATUS = { '': 'Any status', alarm: 'With open alarms', live: PULSE.live, quiet: PULSE.quiet, never: PULSE.never }
+const status = ref(String(route.query.status ?? '') in STATUS ? String(route.query.status ?? '') : '')
+// "kind=fridge north" finds devices with that label and "north" in their
+// name or in any label.
+const found = computed(() => {
+  const words = search.value.toLowerCase().split(/[\s,]+/).filter(Boolean)
+  return inScope.value.filter((d) => {
+    if (status.value === 'alarm' ? !d.openAlarms : status.value && (d.access !== 'owner' || pulseOf(d) !== status.value)) return false
+    const labels = Object.entries(d.labels).map(([k, v]) => `${k}=${v}`.toLowerCase())
+    const name = d.name.toLowerCase()
+    return words.every((w) => (w.includes('=') ? labels.some((l) => (w.endsWith('=') ? l.startsWith(w) : l === w)) : name.includes(w) || d.id === w || labels.some((l) => l.includes(w))))
+  })
+})
+function addLabel(k: string, v: string) {
+  const w = `${k}=${v}`
+  if (!search.value.split(/[\s,]+/).includes(w)) search.value = `${search.value.trim()} ${w}`.trim()
+}
+
+type Column = 'name' | 'workspace' | 'seen'
+const sort = ref<{ by: Column; down: boolean }>({ by: 'name', down: false })
+const sortBy = (by: Column) => (sort.value = { by, down: sort.value.by === by ? !sort.value.down : by === 'seen' })
+const arrow = (by: Column) => (sort.value.by !== by ? undefined : sort.value.down ? 'descending' : 'ascending')
+const collator = new Intl.Collator(undefined, { numeric: true })
+const sorted = computed(() => {
+  const key = { name: (d: Device) => d.name, workspace: (d: Device) => nameOf(d.ownerWorkspace), seen: (d: Device) => d.lastSeen ?? '' }[sort.value.by]
+  const sign = sort.value.down ? -1 : 1
+  return [...found.value].sort((a, b) => sign * collator.compare(key(a), key(b)) || collator.compare(a.name, b.name))
+})
+const SIZE = 50
+const page = ref(0)
+watch([search, status, where, current, sort], () => (page.value = 0))
+const rows = computed(() => sorted.value.slice(page.value * SIZE, (page.value + 1) * SIZE))
+watch(() => sorted.value.length, (n) => page.value * SIZE >= n && (page.value = Math.max(0, Math.ceil(n / SIZE) - 1)))
+
+// ---- One device, in the address so it can be linked to ----
+const outside = ref<Device | null>(null) // opened by link, not in the list
+const selected = computed(() => devices.value.find((d) => d.id === route.query.device) ?? (outside.value?.id === route.query.device ? outside.value : null))
+const open = (d: Device) => router.push({ query: { ...route.query, device: d.id } })
+const close = () => router.replace({ query: { ...route.query, device: undefined } })
+watch(
+  [() => route.query.device, loading],
+  async ([id, wait]) => {
+    if (!id || wait || selected.value) return
+    try {
+      outside.value = await api.getResource(String(id))
+    } catch {
+      error.value = 'That device does not exist, or you cannot see it.'
+      close()
+    }
+  },
+  { immediate: true },
+)
+
+// ---- Adding ----
+const adding = ref(false)
 const form = ref({ workspaceId: '', name: '', labels: '', deviceTypeId: '' })
 const types = ref<DeviceType[]>([])
+const newToken = ref<{ name: string; token: string } | null>(null)
 watch(
   () => form.value.workspaceId,
   async (ws) => {
@@ -19,23 +103,12 @@ watch(
     types.value = ws ? await api.deviceTypes(ws).catch(() => []) : []
   },
 )
-const newToken = ref<{ name: string; token: string } | null>(null)
-const selected = ref<Device | null>(null)
-const latest = ref<Record<string, Point>>({})
-
-const editable = computed(() => workspaces.value.filter((w) => ['owner', 'admin', 'editor'].includes(w.role ?? '')))
-const wsName = (id: string) => workspaces.value.find((w) => w.id === id)?.name ?? 'another workspace'
-
-async function load() {
-  error.value = ''
-  try {
-    ;[devices.value, workspaces.value] = await Promise.all([api.listDevices(parseLabels(filter.value)), api.listWorkspaces()])
-    if (!form.value.workspaceId && editable.value[0]) form.value.workspaceId = editable.value[0].id
-  } catch (e) {
-    error.value = (e as Error).message
-  }
+const useCurrent = () => (form.value.workspaceId = hasRole(current.value, 'editor') ? current.value : (editable.value[0]?.ws.id ?? ''))
+function startAdding() {
+  useCurrent()
+  newToken.value = null
+  adding.value = true
 }
-
 async function create() {
   error.value = ''
   try {
@@ -48,115 +121,21 @@ async function create() {
     error.value = (e as Error).message
   }
 }
-
-async function open(d: Device) {
-  selected.value = d
-  latest.value = {}
-  commands.value = []
-  cmdNames.value = []
-  cmd.value = { name: '', params: '{}', ttl: '1h' }
-  try {
-    latest.value = await api.latest(d.id)
-    commands.value = await api.commands(d.id).catch(() => [])
-    if (d.deviceTypeId && d.access === 'owner') {
-      const ts = await api.deviceTypes(d.ownerWorkspace).catch(() => [])
-      const spec = ts.find((t) => t.id === d.deviceTypeId)?.spec
-      cmdNames.value = ((spec?.commands ?? []) as { name: string }[]).map((c) => c.name)
-    }
-  } catch (e) {
-    error.value = (e as Error).message
-  }
-}
-
-// Live: the open device's values, attributes and commands update as they change.
-const attrBump = ref(0)
-const liveIds = computed(() => (selected.value ? [selected.value.id] : []))
-const reloadLatest = debounce(async () => {
-  if (selected.value) latest.value = await api.latest(selected.value.id).catch(() => latest.value)
-}, 300)
-function onLive(c: Change) {
-  if (c.k === 'data') reloadLatest()
-  else if (c.k === 'command') refreshCommands()
-  else if (c.k === 'attributes') attrBump.value++
-}
-useLive(liveIds, onLive, () => {
-  reloadLatest()
-  refreshCommands()
-  attrBump.value++
-})
-
-// ---- commands ----
-const commands = ref<Command[]>([])
-const cmdNames = ref<string[]>([])
-const cmd = ref({ name: '', params: '{}', ttl: '1h' })
-async function sendCommand() {
-  const d = selected.value
-  if (!d) return
-  error.value = ''
-  try {
-    const params = cmd.value.params.trim() ? JSON.parse(cmd.value.params) : {}
-    await api.sendCommand(d.id, { name: cmd.value.name, params, ttl: cmd.value.ttl })
-    commands.value = await api.commands(d.id)
-  } catch (e) {
-    error.value = e instanceof SyntaxError ? 'Parameters must be a JSON object.' : (e as Error).message
-  }
-}
-async function refreshCommands() {
-  if (selected.value) commands.value = await api.commands(selected.value.id).catch(() => commands.value)
-}
-async function cancelCommand(c: Command) {
-  error.value = ''
-  try {
-    await api.cancelCommand(c.id)
-    if (selected.value) commands.value = await api.commands(selected.value.id)
-  } catch (e) {
-    error.value = (e as Error).message
-  }
-}
-const short = (v: unknown) => {
-  const t = JSON.stringify(v)
-  return t.length > 60 ? t.slice(0, 57) + '…' : t
-}
-const showResult = (c: Command) => (c.error ? c.error : c.result === undefined ? '' : JSON.stringify(c.result))
-
-async function remove(d: Device) {
-  if (!window.confirm(`Delete ${d.name} and all its data?`)) return
-  try {
-    await api.deleteDevice(d.id)
-    selected.value = null
-    await load()
-  } catch (e) {
-    error.value = (e as Error).message
-  }
-}
-
-// ---- moving to another workspace ----
-const moveTo = ref('')
-const isAdmin = (id: string) => ['owner', 'admin'].includes(workspaces.value.find((w) => w.id === id)?.role ?? '')
-const moveTargets = computed(() =>
-  selected.value && isAdmin(selected.value.ownerWorkspace) ? workspaces.value.filter((w) => w.id !== selected.value!.ownerWorkspace && isAdmin(w.id)) : [],
+const example = computed(
+  () => `curl -X POST ${location.origin}/api/v1/ingest \\\n  -H "Authorization: Device ${newToken.value?.token}" \\\n  -d '{"temperature": 21.5}'`,
 )
-async function move(d: Device) {
-  const to = wsName(moveTo.value)
-  if (!window.confirm(`Move ${d.name} and its history to ${to}? Shares made for this device end.`)) return
-  error.value = ''
-  try {
-    const res = await api.moveDevice(d.id, moveTo.value)
-    notice.value = `${d.name} now belongs to ${to}.` + (res.typeCleared ? ' Its device type is not available there, so it was removed.' : '')
-    moveTo.value = ''
-    selected.value = null
-    await load()
-  } catch (e) {
-    error.value = (e as Error).message
-  }
-}
 
 // ---- Selecting many devices ----
 const picked = ref<string[]>([])
-const owned = computed(() => devices.value.filter((d) => d.access === 'owner'))
+const owned = computed(() => found.value.filter((d) => d.access === 'owner'))
 const allPicked = computed({
   get: () => owned.value.length > 0 && picked.value.length === owned.value.length,
   set: (v: boolean) => (picked.value = v ? owned.value.map((d) => d.id) : []),
+})
+// Only devices that are still listed stay selected, so nothing out of sight is changed.
+watch(owned, (list) => {
+  const ids = new Set(list.map((d) => d.id))
+  if (picked.value.some((id) => !ids.has(id))) picked.value = picked.value.filter((id) => ids.has(id))
 })
 const bulk = ref({ add: '', remove: '', typeId: '' })
 const bulkTypes = ref<DeviceType[]>([])
@@ -166,7 +145,7 @@ watch(picked, async (ids) => {
 })
 async function runBulk(action: 'label' | 'set_type' | 'delete') {
   const ids = picked.value
-  if (action === 'delete' && !window.confirm(`Delete ${ids.length} devices and all their data?`)) return
+  if (action === 'delete' && !(await confirm(ids.length === 1 ? 'Delete 1 device?' : `Delete ${ids.length} devices?`, { text: 'All their data goes too. This cannot be undone.' }))) return
   error.value = ''
   try {
     const res = await api.bulkDevices({
@@ -176,7 +155,7 @@ async function runBulk(action: 'label' | 'set_type' | 'delete') {
       removeLabels: action === 'label' ? bulk.value.remove.split(',').map((x) => x.trim()).filter(Boolean) : undefined,
       deviceTypeId: action === 'set_type' ? bulk.value.typeId : undefined,
     })
-    notice.value = `${res.changed} of ${ids.length} devices changed.`
+    say(`${res.changed} of ${ids.length} devices changed.`)
     picked.value = []
     bulk.value = { add: '', remove: '', typeId: '' }
     await load()
@@ -184,7 +163,6 @@ async function runBulk(action: 'label' | 'set_type' | 'delete') {
     error.value = (e as Error).message
   }
 }
-const notice = ref('')
 
 // ---- CSV import ----
 const importing = ref(false)
@@ -219,69 +197,26 @@ function downloadTokens() {
   URL.revokeObjectURL(a.href)
 }
 
-onMounted(load)
+onMounted(async () => {
+  await load()
+  if (route.query.new && editable.value.length) startAdding()
+})
 </script>
 
 <template>
-  <h1>Devices</h1>
-  <p>Devices you own through your workspaces, plus devices other workspaces share with you.</p>
+  <PageHead title="Devices">
+    <template v-if="editable.length" #actions>
+      <button class="secondary" @click="useCurrent(), (importing = true)">Import from CSV</button>
+      <button @click="startAdding">Add device</button>
+    </template>
+  </PageHead>
 
-  <form v-if="editable.length" class="card form" @submit.prevent="create">
-    <label>
-      Workspace
-      <select v-model="form.workspaceId">
-        <option v-for="w in editable" :key="w.id" :value="w.id">{{ w.name }}</option>
-      </select>
-    </label>
-    <label>Name <input v-model="form.name" required maxlength="200" placeholder="th-101" /></label>
-    <label class="wide">Labels <input v-model="form.labels" placeholder="site=hangar-7, model=th-200" /></label>
-    <label v-if="types.length">
-      Type
-      <select v-model="form.deviceTypeId">
-        <option value="">None</option>
-        <option v-for="t in types" :key="t.id" :value="t.id">{{ t.name }}</option>
-      </select>
-    </label>
-    <button type="submit" :disabled="!form.name">Add device</button>
-    <button type="button" class="link" @click="importing = !importing">Import many from CSV</button>
-  </form>
-
-  <div v-if="importing" class="card form detail">
-    <h2 class="wide">Import devices into {{ wsName(form.workspaceId) }}</h2>
-    <p class="hint wide">
-      A CSV with a <code>name</code> column, an optional <code>type</code> column (a device type name) and
-      <code>label:&lt;key&gt;</code> columns, for example <code>name,type,label:site</code>. Existing names are skipped.
-    </p>
-    <label class="wide">File <input type="file" accept=".csv,text/csv" @change="readCsv" /></label>
-    <button :disabled="!csv" @click="runImport(true)">Preview</button>
-    <button :disabled="!preview || imported" @click="runImport(false)">Import</button>
-    <button v-if="imported && preview?.created.length" @click="downloadTokens">Download tokens (shown once)</button>
-    <button class="link" @click="importing = false">Close</button>
-    <p v-if="preview" class="wide">
-      {{ imported ? 'Created' : 'Will create' }} {{ preview.created.length }} device(s), skipped {{ preview.skipped.length }}.
-    </p>
-    <table v-if="preview?.skipped.length" class="wide">
-      <thead><tr><th>Line</th><th>Name</th><th>Skipped because</th></tr></thead>
-      <tbody><tr v-for="s in preview.skipped" :key="s.line"><td>{{ s.line }}</td><td>{{ s.name }}</td><td>{{ s.reason }}</td></tr></tbody>
-    </table>
+  <div class="toolbar">
+    <ScopeTabs v-model="where" :items="devices" @shown="inScope = $event" />
+    <input v-model="search" type="search" placeholder="Search by name or label, like kind=fridge" aria-label="Search devices" />
+    <select v-model="status" aria-label="Status"><option v-for="(l, k) in STATUS" :key="k" :value="k">{{ l }}</option></select>
   </div>
-
-  <div v-if="newToken" class="card notice">
-    <strong>{{ newToken.name }}</strong> was created. Copy its access token now; it is not shown again.
-    <code class="token">{{ newToken.token }}</code>
-    <p class="hint">
-      HTTP: <code>POST /api/v1/ingest</code> with <code>Authorization: Device &lt;token&gt;</code>.
-      MQTT: username = token, topic <code>sm/v1/streams</code>, body <code>{"temperature": 21.5}</code>.
-    </p>
-    <button class="link" @click="newToken = null">Done</button>
-  </div>
-
-  <form class="filter" @submit.prevent="load">
-    <input v-model="filter" placeholder="Filter by labels, e.g. site=hangar-7" />
-    <button type="submit">Filter</button>
-  </form>
-  <p v-if="error" class="error">{{ error }}</p>
-  <p v-if="notice" class="hint">{{ notice }}</p>
+  <p v-if="error && !adding && !importing" class="error">{{ error }}</p>
 
   <div v-if="picked.length" class="card form editbar">
     <strong>{{ picked.length }} selected</strong>
@@ -297,73 +232,95 @@ onMounted(load)
     </label>
     <button class="small" @click="runBulk('set_type')">Set type</button>
     <button class="danger small" @click="runBulk('delete')">Delete</button>
+    <button class="link" @click="picked = []">Clear selection</button>
   </div>
 
   <table class="card">
-    <thead><tr><th><input v-model="allPicked" type="checkbox" aria-label="Select all owned devices" /></th><th>Name</th><th>Labels</th><th>Owner</th><th>Access</th></tr></thead>
-    <tbody>
-      <tr v-for="d in devices" :key="d.id" class="clickable" @click="open(d)">
-        <td @click.stop><input v-if="d.access === 'owner'" v-model="picked" type="checkbox" :value="d.id" :aria-label="'Select ' + d.name" /></td>
-        <td>{{ d.name }}</td>
-        <td><code>{{ formatLabels(d.labels) }}</code></td>
-        <td>{{ wsName(d.ownerWorkspace) }}</td>
-        <td><span :class="['pill', d.access]">{{ d.access }}</span></td>
+    <thead>
+      <tr>
+        <th class="tick"><input v-model="allPicked" type="checkbox" :disabled="!owned.length" :aria-label="`Select all ${owned.length} listed devices you own`" /></th>
+        <th :aria-sort="arrow('name')"><button class="sort" @click="sortBy('name')">Name</button></th>
+        <th class="opt">Labels</th>
+        <th class="opt" :aria-sort="arrow('workspace')"><button class="sort" @click="sortBy('workspace')">Workspace</button></th>
+        <th :aria-sort="arrow('seen')"><button class="sort" @click="sortBy('seen')">Last data</button></th>
       </tr>
-      <tr v-if="!devices.length"><td colspan="5" class="empty">No devices.</td></tr>
+    </thead>
+    <tbody>
+      <tr v-for="d in rows" :key="d.id" class="clickable" @click="open(d)">
+        <td class="tick" @click.stop><input v-if="d.access === 'owner'" v-model="picked" type="checkbox" :value="d.id" :aria-label="'Select ' + d.name" /></td>
+        <td><button class="link name">{{ d.name }}</button> <span v-if="d.openAlarms" class="pill sev-major">{{ d.openAlarms }} alarm{{ d.openAlarms === 1 ? '' : 's' }}</span></td>
+        <td class="opt"><button v-for="(v, k) in d.labels" :key="k" class="tag" :title="`Only devices with ${k}=${v}`" @click.stop="addLabel(String(k), v)">{{ k }}={{ v }}</button></td>
+        <td class="opt">{{ nameOf(d.ownerWorkspace) || 'another workspace' }} <span v-if="d.access === 'shared'" class="pill shared">shared</span></td>
+        <td class="nowrap">
+          <template v-if="d.access === 'owner'"><i class="dot" :class="pulseOf(d)" :title="PULSE[pulseOf(d)]"></i><span :title="when(d.lastSeen)">{{ d.lastSeen ? ago(d.lastSeen) : 'never' }}</span></template>
+        </td>
+      </tr>
+      <tr v-if="!rows.length">
+        <td colspan="5" class="empty">
+          <template v-if="loading">Loading…</template>
+          <template v-else-if="search || status">No device matches. <button class="link" @click="(search = ''), (status = '')">Clear the search</button></template>
+          <template v-else>No devices here yet.</template>
+        </td>
+      </tr>
     </tbody>
   </table>
+  <Pager v-model="page" :total="sorted.length" :size="SIZE" />
 
-  <div v-if="selected" class="card detail">
-    <h2>{{ selected.name }}</h2>
-    <table>
-      <thead><tr><th>Stream</th><th>Latest value</th><th>At</th></tr></thead>
-      <tbody>
-        <tr v-for="(p, name) in latest" :key="name">
-          <td><code>{{ name }}</code></td>
-          <td>{{ p.value }}</td>
-          <td>{{ new Date(p.ts).toLocaleString() }}</td>
-        </tr>
-        <tr v-if="!Object.keys(latest).length"><td colspan="3" class="empty">No data you can see yet.</td></tr>
-      </tbody>
-    </table>
-    <AttributesPanel :bump="attrBump" :resource-id="selected.id" :is-device="true" :can-server="selected.access === 'owner'" :can-shared="true" />
-    <LoRaWANPanel :device-id="selected.id" :can-manage="selected.access === 'owner'" @sent="refreshCommands" />
-    <h3>Commands</h3>
-    <form class="form" @submit.prevent="sendCommand">
-      <label>
-        Command
-        <input v-model="cmd.name" required list="cmd-names" placeholder="reboot" />
-        <datalist id="cmd-names"><option v-for="n in cmdNames" :key="n" :value="n" /></datalist>
-      </label>
-      <label class="wide">Parameters (JSON) <input v-model="cmd.params" placeholder='{"delay": 5}' /></label>
-      <label>Give up after <input v-model="cmd.ttl" size="6" /></label>
-      <button type="submit">Send</button>
-    </form>
-    <table>
-      <thead><tr><th>Command</th><th>Status</th><th>Sent</th><th>Result</th><th></th></tr></thead>
-      <tbody>
-        <tr v-for="c in commands" :key="c.id">
-          <td><code>{{ c.name }}</code> <span class="hint" :title="JSON.stringify(c.params)">{{ short(c.params) }}</span></td>
-          <td><span :class="['pill', c.status]">{{ c.status }}</span></td>
-          <td>{{ new Date(c.createdAt).toLocaleString() }}</td>
-          <td :class="{ error: c.error }" :title="showResult(c)">{{ showResult(c).slice(0, 80) }}</td>
-          <td class="actions">
-            <button v-if="c.status === 'queued' || c.status === 'sent'" class="small" @click="cancelCommand(c)">Cancel</button>
-          </td>
-        </tr>
-        <tr v-if="!commands.length"><td colspan="5" class="empty">No commands sent.</td></tr>
-      </tbody>
-    </table>
-    <form v-if="moveTargets.length" class="form" @submit.prevent="move(selected)">
-      <label>
-        Move to another workspace
-        <select v-model="moveTo" required>
-          <option value="" disabled>Choose</option>
-          <option v-for="w in moveTargets" :key="w.id" :value="w.id">{{ w.name }}</option>
+  <DevicePanel v-if="selected" :key="selected.id" :device="selected" @close="close" @changed="load" />
+
+  <Modal v-if="adding" :title="newToken ? `${newToken.name} was added` : 'Add a device'" v-model:error="error" @close="adding = false">
+    <template v-if="newToken">
+      <p>Copy its access token now. It is not shown again.</p>
+      <code class="token">{{ newToken.token }}</code>
+      <button class="small" @click="copyText(newToken.token)">Copy token</button>
+      <h3>Send a first reading</h3>
+      <pre class="token">{{ example }}</pre>
+      <p class="hint">Over MQTT: the token is the username, the topic is <code>sm/v1/streams</code> and the message is <code>{"temperature": 21.5}</code>.</p>
+      <div class="modal-foot">
+        <button class="secondary" @click="newToken = null">Add another</button>
+        <button @click="adding = false">Done</button>
+      </div>
+    </template>
+    <form v-else class="form" @submit.prevent="create">
+      <label class="full">Name <input v-model="form.name" required maxlength="200" placeholder="th-101" autofocus /></label>
+      <label class="full">
+        Workspace
+        <select v-model="form.workspaceId">
+          <option v-for="t in editable" :key="t.ws.id" :value="t.ws.id">{{ '\u00a0\u00a0\u00a0'.repeat(t.depth) }}{{ t.ws.name }}</option>
         </select>
       </label>
-      <button type="submit" :disabled="!moveTo">Move</button>
+      <label class="full">Labels <input v-model="form.labels" placeholder="site=hangar-7, model=th-200" /><span class="hint">Dashboards, flows and alarm rules find devices by their labels.</span></label>
+      <label v-if="types.length" class="full">
+        Type
+        <select v-model="form.deviceTypeId">
+          <option value="">None</option>
+          <option v-for="t in types" :key="t.id" :value="t.id">{{ t.name }}</option>
+        </select>
+      </label>
+      <div class="modal-foot"><button type="button" class="secondary" @click="adding = false">Cancel</button><button type="submit" :disabled="!form.name">Add device</button></div>
     </form>
-    <button v-if="selected.access === 'owner'" class="danger" @click="remove(selected)">Delete device</button>
-  </div>
+  </Modal>
+
+  <Modal v-if="importing" :title="`Import devices into ${nameOf(form.workspaceId)}`" wide v-model:error="error" @close="importing = false">
+    <div class="form">
+    <p class="hint wide">
+      A CSV with a <code>name</code> column, an optional <code>type</code> column (a device type name) and
+      <code>label:&lt;key&gt;</code> columns, for example <code>name,type,label:site</code>. Existing names are skipped.
+    </p>
+    <label class="wide">File <input type="file" accept=".csv,text/csv" @change="readCsv" /></label>
+    <p v-if="preview" class="wide">
+      {{ imported ? 'Created' : 'Will create' }} {{ preview.created.length }} device(s), skipped {{ preview.skipped.length }}.
+    </p>
+    <table v-if="preview?.skipped.length" class="wide">
+      <thead><tr><th>Line</th><th>Name</th><th>Skipped because</th></tr></thead>
+      <tbody><tr v-for="s in preview.skipped" :key="s.line"><td>{{ s.line }}</td><td>{{ s.name }}</td><td>{{ s.reason }}</td></tr></tbody>
+    </table>
+    </div>
+    <div class="modal-foot">
+      <button class="secondary" @click="importing = false">Close</button>
+      <button v-if="!imported" class="secondary" :disabled="!csv" @click="runImport(true)">Preview</button>
+      <button v-if="!imported" :disabled="!preview" @click="runImport(false)">Import</button>
+      <button v-else-if="preview?.created.length" @click="downloadTokens">Download tokens (shown once)</button>
+    </div>
+  </Modal>
 </template>

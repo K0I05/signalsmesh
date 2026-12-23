@@ -75,7 +75,6 @@ const scopeHint: Record<string, string> = {
 </script>
 
 <template>
-  <h3>Attributes</h3>
   <p v-if="error" class="error">{{ error }}</p>
   <table>
     <thead><tr><th>Scope</th><th>Key</th><th>Value</th><th>Updated</th><th></th></tr></thead>

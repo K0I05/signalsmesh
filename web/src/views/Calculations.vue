@@ -4,18 +4,21 @@ import { when } from '../composables'
 import { blankCalculation, useProcessors } from '../processing'
 import CalculationFields from '../components/CalculationFields.vue'
 import TrialPanel from '../components/TrialPanel.vue'
+import InsideHint from '../components/InsideHint.vue'
+import PageHead from '../components/PageHead.vue'
+import { ask, daysAgo, say } from '../dialogs'
 
 const {
-  workspaces, current, error, canEdit, attempt, list, devices, waiting, name, spec, editing, asJson, json, open,
+  workspaces, current, error, ready, canEdit, attempt, list, devices, waiting, name, spec, editing, asJson, json, open,
   reset, edit, toggleJson, save, toggle, remove, test, deviceName,
 } = useProcessors<CalcSpec>('calculation', api.calculations, blankCalculation)
 
 async function backfill(p: Processor<CalcSpec>) {
-  const d = window.prompt('Work out results for stored data from which date? (YYYY-MM-DD)', new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10))
+  const d = await ask(`Backfill ${p.name}`, { text: 'Works out results for data that is already stored.', label: 'From', type: 'date', value: daysAgo(7), action: 'Backfill' })
   if (!d) return
   await attempt(async () => {
     const { queued } = await api.calculations.backfill(p.id, new Date(d).toISOString())
-    window.alert(`${queued} samples are being worked through.`)
+    say(`${queued} samples are being worked through.`)
   })
 }
 function describe(s: CalcSpec) {
@@ -28,19 +31,16 @@ const to = (s: CalcSpec) => (!s.to ? 'itself' : s.to.resourceId ? 'one resource'
 </script>
 
 <template>
-  <h1>Calculations</h1>
-  <p>
+  <PageHead title="Calculations" scoped>
     A calculation works out new values as data comes in: a formula over a device's streams and attributes, one figure for
     many devices, or whether something is inside an area. For averages over time, use a <RouterLink to="/flows">flow</RouterLink>.
-  </p>
-  <label class="inline">
-    Workspace
-    <select v-model="current"><option v-for="w in workspaces" :key="w.id" :value="w.id">{{ w.name }}</option></select>
-  </label>
+    <template #actions>
+      <button v-if="canEdit && !open" @click="open = true">New calculation</button>
+    </template>
+  </PageHead>
   <p v-if="waiting" class="hint">{{ waiting }} changes are waiting to be worked through.</p>
   <p v-if="error" class="error">{{ error }}</p>
 
-  <button v-if="canEdit && !open" class="gap" @click="open = true">New calculation</button>
   <form v-if="canEdit && open" class="card form" @submit.prevent="save">
     <label>Name <input v-model="name" required placeholder="Dew point" /></label>
     <template v-if="!asJson">
@@ -78,4 +78,5 @@ const to = (s: CalcSpec) => (!s.to ? 'itself' : s.to.resourceId ? 'one resource'
       <tr v-if="!list.length"><td colspan="5" class="empty">No calculations yet.</td></tr>
     </tbody>
   </table>
+  <InsideHint v-if="ready && !list.length" />
 </template>

@@ -1,0 +1,28 @@
+<script setup lang="ts">
+// Line icons drawn on a 20 by 20 grid.
+const SHAPES: Record<string, string> = {
+  overview: 'M3 9.5 10 4l7 5.5M5 8.5V16h10V8.5M8.5 16v-4h3v4',
+  dashboards: 'M3 3.5h6v7H3zM11 3.5h6v4h-6zM11 9.5h6v7h-6zM3 12.5h6v4H3z',
+  alarms: 'M5 13.5V9a5 5 0 0 1 10 0v4.5l1.5 1.5h-13zM8.5 17h3',
+  devices: 'M6 6h8v8H6zM8 3v3M12 3v3M8 14v3M12 14v3M3 8h3M3 12h3M14 8h3M14 12h3',
+  ask: 'M3 4h14v9.5H9L5.5 17v-3.5H3zM7 7.5h6M7 10h4',
+  flows: 'M3 4h4v4H3zM13 4h4v4h-4zM8 12h4v4H8zM7 6h6M5 8v3h3M15 8v3h-3',
+  calculations: 'M4 5h5M6.5 2.5v5M12 5h5M4 12.5l4 4M8 12.5l-4 4M12 13h5M12 16h5',
+  automations: 'M11 2.5 4.5 11.5H9L8 17.5l7-9.5h-4.5z',
+  types: 'M3.5 3.5h6l7 7-6 6-7-7zM6.7 6.7h.1',
+  firmware: 'M10 12.5V3M6.5 6.5 10 3l3.5 3.5M3.5 12v4.5h13V12',
+  lorawan: 'M10 10v7M7.5 17h5M6.8 12.5a4.5 4.5 0 1 1 6.4 0M4.3 15a8 8 0 1 1 11.4 0',
+  integrations: 'M7 3v4M13 3v4M5 7h10v3a5 5 0 0 1-10 0zM10 15v3',
+  workspaces: 'M8 3h4v4H8zM3 13h4v4H3zM13 13h4v4h-4zM10 7v3M5 13v-3h10v3',
+  sharing: 'M5 10l9-5M5 10l9 5M3 10a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 4.5a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 15.5a2 2 0 1 0 4 0 2 2 0 1 0-4 0',
+  reports: 'M5 2.5h7l3.5 3.5v11.5H5zM12 2.5V6h3.5M7.5 14v-2M10 14V9M12.5 14v-3',
+  packs: 'M3 6.5 10 3l7 3.5v7L10 17l-7-3.5zM3 6.5l7 3.5 7-3.5M10 10v7',
+  admin: 'M10 2.5 16 5v4.5c0 4-2.6 6.7-6 8-3.4-1.3-6-4-6-8V5zM7.5 9.5l2 2 3.5-3.5',
+  search: 'M3.5 8.5a5 5 0 1 0 10 0 5 5 0 1 0-10 0M12.2 12.2 17 17',
+}
+defineProps<{ name: string }>()
+</script>
+
+<template>
+  <svg class="icon" viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path :d="SHAPES[name]" /></svg>
+</template>

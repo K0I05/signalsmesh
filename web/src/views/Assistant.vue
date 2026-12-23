@@ -2,6 +2,7 @@
 import { nextTick, ref, watch } from 'vue'
 import { api, ApiError } from '../api'
 import { useWorkspace } from '../composables'
+import PageHead from '../components/PageHead.vue'
 
 type Turn = { role: 'user' | 'assistant'; text: string; tools?: string[]; failed?: boolean }
 const status = ref<{ ready: boolean; model: string } | null>(null)
@@ -58,15 +59,10 @@ async function scroll() {
 </script>
 
 <template>
-  <h1>Ask about your data</h1>
-  <p>
+  <PageHead title="Ask about your data" scoped>
     Questions in plain language, answered from the devices, readings, alarms and flows you can see. It only reads; it never
     changes anything.
-  </p>
-  <label class="inline">
-    Workspace
-    <select v-model="current"><option v-for="w in workspaces" :key="w.id" :value="w.id">{{ w.name }}</option></select>
-  </label>
+  </PageHead>
 
   <div v-if="status && !status.ready" class="card notice">
     <strong>Not set up for this workspace yet.</strong>
@@ -110,7 +106,7 @@ async function scroll() {
 .chat { display: flex; flex-direction: column; height: calc(100vh - 260px); min-height: 360px; }
 .chat-log { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
 .chat-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
-.chip { background: #e6f0fa; color: #0b4f8a; }
+.chat .chip { background: #e6f0fa; color: #0b4f8a; }
 .bubble { max-width: 80%; padding: 10px 14px; border-radius: 12px; white-space: pre-wrap; line-height: 1.45; }
 .bubble.user { align-self: flex-end; background: var(--accent); color: #fff; }
 .bubble.assistant { align-self: flex-start; background: #f0f4f8; }

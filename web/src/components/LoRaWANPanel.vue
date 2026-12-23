@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { ApiError, api, type LoRaCodec, type LoRaDevice, type LoRaField } from '../api'
 import { when } from '../composables'
+import { confirm } from '../dialogs'
 
 const props = defineProps<{ deviceId: string; canManage: boolean }>()
 const emit = defineEmits<{ sent: [] }>()
@@ -89,7 +90,7 @@ async function save() {
 }
 
 async function rejoin() {
-  if (!window.confirm('Forget the session? The device has to join again before its data is accepted.')) return
+  if (!(await confirm('Forget the session?', { text: 'The device has to join again before its data is accepted.', action: 'Force rejoin' }))) return
   try {
     dev.value = await api.rejoinLorawanDevice(props.deviceId)
   } catch (e) {
@@ -98,7 +99,7 @@ async function rejoin() {
 }
 
 async function remove() {
-  if (!window.confirm('Remove the LoRaWAN settings? Uplinks from this device will be ignored.')) return
+  if (!(await confirm('Remove the LoRaWAN settings?', { text: 'Uplinks from this device will be ignored.', action: 'Remove' }))) return
   try {
     await api.deleteLorawanDevice(props.deviceId)
     dev.value = null
@@ -137,7 +138,6 @@ const signal = computed(() => {
 </script>
 
 <template>
-  <h3>LoRaWAN</h3>
   <p v-if="error" class="error">{{ error }}</p>
   <template v-if="!editing">
     <div v-if="dev" class="lora">

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { api, type Invite, type Member, type Workspace } from '../api'
+import { confirm } from '../dialogs'
+import Modal from './Modal.vue'
 
 const props = defineProps<{ workspace: Workspace }>()
 const emit = defineEmits<{ close: []; left: [] }>()
@@ -54,9 +56,9 @@ const setRole = (m: Member, e: Event) =>
       ;(e.target as HTMLSelectElement).value = members.value.find((x) => x.userId === m.userId)?.role ?? m.role
     }
   })
-function remove(m: Member) {
+async function remove(m: Member) {
   const me = m.userId === myId.value
-  if (!window.confirm(me ? `Leave ${props.workspace.name}?` : `Remove ${m.email} from ${props.workspace.name}?`)) return
+  if (!(await confirm(me ? `Leave ${props.workspace.name}?` : `Remove ${m.email} from ${props.workspace.name}?`, { action: me ? 'Leave' : 'Remove' }))) return
   run(async () => {
     await api.removeMember(props.workspace.id, m.userId)
     if (me) emit('left')
@@ -78,11 +80,7 @@ onMounted(() =>
 </script>
 
 <template>
-  <div class="card detail">
-    <div class="section-head">
-      <h2>Members of {{ workspace.name }}</h2>
-      <button class="link" @click="emit('close')">Close</button>
-    </div>
+  <Modal :title="`Members of ${workspace.name}`" side v-model:error="error" @close="emit('close')">
     <p v-if="workspace.parentId" class="hint">People with a role on a parent workspace also have it here, and are not listed.</p>
     <form v-if="isAdmin" class="form" @submit.prevent="send(email.trim(), role)">
       <label class="wide">Email <input v-model="email" type="email" required placeholder="name@example.com" /></label>
@@ -92,7 +90,6 @@ onMounted(() =>
       </label>
       <button type="submit" :disabled="busy || !email">Add or invite</button>
     </form>
-    <p v-if="error" class="error">{{ error }}</p>
     <p v-if="notice" class="ok">{{ notice }}</p>
     <div v-if="link" class="card notice">
       This server cannot send email, so pass this link on yourself. It works for 7 days and is not shown again.
@@ -127,5 +124,5 @@ onMounted(() =>
         <tr v-if="!members.length && !invites.length"><td colspan="3" class="empty">No direct members.</td></tr>
       </tbody>
     </table>
-  </div>
+  </Modal>
 </template>

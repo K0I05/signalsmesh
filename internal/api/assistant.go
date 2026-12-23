@@ -188,11 +188,11 @@ var assistantTools = []assistantTool{
 	},
 	{
 		name:        "list_alarms",
-		description: "Alarms of the current workspace, newest first.",
+		description: "Alarms of the current workspace and the workspaces inside it, newest first.",
 		props:       map[string]any{"open_only": map[string]any{"type": "boolean"}},
 		run: func(ctx context.Context, x *toolCtx, in map[string]any) (any, error) {
 			open, _ := in["open_only"].(bool)
-			return x.get(ctx, "/api/v1/workspaces/"+x.ws+"/alarms", url.Values{"open": {fmt.Sprint(open)}})
+			return x.get(ctx, "/api/v1/workspaces/"+x.ws+"/alarms", url.Values{"open": {fmt.Sprint(open)}, "below": {"true"}})
 		},
 	},
 	{

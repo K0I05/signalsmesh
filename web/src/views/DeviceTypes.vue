@@ -2,15 +2,20 @@
 import { ref } from 'vue'
 import { api, type DeviceType, type StreamSpec, type ValueType } from '../api'
 import { useWorkspace } from '../composables'
+import InsideHint from '../components/InsideHint.vue'
+import PageHead from '../components/PageHead.vue'
+import { confirm } from '../dialogs'
+import Modal from '../components/Modal.vue'
 
 const types = ref<DeviceType[]>([])
-const { workspaces, current, error, canEdit, attempt } = useWorkspace(async (ws) => {
+const { workspaces, current, error, ready, canEdit, attempt } = useWorkspace(async (ws) => {
   types.value = await api.deviceTypes(ws)
 })
 
 const TYPES: ValueType[] = ['number', 'bool', 'string', 'json']
 const blank = () => ({ name: '', description: '', strict: false, streams: [{ name: '', type: 'number', unit: '' }] as StreamSpec[] })
 const form = ref(blank())
+const adding = ref(false)
 
 async function create() {
   const f = form.value
@@ -20,32 +25,35 @@ async function create() {
       description: f.description,
       spec: { streams: f.streams.filter((s) => s.name.trim()), strict: f.strict },
     }),
+    `Created ${f.name}`,
   )
-  if (ok) form.value = blank()
+  if (ok) {
+    form.value = blank()
+    adding.value = false
+  }
 }
 
 async function remove(t: DeviceType) {
-  if (!window.confirm(`Delete the device type ${t.name}?`)) return
+  if (!(await confirm(`Delete the device type ${t.name}?`))) return
   await attempt(() => api.deleteDeviceType(t.id))
 }
 </script>
 
 <template>
-  <h1>Device types</h1>
-  <p>
+  <PageHead title="Device types" scoped>
     A device type describes the streams a kind of device sends, with units. Devices of a strict type reject streams that
     are not listed. Types are shared down the workspace tree, so a type made at the top can be used by every site.
-  </p>
-  <label class="inline">
-    Workspace
-    <select v-model="current"><option v-for="w in workspaces" :key="w.id" :value="w.id">{{ w.name }}</option></select>
-  </label>
+    <template #actions>
+      <button v-if="canEdit" @click="adding = true">New device type</button>
+    </template>
+  </PageHead>
   <p v-if="error" class="error">{{ error }}</p>
 
-  <form v-if="canEdit" class="card form" @submit.prevent="create">
+  <Modal v-if="adding" title="New device type" wide v-model:error="error" @close="adding = false">
+  <form class="form" @submit.prevent="create">
     <label>Name <input v-model="form.name" required placeholder="TH-200 sensor" /></label>
     <label class="wide">Description <input v-model="form.description" /></label>
-    <label class="check"><input v-model="form.strict" type="checkbox" /> Strict</label>
+    <label class="check wide"><input v-model="form.strict" type="checkbox" /> Strict: reject streams that are not listed here</label>
     <table class="wide">
       <thead><tr><th>Stream</th><th>Type</th><th>Unit</th><th></th></tr></thead>
       <tbody>
@@ -57,9 +65,10 @@ async function remove(t: DeviceType) {
         </tr>
       </tbody>
     </table>
-    <button type="button" class="link" @click="form.streams.push({ name: '', type: 'number', unit: '' })">Add stream</button>
-    <button type="submit">Create type</button>
+    <button type="button" class="secondary small" @click="form.streams.push({ name: '', type: 'number', unit: '' })">Add stream</button>
+    <div class="modal-foot"><button type="button" class="secondary" @click="adding = false">Cancel</button><button type="submit">Create type</button></div>
   </form>
+  </Modal>
 
   <table class="card">
     <thead><tr><th>Name</th><th>Streams</th><th>Strict</th><th></th></tr></thead>
@@ -76,4 +85,5 @@ async function remove(t: DeviceType) {
       <tr v-if="!types.length"><td colspan="4" class="empty">No device types yet.</td></tr>
     </tbody>
   </table>
+  <InsideHint v-if="ready && !types.length" />
 </template>

@@ -3,6 +3,9 @@ import { computed, onMounted, ref } from 'vue'
 import { api, type Branding, type Quota, type SignupSettings, type UserRow, type Workspace } from '../api'
 import { when } from '../composables'
 import { loadBrand } from '../brand'
+import { ask } from '../dialogs'
+import Modal from '../components/Modal.vue'
+import PageHead from '../components/PageHead.vue'
 
 const error = ref('')
 const done = ref('')
@@ -60,7 +63,7 @@ const addUser = () =>
     newUser.value = { email: '', name: '', password: '', isAdmin: false }
   }, 'User added.')
 async function setPassword(u: UserRow) {
-  const pw = window.prompt(`New password for ${u.email} (at least 10 characters). Leave empty to remove password sign-in.`)
+  const pw = await ask(`New password for ${u.email}`, { label: 'Password, at least 10 characters', type: 'password', text: 'Leave it empty to remove password sign-in.', optional: true, minlength: 10, action: 'Set password' })
   if (pw === null) return
   await attempt(() => api.setUserPassword(u.id, pw), 'Password set. Their sign-ins were ended.')
 }
@@ -95,25 +98,28 @@ async function logoFile(ev: Event) {
   r.readAsDataURL(f)
 }
 const saveQuota = (id: string) => attempt(() => api.saveQuota(id, cleanQuota(quotas.value[id]!.quota)), 'Quota saved.')
+const adding = ref(false)
 const limit = (v?: number | null) => (v === null || v === undefined ? '∞' : String(v))
 
 onMounted(() => attempt(load))
 </script>
 
 <template>
-  <h1>Admin</h1>
+  <PageHead title="Admin">Users, limits, sign-up and the look of this server.</PageHead>
   <p v-if="error" class="error">{{ error }}</p>
   <p v-if="done" class="ok">{{ done }}</p>
 
-  <h2>Users</h2>
-  <form class="card form" @submit.prevent="addUser">
+  <div class="section-head"><h2>Users</h2><button @click="adding = true">Add user</button></div>
+  <Modal v-if="adding" title="Add a user" v-model:error="error" @close="(adding = false), (newToken = '')">
+  <form class="form" @submit.prevent="addUser">
     <label>Email <input v-model="newUser.email" type="email" required /></label>
     <label>Name <input v-model="newUser.name" /></label>
     <label>Password <input v-model="newUser.password" type="password" minlength="10" placeholder="optional" autocomplete="new-password" /></label>
     <label class="check"><input v-model="newUser.isAdmin" type="checkbox" /> Install admin</label>
-    <button type="submit">Add user</button>
-    <div v-if="newToken" class="notice card wide">Their first API token (shown once): <code class="token">{{ newToken }}</code></div>
+    <div v-if="newToken" class="notice card wide">User added. Their first API token, shown once: <code class="token">{{ newToken }}</code></div>
+    <div class="modal-foot"><button type="button" class="secondary" @click="(adding = false), (newToken = '')">Close</button><button type="submit">Add user</button></div>
   </form>
+  </Modal>
   <table class="card">
     <thead><tr><th>User</th><th>Sign-in</th><th>Last active</th><th></th></tr></thead>
     <tbody>

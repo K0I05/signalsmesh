@@ -114,6 +114,34 @@ func (s *Store) ListDevices(ctx context.Context, f DeviceFilter) ([]model.Resour
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (model.Resource, error) { return scanResource(r) })
 }
 
+// Activity is when a device last sent data, and its open alarms.
+type Activity struct {
+	LastSeen   *time.Time `json:"lastSeen,omitempty"`
+	OpenAlarms int        `json:"openAlarms,omitempty"`
+}
+
+// ActivityOf returns the activity of many devices by ID.
+func (s *Store) ActivityOf(ctx context.Context, ids []string) (map[string]Activity, error) {
+	rows, err := s.db.Query(ctx, `
+		SELECT d.id::text, l.ts, coalesce(a.n, 0) FROM unnest($1::uuid[]) AS d(id)
+		LEFT JOIN (SELECT resource_id, max(ts) AS ts FROM stream_latest WHERE resource_id = ANY($1::uuid[]) GROUP BY 1) l ON l.resource_id = d.id
+		LEFT JOIN (SELECT resource_id, count(*) AS n FROM alarms WHERE cleared_at IS NULL AND resource_id = ANY($1::uuid[]) GROUP BY 1) a ON a.resource_id = d.id`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]Activity{}
+	for rows.Next() {
+		var id string
+		var a Activity
+		if err := rows.Scan(&id, &a.LastSeen, &a.OpenAlarms); err != nil {
+			return nil, err
+		}
+		out[id] = a
+	}
+	return out, rows.Err()
+}
+
 // DeviceByToken resolves a device access token.
 func (s *Store) DeviceByToken(ctx context.Context, token string) (model.Resource, error) {
 	return scanResource(s.db.QueryRow(ctx, `

@@ -6,6 +6,7 @@ import DeviceFields from './DeviceFields.vue'
 import PreviewChart from './PreviewChart.vue'
 import { FNS, WIND_EXTRA, outputFor, toSpec, windowsOf, type FlowForm } from './spec'
 import { hasDevices, show, useStreams } from './streams'
+import { ask } from '../dialogs'
 
 // Builds one flow as a row of blocks, and shows what it would write for
 // the latest readings before it is saved.
@@ -139,7 +140,7 @@ onUnmounted(() => {
 })
 
 async function newAsset() {
-  const name = window.prompt('Name of the asset that will hold the group results', form.value.name || 'Group results')
+  const name = await ask('New asset', { label: 'Name of the asset that will hold the group results', value: form.value.name || 'Group results', action: 'Create' })
   if (!name) return
   error.value = ''
   try {

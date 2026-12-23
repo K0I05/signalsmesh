@@ -1,0 +1,242 @@
+<script setup lang="ts">
+import { computed, onMounted, ref, watch } from 'vue'
+import { api, formatLabels, parseLabels, type Command, type Device, type DeviceType, type Point, type Widget } from '../api'
+import { confirm, copyText, say } from '../dialogs'
+import { debounce, useLive, type Change } from '../live'
+import { pulseOf, PULSE } from '../attention'
+import { hasRole, nameOf, workspaces } from '../workspace'
+import { when } from '../composables'
+import { ago, fmt, toNumber } from '../widgets/format'
+import { browserZone, resolveRange } from '../widgets/timerange'
+import ChartWidget from '../widgets/ChartWidget.vue'
+import AttributesPanel from './AttributesPanel.vue'
+import LoRaWANPanel from './LoRaWANPanel.vue'
+import Modal from './Modal.vue'
+
+// Everything about one device, beside the list it was opened from.
+const props = defineProps<{ device: Device }>()
+const emit = defineEmits<{ close: []; changed: [] }>()
+const owned = computed(() => props.device.access === 'owner')
+const canEdit = computed(() => owned.value && hasRole(props.device.ownerWorkspace, 'editor'))
+const error = ref('')
+const loading = ref(true)
+const TABS = { readings: 'Readings', attributes: 'Attributes', commands: 'Commands', lorawan: 'LoRaWAN', settings: 'Settings' }
+type Tab = keyof typeof TABS
+const tab = ref<Tab>('readings')
+const tabs = computed(() => (Object.keys(TABS) as Tab[]).filter((t) => t !== 'settings' || canEdit.value))
+
+async function run(fn: () => Promise<unknown>, done = '') {
+  error.value = ''
+  try {
+    await fn()
+    if (done) say(done)
+    return true
+  } catch (e) {
+    error.value = (e as Error).message
+    return false
+  }
+}
+
+const types = ref<DeviceType[]>([])
+const type = computed(() => types.value.find((t) => t.id === props.device.deviceTypeId))
+const cmdNames = computed(() => ((type.value?.spec.commands ?? []) as { name: string }[]).map((c) => c.name))
+onMounted(async () => {
+  await Promise.all([
+    run(async () => (latest.value = await api.latest(props.device.id))),
+    refreshCommands(),
+    owned.value && api.deviceTypes(props.device.ownerWorkspace).then((t) => (types.value = t)).catch(() => {}),
+  ])
+  loading.value = false
+})
+
+// ---- readings ----
+const latest = ref<Record<string, Point>>({})
+const streams = computed(() => Object.keys(latest.value).sort())
+const unitOf = (s: string) => type.value?.spec.streams.find((x) => x.name === s)?.unit
+const drawable = (s: string) => typeof latest.value[s]?.value !== 'object' && toNumber(latest.value[s]?.value) !== null
+const picked = ref('')
+const stream = computed(() => (picked.value && latest.value[picked.value] ? picked.value : (streams.value.find(drawable) ?? '')))
+const range = ref('24h')
+const zone = browserZone()
+const tick = ref(0)
+const span = computed(() => (void tick.value, resolveRange(range.value, zone)))
+const chart = computed<Widget>(() => ({ id: 'device', type: 'chart', x: 0, y: 0, w: 12, h: 4, source: {}, streams: [stream.value], options: { unit: unitOf(stream.value) } }))
+const names = computed(() => ({ [props.device.id]: props.device.name }))
+const show = (s: string) => fmt(latest.value[s]!.value, { options: { unit: unitOf(s) } } as Widget)
+
+// Live: values, attributes and commands update as they change.
+const attrBump = ref(0)
+const reloadLatest = debounce(async () => {
+  latest.value = await api.latest(props.device.id).catch(() => latest.value)
+  tick.value++
+}, 1000)
+function onLive(c: Change) {
+  if (c.k === 'data') reloadLatest()
+  else if (c.k === 'command') refreshCommands()
+  else if (c.k === 'attributes') attrBump.value++
+}
+useLive(computed(() => [props.device.id]), onLive, () => {
+  reloadLatest()
+  refreshCommands()
+  attrBump.value++
+})
+
+// ---- commands ----
+const commands = ref<Command[]>([])
+const cmd = ref({ name: '', params: '{}', ttl: '1h' })
+async function refreshCommands() {
+  commands.value = await api.commands(props.device.id).catch(() => commands.value)
+}
+async function sendCommand() {
+  let params: unknown
+  try {
+    params = cmd.value.params.trim() ? JSON.parse(cmd.value.params) : {}
+  } catch {
+    error.value = 'Parameters must be a JSON object.'
+    return
+  }
+  if (await run(() => api.sendCommand(props.device.id, { name: cmd.value.name, params, ttl: cmd.value.ttl }), 'Command queued')) refreshCommands()
+}
+const cancelCommand = async (c: Command) => (await run(() => api.cancelCommand(c.id))) && refreshCommands()
+const short = (v: unknown) => {
+  const t = JSON.stringify(v)
+  return t.length > 60 ? t.slice(0, 57) + '…' : t
+}
+const showResult = (c: Command) => (c.error ? c.error : c.result === undefined ? '' : JSON.stringify(c.result))
+
+// ---- settings ----
+const form = ref({ name: '', labels: '', typeId: '' })
+watch(() => props.device, (d) => (form.value = { name: d.name, labels: formatLabels(d.labels), typeId: d.deviceTypeId ?? '' }), { immediate: true })
+const save = async () =>
+  (await run(
+    () => api.updateDevice(props.device.id, { name: form.value.name, labels: parseLabels(form.value.labels), deviceTypeId: form.value.typeId }),
+    'Changes saved',
+  )) && emit('changed')
+const token = ref('')
+async function newToken() {
+  if (await confirm(`Make a new token for ${props.device.name}?`, { text: 'The old one stops working right away, so the device goes quiet until it has the new one.', action: 'Make a new token' }))
+    await run(async () => (token.value = (await api.newDeviceToken(props.device.id)).token))
+}
+const moveTo = ref('')
+const moveTargets = computed(() =>
+  hasRole(props.device.ownerWorkspace, 'admin') ? workspaces.value.filter((w) => w.id !== props.device.ownerWorkspace && hasRole(w.id, 'admin')) : [],
+)
+async function move() {
+  const d = props.device
+  const to = nameOf(moveTo.value)
+  if (!(await confirm(`Move ${d.name} to ${to}?`, { text: 'Its history moves too. Shares made for this device end.', action: 'Move', danger: false }))) return
+  await run(async () => {
+    const res = await api.moveDevice(d.id, moveTo.value)
+    moveTo.value = ''
+    say(`${d.name} now belongs to ${to}.` + (res.typeCleared ? ' Its device type is not available there, so it was removed.' : ''))
+    emit('changed')
+  })
+}
+async function remove() {
+  if (!(await confirm(`Delete ${props.device.name}?`, { text: 'All its data goes too. This cannot be undone.' }))) return
+  if (await run(() => api.deleteDevice(props.device.id), `Deleted ${props.device.name}`)) {
+    emit('close')
+    emit('changed')
+  }
+}
+</script>
+
+<template>
+  <Modal :title="device.name" side v-model:error="error" @close="emit('close')">
+    <p class="facts">
+      <template v-if="owned"><i class="dot" :class="pulseOf(device)"></i>{{ device.lastSeen ? `Last data ${ago(device.lastSeen)}` : PULSE.never }}<span aria-hidden="true">·</span></template>
+      <span>{{ nameOf(device.ownerWorkspace) || 'Shared by another workspace' }}</span>
+      <template v-if="type"><span aria-hidden="true">·</span><span>{{ type.name }}</span></template>
+      <span v-for="(v, k) in device.labels" :key="k" class="tag">{{ k }}={{ v }}</span>
+    </p>
+    <div class="tabs" role="tablist">
+      <button v-for="t in tabs" :key="t" type="button" role="tab" :aria-selected="tab === t" @click="tab = t">{{ TABS[t] }}</button>
+    </div>
+
+    <template v-if="tab === 'readings'">
+      <template v-if="stream">
+        <div class="section-head">
+          <strong>{{ stream }}</strong>
+          <span class="segmented" role="group" aria-label="Time range">
+            <button v-for="r in ['1h', '24h', '7d', '30d']" :key="r" type="button" :aria-pressed="range === r" @click="range = r">{{ r }}</button>
+          </span>
+        </div>
+        <div class="panel-chart">
+          <ChartWidget :key="stream" :widget="chart" :device-ids="[device.id]" :names="names" :window="span" :timezone="zone" :tick="tick" :editing="false" />
+        </div>
+      </template>
+      <table>
+        <thead><tr><th>Stream</th><th class="n">Latest</th><th>When</th></tr></thead>
+        <tbody>
+          <tr v-for="s in streams" :key="s" :class="{ clickable: drawable(s), on: s === stream }" @click="drawable(s) && (picked = s)">
+            <td><button v-if="drawable(s)" class="link code" :aria-pressed="s === stream" title="Show its chart">{{ s }}</button><code v-else>{{ s }}</code></td>
+            <td class="n">{{ show(s) }}</td>
+            <td :title="when(latest[s]!.ts)">{{ ago(latest[s]!.ts) }}</td>
+          </tr>
+          <tr v-if="!streams.length"><td colspan="3" class="empty">{{ loading ? 'Loading…' : 'No data you can see yet.' }}</td></tr>
+        </tbody>
+      </table>
+    </template>
+
+    <AttributesPanel v-else-if="tab === 'attributes'" :bump="attrBump" :resource-id="device.id" :is-device="true" :can-server="owned" :can-shared="true" />
+    <LoRaWANPanel v-else-if="tab === 'lorawan'" :device-id="device.id" :can-manage="owned" @sent="refreshCommands" />
+
+    <template v-else-if="tab === 'commands'">
+      <form class="form" @submit.prevent="sendCommand">
+        <label>
+          Command
+          <input v-model="cmd.name" required list="cmd-names" placeholder="reboot" />
+          <datalist id="cmd-names"><option v-for="n in cmdNames" :key="n" :value="n" /></datalist>
+        </label>
+        <label class="wide">Parameters (JSON) <input v-model="cmd.params" placeholder='{"delay": 5}' /></label>
+        <label>Give up after <input v-model="cmd.ttl" size="6" /></label>
+        <button type="submit">Send</button>
+      </form>
+      <table>
+        <thead><tr><th>Command</th><th>Status</th><th>Sent</th><th>Result</th><th></th></tr></thead>
+        <tbody>
+          <tr v-for="c in commands" :key="c.id">
+            <td><code>{{ c.name }}</code> <span class="hint" :title="JSON.stringify(c.params)">{{ short(c.params) }}</span></td>
+            <td><span :class="['pill', c.status]">{{ c.status }}</span></td>
+            <td>{{ new Date(c.createdAt).toLocaleString() }}</td>
+            <td :class="{ error: c.error }" :title="showResult(c)">{{ showResult(c).slice(0, 80) }}</td>
+            <td class="actions">
+              <button v-if="c.status === 'queued' || c.status === 'sent'" class="small" @click="cancelCommand(c)">Cancel</button>
+            </td>
+          </tr>
+          <tr v-if="!commands.length"><td colspan="5" class="empty">No commands sent.</td></tr>
+        </tbody>
+      </table>
+    </template>
+
+    <template v-else>
+      <form class="form" @submit.prevent="save">
+        <label class="wide">Name <input v-model="form.name" required maxlength="200" /></label>
+        <label class="wide">Type
+          <select v-model="form.typeId"><option value="">None</option><option v-for="t in types" :key="t.id" :value="t.id">{{ t.name }}</option></select>
+        </label>
+        <label class="full">Labels <input v-model="form.labels" placeholder="site=hangar-7, model=th-200" /></label>
+        <button type="submit">Save changes</button>
+      </form>
+      <h3>Access token</h3>
+      <p class="hint">What the device signs in with. It is only shown when it is made.</p>
+      <div v-if="token" class="card notice">
+        Copy it now, it is not shown again. <code class="token">{{ token }}</code>
+        <button class="small" @click="copyText(token)">Copy</button>
+      </div>
+      <button v-else class="secondary small" @click="newToken">Make a new token</button>
+      <template v-if="moveTargets.length">
+        <h3>Move to another workspace</h3>
+        <form class="actions" @submit.prevent="move">
+          <select v-model="moveTo" required aria-label="Workspace">
+            <option value="" disabled>Choose</option>
+            <option v-for="w in moveTargets" :key="w.id" :value="w.id">{{ w.name }}</option>
+          </select>
+          <button type="submit" class="secondary" :disabled="!moveTo">Move</button>
+        </form>
+      </template>
+      <h3>Delete</h3>
+      <button class="danger" @click="remove">Delete device</button>
+    </template>
+  </Modal>
+</template>

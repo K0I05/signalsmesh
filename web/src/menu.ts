@@ -1,0 +1,47 @@
+// Every page of the app, grouped as the side menu shows them.
+export interface Page {
+  to: string
+  name: string
+  icon: string
+  also?: string // other words people may search for
+  admin?: boolean
+}
+export const MENU: { title: string; pages: Page[] }[] = [
+  {
+    title: 'Monitor',
+    pages: [
+      { to: '/', name: 'Overview', icon: 'overview', also: 'home start' },
+      { to: '/dashboards', name: 'Dashboards', icon: 'dashboards', also: 'charts tiles maps' },
+      { to: '/devices', name: 'Devices', icon: 'devices', also: 'sensors streams attributes commands' },
+      { to: '/alarms', name: 'Alarms', icon: 'alarms', also: 'rules alerts notifications' },
+      { to: '/assistant', name: 'Ask', icon: 'ask', also: 'assistant ai chat' },
+    ],
+  },
+  {
+    title: 'Process',
+    pages: [
+      { to: '/flows', name: 'Flows', icon: 'flows', also: 'aggregation averages totals map' },
+      { to: '/calculations', name: 'Calculations', icon: 'calculations', also: 'formula geofence rollup' },
+      { to: '/automations', name: 'Automations', icon: 'automations', also: 'actions webhook' },
+      { to: '/reports', name: 'Reports', icon: 'reports', also: 'email pdf csv schedule' },
+    ],
+  },
+  {
+    title: 'Connect',
+    pages: [
+      { to: '/device-types', name: 'Device types', icon: 'types', also: 'units streams profile' },
+      { to: '/integrations', name: 'Integrations', icon: 'integrations', also: 'webhook ttn chirpstack secrets' },
+      { to: '/lorawan', name: 'LoRaWAN', icon: 'lorawan', also: 'gateways' },
+      { to: '/firmware', name: 'Firmware', icon: 'firmware', also: 'ota update rollout' },
+    ],
+  },
+  {
+    title: 'Manage',
+    pages: [
+      { to: '/workspaces', name: 'Workspaces', icon: 'workspaces', also: 'members invite tenants yaml' },
+      { to: '/sharing', name: 'Sharing', icon: 'sharing', also: 'grants public link' },
+      { to: '/packs', name: 'Starter packs', icon: 'packs', also: 'templates' },
+      { to: '/admin', name: 'Admin', icon: 'admin', also: 'users quotas branding', admin: true },
+    ],
+  },
+]

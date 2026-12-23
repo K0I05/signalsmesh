@@ -2,6 +2,7 @@
 import { onUnmounted, reactive, ref, watch } from 'vue'
 import { api, type Control, type Point, type Widget } from '../api'
 import { fmt, readingName, toNumber } from './format'
+import { confirm } from '../dialogs'
 
 const props = defineProps<{ widget: Widget; deviceId: string; tick: number; editing: boolean }>()
 const values = ref<Record<string, Point>>({})
@@ -57,8 +58,9 @@ const draftOf = (c: Control, i: number) => st(i).draft ?? toNumber(current(c)) ?
 async function send(c: Control, i: number, value?: boolean | number) {
   const s = st(i)
   if (props.editing || !props.deviceId || s.busy) return
-  if (c.confirm && !window.confirm(`${c.label || c.name}${value === undefined ? '' : `: ${typeof value === 'boolean' ? (value ? 'on' : 'off') : fmt(value, { ...props.widget, options: { unit: c.unit } })}`}?`)) return
   const device = props.deviceId
+  if (c.confirm && !(await confirm(`${c.label || c.name}${value === undefined ? '' : `: ${typeof value === 'boolean' ? (value ? 'on' : 'off') : fmt(value, { ...props.widget, options: { unit: c.unit } })}`}?`, { action: 'Send', danger: false }))) return
+  if (gone || props.deviceId !== device) return // another device was picked while asking
   // Another device may be picked while we wait; its notes are its own.
   const say = (note: string, bad = false) => {
     if (!gone && props.deviceId === device) Object.assign(st(i), { note, bad })

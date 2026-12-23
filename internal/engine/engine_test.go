@@ -206,7 +206,7 @@ func TestAlarmRaiseAndClear(t *testing.T) {
 		if err := f.eng.RunAlarms(f.ctx); err != nil {
 			t.Fatal(err)
 		}
-		as, _ := f.db.Alarms(f.ctx, f.ws, false, 10)
+		as, _ := f.db.Alarms(f.ctx, store.AlarmFilter{Workspace: f.ws, Limit: 10})
 		return as
 	}
 	if as := step(-18, 0); len(as) != 0 {
