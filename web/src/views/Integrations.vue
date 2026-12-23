@@ -1,12 +1,16 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { ref } from 'vue'
 import { api, parseLabels, type ConverterSpec, type Integration, type Secret } from '../api'
 import { useWorkspace, when } from '../composables'
+import InsideHint from '../components/InsideHint.vue'
+import PageHead from '../components/PageHead.vue'
+import { confirm, copyText } from '../dialogs'
+import Modal from '../components/Modal.vue'
 
 const list = ref<Integration[]>([])
 const secrets = ref<Secret[]>([])
 const secretsOn = ref(true)
-const { workspaces, current, error, attempt } = useWorkspace(async (ws) => {
+const { current, error, ready, isAdmin, attempt } = useWorkspace(async (ws) => {
   list.value = await api.integrations(ws)
   try {
     const s = await api.secrets(ws)
@@ -16,8 +20,6 @@ const { workspaces, current, error, attempt } = useWorkspace(async (ws) => {
     secrets.value = [] // only admins see secrets
   }
 })
-const role = computed(() => workspaces.value.find((w) => w.id === current.value)?.role ?? '')
-const isAdmin = computed(() => ['owner', 'admin'].includes(role.value))
 
 const PRESETS = [
   { id: 'ttn', label: 'The Things Stack (TTN) uplinks' },
@@ -46,6 +48,7 @@ const blank = () => ({
   remote: '',
 })
 const form = ref(blank())
+const adding = ref(false)
 const created = ref<{ name: string; url: string } | null>(null)
 
 function toSpec(): ConverterSpec {
@@ -72,18 +75,19 @@ async function create() {
     const res = await api.createIntegration(current.value, { name: form.value.name, spec: toSpec() })
     created.value = { name: res.integration.name, url: res.url }
     form.value = blank()
+    adding.value = false
   })
 }
 
 const toggle = (i: Integration) => attempt(() => api.updateIntegration({ ...i, enabled: !i.enabled }))
 async function rotate(i: Integration) {
-  if (!window.confirm(`Make a new URL for ${i.name}? The old URL stops working right away.`)) return
+  if (!(await confirm(`Make a new URL for ${i.name}?`, { text: 'The old URL stops working right away.', action: 'Make a new URL' }))) return
   await attempt(async () => {
     created.value = { name: i.name, url: (await api.rotateIntegration(i.id)).url }
   })
 }
 async function remove(i: Integration) {
-  if (window.confirm(`Delete the integration ${i.name}? Devices and data stay.`)) await attempt(() => api.deleteIntegration(i.id))
+  if (await confirm(`Delete the integration ${i.name}?`, { text: 'Devices and data stay.' })) await attempt(() => api.deleteIntegration(i.id))
 }
 
 const testing = ref<Integration | null>(null)
@@ -114,30 +118,29 @@ async function saveSecret() {
   })
 }
 async function dropSecret(s: Secret) {
-  if (window.confirm(`Delete the secret ${s.name}? Anything using it stops working.`)) await attempt(() => api.deleteSecret(current.value, s.name))
+  if (await confirm(`Delete the secret ${s.name}?`, { text: 'Anything using it stops working.' })) await attempt(() => api.deleteSecret(current.value, s.name))
 }
 </script>
 
 <template>
-  <h1>Integrations</h1>
-  <p>
+  <PageHead title="Integrations" scoped>
     Receive data from LoRaWAN network servers and other systems. Each integration has a secret URL to paste into the
     other system's webhook settings; a converter turns what it posts into device data. No code needed.
-  </p>
-  <label class="inline">
-    Workspace
-    <select v-model="current"><option v-for="w in workspaces" :key="w.id" :value="w.id">{{ w.name }}</option></select>
-  </label>
+    <template #actions>
+      <button v-if="isAdmin" @click="adding = true">New integration</button>
+    </template>
+  </PageHead>
   <p v-if="error" class="error">{{ error }}</p>
 
   <div v-if="created" class="notice card">
     <strong>{{ created.name }}</strong>: copy this URL into the other system now. It is not shown again.
     <code class="token">{{ created.url }}</code>
     <span class="hint">For ChirpStack, set the event endpoint to this URL; only "up" events are stored.</span>
-    <button class="small" @click="created = null">Done</button>
+    <div class="actions"><button class="small" @click="copyText(created.url)">Copy</button><button class="small" @click="created = null">Done</button></div>
   </div>
 
-  <form v-if="isAdmin" class="card form" @submit.prevent="create">
+  <Modal v-if="adding" title="New integration" wide v-model:error="error" @close="adding = false">
+  <form class="form" @submit.prevent="create">
     <label>Name <input v-model="form.name" required placeholder="TTN farm sensors" /></label>
     <label>
       Source
@@ -196,9 +199,10 @@ async function dropSecret(s: Secret) {
         Devices are addressed with the IDs from their last uplink.
       </p>
     </template>
-    <button type="submit">Create integration</button>
     <p class="hint wide">Paths use dots and [n], like <code>uplink_message.rx_metadata[0].rssi</code>. Nested readings become streams like <code>battery.volts</code>.</p>
+    <div class="modal-foot"><button type="button" class="secondary" @click="adding = false">Cancel</button><button type="submit">Create integration</button></div>
   </form>
+  </Modal>
 
   <table class="card">
     <thead><tr><th>Integration</th><th>Received</th><th>Last post</th><th></th></tr></thead>
@@ -225,14 +229,14 @@ async function dropSecret(s: Secret) {
       <tr v-if="!list.length"><td colspan="4" class="empty">No integrations yet.</td></tr>
     </tbody>
   </table>
+  <InsideHint v-if="ready && !list.length" />
 
-  <div v-if="testing" class="card detail">
-    <h2>Test {{ testing.name }}</h2>
+  <Modal v-if="testing" :title="`Test ${testing.name}`" wide v-model:error="error" @close="testing = null">
     <p class="hint">Paste a message the other system sends. Nothing is stored.</p>
     <textarea v-model="sample" rows="8" style="width: 100%; box-sizing: border-box" placeholder='{"end_device_ids": {...}, "uplink_message": {...}}'></textarea>
-    <div class="actions"><button class="small" @click="runTest">Convert</button><button class="small" @click="testing = null">Close</button></div>
     <pre v-if="testOut" class="token">{{ testOut }}</pre>
-  </div>
+    <div class="modal-foot"><button class="secondary" @click="testing = null">Close</button><button :disabled="!sample.trim()" @click="runTest">Convert</button></div>
+  </Modal>
 
   <template v-if="isAdmin">
     <h2>Secrets</h2>

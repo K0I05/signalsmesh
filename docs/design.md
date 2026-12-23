@@ -112,3 +112,7 @@ Summary of decisions so far (2026-12-20):
    a link that no device uses yet. The builder previews an unsaved flow with the engine's own window
    code. Alarm rules, calculations and automations are made and edited on the same map. An alarm rule's
    preview replays stored readings against its condition, so a limit can be set by looking.)*
+10. Interface *(done: one workspace switcher in a grouped menu, kept between visits, instead of a picker on
+   every page. Lists of devices, dashboards and alarms cover the picked workspace and everything inside it;
+   pages that configure something show one workspace at a time. Forms, details and questions open in one
+   kind of dialog that ×, Escape and a click outside always close; a form for something new keeps what was typed.)*

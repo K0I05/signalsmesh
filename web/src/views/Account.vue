@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue'
 import QRCode from 'qrcode'
 import { api } from '../api'
+import PageHead from '../components/PageHead.vue'
 
 const acct = ref<{ hasPassword: boolean; twoFactor: boolean; recoveryCodesLeft: number } | null>(null)
 const error = ref('')
@@ -70,7 +71,7 @@ onMounted(() => attempt(load))
 </script>
 
 <template>
-  <h1>Your account</h1>
+  <PageHead title="Your account" />
   <p v-if="error" class="error">{{ error }}</p>
   <p v-if="done" class="ok">{{ done }}</p>
 

@@ -331,7 +331,7 @@ token or a sign-in session).
 | GET | `/api/v1/workspaces/{id}/audit` | Audit log |
 | GET | `/api/v1/workspaces/{id}/export` | Device types, flows, calculations, automations, alarm rules and dashboards as YAML (`?format=json`) |
 | POST | `/api/v1/workspaces/{id}/apply` | Create or update them from YAML or JSON by name (`?dryRun=true` previews) |
-| GET, POST | `/api/v1/devices` | List owned and shared devices (`?label=site=hangar-7`), create a device |
+| GET, POST | `/api/v1/devices` | List owned and shared devices (`?label=site=hangar-7`; `?activity=true` adds the last data time and open alarms of owned devices), create a device |
 | GET, PATCH, DELETE | `/api/v1/devices/{id}` | Read, rename or relabel, delete |
 | POST | `/api/v1/devices/{id}/move` | Give a device and its history to another workspace (`{"workspaceId"}`; admins of both) |
 | POST | `/api/v1/devices/{id}/token` | Rotate the device access token |
@@ -354,7 +354,7 @@ token or a sign-in session).
 | GET, POST | `/api/v1/workspaces/{id}/alarm-rules` | Alarm rules on raw or aggregated streams |
 | POST | `/api/v1/workspaces/{id}/alarm-rules/preview` | When an unsaved `spec` would have raised alarms over the last `hours`; writes nothing |
 | GET, PUT, DELETE | `/api/v1/alarm-rules/{id}` | Read, change, delete an alarm rule |
-| GET | `/api/v1/workspaces/{id}/alarms` | Alarms, newest first (`?open=true`) |
+| GET | `/api/v1/workspaces/{id}/alarms` | Alarms, newest first (`?open=true` for open ones, `&below=true` to include the workspaces inside) |
 | POST | `/api/v1/alarms/{id}/ack` | Acknowledge an alarm |
 | POST | `/api/v1/grants` | Share a device or a label selector; pass on a received share with `parentGrantId` |
 | GET | `/api/v1/grants/received` | Shares you have received |

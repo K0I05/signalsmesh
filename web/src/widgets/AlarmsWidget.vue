@@ -20,8 +20,8 @@ watch(() => [props.workspace, props.tick], load, { immediate: true })
 
 defineExpose({
   csv: (): Csv => [
-    ['Severity', 'Alarm', 'Device', 'Acknowledged', ...timeHead(props.timezone)],
-    ...alarms.value.map((a) => [a.severity, a.ruleName, a.resourceName, !!a.ackedAt, ...timeCells(a.raisedAt, props.timezone)]),
+    ['Severity', 'Alarm', 'Device', 'Workspace', 'Acknowledged', ...timeHead(props.timezone)],
+    ...alarms.value.map((a) => [a.severity, a.ruleName, a.resourceName, a.workspaceName ?? '', !!a.ackedAt, ...timeCells(a.raisedAt, props.timezone)]),
   ],
 })
 </script>
@@ -34,7 +34,7 @@ defineExpose({
         <tr v-for="a in alarms" :key="a.id">
           <td><span class="pill" :class="'sev-' + a.severity">{{ a.severity }}</span></td>
           <td>{{ a.ruleName }}</td>
-          <td>{{ a.resourceName }}</td>
+          <td>{{ a.resourceName }}<div v-if="a.workspaceId && a.workspaceId !== workspace" class="hint">{{ a.workspaceName }}</div></td>
           <td class="hint">{{ ago(a.raisedAt) }}{{ a.ackedAt ? ' · acked' : '' }}</td>
         </tr>
         <tr v-if="!alarms.length"><td class="empty">No open alarms.</td></tr>

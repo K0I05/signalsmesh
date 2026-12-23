@@ -8,12 +8,15 @@ import { useWorkspace, when } from '../composables'
 import AlarmBuilder from '../flows/AlarmBuilder.vue'
 import FlowBuilder from '../flows/FlowBuilder.vue'
 import FlowMapView from '../flows/FlowMapView.vue'
+import InsideHint from '../components/InsideHint.vue'
 import MakeMenu from '../flows/MakeMenu.vue'
 import ProcessorBuilder from '../flows/ProcessorBuilder.vue'
 import { blankAlarm, describeAlarm, toAlarmForm, type AlarmForm } from '../flows/alarm'
 import { ALARM, buildMap, ofSelector, overlap, streamName, type Draft, type Made, type MapNode, type Use } from '../flows/graph'
 import { WIND_EXTRA, blankForm, describe, toForm, type FlowForm } from '../flows/spec'
 import { blankAutomation, blankCalculation } from '../processing'
+import { confirm, ask, daysAgo } from '../dialogs'
+import PageHead from '../components/PageHead.vue'
 
 const flows = ref<Flow[]>([])
 const rules = ref<AlarmRule[]>([])
@@ -24,7 +27,8 @@ const names = ref(new Map<string, string>())
 const query = useRoute().query
 let toEdit = String(query.edit ?? '') // "alarm:<id>", from another page
 let loadedFor = ''
-const { workspaces, current, error, canEdit, attempt, reload } = useWorkspace(async (ws) => {
+let opened = false // ?new=alarm starts a builder once
+const { current, error, ready, canEdit, attempt, reload } = useWorkspace(async (ws) => {
   if (loadedFor !== ws) {
     loadedFor = ws
     close()
@@ -49,6 +53,8 @@ const { workspaces, current, error, canEdit, attempt, reload } = useWorkspace(as
   const n = toEdit && canEdit.value && map.value.nodes.find((x) => x.key === toEdit)
   toEdit = ''
   if (n) edit(n)
+  else if (query.new && canEdit.value && !building.value && !opened) make(String(query.new) as Made)
+  opened = true
 }, String(query.workspace ?? ''))
 const own = computed(() => devices.value.filter((d) => d.access === 'owner'))
 
@@ -67,14 +73,14 @@ type Building =
 const building = shallowRef<(Building & { key: number }) | null>(null)
 const draft = shallowRef<Draft | null>(null)
 let builds = 0
-const top = ref<HTMLElement | null>(null)
-function build(b: Building) {
-  if (building.value && !window.confirm('Drop what you are building and start on this one?')) return
+const top = ref<InstanceType<typeof PageHead> | null>(null)
+async function build(b: Building) {
+  if (building.value && !(await confirm('Drop what you are building and start on this one?', { action: 'Drop it' }))) return
   notice.value = ''
   draft.value = null
   building.value = { ...b, key: ++builds }
   picked.value = `${b.kind}:${b.was?.id ?? 'draft'}`
-  nextTick(() => top.value?.scrollIntoView({ block: 'start', behavior: 'smooth' }))
+  nextTick(() => (top.value?.$el as HTMLElement | undefined)?.scrollIntoView({ block: 'start', behavior: 'smooth' }))
 }
 function close() {
   building.value = null
@@ -201,18 +207,18 @@ function toggleNode(n: MapNode) {
 }
 async function removeNode(n: MapNode) {
   if (n.kind === 'flow') return remove(chosen.value!)
-  if (!window.confirm(n.kind === 'alarm' ? `Delete the rule ${n.title} and its alarm history?` : `Delete the ${n.kind} ${n.title}? Values already written stay.`)) return
+  if (!(await confirm(`Delete the ${n.kind === 'alarm' ? 'rule' : n.kind} ${n.title}?`, { text: n.kind === 'alarm' ? 'Its alarm history goes too.' : 'Values already written stay.' }))) return
   const call = n.kind === 'alarm' ? api.deleteAlarmRule : n.kind === 'calculation' ? api.calculations.remove : api.automations.remove
   if ((await attempt(() => call(n.id))) && building.value?.was?.id === n.id) close()
 }
 const toggle = (f: Flow) => attempt(() => api.updateFlow({ ...f, enabled: !f.enabled }))
 const run = (f: Flow) => attempt(() => api.runFlow(f.id))
 async function backfill(f: Flow) {
-  const d = window.prompt('Recompute windows from which date? (YYYY-MM-DD)', new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10))
+  const d = await ask(`Backfill ${f.name}`, { text: 'Works out the windows again from this date.', label: 'From', type: 'date', value: daysAgo(7), action: 'Backfill' })
   if (d) await attempt(() => api.backfillFlow(f.id, new Date(d).toISOString()))
 }
 async function remove(f: Flow) {
-  if (!window.confirm(`Delete the flow ${f.name}? Results already written stay.`)) return
+  if (!(await confirm(`Delete the flow ${f.name}?`, { text: 'Results already written stay.' }))) return
   if ((await attempt(() => api.deleteFlow(f.id))) && building.value?.was?.id === f.id) close()
 }
 const from = (s: FlowSpec) => (s.source.deviceId ? (names.value.get(s.source.deviceId) ?? `device ${s.source.deviceId.slice(0, 8)}`) : formatLabels(s.source.labels))
@@ -223,16 +229,11 @@ const listed = computed(() => {
 </script>
 
 <template>
-  <h1 ref="top">Flows</h1>
-  <p class="flows-intro">
+  <PageHead ref="top" title="Flows" scoped>
     See where data comes from, what is worked out from it and who is told. A flow turns samples into averages, totals and other
     figures over time, and writes them as a new stream that dashboards, alarm rules, calculations and automations can use.
-  </p>
+  </PageHead>
   <div class="flows-bar">
-    <label class="inline">
-      Workspace
-      <select v-model="current"><option v-for="w in workspaces" :key="w.id" :value="w.id">{{ w.name }}</option></select>
-    </label>
     <span class="segmented" role="group" aria-label="View">
       <button type="button" :aria-pressed="view === 'map'" @click="view = 'map'">Map</button>
       <button type="button" :aria-pressed="view === 'list'" @click="view = 'list'">List</button>
@@ -277,6 +278,7 @@ const listed = computed(() => {
       </p>
     </template>
     <p v-else class="card notice">Nothing here yet. <template v-if="canEdit">Press New, choose what to make, and watch the result take shape before you save it.</template></p>
+    <InsideHint v-if="ready && !map.nodes.length" />
 
     <div v-if="node && !node.draft" class="card detail flow-detail">
       <h2>{{ node.title }} <span v-if="node.off" class="pill paused">paused</span></h2>

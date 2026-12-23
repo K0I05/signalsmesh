@@ -5,6 +5,7 @@ import { fmt, readingName } from './format'
 import { reading, timeCells, timeHead, type Csv } from './csv'
 import { useReader } from '../reader'
 import { match, parseRules, sanitizeSvg, shown, type Binding, type Click } from './diagram'
+import { confirm } from '../dialogs'
 
 const reader = useReader()
 const props = defineProps<{ widget: Widget; deviceId: string; name: string; timezone: string; tick: number; editing: boolean }>()
@@ -121,7 +122,7 @@ async function load() {
 
 async function send(c: Click) {
   if (props.editing || !props.deviceId || !c.command) return
-  if (c.confirm && !window.confirm(`Send ${c.command} to this device?`)) return
+  if (c.confirm && !(await confirm(`Send ${c.command} to this device?`, { action: 'Send', danger: false }))) return
   try {
     await api.sendCommand(props.deviceId, { name: c.command, params: c.params ?? {} })
     notice.value = `Sent ${c.command}`

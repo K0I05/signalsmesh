@@ -1,6 +1,7 @@
 import { computed, ref } from 'vue'
 import { api, type AutomationSpec, type CalcSpec, type Device, type Processor, type Trial } from './api'
 import { useWorkspace } from './composables'
+import { confirm } from './dialogs'
 
 // Optional settings left empty in a form are left out, not sent as "".
 const OPTIONAL = ['when', 'every', 'cooldown', 'maxPerHour', 'model', 'maxAge', 'ttl', 'description']
@@ -74,12 +75,12 @@ export function useProcessors<S>(noun: string, calls: Endpoints<S>, blank: () =>
     const ok = await ws.attempt(async () => {
       const body = { name: name.value, spec: current() }
       return e ? calls.update({ ...body, id: e.id, enabled: e.enabled }) : calls.create(ws.current.value, body)
-    })
+    }, e ? 'Changes saved' : `Created ${name.value}`)
     if (ok) reset()
   }
   const toggle = (p: Processor<S>) => ws.attempt(() => calls.update({ ...p, enabled: !p.enabled }))
   async function remove(p: Processor<S>) {
-    if (!window.confirm(`Delete the ${noun} ${p.name}? Values already written stay.`)) return
+    if (!(await confirm(`Delete the ${noun} ${p.name}?`, { text: 'Values already written stay.' }))) return
     if (await ws.attempt(() => calls.remove(p.id))) if (editing.value?.id === p.id) reset()
   }
   const test = async (resourceId: string) => calls.test(ws.current.value, current(), resourceId)

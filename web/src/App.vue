@@ -1,8 +1,14 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
+import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api, auth } from './api'
+import { badge, countAlarms, openAlarms } from './attention'
 import { brand, loadBrand, logo } from './brand'
+import { MENU } from './menu'
+import { current, forgetWorkspaces, loadWorkspaces, pick, tree, workspaces } from './workspace'
+import DialogHost from './components/DialogHost.vue'
+import Icon from './components/Icon.vue'
+import QuickFind from './components/QuickFind.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -22,6 +28,7 @@ async function loadMe() {
     const me = await api.me()
     isAdmin.value = me.user.isAdmin
     email.value = me.user.email
+    await loadWorkspaces()
   } catch {
     /* a page shows the error */
   }
@@ -49,10 +56,40 @@ async function signOut() {
   } catch {
     /* the token may already be gone */
   }
-  auth.clear()
-  isAdmin.value = false
-  router.push('/sign-in')
+  leave()
 }
+function leave(query = {}) {
+  auth.clear()
+  forgetWorkspaces()
+  isAdmin.value = false
+  finding.value = false
+  router.push({ path: '/sign-in', query })
+}
+const expired = () => !route.meta.public && leave({ next: route.fullPath })
+
+// ---- quick search ----
+const finding = ref(false)
+function shortcut(e: KeyboardEvent) {
+  if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'k' || route.meta.public) return
+  e.preventDefault()
+  finding.value = !finding.value
+}
+const mac = /Mac|iPhone|iPad/.test(navigator.platform)
+
+// ---- open alarms next to the menu entry ----
+watch(current, countAlarms)
+watch(() => route.path, () => !route.meta.public && countAlarms())
+const timer = setInterval(() => !route.meta.public && !document.hidden && countAlarms(), 60000)
+
+onMounted(() => {
+  window.addEventListener('keydown', shortcut)
+  window.addEventListener('signed-out', expired)
+})
+onUnmounted(() => {
+  clearInterval(timer)
+  window.removeEventListener('keydown', shortcut)
+  window.removeEventListener('signed-out', expired)
+})
 </script>
 
 <template>
@@ -60,6 +97,7 @@ async function signOut() {
   <div v-else class="shell" :class="{ 'menu-open': menuOpen }">
     <header class="topbar">
       <span class="brand"><img v-if="logo" :src="logo" alt="" class="logo" />{{ brand.name }}</span>
+      <button class="small" aria-label="Find" @click="finding = true"><Icon name="search" /></button>
       <button class="small" :aria-expanded="menuOpen" @click="menuOpen = !menuOpen">{{ menuOpen ? 'Close' : 'Menu' }}</button>
     </header>
     <aside class="nav" @click="closeOnLink">
@@ -67,23 +105,22 @@ async function signOut() {
         <img v-if="logo" :src="logo" alt="" class="logo" />
         <span>{{ brand.name }}</span>
       </div>
-      <RouterLink to="/">Overview</RouterLink>
-      <RouterLink to="/workspaces">Workspaces</RouterLink>
-      <RouterLink to="/dashboards">Dashboards</RouterLink>
-      <RouterLink to="/assistant">Ask</RouterLink>
-      <RouterLink to="/devices">Devices</RouterLink>
-      <RouterLink to="/device-types">Device types</RouterLink>
-      <RouterLink to="/flows">Flows</RouterLink>
-      <RouterLink to="/calculations">Calculations</RouterLink>
-      <RouterLink to="/automations">Automations</RouterLink>
-      <RouterLink to="/alarms">Alarms</RouterLink>
-      <RouterLink to="/firmware">Firmware</RouterLink>
-      <RouterLink to="/lorawan">LoRaWAN</RouterLink>
-      <RouterLink to="/reports">Reports</RouterLink>
-      <RouterLink to="/integrations">Integrations</RouterLink>
-      <RouterLink to="/packs">Starter packs</RouterLink>
-      <RouterLink to="/sharing">Sharing</RouterLink>
-      <RouterLink v-if="isAdmin" to="/admin">Admin</RouterLink>
+      <button class="find" @click="finding = true"><Icon name="search" /> Find <kbd>{{ mac ? '⌘K' : 'Ctrl K' }}</kbd></button>
+      <label v-if="workspaces.length" class="switcher">
+        Workspace
+        <select :value="current" @change="pick(($event.target as HTMLSelectElement).value)">
+          <option v-for="t in tree" :key="t.ws.id" :value="t.ws.id">{{ '\u00a0\u00a0\u00a0'.repeat(t.depth) }}{{ t.ws.name }}</option>
+        </select>
+      </label>
+      <nav v-for="g in MENU" :key="g.title" :aria-label="g.title">
+        <p class="nav-title">{{ g.title }}</p>
+        <template v-for="p in g.pages" :key="p.to">
+          <RouterLink v-if="!p.admin || isAdmin" :to="p.to" :class="{ here: p.to !== '/' && route.path.startsWith(p.to + '/') }">
+            <Icon :name="p.icon" /> {{ p.name }}
+            <span v-if="p.to === '/alarms' && openAlarms" class="nav-count" :title="`${badge(openAlarms)} open`">{{ badge(openAlarms) }}</span>
+          </RouterLink>
+        </template>
+      </nav>
       <div class="foot">
         <RouterLink to="/account">{{ email || 'Account' }}</RouterLink>
         <button class="link" @click="signOut">Sign out</button>
@@ -92,5 +129,7 @@ async function signOut() {
       </div>
     </aside>
     <main class="main"><RouterView /></main>
+    <QuickFind v-if="finding" :admin="isAdmin" @close="finding = false" />
   </div>
+  <DialogHost />
 </template>

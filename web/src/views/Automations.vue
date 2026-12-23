@@ -5,9 +5,11 @@ import { when } from '../composables'
 import { blankAutomation, useProcessors } from '../processing'
 import AutomationFields from '../components/AutomationFields.vue'
 import TrialPanel from '../components/TrialPanel.vue'
+import InsideHint from '../components/InsideHint.vue'
+import PageHead from '../components/PageHead.vue'
 
 const {
-  workspaces, current, error, canEdit, attempt, list, devices, waiting, name, spec, editing, asJson, json, open,
+  workspaces, current, error, ready, canEdit, attempt, list, devices, waiting, name, spec, editing, asJson, json, open,
   reset, edit, toggleJson, save, toggle, remove, test, deviceName,
 } = useProcessors<AutomationSpec>('automation', api.automations, blankAutomation)
 
@@ -34,19 +36,16 @@ const trigger = (s: AutomationSpec) =>
 </script>
 
 <template>
-  <h1>Automations</h1>
-  <p>
+  <PageHead title="Automations" scoped>
     An automation does something when data arrives or an alarm changes: send a command to another device, ask Claude to
     judge a reading, call a webhook, or wait and check again. Steps that fail are tried again and the run goes on from there.
-  </p>
-  <label class="inline">
-    Workspace
-    <select v-model="current"><option v-for="w in workspaces" :key="w.id" :value="w.id">{{ w.name }}</option></select>
-  </label>
+    <template #actions>
+      <button v-if="canEdit && !open" @click="open = true">New automation</button>
+    </template>
+  </PageHead>
   <p v-if="waiting" class="hint">{{ waiting }} changes are waiting to be worked through.</p>
   <p v-if="error" class="error">{{ error }}</p>
 
-  <button v-if="canEdit && !open" class="gap" @click="open = true">New automation</button>
   <form v-if="canEdit && open" class="card form" @submit.prevent="save">
     <label>Name <input v-model="name" required placeholder="Cool the server room" /></label>
     <template v-if="!asJson">
@@ -108,4 +107,5 @@ const trigger = (s: AutomationSpec) =>
       <tr v-if="!list.length"><td colspan="4" class="empty">No automations yet.</td></tr>
     </tbody>
   </table>
+  <InsideHint v-if="ready && !list.length" />
 </template>

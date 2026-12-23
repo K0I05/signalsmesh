@@ -95,6 +95,55 @@ func TestFlowsAndAlarmsAPI(t *testing.T) {
 	e.root.must(404, "GET", "/api/v1/flows/"+id, nil)
 }
 
+// TestAlarmsBelow: a parent workspace can list the alarms of the workspaces
+// inside it, and the device list says what is active. A sibling's alarms and
+// the activity of devices that are only shared stay out.
+func TestAlarmsBelow(t *testing.T) {
+	e := newEnv(t, "api_alarms_below")
+	parent := e.workspace("Parent", "parent")
+	child := e.root.must(201, "POST", "/api/v1/workspaces", map[string]any{"name": "Child", "slug": "child", "parentId": parent})["id"].(string)
+	other := e.workspace("Other", "other")
+	for _, ws := range []string{child, other} {
+		dev, tok := e.device(ws, "probe", map[string]string{"kind": "probe"}, "")
+		e.root.must(201, "POST", "/api/v1/workspaces/"+ws+"/alarm-rules", map[string]any{"name": "hot", "spec": map[string]any{
+			"source": map[string]any{"deviceId": dev, "stream": "t"}, "condition": map[string]any{"op": "gt", "value": 5}, "severity": "critical"}})
+		e.as("Device "+tok).must(202, "POST", "/api/v1/ingest", map[string]any{"t": 9})
+	}
+	e.device(child, "never", nil, "")
+	if err := engine.New(e.db).RunAlarms(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	out := e.root.must(201, "POST", "/api/v1/users", map[string]any{"email": "viewer@example.com"})
+	viewer := e.as("Bearer " + out["token"].(string))
+	e.root.must(200, "POST", "/api/v1/workspaces/"+parent+"/members", map[string]any{"email": "viewer@example.com", "role": "viewer"})
+	list := func(q string) []any {
+		return viewer.must(200, "GET", "/api/v1/workspaces/"+parent+"/alarms?open=true"+q, nil)["items"].([]any)
+	}
+	if got := list(""); len(got) != 0 {
+		t.Fatalf("own alarms only: %v", got)
+	}
+	got := list("&below=true")
+	if len(got) != 1 || got[0].(map[string]any)["workspaceName"] != "Child" {
+		t.Fatalf("with children: %v", got)
+	}
+	e.root.must(201, "POST", "/api/v1/grants", map[string]any{"ownerWorkspace": other, "selector": map[string]any{"labels": map[string]string{"kind": "probe"}},
+		"granteeKind": "workspace", "granteeId": parent, "permissions": []string{"view"}})
+	seen := map[string]map[string]any{}
+	for _, d := range viewer.must(200, "GET", "/api/v1/devices?activity=true", nil)["items"].([]any) {
+		m := d.(map[string]any)
+		seen[m["access"].(string)+" "+m["name"].(string)] = m
+	}
+	if p := seen["owner probe"]; p["lastSeen"] == nil || p["openAlarms"] != 1.0 {
+		t.Fatalf("owned device: %v", p)
+	}
+	if n := seen["owner never"]; n == nil || n["lastSeen"] != nil {
+		t.Fatalf("silent device: %v", n)
+	}
+	if s := seen["shared probe"]; s == nil || s["lastSeen"] != nil || s["openAlarms"] != nil {
+		t.Fatalf("shared device: %v", s)
+	}
+}
+
 // TestFlowOverSharedDevices: a client workspace averages devices an
 // installer shares with it, only from the share's start and only on the
 // shared stream.

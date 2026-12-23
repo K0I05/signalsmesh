@@ -108,27 +108,28 @@ func (s *Store) ClearPending(ctx context.Context, ruleID, resourceID string) err
 
 // Alarm is one raised alarm.
 type Alarm struct {
-	ID           string     `json:"id"`
-	RuleID       string     `json:"ruleId"`
-	RuleName     string     `json:"ruleName"`
-	WorkspaceID  string     `json:"workspaceId"`
-	ResourceID   string     `json:"resourceId"`
-	ResourceName string     `json:"resourceName"`
-	Severity     string     `json:"severity"`
-	RaisedAt     time.Time  `json:"raisedAt"`
-	RaiseValue   *float64   `json:"raiseValue"`
-	ClearedAt    *time.Time `json:"clearedAt"`
-	AckedAt      *time.Time `json:"ackedAt"`
-	AckedBy      *string    `json:"ackedBy"`
+	ID            string     `json:"id"`
+	RuleID        string     `json:"ruleId"`
+	RuleName      string     `json:"ruleName"`
+	WorkspaceID   string     `json:"workspaceId"`
+	WorkspaceName string     `json:"workspaceName"`
+	ResourceID    string     `json:"resourceId"`
+	ResourceName  string     `json:"resourceName"`
+	Severity      string     `json:"severity"`
+	RaisedAt      time.Time  `json:"raisedAt"`
+	RaiseValue    *float64   `json:"raiseValue"`
+	ClearedAt     *time.Time `json:"clearedAt"`
+	AckedAt       *time.Time `json:"ackedAt"`
+	AckedBy       *string    `json:"ackedBy"`
 }
 
-const alarmSelect = `SELECT a.id::text, a.rule_id::text, r.name, a.workspace_id::text, a.resource_id::text, res.name,
+const alarmSelect = `SELECT a.id::text, a.rule_id::text, r.name, a.workspace_id::text, w.name, a.resource_id::text, res.name,
 	a.severity, a.raised_at, a.raise_value, a.cleared_at, a.acked_at, a.acked_by::text
-	FROM alarms a JOIN alarm_rules r ON r.id = a.rule_id JOIN resources res ON res.id = a.resource_id `
+	FROM alarms a JOIN alarm_rules r ON r.id = a.rule_id JOIN resources res ON res.id = a.resource_id JOIN workspaces w ON w.id = a.workspace_id `
 
 func scanAlarm(r pgx.Row) (Alarm, error) {
 	var a Alarm
-	err := r.Scan(&a.ID, &a.RuleID, &a.RuleName, &a.WorkspaceID, &a.ResourceID, &a.ResourceName,
+	err := r.Scan(&a.ID, &a.RuleID, &a.RuleName, &a.WorkspaceID, &a.WorkspaceName, &a.ResourceID, &a.ResourceName,
 		&a.Severity, &a.RaisedAt, &a.RaiseValue, &a.ClearedAt, &a.AckedAt, &a.AckedBy)
 	return a, mapErr(err)
 }
@@ -188,10 +189,21 @@ func (s *Store) GetAlarm(ctx context.Context, id string) (Alarm, error) {
 	return scanAlarm(s.db.QueryRow(ctx, alarmSelect+`WHERE a.id::text = $1`, id))
 }
 
-// Alarms lists a workspace's alarms, newest first; open only if openOnly.
-func (s *Store) Alarms(ctx context.Context, workspaceID string, openOnly bool, limit int) ([]Alarm, error) {
-	rows, err := s.db.Query(ctx, alarmSelect+`WHERE a.workspace_id::text = $1 AND (NOT $2 OR a.cleared_at IS NULL)
-		ORDER BY a.raised_at DESC LIMIT $3`, workspaceID, openOnly, limit)
+// AlarmFilter narrows an alarm listing.
+type AlarmFilter struct {
+	Workspace string
+	Below     bool // also the workspaces inside it, at any depth
+	OpenOnly  bool
+	Limit     int
+}
+
+// Alarms lists a workspace's alarms, newest first.
+func (s *Store) Alarms(ctx context.Context, f AlarmFilter) ([]Alarm, error) {
+	rows, err := s.db.Query(ctx, `WITH RECURSIVE tree AS (
+			SELECT id FROM workspaces WHERE id::text = $1
+			UNION SELECT c.id FROM workspaces c JOIN tree t ON c.parent_id = t.id WHERE $4
+		) `+alarmSelect+`WHERE a.workspace_id IN (SELECT id FROM tree) AND (NOT $2 OR a.cleared_at IS NULL)
+		ORDER BY a.raised_at DESC LIMIT $3`, f.Workspace, f.OpenOnly, f.Limit, f.Below)
 	if err != nil {
 		return nil, err
 	}

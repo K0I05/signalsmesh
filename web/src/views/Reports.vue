@@ -2,9 +2,13 @@
 import { ref } from 'vue'
 import { api, parseLabels, formatLabels, reportPDF, type Report, type ReportSpec } from '../api'
 import { useWorkspace, when } from '../composables'
+import InsideHint from '../components/InsideHint.vue'
+import PageHead from '../components/PageHead.vue'
+import { confirm } from '../dialogs'
+import Modal from '../components/Modal.vue'
 
 const list = ref<Report[]>([])
-const { workspaces, current, error, canEdit, attempt } = useWorkspace(async (ws) => {
+const { workspaces, current, error, ready, canEdit, attempt } = useWorkspace(async (ws) => {
   list.value = await api.reports(ws)
 })
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
@@ -21,6 +25,7 @@ const blank = () => ({
   format: 'csv' as NonNullable<ReportSpec['format']>,
 })
 const form = ref(blank())
+const adding = ref(false)
 
 async function create() {
   const f = form.value
@@ -35,7 +40,10 @@ async function create() {
   const streams = f.streams.split(/[,\s]+/).filter(Boolean)
   if (streams.length) spec.streams = streams
   if (f.period === 'week') spec.weekday = Number(f.weekday)
-  if (await attempt(() => api.createReport(current.value, { name: f.name, spec }))) form.value = blank()
+  if (await attempt(() => api.createReport(current.value, { name: f.name, spec }), `Created ${f.name}`)) {
+    form.value = blank()
+    adding.value = false
+  }
 }
 
 async function openPDF(r: Report) {
@@ -58,11 +66,11 @@ async function show(r: Report) {
   })
 }
 async function send(r: Report) {
-  if (window.confirm(`Email ${r.name} to ${r.spec.recipients.join(', ')} now?`)) await attempt(() => api.sendReport(r.id))
+  if (await confirm(`Send ${r.name} now?`, { text: `It goes to ${r.spec.recipients.join(', ')}.`, action: 'Send', danger: false })) await attempt(() => api.sendReport(r.id), 'Report sent')
 }
 const toggle = (r: Report) => attempt(() => api.updateReport({ ...r, enabled: !r.enabled }))
 async function remove(r: Report) {
-  if (window.confirm(`Delete the report ${r.name}?`)) await attempt(() => api.deleteReport(r.id))
+  if (await confirm(`Delete the report ${r.name}?`)) await attempt(() => api.deleteReport(r.id))
 }
 const schedule = (s: ReportSpec) =>
   (s.period === 'day' ? 'Daily' : s.period === 'week' ? `${DAYS[s.weekday ?? 1]}s` : 'Monthly, on the 1st') +
@@ -70,18 +78,17 @@ const schedule = (s: ReportSpec) =>
 </script>
 
 <template>
-  <h1>Reports</h1>
-  <p>
+  <PageHead title="Reports" scoped>
     Email a summary of the last day, week or month on a schedule: count, minimum, average, maximum and last value of each
     stream, with a CSV attached, and a list of devices that sent nothing.
-  </p>
-  <label class="inline">
-    Workspace
-    <select v-model="current"><option v-for="w in workspaces" :key="w.id" :value="w.id">{{ w.name }}</option></select>
-  </label>
+    <template #actions>
+      <button v-if="canEdit" @click="adding = true">New report</button>
+    </template>
+  </PageHead>
   <p v-if="error" class="error">{{ error }}</p>
 
-  <form v-if="canEdit" class="card form" @submit.prevent="create">
+  <Modal v-if="adding" title="New report" wide v-model:error="error" @close="adding = false">
+  <form class="form" @submit.prevent="create">
     <label>Name <input v-model="form.name" required placeholder="Daily cold chain" /></label>
     <label class="wide">Devices with labels <input v-model="form.labels" required placeholder="kind=cold-storage" /></label>
     <label class="wide">Streams (blank for all) <input v-model="form.streams" placeholder="temperature, door_open" /></label>
@@ -108,8 +115,9 @@ const schedule = (s: ReportSpec) =>
       </select>
     </label>
     <label class="wide">Send to <input v-model="form.recipients" required placeholder="ops@example.com, lead@example.com" /></label>
-    <button type="submit">Create report</button>
+    <div class="modal-foot"><button type="button" class="secondary" @click="adding = false">Cancel</button><button type="submit">Create report</button></div>
   </form>
+  </Modal>
 
   <table class="card">
     <thead><tr><th>Report</th><th>Schedule</th><th>Next</th><th></th></tr></thead>
@@ -138,9 +146,9 @@ const schedule = (s: ReportSpec) =>
       <tr v-if="!list.length"><td colspan="4" class="empty">No reports yet.</td></tr>
     </tbody>
   </table>
+  <InsideHint v-if="ready && !list.length" />
 
-  <div v-if="preview" class="card detail">
-    <div class="section-head"><h2>{{ preview.name }}</h2><button class="small" @click="preview = null">Close</button></div>
+  <Modal v-if="preview" :title="preview.name" wide @close="preview = null">
     <pre class="note">{{ preview.text }}</pre>
     <table>
       <thead><tr><th v-for="h in preview.rows[0]" :key="h">{{ h }}</th></tr></thead>
@@ -148,5 +156,5 @@ const schedule = (s: ReportSpec) =>
         <tr v-for="(row, i) in preview.rows.slice(1)" :key="i"><td v-for="(c, j) in row" :key="j">{{ c }}</td></tr>
       </tbody>
     </table>
-  </div>
+  </Modal>
 </template>

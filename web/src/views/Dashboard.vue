@@ -26,6 +26,7 @@ import TimeRange from '../components/TimeRange.vue'
 import { browserZone, fixedRange, isFixed, isRange, resolveRange } from '../widgets/timerange'
 import { readingName } from '../widgets/format'
 import { debounce, useLive } from '../live'
+import { confirm } from '../dialogs'
 
 const DiagramEditor = defineAsyncComponent(() => import('../widgets/DiagramEditor.vue'))
 
@@ -522,10 +523,10 @@ function movePage(by: number) {
   ps.splice(i + by, 0, ...ps.splice(i, 1))
   dirty.value = true
 }
-function removePage() {
+async function removePage() {
   const spec = dash.value!.spec
   const gone = here.value!
-  if (tiles.value.length && !window.confirm(`Remove the page ${gone.name} and its ${tiles.value.length} tiles?`)) return
+  if (tiles.value.length && !(await confirm(`Remove the page ${gone.name} and its ${tiles.value.length} tiles?`, { action: 'Remove' }))) return
   spec.widgets = spec.widgets.filter((w) => pageOf(w) !== gone.id)
   spec.pages = spec.pages!.filter((p) => p !== gone)
   const single = spec.pages.length < 2
@@ -583,7 +584,7 @@ async function save() {
   }
 }
 async function cancel() {
-  if (dirty.value && !window.confirm('Discard your changes?')) return
+  if (dirty.value && !(await confirm('Discard your changes?', { action: 'Discard' }))) return
   editing.value = false
   selected.value = null
   await load()
@@ -621,7 +622,7 @@ async function cancel() {
     </div>
     <p v-if="error" class="error">{{ error }} <button class="link" @click="load">Reload</button></p>
 
-    <PublicLinks v-if="publishing && !editing" :dashboard="dash" @close="publishing = false" @changed="(p) => (dash!.public = p)" />
+    <PublicLinks v-if="publishing" :dashboard="dash" @close="publishing = false" @changed="(p) => (dash!.public = p)" />
 
     <nav v-if="pages.length > 1 || editing" class="dash-pages" aria-label="Pages">
       <button v-for="p in tabs" :key="p.id" type="button" :class="{ on: p.id === page, hidden: p.hidden }" :aria-current="p.id === page ? 'page' : undefined" @click="openTab(p.id)">

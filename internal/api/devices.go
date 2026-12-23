@@ -50,6 +50,7 @@ type deviceView struct {
 	Access     string            `json:"access"` // "owner" or "shared"
 	GrantID    string            `json:"grantId,omitempty"`
 	DeviceType *model.DeviceType `json:"deviceType,omitempty"`
+	*store.Activity
 }
 
 func (s *Server) createDevice(w http.ResponseWriter, r *http.Request, c *caller) {
@@ -107,7 +108,9 @@ func (s *Server) createDevice(w http.ResponseWriter, r *http.Request, c *caller)
 }
 
 // listDevices returns devices the caller owns (through workspace membership)
-// plus devices shared with them through grants.
+// plus devices shared with them through grants. ?activity=true adds when each
+// owned device last sent data and its open alarms; shared devices leave these
+// out, because a grant may cover only some streams.
 func (s *Server) listDevices(w http.ResponseWriter, r *http.Request, c *caller) {
 	ctx := r.Context()
 	labels, ok := parseLabelQuery(r)
@@ -121,11 +124,26 @@ func (s *Server) listDevices(w http.ResponseWriter, r *http.Request, c *caller) 
 		s.fail(w, r, err)
 		return
 	}
+	activity := map[string]store.Activity{}
+	if r.URL.Query().Get("activity") == "true" {
+		ids := []string{}
+		for _, d := range devices {
+			if c.visibleWorkspace(d.OwnerWorkspace) {
+				ids = append(ids, d.ID)
+			}
+		}
+		if activity, err = s.db.ActivityOf(ctx, ids); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
 	out := []deviceView{}
 	for _, d := range devices {
 		v := deviceView{Resource: d, Access: "owner"}
 		if !c.visibleWorkspace(d.OwnerWorkspace) {
 			v.Access, v.GrantID = "shared", sharedBy[d.ID]
+		} else if a, ok := activity[d.ID]; ok {
+			v.Activity = &a
 		}
 		out = append(out, v)
 	}

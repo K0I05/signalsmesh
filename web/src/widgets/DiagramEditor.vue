@@ -5,6 +5,7 @@ import { useReader } from '../reader'
 import { parseRules, sanitizeSvg, type Binding, type Click } from './diagram'
 import LinkOptions from './LinkOptions.vue'
 import { SYMBOLS, drawItem, elementOf, partsOf, readItem, sizeOf, symbolOf, type Item, type Part } from './symbols'
+import { confirm } from '../dialogs'
 
 // The drawing board: places symbols, pipes and words on a diagram and says
 // which stream moves each part. It works on the diagram's own SVG, so a
@@ -300,7 +301,7 @@ function save() {
   emit('save', { svg, bindings: clone(now.value.bindings), clicks: clone(now.value.clicks) })
 }
 const before = JSON.stringify([now.value, view.value])
-const cancel = () => (JSON.stringify([now.value, view.value]) === before || window.confirm('Discard this drawing?')) && emit('cancel')
+const cancel = async () => (JSON.stringify([now.value, view.value]) === before || (await confirm('Discard this drawing?', { action: 'Discard' }))) && emit('cancel')
 const setSize = (k: 2 | 3, e: Event) => {
   const v = Number(val(e))
   if (v >= 50 && v <= 10000) view.value = view.value.map((x, j) => (j === k ? v : x))

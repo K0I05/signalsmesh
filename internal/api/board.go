@@ -241,7 +241,7 @@ func (s *Server) boardAlarms(w http.ResponseWriter, r *http.Request, c *caller) 
 		return
 	}
 	ctx := r.Context()
-	alarms, err := s.db.Alarms(ctx, c.link.OwnerWorkspace, true, 1000)
+	alarms, err := s.db.Alarms(ctx, store.AlarmFilter{Workspace: c.link.OwnerWorkspace, OpenOnly: true, Limit: 1000})
 	if err != nil {
 		s.fail(w, r, err)
 		return
