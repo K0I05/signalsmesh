@@ -251,7 +251,38 @@ export interface Trial {
   error?: string
 }
 
-export type WidgetType = 'value' | 'chart' | 'table' | 'alarms' | 'text' | 'diagram' | 'gauge' | 'status' | 'map' | 'control'
+// A picture from a camera; its bytes are read separately.
+export interface CameraImage {
+  id: string
+  deviceId: string
+  ts: string
+  contentType: string
+  size: number
+  width: number
+  height: number
+  kept: boolean
+  note: string
+}
+export interface Camera {
+  device: Device
+  latest: CameraImage | null
+}
+export interface CameraUse {
+  keepDays: number | null // null follows the default, 0 is for good
+  defaultKeepDays: number
+  count: number
+  bytes: number
+}
+export interface ImageQuery {
+  from?: string
+  to?: string
+  after?: string // the next of an earlier page
+  order?: 'oldest'
+  kept?: boolean
+  limit?: number
+}
+
+export type WidgetType = 'value' | 'chart' | 'table' | 'alarms' | 'text' | 'diagram' | 'gauge' | 'status' | 'map' | 'control' | 'camera'
 export interface Threshold {
   value: number
   label?: string
@@ -439,6 +470,7 @@ export interface Quota {
   maxDashboards?: number | null
   maxFlows?: number | null
   maxPointsPerDay?: number | null
+  maxImageMB?: number | null
 }
 export interface SignupSettings {
   enabled: boolean
@@ -755,7 +787,7 @@ export const api = {
   saveSignup: (s: SignupSettings) => put<SignupSettings>('/api/v1/settings/signup', s),
   saveBranding: (b: Branding) => put<Branding>('/api/v1/settings/branding', b),
   quota: (ws: string) =>
-    request<{ topWorkspaceId: string; quota: Quota; used: { devices: number; dashboards: number; flows: number }; usage: UsageDay[] }>(
+    request<{ topWorkspaceId: string; quota: Quota; used: { devices: number; dashboards: number; flows: number; imageMB: number }; usage: UsageDay[] }>(
       `/api/v1/workspaces/${ws}/quota`,
     ),
   saveQuota: (ws: string, q: Quota) => put<Quota>(`/api/v1/workspaces/${ws}/quota`, q),
@@ -971,6 +1003,29 @@ export const api = {
   },
   mapSettings: () => request<{ tiles: string; attribution: string }>('/api/v1/map'),
   // History in buckets that start at local midnight in tz.
+  // The devices that send pictures; ids narrows them down.
+  cameras: (ids: string[] = [], base = '/api/v1') => items<Camera>(`${base}/cameras?${new URLSearchParams(ids.map((id) => ['device', id]))}`),
+  images: (device: string, q: ImageQuery, base = '/api/v1') => {
+    const p = new URLSearchParams()
+    for (const [k, v] of Object.entries(q)) if (v) p.set(k, String(v))
+    return request<{ items: CameraImage[]; next: string }>(`${base}/devices/${device}/images?${p}`)
+  },
+  // full is the picture as it was sent; otherwise a small one.
+  picture: async (device: string, image: string, full: boolean, base = '/api/v1') => {
+    const res = await fetch(`${base}/devices/${device}/images/${image}/${full ? 'file' : 'thumb'}`, {
+      headers: auth.token ? { Authorization: `Bearer ${auth.token}` } : {},
+    })
+    if (!res.ok) throw new ApiError(`Request failed (${res.status})`, res.status)
+    return res.blob()
+  },
+  uploadImage: (device: string, file: File) =>
+    request<CameraImage>(`/api/v1/devices/${device}/images`, { method: 'POST', body: file, headers: { 'Content-Type': file.type } }),
+  updateImage: (device: string, image: string, patch: { kept?: boolean; note?: string }) =>
+    request<CameraImage>(`/api/v1/devices/${device}/images/${image}`, { method: 'PATCH', body: JSON.stringify(patch) }),
+  deleteImages: (device: string, ids: string[]) => post<{ deleted: number }>(`/api/v1/devices/${device}/images/delete`, { ids }),
+  imageSettings: (device: string) => request<CameraUse>(`/api/v1/devices/${device}/images/settings`),
+  saveImageSettings: (device: string, keepDays: number | null) => put<CameraUse>(`/api/v1/devices/${device}/images/settings`, { keepDays }),
+
   buckets: (device: string, stream: string, q: { from: number; to: number; bucket: string; fn?: string; tz: string }, base = '/api/v1') =>
     request<{ buckets: Bucket[]; clamped: boolean }>(
       `${base}/devices/${device}/streams/${encodeURIComponent(stream)}?` +

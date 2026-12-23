@@ -47,6 +47,10 @@ type Config struct {
 	OPCUA []OPCUADevice `json:"opcua"`
 	// BACnet lists the BACnet/IP devices to read.
 	BACnet []BACnetDevice `json:"bacnet"`
+	// Cameras lists network cameras to take pictures with.
+	Cameras []Camera `json:"cameras"`
+	// MaxImageBufferMB caps the pictures waiting to be sent. Default 512.
+	MaxImageBufferMB int `json:"maxImageBufferMB"`
 }
 
 // OPCUADevice is one OPC UA server (or part of one) mapped to one
@@ -190,6 +194,9 @@ func (c *Config) check() error {
 	if c.MaxBufferMB <= 0 {
 		c.MaxBufferMB = 512
 	}
+	if c.MaxImageBufferMB <= 0 {
+		c.MaxImageBufferMB = 512
+	}
 	names := map[string]bool{}
 	if err := c.checkModbus(names); err != nil {
 		return err
@@ -197,7 +204,10 @@ func (c *Config) check() error {
 	if err := c.checkOPCUA(names); err != nil {
 		return err
 	}
-	return c.checkBACnet(names)
+	if err := c.checkBACnet(names); err != nil {
+		return err
+	}
+	return c.checkCameras(names)
 }
 
 // uniqueStream checks a point's stream name.

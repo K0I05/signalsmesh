@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/K0I05/signalsmesh/internal/images"
 )
 
 // Widget types a dashboard can hold.
@@ -24,10 +26,11 @@ const (
 	WidgetStatus  = "status"  // a light and a word per device, by rules
 	WidgetMap     = "map"     // devices at their coordinates, optionally with trails
 	WidgetControl = "control" // buttons, switches and setpoints for one device
+	WidgetCamera  = "camera"  // newest picture of one camera or of several
 )
 
 var widgetTypes = []string{WidgetValue, WidgetChart, WidgetTable, WidgetAlarms, WidgetText, WidgetDiagram,
-	WidgetGauge, WidgetStatus, WidgetMap, WidgetControl}
+	WidgetGauge, WidgetStatus, WidgetMap, WidgetControl, WidgetCamera}
 
 // AttrPrefix marks an attribute where a tile lists streams: "attr:site"
 // is the attribute "site".
@@ -234,7 +237,7 @@ func (s *DashboardSpec) Validate() error {
 			if set != 1 || src.DeviceID != "" || src.Variable != "" {
 				return fmt.Errorf("widget %s: a table lists devices by labels", w.ID)
 			}
-		case WidgetMap:
+		case WidgetMap, WidgetCamera:
 			if set != 1 {
 				return fmt.Errorf("widget %s: pick a device, a variable or labels", w.ID)
 			}
@@ -313,6 +316,8 @@ func (w Widget) Readings() (names []string, all bool) {
 	switch w.Type {
 	case WidgetValue, WidgetChart, WidgetGauge, WidgetStatus:
 		return w.Streams, false
+	case WidgetCamera:
+		return []string{images.Stream}, false
 	case WidgetTable:
 		return w.Streams, len(w.Streams) == 0
 	case WidgetMap:

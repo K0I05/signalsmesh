@@ -245,8 +245,8 @@ func (s *Store) SignUp(ctx context.Context, email, name, passwordHash, wsName, w
 		if _, err := tx.Exec(ctx, `INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner')`, wsID, u.ID); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO workspace_quotas (workspace_id, max_devices, max_dashboards, max_flows, max_points_per_day)
-			VALUES ($1, $2, $3, $4, $5)`, wsID, q.MaxDevices, q.MaxDashboards, q.MaxFlows, q.MaxPointsPerDay)
+		_, err := tx.Exec(ctx, `INSERT INTO workspace_quotas (workspace_id, max_devices, max_dashboards, max_flows, max_points_per_day, max_image_mb)
+			VALUES ($1, $2, $3, $4, $5, $6)`, wsID, q.MaxDevices, q.MaxDashboards, q.MaxFlows, q.MaxPointsPerDay, q.MaxImageMB)
 		return err
 	})
 	return u, wsID, mapErr(err)

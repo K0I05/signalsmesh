@@ -13,6 +13,7 @@ export const MENU: { title: string; pages: Page[] }[] = [
       { to: '/', name: 'Overview', icon: 'overview', also: 'home start' },
       { to: '/dashboards', name: 'Dashboards', icon: 'dashboards', also: 'charts tiles maps' },
       { to: '/devices', name: 'Devices', icon: 'devices', also: 'sensors streams attributes commands' },
+      { to: '/cameras', name: 'Cameras', icon: 'cameras', also: 'pictures images photos snapshots' },
       { to: '/alarms', name: 'Alarms', icon: 'alarms', also: 'rules alerts notifications' },
       { to: '/assistant', name: 'Ask', icon: 'ask', also: 'assistant ai chat' },
     ],

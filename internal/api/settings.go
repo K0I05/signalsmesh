@@ -280,6 +280,11 @@ func (s *Server) getQuota(w http.ResponseWriter, r *http.Request, c *caller) {
 			return
 		}
 	}
+	imageBytes, err := s.db.ImageBytesInTree(ctx, top)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	days := 30
 	if d, err := strconv.Atoi(r.URL.Query().Get("days")); err == nil && d > 0 && d <= 366 {
 		days = d
@@ -294,7 +299,8 @@ func (s *Server) getQuota(w http.ResponseWriter, r *http.Request, c *caller) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"topWorkspaceId": top, "quota": q,
-		"used":  map[string]int{"devices": used["device"], "dashboards": used["dashboard"], "flows": used["flow"]},
+		"used": map[string]int64{"devices": int64(used["device"]), "dashboards": int64(used["dashboard"]), "flows": int64(used["flow"]),
+			"imageMB": (imageBytes + 999_999) / 1_000_000},
 		"usage": usage,
 	})
 }

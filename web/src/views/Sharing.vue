@@ -135,7 +135,8 @@ onMounted(load)
 <template>
   <PageHead title="Sharing" scoped>
     Share devices with another workspace without copying anything. A share covers every device whose labels
-    match, including devices added later, and can be limited to some streams, a data window and an end date.
+    match, including devices added later, and can be limited to some streams, a data window and an end date. A camera's
+    pictures are its stream <code>image</code>, so they are shared too unless you list other streams.
     <template v-if="isAdmin" #actions><button @click="sharing = true">Share devices</button></template>
   </PageHead>
   <p v-if="error && !sharing && !passing" class="error">{{ error }}</p>

@@ -1,5 +1,5 @@
 import { inject, provide, type InjectionKey } from 'vue'
-import { api, type Alarm, type Bucket, type Device, type LatestRow, type Point, type SharedLink } from './api'
+import { api, type Alarm, type Bucket, type Camera, type CameraImage, type Device, type ImageQuery, type LatestRow, type Point, type SharedLink } from './api'
 
 // What tiles read data with: the signed-in API, or a public link that only
 // opens what its dashboard shows.
@@ -10,6 +10,9 @@ export interface Reader {
   mapSettings(): Promise<{ tiles: string; attribution: string }>
   openAlarms(workspace: string): Promise<Pick<Alarm, 'id' | 'severity' | 'ruleName' | 'resourceName' | 'workspaceId' | 'workspaceName' | 'raisedAt' | 'ackedAt'>[]>
   listDevices(labels?: Record<string, string>): Promise<Pick<Device, 'id' | 'name' | 'labels'>[]>
+  cameras(ids: string[]): Promise<Camera[]>
+  images(device: string, q: ImageQuery): Promise<{ items: CameraImage[]; next: string }>
+  picture(device: string, image: string, full: boolean): Promise<Blob>
   visitor: boolean
 }
 
@@ -21,6 +24,9 @@ const signedIn: Reader = {
   mapSettings: api.mapSettings,
   openAlarms: (ws) => api.alarms(ws, { open: true, below: true }),
   listDevices: (labels) => api.listDevices(labels),
+  cameras: (ids) => api.cameras(ids),
+  images: (d, q) => api.images(d, q),
+  picture: (d, i, full) => api.picture(d, i, full),
   visitor: false,
 }
 
@@ -36,6 +42,9 @@ export function visitorReader(token: string, page: () => SharedLink): Reader {
     mapSettings: async () => page().map ?? { tiles: '', attribution: '' },
     openAlarms: () => api.sharedAlarms(token),
     listDevices: async (labels = {}) => (page().devices ?? []).filter((d) => matches(d.labels, labels)),
+    cameras: (ids) => api.cameras(ids, base),
+    images: (d, q) => api.images(d, q, base),
+    picture: (d, i, full) => api.picture(d, i, full, base),
     visitor: true,
   }
 }

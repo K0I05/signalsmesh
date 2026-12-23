@@ -10,6 +10,7 @@ import DeviceTypes from './views/DeviceTypes.vue'
 import Flows from './views/Flows.vue'
 import Calculations from './views/Calculations.vue'
 import Automations from './views/Automations.vue'
+import Cameras from './views/Cameras.vue'
 import Alarms from './views/Alarms.vue'
 import Dashboards from './views/Dashboards.vue'
 import DashboardView from './views/Dashboard.vue'
@@ -35,6 +36,7 @@ const router = createRouter({
     { path: '/invite/:token', component: AcceptInvite, meta: { public: true } },
     { path: '/workspaces', component: Workspaces },
     { path: '/devices', component: Devices },
+    { path: '/cameras', component: Cameras },
     { path: '/sharing', component: Sharing },
     { path: '/device-types', component: DeviceTypes },
     { path: '/flows', component: Flows },

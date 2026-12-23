@@ -537,3 +537,51 @@ html:has(dialog[open]) { overflow: hidden; }
   .modal.side[open] { animation: slide 0.16s ease-out; }
   @keyframes slide { from { transform: translateX(40px); opacity: 0.4; } }
 }
+
+/* Cameras and their pictures */
+.picture { display: grid; place-items: center; background: #243b53; color: #bcccdc; overflow: hidden; min-width: 0; min-height: 0; }
+.picture img { width: 100%; height: 100%; object-fit: cover; display: block; min-height: 0; }
+.main:has(.cameras) { max-width: 1500px; }
+.cameras-bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 16px; }
+.cameras-bar input { flex: 0 1 260px; min-width: 0; }
+.cameras { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; margin-bottom: 16px; }
+.camera { color: inherit; padding: 0 0 12px; text-align: left; overflow: hidden; display: flex; flex-direction: column; gap: 2px; }
+.camera:hover { border-color: var(--accent); }
+.camera .picture { aspect-ratio: 16 / 9; margin-bottom: 8px; }
+.camera strong, .camera > small { padding: 0 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.camera > small { color: #52606d; }
+.cameras-how { margin-top: 24px; }
+.cameras-how summary { cursor: pointer; font-weight: 600; }
+.cameras-how ul { padding-left: 20px; }
+.cameras-how pre { overflow-x: auto; font-size: 13px; }
+.pictures-bar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-bottom: 14px; font-size: 14px; }
+.pictures-bar .inline, .pictures-keep .inline { margin: 0; }
+.pictures-bar .actions { margin-left: auto; }
+.pictures-bar .danger { margin: 0; }
+.button.secondary { background: #fff; color: #102a43; border: 1px solid #bcccdc; }
+.button.secondary:focus-within { outline: 2px solid var(--accent); }
+.unseen { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; padding: 0; border: 0; }
+.pictures { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; margin-bottom: 14px; }
+.pictures figure { margin: 0; border-radius: 6px; }
+.pictures figure.on { outline: 2px solid var(--accent); outline-offset: 3px; }
+.pictures button { padding: 0; background: none; display: block; width: 100%; border-radius: 6px; overflow: hidden; }
+.pictures .picture { aspect-ratio: 4 / 3; }
+.pictures figcaption { display: flex; gap: 6px; align-items: center; font-size: 12px; color: #52606d; padding-top: 4px; }
+.pictures figcaption input { margin: 0; }
+.pictures-keep { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; border-top: 1px solid #e4e7eb; margin-top: 16px; padding-top: 14px; font-size: 14px; }
+.modal.wide:has(.viewer) { width: min(1100px, calc(100vw - 24px)); }
+.viewer .picture { height: min(64dvh, 720px); border-radius: 6px; }
+.viewer .picture img, .w-cameras:not(.many) .picture img { object-fit: contain; }
+.viewer-bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin: 12px 0; text-align: center; }
+.viewer-note { display: flex; gap: 8px; margin-bottom: 12px; }
+.viewer-note input { flex: 1; min-width: 0; }
+.w-cameras { height: 100%; }
+.w-cameras.many { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); grid-auto-rows: minmax(120px, 1fr); gap: 8px; min-height: 100%; height: auto; }
+.w-camera { position: relative; width: 100%; height: 100%; padding: 0; background: none; border-radius: 6px; overflow: hidden; display: block; }
+.w-camera:disabled { opacity: 1; }
+.w-camera .picture { position: absolute; inset: 0; }
+.w-camera-text { position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 10px 6px; font-size: 12px; text-align: left; color: #fff; background: linear-gradient(transparent, rgba(16, 42, 67, 0.85)); }
+@media (max-width: 760px) {
+  div.grid .tile:has(.w-cameras) { height: 280px; }
+  .pictures-bar .actions { margin-left: 0; }
+}
