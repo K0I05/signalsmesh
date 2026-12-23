@@ -102,15 +102,15 @@ const MaxRawPoints = 1_000_000
 func (s *Store) RawPoints(ctx context.Context, resourceID, stream string, from, to time.Time) ([]RawPoint, *RawPoint, error) {
 	var prev *RawPoint
 	var p RawPoint
-	err := s.db.QueryRow(ctx, `SELECT ts, num, txt FROM stream_points WHERE resource_id::text = $1 AND stream = $2 AND ts < $3
-		ORDER BY ts DESC LIMIT 1`, resourceID, stream, from).Scan(&p.TS, &p.Num, &p.Txt)
+	err := s.db.QueryRow(ctx, `SELECT ts, num, txt FROM stream_points WHERE resource_id = $1::uuid AND stream = $2 AND ts < $3
+		ORDER BY ts DESC LIMIT 1`, uid(resourceID), stream, from).Scan(&p.TS, &p.Num, &p.Txt)
 	if err == nil {
 		prev = &p
 	} else if err != pgx.ErrNoRows {
 		return nil, nil, err
 	}
-	rows, err := s.db.Query(ctx, `SELECT ts, num, txt FROM stream_points WHERE resource_id::text = $1 AND stream = $2
-		AND ts >= $3 AND ts < $4 ORDER BY ts LIMIT $5`, resourceID, stream, from, to, MaxRawPoints)
+	rows, err := s.db.Query(ctx, `SELECT ts, num, txt FROM stream_points WHERE resource_id = $1::uuid AND stream = $2
+		AND ts >= $3 AND ts < $4 ORDER BY ts LIMIT $5`, uid(resourceID), stream, from, to, MaxRawPoints)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -119,6 +119,39 @@ func (s *Store) RawPoints(ctx context.Context, resourceID, stream string, from, 
 		err := r.Scan(&x.TS, &x.Num, &x.Txt)
 		return x, err
 	})
+	return pts, prev, err
+}
+
+// RawSeries is RawPoints for many resources: each one's samples in [from, to)
+// and the last one before from, by resource ID.
+func (s *Store) RawSeries(ctx context.Context, resourceIDs []string, stream string, from, to time.Time) (map[string][]RawPoint, map[string]*RawPoint, error) {
+	pts, prev := map[string][]RawPoint{}, map[string]*RawPoint{}
+	read := func(sql string, each func(id string, p RawPoint), args ...any) error {
+		rows, err := s.db.Query(ctx, sql, args...)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id string
+			var p RawPoint
+			if err := rows.Scan(&id, &p.TS, &p.Num, &p.Txt); err != nil {
+				return err
+			}
+			each(id, p)
+		}
+		return rows.Err()
+	}
+	ids := uids(resourceIDs)
+	err := read(`SELECT d.id::text, p.ts, p.num, p.txt FROM unnest($1::uuid[]) AS d(id)
+		CROSS JOIN LATERAL (SELECT ts, num, txt FROM stream_points WHERE resource_id = d.id AND stream = $2 AND ts < $3
+			ORDER BY ts DESC LIMIT 1) p`, func(id string, p RawPoint) { prev[id] = &p }, ids, stream, from)
+	if err != nil {
+		return nil, nil, err
+	}
+	err = read(`SELECT d.id::text, p.ts, p.num, p.txt FROM unnest($1::uuid[]) AS d(id)
+		CROSS JOIN LATERAL (SELECT ts, num, txt FROM stream_points WHERE resource_id = d.id AND stream = $2 AND ts >= $3 AND ts < $4
+			ORDER BY ts LIMIT $5) p ORDER BY d.id, p.ts`, func(id string, p RawPoint) { pts[id] = append(pts[id], p) }, ids, stream, from, to, MaxRawPoints)
 	return pts, prev, err
 }
 
@@ -167,8 +200,8 @@ func (s *Store) NumbersAt(ctx context.Context, resourceID, stream string, times 
 	if len(times) == 0 {
 		return out, nil
 	}
-	rows, err := s.db.Query(ctx, `SELECT ts, num FROM stream_points WHERE resource_id::text = $1 AND stream = $2
-		AND ts = ANY($3) AND num IS NOT NULL`, resourceID, stream, times)
+	rows, err := s.db.Query(ctx, `SELECT ts, num FROM stream_points WHERE resource_id = $1::uuid AND stream = $2
+		AND ts = ANY($3) AND num IS NOT NULL`, uid(resourceID), stream, times)
 	if err != nil {
 		return nil, err
 	}

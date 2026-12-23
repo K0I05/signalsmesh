@@ -349,20 +349,45 @@ type series struct {
 	i       int     // first sample of the next window
 }
 
-func (e *Engine) loadSeries(ctx context.Context, d source, stream string, from, end time.Time) (*series, error) {
-	raw, prev, err := e.db.RawPoints(ctx, d.ID, stream, from, end)
-	if err != nil {
-		return nil, err
+// seriesBatch is how many devices one query reads samples of.
+const seriesBatch = 500
+
+// loadSeries reads a stream of every device from start, or from where its
+// share begins, to end.
+func (e *Engine) loadSeries(ctx context.Context, devs []source, stream string, start, end time.Time) (map[string]*series, error) {
+	out := map[string]*series{}
+	groups := map[time.Time][]source{} // by where the samples start
+	for _, d := range devs {
+		from := start
+		if d.dataFrom.After(from) {
+			from = d.dataFrom
+		}
+		if from.Before(end) {
+			groups[from] = append(groups[from], d)
+		}
 	}
-	if !d.dataFrom.IsZero() && prev != nil && prev.TS.Before(d.dataFrom) {
-		prev = nil // the share does not reach back that far
+	for from, group := range groups {
+		for part := range slices.Chunk(group, seriesBatch) {
+			ids := make([]string, len(part))
+			for i, d := range part {
+				ids[i] = d.ID
+			}
+			raw, prevs, err := e.db.RawSeries(ctx, ids, stream, from, end)
+			if err != nil {
+				return nil, err
+			}
+			for _, d := range part {
+				s := &series{samples: toSamples(raw[d.ID])}
+				// A share may not reach back to the sample before.
+				if prev := prevs[d.ID]; prev != nil && !prev.TS.Before(d.dataFrom) {
+					p := rawSample(*prev)
+					s.prev = &p
+				}
+				out[d.ID] = s
+			}
+		}
 	}
-	s := &series{samples: toSamples(raw)}
-	if prev != nil {
-		p := rawSample(*prev)
-		s.prev = &p
-	}
-	return s, nil
+	return out, nil
 }
 
 // nextWindow advances every series to end and returns the samples passed,
@@ -391,40 +416,44 @@ func nextWindow(all map[string]*series, end time.Time) (map[string][]Sample, map
 // device or asset, at the start of the window.
 type writeFunc func(id string, t time.Time, values map[string]any) error
 
+// resultBatch is how many results are kept before they are written.
+const resultBatch = 5000
+
 // computeWindows writes the results of the windows from start to end.
 func (e *Engine) computeWindows(ctx context.Context, f store.Flow, spec FlowSpec, win windows, start, end time.Time) error {
 	devs, err := e.flowSources(ctx, f.WorkspaceID, spec.Source)
 	if err != nil {
 		return err
 	}
+	var results []store.ResourceValues
 	_, err = e.windowResults(ctx, spec, win, devs, start, end, func(id string, t time.Time, values map[string]any) error {
-		return e.db.WritePoints(ctx, id, t, values)
+		results = append(results, store.ResourceValues{ResourceID: id, TS: t, Values: values})
+		if len(results) < resultBatch {
+			return nil
+		}
+		err := e.db.WriteMany(ctx, results)
+		results = results[:0]
+		return err
 	})
-	return err
+	if err != nil {
+		return err
+	}
+	return e.db.WriteMany(ctx, results)
 }
 
 // windowResults works out the windows from start to end over devs and hands
 // each result to write. A last window that is still open at end counts up
 // to end. It returns the samples read from the source stream, by device.
 func (e *Engine) windowResults(ctx context.Context, spec FlowSpec, win windows, devs []source, start, end time.Time, write writeFunc) (map[string]*series, error) {
-	var err error
 	agg := spec.Aggregate
-	all, dirs := map[string]*series{}, map[string]*series{}
-	for _, d := range devs {
-		from := start
-		if d.dataFrom.After(from) {
-			from = d.dataFrom
-		}
-		if !from.Before(end) {
-			continue
-		}
-		if all[d.ID], err = e.loadSeries(ctx, d, spec.Source.Stream, from, end); err != nil {
+	var dirs map[string]*series
+	all, err := e.loadSeries(ctx, devs, spec.Source.Stream, start, end)
+	if err != nil {
+		return nil, err
+	}
+	if agg.Fn == FnWind {
+		if dirs, err = e.loadSeries(ctx, devs, spec.Source.DirectionStream, start, end); err != nil {
 			return nil, err
-		}
-		if agg.Fn == FnWind {
-			if dirs[d.ID], err = e.loadSeries(ctx, d, spec.Source.DirectionStream, from, end); err != nil {
-				return nil, err
-			}
 		}
 	}
 	if win.calendar != "" {

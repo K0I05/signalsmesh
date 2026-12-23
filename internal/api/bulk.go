@@ -14,6 +14,9 @@ import (
 
 const maxBulk = 5000
 
+// maxListed is the most devices one answer lists.
+const maxListed = 5000
+
 type bulkInput struct {
 	// Which devices: those in Workspace (or every workspace you can edit)
 	// matching Labels, narrowed to IDs when given. Shared devices are never

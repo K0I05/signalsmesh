@@ -294,8 +294,8 @@ func (s *Store) StreamStats(ctx context.Context, ids, streams []string, from, to
 		SELECT resource_id::text, stream, count(*), min(num), avg(num), max(num),
 			(array_agg(num ORDER BY ts DESC))[1], (array_agg(txt ORDER BY ts DESC))[1]
 		FROM stream_points
-		WHERE resource_id::text = ANY($1) AND ($2::text[] IS NULL OR stream = ANY($2)) AND ts >= $3 AND ts < $4
-		GROUP BY resource_id, stream ORDER BY resource_id, stream`, ids, streams, from, to)
+		WHERE resource_id = ANY($1::uuid[]) AND ($2::text[] IS NULL OR stream = ANY($2)) AND ts >= $3 AND ts < $4
+		GROUP BY resource_id, stream ORDER BY resource_id, stream`, uids(ids), streams, from, to)
 	if err != nil {
 		return nil, err
 	}

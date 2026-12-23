@@ -291,7 +291,7 @@ func (s *Server) groupDevices(w http.ResponseWriter, r *http.Request, c *caller)
 		s.fail(w, r, err)
 		return
 	}
-	ds, err := s.db.ListDevices(r.Context(), store.DeviceFilter{Workspaces: []string{g.WorkspaceID}, Labels: g.Selector.Labels})
+	ds, err := s.db.ListDevices(r.Context(), store.DeviceFilter{Workspaces: []string{g.WorkspaceID}, Labels: g.Selector.Labels, Max: maxListed})
 	if err != nil {
 		s.fail(w, r, err)
 		return

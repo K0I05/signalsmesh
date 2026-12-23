@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"encoding/json"
-	"sort"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -67,27 +66,27 @@ func (s *Store) CreateDevice(ctx context.Context, d model.Resource) (model.Resou
 
 // GetResource returns one resource by ID.
 func (s *Store) GetResource(ctx context.Context, id string) (model.Resource, error) {
-	return scanResource(s.db.QueryRow(ctx, `SELECT `+resourceCols+` FROM resources WHERE id::text = $1`, id))
+	return scanResource(s.db.QueryRow(ctx, `SELECT `+resourceCols+` FROM resources WHERE id = $1::uuid`, uid(id)))
 }
 
 // UpdateResource changes a resource's name and labels.
 func (s *Store) UpdateResource(ctx context.Context, r model.Resource) (model.Resource, error) {
 	return scanResource(s.db.QueryRow(ctx, `
-		UPDATE resources SET name = $2, labels = $3, device_type_id = $4, updated_at = now() WHERE id::text = $1
-		RETURNING `+resourceCols, r.ID, r.Name, labelsJSON(r.Labels), r.DeviceTypeID))
+		UPDATE resources SET name = $2, labels = $3, device_type_id = $4, updated_at = now() WHERE id = $1::uuid
+		RETURNING `+resourceCols, uid(r.ID), r.Name, labelsJSON(r.Labels), r.DeviceTypeID))
 }
 
 // DeleteResource removes a resource and its stored data.
 func (s *Store) DeleteResource(ctx context.Context, id string) error {
 	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `DELETE FROM resources WHERE id::text = $1`, id)
+		tag, err := tx.Exec(ctx, `DELETE FROM resources WHERE id = $1::uuid`, uid(id))
 		if err != nil {
 			return mapErr(err)
 		}
 		if tag.RowsAffected() == 0 {
 			return ErrNotFound
 		}
-		_, err = tx.Exec(ctx, `DELETE FROM stream_points WHERE resource_id::text = $1`, id)
+		_, err = tx.Exec(ctx, `DELETE FROM stream_points WHERE resource_id = $1::uuid`, uid(id))
 		return err
 	})
 }
@@ -97,17 +96,22 @@ type DeviceFilter struct {
 	Workspaces []string          // owner workspaces to include; nil means all
 	Labels     map[string]string // every label must match
 	IDs        []string          // extra device IDs to include (shared with the caller)
+	Max        int               // most devices to return, by name; 0 means all
 }
 
 // ListDevices returns devices owned by the given workspaces or with the given
 // IDs, filtered by labels, ordered by name.
 func (s *Store) ListDevices(ctx context.Context, f DeviceFilter) ([]model.Resource, error) {
+	var max *int // no limit
+	if f.Max > 0 {
+		max = &f.Max
+	}
 	rows, err := s.db.Query(ctx, `
 		SELECT `+resourceCols+` FROM resources
 		WHERE kind = 'device'
-		  AND ($1::text[] IS NULL OR owner_workspace::text = ANY($1) OR id::text = ANY($2))
+		  AND ($1::uuid[] IS NULL OR owner_workspace = ANY($1::uuid[]) OR id = ANY($2::uuid[]))
 		  AND labels @> $3
-		ORDER BY name, id LIMIT 5000`, f.Workspaces, f.IDs, labelsJSON(f.Labels))
+		ORDER BY name, id LIMIT $4`, uids(f.Workspaces), uids(f.IDs), labelsJSON(f.Labels), max)
 	if err != nil {
 		return nil, err
 	}
@@ -153,7 +157,7 @@ func (s *Store) DeviceByToken(ctx context.Context, token string) (model.Resource
 // RotateDeviceToken replaces a device's token and returns the new one.
 func (s *Store) RotateDeviceToken(ctx context.Context, id string) (string, error) {
 	token, hash := NewToken("smd_")
-	tag, err := s.db.Exec(ctx, `UPDATE device_credentials SET token_hash = $2, created_at = now() WHERE resource_id::text = $1`, id, hash)
+	tag, err := s.db.Exec(ctx, `UPDATE device_credentials SET token_hash = $2, created_at = now() WHERE resource_id = $1::uuid`, uid(id), hash)
 	if err != nil {
 		return "", mapErr(err)
 	}
@@ -217,54 +221,15 @@ func (s *Store) WritePoints(ctx context.Context, resourceID string, ts time.Time
 
 // WriteSamples stores many samples of one resource in a single transaction.
 func (s *Store) WriteSamples(ctx context.Context, resourceID string, samples []ingest.Sample) error {
-	batch := sampleBatch(ctx, resourceID, samples)
-	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error { return tx.SendBatch(ctx, batch).Close() })
+	n := 0
+	for _, sm := range samples {
+		n += len(sm.Values)
+	}
+	err := s.store(ctx, &write{resource: resourceID, samples: samples, trail: trailOf(ctx), points: n})
 	if err == nil {
 		s.touch(ChangeData, resourceID)
 	}
 	return err
-}
-
-// sampleBatch queues the writes for samples of one resource, and puts what
-// changed on the processing queue. Streams are written in name order so
-// that two writers to one resource cannot deadlock.
-func sampleBatch(ctx context.Context, resourceID string, samples []ingest.Sample) *pgx.Batch {
-	batch := &pgx.Batch{}
-	// Only the newest sample per stream can change the latest value.
-	newest := map[string]int{}
-	for i, sm := range samples {
-		for stream := range sm.Values {
-			if j, ok := newest[stream]; !ok || samples[j].TS.Before(sm.TS) {
-				newest[stream] = i
-			}
-		}
-	}
-	trail := trailOf(ctx)
-	for _, sm := range samples {
-		queueSample(batch, resourceID, trail, sm)
-		ts := sm.TS
-		for _, stream := range sortedKeys(sm.Values) {
-			num, txt := splitValue(sm.Values[stream])
-			batch.Queue(`INSERT INTO stream_points (resource_id, stream, ts, num, txt) VALUES ($1, $2, $3, $4, $5)
-			ON CONFLICT (resource_id, stream, ts) DO UPDATE SET num = EXCLUDED.num, txt = EXCLUDED.txt`,
-				resourceID, stream, ts, num, txt)
-		}
-	}
-	latest := make([]string, 0, len(newest))
-	for stream := range newest {
-		latest = append(latest, stream)
-	}
-	sort.Strings(latest)
-	for _, stream := range latest {
-		i := newest[stream]
-		ts, v := samples[i].TS, samples[i].Values[stream]
-		num, txt := splitValue(v)
-		batch.Queue(`INSERT INTO stream_latest (resource_id, stream, ts, num, txt) VALUES ($1, $2, $3, $4, $5)
-			ON CONFLICT (resource_id, stream) DO UPDATE SET ts = EXCLUDED.ts, num = EXCLUDED.num, txt = EXCLUDED.txt
-			WHERE stream_latest.ts <= EXCLUDED.ts`,
-			resourceID, stream, ts, num, txt)
-	}
-	return batch
 }
 
 func splitValue(v any) (*float64, *string) {
@@ -298,7 +263,7 @@ func joinValue(num *float64, txt *string) any {
 
 // Latest returns the last value of every stream on a device.
 func (s *Store) Latest(ctx context.Context, resourceID string) (map[string]Point, error) {
-	rows, err := s.db.Query(ctx, `SELECT stream, ts, num, txt FROM stream_latest WHERE resource_id::text = $1`, resourceID)
+	rows, err := s.db.Query(ctx, `SELECT stream, ts, num, txt FROM stream_latest WHERE resource_id = $1::uuid`, uid(resourceID))
 	if err != nil {
 		return nil, err
 	}
@@ -322,8 +287,8 @@ func (s *Store) Latest(ctx context.Context, resourceID string) (map[string]Point
 func (s *Store) Points(ctx context.Context, resourceID, stream string, from, to time.Time, limit int) ([]Point, error) {
 	rows, err := s.db.Query(ctx, `
 		SELECT ts, num, txt FROM stream_points
-		WHERE resource_id::text = $1 AND stream = $2 AND ts >= $3 AND ts < $4
-		ORDER BY ts LIMIT $5`, resourceID, stream, from, to, limit)
+		WHERE resource_id = $1::uuid AND stream = $2 AND ts >= $3 AND ts < $4
+		ORDER BY ts LIMIT $5`, uid(resourceID), stream, from, to, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -343,7 +308,7 @@ func (s *Store) ResourcesIn(ctx context.Context, workspaces []string, kinds ...m
 	for i, k := range kinds {
 		ks[i] = string(k)
 	}
-	rows, err := s.db.Query(ctx, `SELECT `+resourceCols+` FROM resources WHERE owner_workspace::text = ANY($1) AND kind = ANY($2) ORDER BY name`, workspaces, ks)
+	rows, err := s.db.Query(ctx, `SELECT `+resourceCols+` FROM resources WHERE owner_workspace = ANY($1::uuid[]) AND kind = ANY($2) ORDER BY name`, uids(workspaces), ks)
 	if err != nil {
 		return nil, err
 	}
@@ -356,13 +321,13 @@ func (s *Store) BulkLabel(ctx context.Context, ids []string, add map[string]stri
 		remove = []string{}
 	}
 	tag, err := s.db.Exec(ctx, `UPDATE resources SET labels = (labels || $2::jsonb) - $3::text[], updated_at = now()
-		WHERE id::text = ANY($1)`, ids, labelsJSON(add), remove)
+		WHERE id = ANY($1::uuid[])`, uids(ids), labelsJSON(add), remove)
 	return tag.RowsAffected(), err
 }
 
 // BulkSetType assigns (or with nil clears) the device type of many devices.
 func (s *Store) BulkSetType(ctx context.Context, ids []string, typeID *string) (int64, error) {
-	tag, err := s.db.Exec(ctx, `UPDATE resources SET device_type_id = $2, updated_at = now() WHERE id::text = ANY($1) AND kind = 'device'`, ids, typeID)
+	tag, err := s.db.Exec(ctx, `UPDATE resources SET device_type_id = $2, updated_at = now() WHERE id = ANY($1::uuid[]) AND kind = 'device'`, uids(ids), typeID)
 	return tag.RowsAffected(), mapErr(err)
 }
 
@@ -370,12 +335,12 @@ func (s *Store) BulkSetType(ctx context.Context, ids []string, typeID *string) (
 func (s *Store) BulkDelete(ctx context.Context, ids []string) (int64, error) {
 	var n int64
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `DELETE FROM resources WHERE id::text = ANY($1)`, ids)
+		tag, err := tx.Exec(ctx, `DELETE FROM resources WHERE id = ANY($1::uuid[])`, uids(ids))
 		if err != nil {
 			return mapErr(err)
 		}
 		n = tag.RowsAffected()
-		_, err = tx.Exec(ctx, `DELETE FROM stream_points WHERE resource_id::text = ANY($1)`, ids)
+		_, err = tx.Exec(ctx, `DELETE FROM stream_points WHERE resource_id = ANY($1::uuid[])`, uids(ids))
 		return err
 	})
 	return n, err
