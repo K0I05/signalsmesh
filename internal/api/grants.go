@@ -20,7 +20,7 @@ func (s *Server) createGrant(w http.ResponseWriter, r *http.Request, c *caller) 
 	if !decode(w, r, &in) {
 		return
 	}
-	in.ID, in.RevokedAt, in.GrantedBy = "", nil, ""
+	in.ID, in.RevokedAt, in.GrantedBy, in.LinkToken = "", nil, "", ""
 	ctx := r.Context()
 	var parent *access.Grant
 	if in.ParentGrantID != "" {
@@ -108,6 +108,19 @@ func (s *Server) createGrant(w http.ResponseWriter, r *http.Request, c *caller) 
 		return
 	}
 	if in.GranteeKind == access.GranteePublic {
+		if in.Selector != nil && in.Selector.Kind == "" {
+			in.Selector.Kind = model.KindDevice
+		}
+		if in.Selector != nil && in.Selector.Kind != model.KindDevice {
+			writeError(w, http.StatusBadRequest, "public links can only share devices")
+			return
+		}
+		if in.ResourceID != "" {
+			if res, err := s.db.GetResource(ctx, in.ResourceID); err != nil || res.Kind != model.KindDevice {
+				writeError(w, http.StatusBadRequest, "public links can only share devices")
+				return
+			}
+		}
 		for _, p := range in.Permissions {
 			if p != access.PermView && p != access.PermReadData {
 				writeError(w, http.StatusBadRequest, "public links may only view and read data")
@@ -155,9 +168,11 @@ func (s *Server) createGrant(w http.ResponseWriter, r *http.Request, c *caller) 
 		return
 	}
 	gid := g.ID
-	s.audit(r, c, g.OwnerWorkspace, "grant.create", "grant:"+g.ID, &gid, g)
+	logged := g
+	logged.LinkToken = ""
+	s.audit(r, c, g.OwnerWorkspace, "grant.create", "grant:"+g.ID, &gid, logged)
 	if g.GrantedBy != g.OwnerWorkspace {
-		s.audit(r, c, g.GrantedBy, "grant.create", "grant:"+g.ID, &gid, g)
+		s.audit(r, c, g.GrantedBy, "grant.create", "grant:"+g.ID, &gid, logged)
 	}
 	writeJSON(w, http.StatusCreated, g)
 }

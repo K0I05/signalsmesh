@@ -37,7 +37,18 @@ type FlowSource struct {
 	DeviceID string            `json:"deviceId,omitempty"`
 	Labels   map[string]string `json:"labels,omitempty"`
 	Stream   string            `json:"stream"`
-	Shared   bool              `json:"shared,omitempty"`
+	// DirectionStream is the wind direction in degrees, for the wind
+	// function; Stream is then the wind speed.
+	DirectionStream string `json:"directionStream,omitempty"`
+	Shared          bool   `json:"shared,omitempty"`
+}
+
+// streams lists the streams the source reads.
+func (s FlowSource) streams() []string {
+	if s.DirectionStream == "" {
+		return []string{s.Stream}
+	}
+	return []string{s.Stream, s.DirectionStream}
 }
 
 // FlowAggregate is the aggregation step.
@@ -87,6 +98,9 @@ func (s *FlowSpec) Validate() error {
 	if !slices.Contains(Fns, agg.Fn) {
 		return fmt.Errorf("unknown function %q", agg.Fn)
 	}
+	if err := s.validateWind(); err != nil {
+		return err
+	}
 	if err := s.validateWindow(); err != nil {
 		return err
 	}
@@ -128,6 +142,35 @@ func (s *FlowSpec) Validate() error {
 		case string, float64, bool:
 		default:
 			return errors.New("time_in_state needs a state (text, number or true/false)")
+		}
+	}
+	return nil
+}
+
+func (s *FlowSpec) validateWind() error {
+	src, out := s.Source, s.Output.Stream
+	if s.Aggregate.Fn != FnWind {
+		if src.DirectionStream != "" {
+			return errors.New("source.directionStream is only for the wind function")
+		}
+		return nil
+	}
+	if !streamName.MatchString(src.DirectionStream) {
+		return errors.New("wind needs source.directionStream, the wind direction in degrees")
+	}
+	if src.DirectionStream == src.Stream {
+		return errors.New("wind speed and direction must be different streams")
+	}
+	if out == src.DirectionStream {
+		return errors.New("output stream must differ from the direction stream")
+	}
+	for _, suffix := range windSuffixes {
+		name := out + suffix
+		if !streamName.MatchString(name) {
+			return fmt.Errorf("output stream name is too long to add %s", suffix)
+		}
+		if name == src.Stream || name == src.DirectionStream {
+			return fmt.Errorf("wind also writes %s, which is a source stream; pick another output name", name)
 		}
 	}
 	return nil

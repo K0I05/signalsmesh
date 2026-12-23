@@ -20,19 +20,27 @@ export const ago = (ts?: string) => {
   return new Date(ts).toLocaleDateString()
 }
 
-// Range text (30m, 24h, 7d) to milliseconds.
-export function rangeMs(r: string): number {
-  const n = parseInt(r, 10)
-  const unit = r.slice(-1)
-  return n * (unit === 'm' ? 60e3 : unit === 'h' ? 3600e3 : 86400e3)
-}
+// Series colours, checked in this order for colour-blind readers. After
+// eight, colours repeat with a dashed line, so two series never look alike.
+export const PALETTE = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647']
+export const colorOf = (i: number) => PALETTE[i % PALETTE.length]!
+export const dashOf = (i: number) => (i < PALETTE.length ? undefined : i < 2 * PALETTE.length ? '7 3' : '2 3')
 
-// A bucket size giving about 200 points over the range.
-export function bucketFor(ms: number): string {
-  const steps = [10, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 43200, 86400]
-  const want = ms / 1000 / 200
-  const s = steps.find((x) => x >= want) ?? 86400
-  return `${s}s`
+// Round axis marks covering lo to hi.
+export function niceTicks(lo: number, hi: number, count: number): number[] {
+  const raw = (hi - lo) / Math.max(1, count)
+  const mag = 10 ** Math.floor(Math.log10(raw))
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw * 0.999) ?? raw
+  const out: number[] = []
+  for (let i = Math.ceil(lo / step - 1e-9); i * step <= hi + step * 1e-9; i++) out.push(Number((i * step).toPrecision(12)))
+  return out
 }
+export const fmtAxis = (v: number) =>
+  Math.abs(v) >= 10000 ? new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 2 }).format(v) : String(Number(v.toPrecision(6)))
 
-export const PALETTE = ['#2680c2', '#e12d39', '#27ab83', '#f0b429', '#8662c7', '#3ebd93', '#d64545', '#0b69a3', '#9e7c0c', '#5a6a7a']
+export const toNumber = (v: unknown): number | null => {
+  if (typeof v === 'boolean') return v ? 1 : 0
+  const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() ? Number(v) : NaN
+  return Number.isFinite(n) ? n : null
+}
+export const readingName = (s: string) => s.replace(/^attr:/, '')

@@ -39,6 +39,7 @@ export interface Grant {
   reshare?: boolean
   parentGrantId?: string
   grantedBy?: string
+  linkToken?: string
 }
 
 export type ValueType = 'number' | 'bool' | 'string' | 'json'
@@ -61,6 +62,7 @@ export interface Source {
   deviceId?: string
   labels?: Record<string, string>
   stream: string
+  directionStream?: string
   shared?: boolean
 }
 export interface FlowSpec {
@@ -213,7 +215,49 @@ export interface Trial {
   error?: string
 }
 
-export type WidgetType = 'value' | 'chart' | 'table' | 'alarms' | 'text' | 'diagram'
+export type WidgetType = 'value' | 'chart' | 'table' | 'alarms' | 'text' | 'diagram' | 'gauge' | 'status' | 'map' | 'control'
+export interface Threshold {
+  value: number
+  label?: string
+  color?: string
+}
+export interface Control {
+  label: string
+  kind: 'button' | 'switch' | 'number'
+  target?: 'command' | 'attribute'
+  name: string
+  params?: unknown
+  param?: string
+  stream?: string
+  min?: number
+  max?: number
+  step?: number
+  unit?: string
+  confirm?: boolean
+}
+export interface WidgetOptions {
+  unit?: string
+  decimals?: number
+  fn?: string
+  text?: string
+  svg?: string
+  bindings?: unknown[]
+  clicks?: unknown[]
+  style?: string
+  stack?: boolean
+  bucket?: string
+  compare?: string
+  right?: string[]
+  rightUnit?: string
+  thresholds?: Threshold[]
+  min?: number
+  max?: number
+  rules?: string
+  lat?: string
+  lon?: string
+  trail?: boolean
+  controls?: Control[]
+}
 export interface Widget {
   id: string
   type: WidgetType
@@ -224,7 +268,7 @@ export interface Widget {
   h: number
   source: { deviceId?: string; variable?: string; labels?: Record<string, string> }
   streams?: string[]
-  options?: { unit?: string; decimals?: number; fn?: string; text?: string; svg?: string; bindings?: unknown[]; clicks?: unknown[] }
+  options?: WidgetOptions
 }
 export interface DashboardVariable {
   name: string
@@ -233,6 +277,7 @@ export interface DashboardVariable {
 }
 export interface DashboardSpec {
   range?: string
+  timezone?: string
   variables?: DashboardVariable[]
   widgets: Widget[]
 }
@@ -284,6 +329,28 @@ export interface Alarm {
   raiseValue?: number
   clearedAt?: string
   ackedAt?: string
+}
+
+export interface Member {
+  workspaceId: string
+  userId: string
+  email: string
+  role: string
+}
+export interface Invite {
+  id: string
+  workspaceId: string
+  workspaceName: string
+  email: string
+  role: string
+  createdAt: string
+  expiresAt: string
+}
+export interface SharedLink {
+  workspace: string
+  expiresAt?: string
+  truncated: boolean
+  items: { id: string; name: string; streams: Record<string, Point> }[]
 }
 
 export interface User {
@@ -664,6 +731,29 @@ export const api = {
   listWorkspaces: () => request<{ items: Workspace[] }>('/api/v1/workspaces').then((r) => r.items),
   createWorkspace: (w: { name: string; slug: string; parentId?: string }) => post<Workspace>('/api/v1/workspaces', w),
 
+  deleteWorkspace: (id: string, slug: string) => del(`/api/v1/workspaces/${id}?confirm=${encodeURIComponent(slug)}`),
+  members: (ws: string) => items<Member>(`/api/v1/workspaces/${ws}/members`),
+  setMember: (ws: string, email: string, role: string) => post<Member>(`/api/v1/workspaces/${ws}/members`, { email, role }),
+  removeMember: (ws: string, user: string) => del(`/api/v1/workspaces/${ws}/members/${user}`),
+  invites: (ws: string) => items<Invite>(`/api/v1/workspaces/${ws}/invites`),
+  // Adds a person with an account at once; emails anyone else a link. The
+  // token comes back only to install admins when the server cannot send mail.
+  invite: (ws: string, email: string, role: string) =>
+    post<{ member?: Member; invite?: Invite; emailed?: boolean; token?: string }>(`/api/v1/workspaces/${ws}/invites`, { email, role }),
+  deleteInvite: (ws: string, id: string) => del(`/api/v1/workspaces/${ws}/invites/${id}`),
+  showInvite: (token: string) =>
+    request<{ workspace: string; email: string; role: string; hasAccount: boolean }>(`/api/v1/auth/invites/${encodeURIComponent(token)}`),
+  acceptInvite: (token: string, b: { name?: string; password?: string }) =>
+    post<{ token?: string; joined?: boolean }>(`/api/v1/auth/invites/${encodeURIComponent(token)}`, b),
+
+  // Public links: no sign-in needed.
+  sharedLink: (token: string) => request<SharedLink>(`/api/v1/shared/${encodeURIComponent(token)}`),
+  sharedBuckets: (token: string, device: string, stream: string, from: Date, bucket: string) =>
+    request<{ buckets: { ts: string; value: number }[] }>(
+      `/api/v1/shared/${encodeURIComponent(token)}/devices/${device}/streams/${encodeURIComponent(stream)}?` +
+        new URLSearchParams({ from: from.toISOString().replace(/\.\d+Z$/, 'Z'), bucket, fn: 'avg' }),
+    ).then((r) => r.buckets),
+
   listDevices: (labels: Record<string, string> = {}) => {
     const q = new URLSearchParams()
     for (const [k, v] of Object.entries(labels)) q.append('label', `${k}=${v}`)
@@ -696,6 +786,8 @@ export const api = {
         },
     ),
   deleteDevice: (id: string) => request<void>(`/api/v1/devices/${id}`, { method: 'DELETE' }),
+  moveDevice: (id: string, workspaceId: string) =>
+    post<{ device: Device; typeCleared: boolean }>(`/api/v1/devices/${id}/move`, { workspaceId }),
   latest: (id: string) =>
     request<{ streams: Record<string, Point> }>(`/api/v1/devices/${id}/latest`).then((r) => r.streams),
 
@@ -804,10 +896,12 @@ export const api = {
     for (const s of q.streams ?? []) p.append('stream', s)
     return items<LatestRow>(`/api/v1/latest?${p}`)
   },
-  buckets: (device: string, stream: string, from: Date, bucket: string, fn = 'avg') =>
+  mapSettings: () => request<{ tiles: string; attribution: string }>('/api/v1/map'),
+  // History in buckets that start at local midnight in tz.
+  buckets: (device: string, stream: string, q: { from: number; to: number; bucket: string; fn?: string; tz: string }) =>
     request<{ buckets: Bucket[]; clamped: boolean }>(
       `/api/v1/devices/${device}/streams/${encodeURIComponent(stream)}?` +
-        new URLSearchParams({ from: from.toISOString().replace(/\.\d+Z$/, 'Z'), bucket, fn }),
+        new URLSearchParams({ from: new Date(q.from).toISOString(), to: new Date(q.to).toISOString(), bucket: q.bucket, fn: q.fn || 'avg', tz: q.tz }),
     ),
 }
 

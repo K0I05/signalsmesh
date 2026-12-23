@@ -10,7 +10,8 @@ const given = ref<Grant[]>([])
 const received = ref<Grant[]>([])
 const error = ref('')
 
-const PERMS = ['view', 'read_data', 'write_attributes', 'command'] as const
+const PERMS = ['view', 'read_data', 'write_attributes', 'command']
+const perms = computed(() => (form.value.granteeKind === 'public' ? PERMS.slice(0, 2) : PERMS))
 const form = ref({
   labels: '',
   granteeKind: 'workspace' as Grant['granteeKind'],
@@ -71,6 +72,22 @@ async function load() {
   }
 }
 watch(owner, load)
+watch(
+  () => form.value.granteeKind,
+  () => (form.value.permissions = form.value.permissions.filter((p) => perms.value.includes(p))),
+)
+
+const linkOf = (g: Grant) => `${location.origin}/shared/${g.linkToken}`
+const live = (g: Grant) => !g.revokedAt && (!g.expiresAt || new Date(g.expiresAt) > new Date())
+const copied = ref('')
+async function copyLink(g: Grant) {
+  try {
+    await navigator.clipboard.writeText(linkOf(g))
+    copied.value = g.id
+  } catch {
+    window.prompt('Copy this link', linkOf(g)) // the clipboard needs HTTPS
+  }
+}
 
 async function share() {
   error.value = ''
@@ -146,7 +163,7 @@ onMounted(load)
       <label v-else-if="form.granteeKind === 'user'">User ID <input v-model="form.granteeId" required /></label>
       <fieldset>
         <legend>Allow</legend>
-        <label v-for="p in PERMS" :key="p" class="check"><input v-model="form.permissions" type="checkbox" :value="p" /> {{ p }}</label>
+        <label v-for="p in perms" :key="p" class="check"><input v-model="form.permissions" type="checkbox" :value="p" /> {{ p }}</label>
       </fieldset>
       <label>Only streams <input v-model="form.streams" placeholder="all, or temperature, humidity" /></label>
       <label>Data from <input v-model="form.dataFrom" type="date" /></label>
@@ -154,6 +171,9 @@ onMounted(load)
       <label v-if="form.granteeKind === 'workspace'" class="check">
         <input v-model="form.reshare" type="checkbox" /> They may pass it on (narrower only)
       </label>
+      <p v-if="form.granteeKind === 'public'" class="hint wide">
+        Anyone who has the link can see these devices without signing in, until the end date or until you revoke it.
+      </p>
       <button type="submit" :disabled="form.granteeKind !== 'public' && !form.granteeId">Share</button>
     </form>
 
@@ -164,7 +184,8 @@ onMounted(load)
         <tr v-for="g in given" :key="g.id" :class="{ revoked: g.revokedAt }">
           <td>{{ target(g) }}</td>
           <td>
-            {{ grantee(g) }}
+            <a v-if="g.linkToken && live(g)" :href="linkOf(g)" target="_blank" rel="noopener">{{ grantee(g) }}</a>
+            <template v-else>{{ grantee(g) }}</template>
             <span v-if="g.parentGrantId" class="hint"><br />passed on by {{ wsName(g.grantedBy) || 'a partner' }}</span>
           </td>
           <td>{{ g.permissions.join(', ') }}<span v-if="g.reshare" class="pill">may pass on</span></td>
@@ -172,7 +193,10 @@ onMounted(load)
           <td>{{ day(g.dataFrom) || 'all history' }} to {{ day(g.expiresAt) || 'no end' }}</td>
           <td>
             <span v-if="g.revokedAt">revoked</span>
-            <button v-else class="danger small" @click="revoke(g)">Revoke</button>
+            <span v-else class="actions">
+              <button v-if="g.linkToken && live(g)" class="small" @click="copyLink(g)">{{ copied === g.id ? 'Copied' : 'Copy link' }}</button>
+              <button class="danger small" @click="revoke(g)">Revoke</button>
+            </span>
           </td>
         </tr>
         <tr v-if="!given.length"><td colspan="6" class="empty">Nothing shared yet.</td></tr>

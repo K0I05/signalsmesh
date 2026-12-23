@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { api, type LatestRow, type Widget } from '../api'
-import { ago, fmt } from './format'
+import { ago, fmt, readingName } from './format'
 
 const props = defineProps<{ widget: Widget; tick: number }>()
 const emit = defineEmits<{ pick: [deviceId: string] }>()
@@ -49,7 +49,7 @@ const lastSeen = (r: LatestRow) => {
       <thead>
         <tr>
           <th>Device</th>
-          <th v-for="s in streams" :key="s" class="sortable" @click="sortBy = sortBy === s ? '' : s">{{ s }}{{ sortBy === s ? ' ↓' : '' }}</th>
+          <th v-for="s in streams" :key="s" class="sortable" @click="sortBy = sortBy === s ? '' : s">{{ readingName(s) }}{{ sortBy === s ? ' ↓' : '' }}</th>
           <th>Seen</th>
         </tr>
       </thead>

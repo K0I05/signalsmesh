@@ -28,6 +28,13 @@ func siteGrant() Grant {
 	}
 }
 
+func commandGrant() Grant {
+	g := siteGrant()
+	g.Streams = nil
+	g.Permissions = []Permission{PermReadData, PermCommand}
+	return g
+}
+
 func TestDecide(t *testing.T) {
 	chain := []string{"installer", "root"}
 	cases := []struct {
@@ -45,6 +52,11 @@ func TestDecide(t *testing.T) {
 		{"stream outside scope", acme, Request{Resource: thermo, Permission: PermReadData, Stream: "door_code", Now: now}, []Grant{siteGrant()}, false, "no matching grant"},
 		{"grant implies view", acme, Request{Resource: thermo, Permission: PermView, Now: now}, []Grant{siteGrant()}, true, "grant"},
 		{"permission not granted", acme, Request{Resource: thermo, Permission: PermCommand, Now: now}, []Grant{siteGrant()}, false, "no matching grant"},
+		{"viewer cannot command through a workspace grant", acme, Request{Resource: thermo, Permission: PermCommand, Now: now}, []Grant{commandGrant()}, false, "no matching grant"},
+		{"viewer still reads through it", acme, Request{Resource: thermo, Permission: PermReadData, Now: now}, []Grant{commandGrant()}, true, "grant"},
+		{"editor commands through it", Principal{UserID: "u2", Workspaces: []string{"acme"}, Editors: []string{"acme"}}, Request{Resource: thermo, Permission: PermCommand, Now: now}, []Grant{commandGrant()}, true, "grant"},
+		{"editor elsewhere does not count", Principal{UserID: "u2", Workspaces: []string{"acme", "other"}, Editors: []string{"other"}}, Request{Resource: thermo, Permission: PermCommand, Now: now}, []Grant{commandGrant()}, false, "no matching grant"},
+		{"grant to the person needs no role", Principal{UserID: "u2"}, Request{Resource: thermo, Permission: PermCommand, Now: now}, []Grant{func() Grant { g := commandGrant(); g.GranteeKind, g.GranteeID = GranteeUser, "u2"; return g }()}, true, "grant"},
 		{"device not in selector", acme, Request{Resource: elsewhr, Permission: PermView, Now: now}, []Grant{siteGrant()}, false, "no matching grant"},
 		{"expired grant", acme, Request{Resource: thermo, Permission: PermView, Now: time.Date(2028, 1, 1, 0, 0, 0, 0, time.UTC)}, []Grant{siteGrant()}, false, "no matching grant"},
 		{"revoked grant", acme, Request{Resource: thermo, Permission: PermView, Now: now}, []Grant{func() Grant { g := siteGrant(); g.RevokedAt = tp(now.Add(-time.Hour)); return g }()}, false, "no matching grant"},

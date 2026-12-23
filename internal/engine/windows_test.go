@@ -79,3 +79,26 @@ func TestCalendarFlowWithPartialResults(t *testing.T) {
 		t.Errorf("final: %v", got)
 	}
 }
+
+func TestCalendarWind(t *testing.T) {
+	f := newFixture(t, "engine_calwind")
+	d := f.device("mast", map[string]string{"k": "x"})
+	for h := range 3 {
+		ts := f.now.Add(-time.Duration(h+1) * time.Hour)
+		if err := f.db.WritePoints(f.ctx, d, ts, map[string]any{"speed": 4.0, "dir": 90.0}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	day := time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)
+	f.flow("wind today", map[string]any{
+		"source":    map[string]any{"labels": map[string]string{"k": "x"}, "stream": "speed", "directionStream": "dir"},
+		"aggregate": map[string]any{"fn": "wind", "calendar": "day", "partial": true},
+		"output":    map[string]any{"stream": "wind_day"},
+	}, day)
+	if err := f.eng.RunOnce(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.points(d, "wind_day"); len(got) != 1 || got[day] < 3.99 || got[day] > 4.01 {
+		t.Errorf("%v", got)
+	}
+}

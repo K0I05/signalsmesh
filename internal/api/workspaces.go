@@ -208,8 +208,8 @@ func (s *Server) setMember(w http.ResponseWriter, r *http.Request, c *caller) {
 		return
 	}
 	m := store.Membership{WorkspaceID: id, UserID: u.ID, Email: u.Email, Role: in.Role}
-	if err := s.db.SetMember(r.Context(), m); err != nil {
-		s.fail(w, r, err)
+	if err := s.db.ChangeMember(r.Context(), m, c.can(id, "owner")); err != nil {
+		s.memberError(w, r, err)
 		return
 	}
 	s.audit(r, c, id, "member.set", "user:"+u.ID, nil, map[string]any{"role": in.Role})

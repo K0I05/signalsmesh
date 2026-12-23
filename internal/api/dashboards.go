@@ -245,7 +245,7 @@ func (g *streamGate) allowed(ctx context.Context, d model.Resource, stream strin
 	gs, ok := g.grants[d.OwnerWorkspace]
 	if !ok {
 		var err error
-		if gs, err = g.s.db.GrantsFor(ctx, g.c.principal(), d.OwnerWorkspace, g.s.now()); err != nil {
+		if gs, err = g.s.grantsFor(ctx, g.c, d.OwnerWorkspace); err != nil {
 			return false, err
 		}
 		g.grants[d.OwnerWorkspace] = gs
@@ -257,7 +257,8 @@ func (g *streamGate) allowed(ctx context.Context, d model.Resource, stream strin
 
 // latestMany returns the latest values of many devices in one call, for
 // tables and device pickers: ?label=k=v (repeatable), ?device=id
-// (repeatable), ?stream=name (repeatable; all streams if none).
+// (repeatable), ?stream=name (repeatable; all streams if none). A stream
+// written attr:<key> is that attribute of the device.
 func (s *Server) latestMany(w http.ResponseWriter, r *http.Request, c *caller) {
 	ctx := r.Context()
 	labels, ok := parseLabelQuery(r)
@@ -271,8 +272,11 @@ func (s *Server) latestMany(w http.ResponseWriter, r *http.Request, c *caller) {
 		writeError(w, http.StatusBadRequest, "give labels or device IDs")
 		return
 	}
+	var attrs []string
 	for _, st := range streams {
-		if !ingest.ValidStream(st) {
+		if key, ok := strings.CutPrefix(st, model.AttrPrefix); ok && model.ValidAttributeKey(key) {
+			attrs = append(attrs, key)
+		} else if !ingest.ValidStream(st) {
 			writeError(w, http.StatusBadRequest, "invalid stream name")
 			return
 		}
@@ -318,7 +322,41 @@ func (s *Server) latestMany(w http.ResponseWriter, r *http.Request, c *caller) {
 				rw.Streams[st] = p
 			}
 		}
+		if len(attrs) > 0 {
+			if err := s.addAttributes(ctx, c, d, attrs, rw.Streams); err != nil {
+				s.fail(w, r, err)
+				return
+			}
+		}
 		out = append(out, rw)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": out})
+}
+
+// addAttributes puts the named attributes of d into out as attr:<key>, if
+// the caller may read its data (the rule for listing attributes). When a key
+// exists in several scopes, what the device reports wins over what it was
+// told (shared), and that over what people noted (server).
+func (s *Server) addAttributes(ctx context.Context, c *caller, d model.Resource, keys []string, out map[string]store.Point) error {
+	dec, err := s.decide(ctx, c, d, access.PermReadData, "")
+	if err != nil || !dec.Allowed {
+		return err
+	}
+	all, err := s.db.Attributes(ctx, d.ID, "")
+	if err != nil {
+		return err
+	}
+	for _, scope := range []string{store.ScopeServer, store.ScopeShared, store.ScopeClient} {
+		for _, a := range all {
+			if a.Scope == scope && slices.Contains(keys, a.Key) {
+				out[model.AttrPrefix+a.Key] = store.Point{TS: a.UpdatedAt, Value: a.Value}
+			}
+		}
+	}
+	return nil
+}
+
+// mapSettings tells the web app where map tiles come from.
+func (s *Server) mapSettings(w http.ResponseWriter, _ *http.Request, _ *caller) {
+	writeJSON(w, http.StatusOK, map[string]string{"tiles": s.opts.MapTiles, "attribution": s.opts.MapAttribution})
 }

@@ -9,6 +9,7 @@ import (
 	"math"
 	"net/http"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -174,7 +175,7 @@ func (e *Engine) flowSources(ctx context.Context, ws string, src FlowSource) ([]
 	if !src.Shared || (src.DeviceID != "" && len(out) > 0) {
 		return out, nil
 	}
-	shared, err := e.SharedSources(ctx, ws, src.Stream)
+	shared, err := e.SharedSources(ctx, ws, src.streams()...)
 	if err != nil {
 		return nil, err
 	}
@@ -203,9 +204,9 @@ func labelsMatch(have, want map[string]string) bool {
 }
 
 // SharedSources lists devices that other workspaces share with ws (or an
-// ancestor of ws) with read_data on stream, each with the earliest data
-// the share allows.
-func (e *Engine) SharedSources(ctx context.Context, ws, stream string) ([]source, error) {
+// ancestor of ws) with read_data on every one of streams, each with the
+// earliest data the shares allow for all of them.
+func (e *Engine) SharedSources(ctx context.Context, ws string, streams ...string) ([]source, error) {
 	parents, err := e.db.WorkspaceParents(ctx)
 	if err != nil {
 		return nil, err
@@ -224,10 +225,17 @@ func (e *Engine) SharedSources(ctx context.Context, ws, stream string) ([]source
 			return
 		}
 		seen[d.ID] = true
-		dec := access.Decide(p, access.Request{Resource: d, Permission: access.PermReadData, Stream: stream, Now: now}, nil, grants)
-		if dec.Allowed {
-			out = append(out, source{Resource: d, dataFrom: dec.DataFrom})
+		src := source{Resource: d}
+		for _, stream := range streams {
+			dec := access.Decide(p, access.Request{Resource: d, Permission: access.PermReadData, Stream: stream, Now: now}, nil, grants)
+			if !dec.Allowed {
+				return
+			}
+			if dec.DataFrom.After(src.dataFrom) {
+				src.dataFrom = dec.DataFrom
+			}
 		}
+		out = append(out, src)
 	}
 	for _, g := range grants {
 		if g.ResourceID != "" {
@@ -325,6 +333,51 @@ func (e *Engine) runFlow(ctx context.Context, f store.Flow, force bool) error {
 	return err
 }
 
+// series is one device's samples of a stream, read window by window.
+type series struct {
+	samples []Sample
+	prev    *Sample // last sample before the next window
+	i       int     // first sample of the next window
+}
+
+func (e *Engine) loadSeries(ctx context.Context, d source, stream string, from, end time.Time) (*series, error) {
+	raw, prev, err := e.db.RawPoints(ctx, d.ID, stream, from, end)
+	if err != nil {
+		return nil, err
+	}
+	if !d.dataFrom.IsZero() && prev != nil && prev.TS.Before(d.dataFrom) {
+		prev = nil // the share does not reach back that far
+	}
+	s := &series{samples: toSamples(raw)}
+	if prev != nil {
+		p := rawSample(*prev)
+		s.prev = &p
+	}
+	return s, nil
+}
+
+// nextWindow advances every series to end and returns the samples passed,
+// for devices that have any, and the last sample before them.
+func nextWindow(all map[string]*series, end time.Time) (map[string][]Sample, map[string]*Sample) {
+	perDev, prevs := map[string][]Sample{}, map[string]*Sample{}
+	for id, s := range all {
+		j := s.i
+		for j < len(s.samples) && s.samples[j].TS.Before(end) {
+			j++
+		}
+		if j > s.i {
+			perDev[id] = s.samples[s.i:j]
+		}
+		prevs[id] = s.prev
+		if j > 0 {
+			last := s.samples[j-1]
+			s.prev = &last
+		}
+		s.i = j
+	}
+	return perDev, prevs
+}
+
 // computeWindows writes the results of the windows from start to end. A last
 // window that is still open at end counts up to end.
 func (e *Engine) computeWindows(ctx context.Context, f store.Flow, spec FlowSpec, win windows, start, end time.Time) error {
@@ -333,12 +386,7 @@ func (e *Engine) computeWindows(ctx context.Context, f store.Flow, spec FlowSpec
 		return err
 	}
 	agg := spec.Aggregate
-	type series struct {
-		samples []Sample
-		prev    *Sample
-		i       int
-	}
-	all := map[string]*series{}
+	all, dirs := map[string]*series{}, map[string]*series{}
 	for _, d := range devs {
 		from := start
 		if d.dataFrom.After(from) {
@@ -347,19 +395,14 @@ func (e *Engine) computeWindows(ctx context.Context, f store.Flow, spec FlowSpec
 		if !from.Before(end) {
 			continue
 		}
-		raw, prev, err := e.db.RawPoints(ctx, d.ID, spec.Source.Stream, from, end)
-		if err != nil {
+		if all[d.ID], err = e.loadSeries(ctx, d, spec.Source.Stream, from, end); err != nil {
 			return err
 		}
-		if !d.dataFrom.IsZero() && prev != nil && prev.TS.Before(d.dataFrom) {
-			prev = nil // the share does not reach back that far
+		if agg.Fn == FnWind {
+			if dirs[d.ID], err = e.loadSeries(ctx, d, spec.Source.DirectionStream, from, end); err != nil {
+				return err
+			}
 		}
-		s := &series{samples: toSamples(raw)}
-		if prev != nil {
-			p := rawSample(*prev)
-			s.prev = &p
-		}
-		all[d.ID] = s
 	}
 	if win.calendar != "" {
 		for _, s := range all {
@@ -386,26 +429,29 @@ func (e *Engine) computeWindows(ctx context.Context, f store.Flow, spec FlowSpec
 		if wend.After(end) {
 			wend = end
 		}
-		perDev := map[string][]Sample{}
-		prevs := map[string]*Sample{}
-		for id, s := range all {
-			j := s.i
-			for j < len(s.samples) && s.samples[j].TS.Before(wend) {
-				j++
+		perDev, prevs := nextWindow(all, wend)
+		if agg.Fn == FnWind {
+			perDir, prevDirs := nextWindow(dirs, wend)
+			if agg.Across == "group" {
+				if v, extra, ok := groupWind(perDev, perDir, prevDirs); ok {
+					if err := e.writeResult(ctx, spec, hist, spec.Output.ResourceID, t, v, extra); err != nil {
+						return err
+					}
+				}
+				continue
 			}
-			if j > s.i {
-				perDev[id] = s.samples[s.i:j]
+			for id := range all {
+				if v, extra, ok := windStats(pairWind(perDev[id], perDir[id], prevDirs[id])); ok {
+					if err := e.writeResult(ctx, spec, hist, id, t, v, extra); err != nil {
+						return err
+					}
+				}
 			}
-			prevs[id] = s.prev
-			if j > 0 {
-				last := s.samples[j-1]
-				s.prev = &last
-			}
-			s.i = j
+			continue
 		}
 		if agg.Across == "group" {
 			if v, ok := Group(agg.Fn, perDev, prevs, t, wend, agg.State); ok {
-				if err := e.writeResult(ctx, spec, hist, spec.Output.ResourceID, t, v); err != nil {
+				if err := e.writeResult(ctx, spec, hist, spec.Output.ResourceID, t, v, nil); err != nil {
 					return err
 				}
 			}
@@ -413,7 +459,7 @@ func (e *Engine) computeWindows(ctx context.Context, f store.Flow, spec FlowSpec
 		}
 		for id := range all {
 			if v, ok := Window(agg.Fn, perDev[id], prevs[id], t, wend, agg.State); ok {
-				if err := e.writeResult(ctx, spec, hist, id, t, v); err != nil {
+				if err := e.writeResult(ctx, spec, hist, id, t, v, nil); err != nil {
 					return err
 				}
 			}
@@ -449,9 +495,13 @@ func (e *Engine) loadHistory(ctx context.Context, spec FlowSpec, targets []strin
 	return out, nil
 }
 
-// writeResult stores a window's value and, with detection on, its score.
-func (e *Engine) writeResult(ctx context.Context, spec FlowSpec, hist map[string]history, id string, t time.Time, v float64) error {
+// writeResult stores a window's value, any extra results keyed by stream
+// suffix and, with detection on, the value's score.
+func (e *Engine) writeResult(ctx context.Context, spec FlowSpec, hist map[string]history, id string, t time.Time, v float64, extra map[string]float64) error {
 	values := map[string]any{spec.Output.Stream: v}
+	for suffix, x := range extra {
+		values[spec.Output.Stream+suffix] = x
+	}
 	if d := spec.Detect; d != nil {
 		h := hist[id]
 		if score, ok := d.Score(v, h.baseline(d, spec.Aggregate.Window.D(), t)); ok {
@@ -487,7 +537,7 @@ func (e *Engine) CheckFlowScope(ctx context.Context, ws string, spec FlowSpec) e
 	if !spec.Source.Shared || !errors.As(own, &inv) {
 		return own
 	}
-	shared, err := e.SharedSources(ctx, ws, spec.Source.Stream)
+	shared, err := e.SharedSources(ctx, ws, spec.Source.streams()...)
 	if err != nil {
 		return err
 	}
@@ -496,7 +546,7 @@ func (e *Engine) CheckFlowScope(ctx context.Context, ws string, spec FlowSpec) e
 			return nil
 		}
 	}
-	return &store.InvalidError{Msg: "source device is not in this workspace or shared with it (read_data on " + spec.Source.Stream + ")"}
+	return &store.InvalidError{Msg: "source device is not in this workspace or shared with it (read_data on " + strings.Join(spec.Source.streams(), " and ") + ")"}
 }
 
 // CheckScope checks that a source device and an output resource belong to

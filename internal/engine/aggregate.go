@@ -44,10 +44,11 @@ const (
 	FnTWA         Fn = "twa"           // time-weighted average
 	FnIntegral    Fn = "integral"      // value × hours, e.g. W to Wh
 	FnTimeInState Fn = "time_in_state" // seconds the stream equalled a state
+	FnWind        Fn = "wind"          // speed and direction averaged as vectors, see wind.go
 )
 
 // Fns lists every supported function.
-var Fns = []Fn{FnAvg, FnMin, FnMax, FnSum, FnCount, FnFirst, FnLast, FnStddev, FnDelta, FnRate, FnTWA, FnIntegral, FnTimeInState}
+var Fns = []Fn{FnAvg, FnMin, FnMax, FnSum, FnCount, FnFirst, FnLast, FnStddev, FnDelta, FnRate, FnTWA, FnIntegral, FnTimeInState, FnWind}
 
 // perDevice reports functions that must be computed per device and then
 // combined, because pooling points from several devices would be wrong.

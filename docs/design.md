@@ -10,7 +10,7 @@ Summary of decisions so far (2026-12-20):
 - **Core model:** one owner workspace per resource; revocable grants (target resource or smart-group
   selector, grantee, permissions, stream scope, data window, expiry, re-share flag) checked at query
   time, so data is never copied between workspaces. Nested workspaces: a parent sees its children.
-- **Aggregation:** a built-in flow step (time windows, counters and rates, time-weighted, across a
+- **Aggregation:** a built-in flow step (time windows, counters and rates, time-weighted, wind vectors, across a
   group, group-by label, hierarchy rollups, state duration), results written as new streams.
 - **Stack:** Go backend, Vue 3 + TypeScript frontend, PostgreSQL + TimescaleDB, in-process bus on one
   node and NATS JetStream on a cluster, embedded MQTT broker.
@@ -86,7 +86,13 @@ Summary of decisions so far (2026-12-20):
    halved when a device can't segment, and a remembered fallback to ReadProperty for devices without
    the service; OPC UA subscriptions in smedge (monitored items per point, absolute deadbands asked
    of the server and enforced locally, reconnect with backoff, watchdog on the connection state).)*
-7. Data processing *(done: calculations and automations as separate, flat definitions rather than one
+7. Visualization. *(7a done: calendar and fixed time ranges in a chosen zone, with the server cutting
+   buckets at local midnight; line, area and bar charts with stacking, limit lines, a right-hand scale,
+   drag to zoom and comparison with an earlier period; gauge, status, map and control tiles; attributes
+   on any latest-value tile. Charts stay hand-drawn SVG; maps use Leaflet (BSD), loaded only by
+   dashboards that show one.)* Next: several pages per dashboard with click-through, CSV from a tile,
+   and a library of diagram symbols.
+8. Data processing *(done: calculations and automations as separate, flat definitions rather than one
    graph of rule nodes, since most rules are "work this out" or "when this, do that". Changes go into
    `data_queue` in the transaction that writes them, only while something is enabled and only when a
    value differs. The engine leader works through the queue in order for each device or asset. Each

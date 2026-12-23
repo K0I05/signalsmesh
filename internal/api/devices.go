@@ -154,7 +154,7 @@ func (s *Server) sharedWith(ctx context.Context, c *caller, onlyWS string, kind 
 	if c.user.IsAdmin {
 		return out, nil
 	}
-	grants, err := s.db.GrantsFor(ctx, c.principal(), onlyWS, s.now())
+	grants, err := s.grantsFor(ctx, c, onlyWS)
 	if err != nil {
 		return nil, err
 	}
@@ -379,12 +379,19 @@ func (s *Server) points(w http.ResponseWriter, r *http.Request, c *caller) {
 			writeError(w, http.StatusBadRequest, "bucket is a duration of at least 1s and at most 10000 buckets; fn is avg, min, max, sum, count or last")
 			return
 		}
-		bs, err := s.db.Buckets(r.Context(), d.ID, stream, from, to, every, fn)
+		loc := time.UTC
+		if tz := q.Get("tz"); tz != "" {
+			if loc, err = model.LoadTimezone(tz); err != nil {
+				writeError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+		}
+		bs, err := s.db.BucketsIn(r.Context(), d.ID, stream, from, to, every, fn, loc)
 		if err != nil {
 			s.fail(w, r, err)
 			return
 		}
-		if dec.Reason == "grant" {
+		if dec.Reason == "grant" && c.link == nil { // anonymous visits would flood the log
 			gid := dec.GrantID
 			s.audit(r, c, d.OwnerWorkspace, "data.read", "device:"+d.ID, &gid, map[string]any{"stream": stream, "buckets": len(bs)})
 		}
@@ -399,7 +406,7 @@ func (s *Server) points(w http.ResponseWriter, r *http.Request, c *caller) {
 		s.fail(w, r, err)
 		return
 	}
-	if dec.Reason == "grant" {
+	if dec.Reason == "grant" && c.link == nil {
 		gid := dec.GrantID
 		s.audit(r, c, d.OwnerWorkspace, "data.read", "device:"+d.ID, &gid, map[string]any{"stream": stream, "points": len(pts)})
 	}

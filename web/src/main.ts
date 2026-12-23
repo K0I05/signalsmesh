@@ -21,6 +21,8 @@ import Packs from './views/Packs.vue'
 import Firmware from './views/Firmware.vue'
 import LoRaWAN from './views/LoRaWAN.vue'
 import Assistant from './views/Assistant.vue'
+import SharedLink from './views/SharedLink.vue'
+import AcceptInvite from './views/AcceptInvite.vue'
 import { auth } from './api'
 import './style.css'
 
@@ -29,6 +31,8 @@ const router = createRouter({
   routes: [
     { path: '/', component: Home },
     { path: '/sign-in', component: SignIn, meta: { public: true } },
+    { path: '/shared/:token', component: SharedLink, meta: { public: true } },
+    { path: '/invite/:token', component: AcceptInvite, meta: { public: true } },
     { path: '/workspaces', component: Workspaces },
     { path: '/devices', component: Devices },
     { path: '/sharing', component: Sharing },

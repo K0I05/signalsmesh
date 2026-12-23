@@ -72,6 +72,9 @@ type Grant struct {
 	ExpiresAt      *time.Time   `json:"expiresAt,omitempty"`
 	RevokedAt      *time.Time   `json:"revokedAt,omitempty"`
 	Reshare        bool         `json:"reshare"`
+	// LinkToken opens a public grant without signing in. Only admins of the
+	// workspace that shared it ever see it.
+	LinkToken string `json:"linkToken,omitempty"`
 	// ParentGrantID is set when a grantee passed a grant on; GrantedBy is
 	// the workspace that made the grant (the owner, or that grantee).
 	ParentGrantID string `json:"parentGrantId,omitempty"`
@@ -105,8 +108,26 @@ type Principal struct {
 	UserID string
 	// Workspaces the user belongs to, each with its ancestors already expanded.
 	Workspaces []string
-	Teams      []string
-	Public     bool
+	// Editors are the workspaces where the user is at least an editor. What
+	// a grant to a workspace lets its members change is only for them.
+	Editors []string
+	Teams   []string
+	Public  bool
+}
+
+// changes are the permissions that change something, as opposed to reading.
+var changes = []Permission{PermWriteAttributes, PermCommand, PermManage}
+
+// Changes reports whether p changes something, so viewers may not use it.
+func (p Permission) Changes() bool { return slices.Contains(changes, p) }
+
+// mayUse reports whether the principal may use grant g for want. A viewer
+// of a workspace only reads what is shared with it, as with its own devices.
+func (p Principal) mayUse(g Grant, want Permission) bool {
+	if g.GranteeKind == GranteeWorkspace && want.Changes() && !slices.Contains(p.Editors, g.GranteeID) {
+		return false
+	}
+	return p.isGrantee(g)
 }
 
 func (p Principal) isGrantee(g Grant) bool {
@@ -169,7 +190,7 @@ func Decide(p Principal, req Request, ownerChain []string, grants []Grant) Decis
 	}
 	var best *Decision
 	for _, g := range grants {
-		if !g.Live(req.Now) || !g.Covers(req.Resource) || !p.isGrantee(g) {
+		if !g.Live(req.Now) || !g.Covers(req.Resource) || !p.mayUse(g, req.Permission) {
 			continue
 		}
 		if !allows(g.Permissions, req.Permission) {

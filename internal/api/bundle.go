@@ -65,6 +65,34 @@ var uuidRe = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4
 // refKeys are the spec fields that point at a device or asset.
 var refKeys = []string{"deviceId", "resourceId"}
 
+// fixWidgetY restores the row of dashboard widgets. YAML 1.1 reads a bare
+// y as the boolean true, so "y: 3" reaches us as the key "true".
+func fixWidgetY(raw json.RawMessage) json.RawMessage {
+	var spec map[string]any
+	if json.Unmarshal(raw, &spec) != nil {
+		return raw // reported when the spec is validated
+	}
+	widgets, _ := spec["widgets"].([]any)
+	fixed := false
+	for _, w := range widgets {
+		m, _ := w.(map[string]any)
+		row, bare := m["true"]
+		if _, quoted := m["y"]; bare && !quoted {
+			m["y"] = row
+			delete(m, "true")
+			fixed = true
+		}
+	}
+	if !fixed {
+		return raw
+	}
+	out, err := json.Marshal(spec)
+	if err != nil {
+		return raw
+	}
+	return out
+}
+
 // rewriteRefs walks JSON and replaces reference values with fn's result.
 func rewriteRefs(raw json.RawMessage, fn func(string) (string, error)) (json.RawMessage, error) {
 	var v any
@@ -232,7 +260,7 @@ func (s *Server) applyBundle(w http.ResponseWriter, r *http.Request, c *caller) 
 // applyBundleText applies (or with ?dryRun=true plans) a bundle in YAML or JSON.
 func (s *Server) applyBundleText(w http.ResponseWriter, r *http.Request, c *caller, ws string, body []byte, action string) {
 	ctx := r.Context()
-	js, err := yaml.YAMLToJSON(body)
+	js, err := yamlToJSON(body)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "not valid YAML or JSON: "+err.Error())
 		return
@@ -245,6 +273,9 @@ func (s *Server) applyBundleText(w http.ResponseWriter, r *http.Request, c *call
 	if b.APIVersion != BundleVersion {
 		writeError(w, http.StatusBadRequest, "apiVersion must be "+BundleVersion)
 		return
+	}
+	for i := range b.Dashboards {
+		b.Dashboards[i].Spec = fixWidgetY(b.Dashboards[i].Spec)
 	}
 	plan, apply, err := s.planBundle(ctx, c, ws, b)
 	var inv *store.InvalidError

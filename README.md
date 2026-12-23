@@ -294,13 +294,15 @@ and regions other than US915 and EU868.
 | `SIGNALSMESH_LORAWAN_REGION` | `US915` (or `EU868`) |
 | `SIGNALSMESH_LORAWAN_NETID` | `000000` (private network) |
 | `SIGNALSMESH_LORAWAN_SUBBAND` | `2` (US915 sub-band set up on Basic Station gateways) |
+| `SIGNALSMESH_MAP_TILES` | `https://tile.openstreetmap.org/{z}/{x}/{y}.png`; your own tile server for private or offline sites, `off` for no background |
+| `SIGNALSMESH_MAP_ATTRIBUTION` | OpenStreetMap's credit; the credit your tile server asks for, as HTML |
 | `SIGNALSMESH_ANTHROPIC_API_KEY` | unset; install-wide key for the assistant (a workspace secret `ANTHROPIC_API_KEY` wins) |
 | `SIGNALSMESH_AI_MODEL` | `claude-opus-5-5` for the assistant, `claude-opus-5-6` for automations; sets both |
 | `SIGNALSMESH_ANTHROPIC_BASE_URL` | unset; a different API endpoint or proxy for the assistant |
 
 ## API
 
-All `/api/v1` routes except ingest, hooks and sign-in need `Authorization: Bearer <token>` (an API
+All `/api/v1` routes except ingest, hooks, public links and sign-in need `Authorization: Bearer <token>` (an API
 token or a sign-in session).
 
 | Method | Path | Purpose |
@@ -313,10 +315,16 @@ token or a sign-in session).
 | GET, POST | `/api/v1/workspaces` | List visible workspaces, create one |
 | GET | `/api/v1/workspaces/lookup?slug=` | Find a workspace by its slug (to share with it) |
 | GET | `/api/v1/workspaces/{id}` | Get one workspace |
+| DELETE | `/api/v1/workspaces/{id}?confirm=<slug>` | Delete a workspace with everything it owns (owners; child workspaces first) |
 | GET, POST | `/api/v1/workspaces/{id}/members` | List members, add or change a member's role |
+| DELETE | `/api/v1/workspaces/{id}/members/{userId}` | Remove a member, or leave |
+| GET, POST | `/api/v1/workspaces/{id}/invites` | Open invitations; add someone by email, with or without an account |
+| DELETE | `/api/v1/workspaces/{id}/invites/{inviteId}` | Withdraw an invitation |
+| GET, POST | `/api/v1/auth/invites/{token}` | Read or accept an invitation (no sign-in) |
 | GET, POST | `/api/v1/workspaces/{id}/groups` | Smart groups (saved label selectors) |
 | GET | `/api/v1/groups/{id}/devices` | Devices a smart group matches now |
-| GET | `/api/v1/latest` | Latest values of many devices (`?label=`, `?device=`, `?stream=`), grant-filtered |
+| GET | `/api/v1/latest` | Latest values of many devices (`?label=`, `?device=`, `?stream=`, attributes as `stream=attr:<key>`), grant-filtered |
+| GET | `/api/v1/map` | Where the web app gets map tiles, and their credit |
 | GET, POST | `/api/v1/dashboards` | List owned and shared dashboards, create one |
 | GET, PUT, DELETE | `/api/v1/dashboards/{id}` | Read, save (`ifUpdatedAt` refuses stale saves), delete |
 | GET | `/api/v1/workspaces/{id}/grants` | Shares this workspace has given |
@@ -325,9 +333,10 @@ token or a sign-in session).
 | POST | `/api/v1/workspaces/{id}/apply` | Create or update them from YAML or JSON by name (`?dryRun=true` previews) |
 | GET, POST | `/api/v1/devices` | List owned and shared devices (`?label=site=hangar-7`), create a device |
 | GET, PATCH, DELETE | `/api/v1/devices/{id}` | Read, rename or relabel, delete |
+| POST | `/api/v1/devices/{id}/move` | Give a device and its history to another workspace (`{"workspaceId"}`; admins of both) |
 | POST | `/api/v1/devices/{id}/token` | Rotate the device access token |
 | GET | `/api/v1/devices/{id}/latest` | Latest value of each stream you may read |
-| GET | `/api/v1/devices/{id}/streams/{stream}` | History (`from`, `to`, `limit`; `bucket=5m&fn=avg` downsamples), clamped to your grant |
+| GET | `/api/v1/devices/{id}/streams/{stream}` | History (`from`, `to`, `limit`; `bucket=5m&fn=avg` downsamples, `tz=America/Halifax` starts days at local midnight), clamped to your grant |
 | GET, POST | `/api/v1/workspaces/{id}/device-types` | Device types (streams, units, strict mode), including inherited ones |
 | GET, PUT, DELETE | `/api/v1/device-types/{id}` | Read, change, delete a device type |
 | POST | `/api/v1/assets` | Create an asset (for example to hold group results) |
@@ -348,6 +357,8 @@ token or a sign-in session).
 | POST | `/api/v1/grants` | Share a device or a label selector; pass on a received share with `parentGrantId` |
 | GET | `/api/v1/grants/received` | Shares you have received |
 | POST | `/api/v1/grants/{id}/revoke` | End a share now |
+| GET | `/api/v1/shared/{token}` | What a public link shares: devices and latest values (no sign-in) |
+| GET | `/api/v1/shared/{token}/devices/{id}/streams/{stream}` | History through a public link, with the same parameters and limits |
 | POST | `/api/v1/devices/bulk` | Label, retype or delete up to 5000 owned devices by labels or IDs (`dryRun`) |
 | POST | `/api/v1/devices/import?workspace=` | Create devices from CSV (`name`, `type`, `label:<key>`); returns tokens once |
 | POST | `/api/v1/ingest` | Device data (`Authorization: Device <device-token>`); one sample or a JSON array of up to 10000 |
@@ -395,7 +406,23 @@ token or a sign-in session).
 | POST | `/api/v1/rollouts/{id}/pause`, `/resume`, `/cancel` | Control a rollout |
 
 Roles: `viewer` reads, `editor` manages devices and groups, `admin` shares and manages members,
-`owner` can add owners. Roles on a workspace apply to all its child workspaces.
+`owner` can add and remove owners and delete the workspace. Roles on a workspace apply to all its
+child workspaces. A share with a workspace follows the same roles: its viewers only read, and commands,
+attribute changes and `manage` need the `editor` role there.
+
+**Inviting people.** Someone who already has an account joins as soon as an admin adds their email.
+Anyone else gets an email with a link that works for 7 days, which needs `SIGNALSMESH_PUBLIC_URL` and
+`SIGNALSMESH_SMTP_URL`. Without those only install admins can invite new people, and they get the link
+to pass on themselves. Removing a member ends their access at once; if single sign-on gives them a role,
+their next sign-in adds it again.
+
+**Public links.** A share with "Public link" can be opened by anyone who has the link, without an
+account. It shows device names, latest values and history, within the share's streams, start date and
+end date, and stops working when the share is revoked. Only devices can be shared this way.
+
+**Moving a device.** Its history, token, attributes and commands move with it. Shares made for that one
+device end, and label-based shares follow the new workspace's rules. The device type stays if the new
+workspace can use it.
 
 ### Anomaly detection
 
@@ -414,13 +441,39 @@ Put an alarm rule on either. Scoring starts once five earlier windows exist.
 
 ## Dashboards
 
-A dashboard is a set of tiles on a 12-column grid: latest values, line charts, a table of every
-device matching labels, open alarms, and notes. Instead of copying a dashboard per device, add a
+A dashboard is a set of tiles on a 12-column grid: latest values, charts, gauges, status lights, maps,
+controls, a table of every device matching labels, open alarms, diagrams and notes. Instead of copying a dashboard per device, add a
 device picker (a variable with labels): viewers choose the device, and the choice is kept in the URL
 so links point at one device. Dashboards are shared with grants like devices (selector kind
 `dashboard`); each tile still reads data through the viewer's own device grants, so sharing a
 dashboard never reveals data that was not shared. Charts ask the server for about 200 buckets over the
 chosen range, so a 30-day chart stays light.
+
+**Time.** Pick a rolling range (last 24h, 30d), a calendar one (today, last week, this month) or two
+dates. Drag across a chart to zoom every chart into that stretch; **Reset zoom** or a double-click goes
+back. The range is part of the link. A dashboard can fix a time zone; otherwise each viewer sees their
+own. Days and weeks start at midnight and on Monday in that zone, also when the clocks change.
+
+**Charts** (`chart`) draw lines, areas or bars, optionally stacked, with one point per minute, hour,
+day or week, or an automatic size. They can add named limit lines, put some streams on a right-hand
+scale, fix the scale's ends, and draw the period before (or the same time a day, week, month or year
+earlier) as a dashed line. A device that went silent leaves a gap. Click a name in the legend to hide it.
+
+**Gauges** (`gauge`) show numbers on a dial or a bar. **Status** tiles (`status`) show a light and a
+word for one device or every device with labels. Both, and map markers, are coloured by rules where
+the first match wins: `> 80 red "Too hot", > 60 orange "Warm", default green "Fine"`.
+
+**Maps** (`map`) place devices by streams or attributes named `latitude`/`longitude` (or `lat`/`lon`,
+or names you give) and can draw where the first ten have been in the chosen range. Click a marker, a
+light or a table row to pick that device. Map backgrounds come from OpenStreetMap, straight to the
+viewer's browser, unless `SIGNALSMESH_MAP_TILES` says otherwise.
+
+**Controls** (`control`) are buttons, switches and number fields. Each sends a command or sets a shared
+attribute of the device, shows the present state from a stream or attribute, can ask first, and reports
+the device's answer. The usual `command` and `write_attributes` permissions apply.
+
+Tiles that show latest values can show attributes too: write `attr:site` where a stream goes. If a key
+exists in more than one scope, client wins over shared, and shared over server.
 
 ### Diagrams (SCADA view)
 
@@ -479,7 +532,7 @@ SignalsMesh mark; the logo files (app tile, mark, favicon, maskable icon) are in
 ## Starter packs
 
 Ready-made device types, flows, alarm rules and dashboards: **environment monitoring**
-(`kind=environment`), **energy metering** (`kind=energy-meter`) and **cold chain**
+(`kind=environment`), **weather station** (`kind=weather-station`), **energy metering** (`kind=energy-meter`) and **cold chain**
 (`kind=cold-storage`). A pack works on every device in the workspace with its label. Install from the
 web app or `smctl packs install cold-chain my-site`.
 
@@ -492,6 +545,8 @@ written as `@name`, so `deviceId: '@boiler'` points at the boiler of whichever w
 applied to. Every item is checked before anything is written, all changes are made in one database
 transaction (so a failed apply changes nothing), and a dry run shows the plan. Keep the
 files in Git to review changes. The Workspaces page has Export YAML and Apply YAML buttons.
+Files are read as YAML 1.2: only `true` and `false` are booleans, so keys and values such as `y`,
+`yes`, `no`, `on` and `off` stay text.
 
 ## Command line
 
@@ -578,7 +633,8 @@ fixed window as a new stream:
 ```
 
 Functions: `avg`, `min`, `max`, `sum`, `count`, `first`, `last`, `stddev`, `delta` (counter increase,
-reset-safe), `rate`, `twa` (time-weighted average), `integral` (value × hours), `time_in_state`.
+reset-safe), `rate`, `twa` (time-weighted average), `integral` (value × hours), `time_in_state`,
+`wind` (speed and direction averaged as vectors, see below).
 `across: "device"` (the default) writes each device's result back to that device. Windows divide a
 day (`1m`, `15m`, `1h`) or are whole days. Windows inside the grace period are recomputed on every
 run, so late samples count.
@@ -594,6 +650,40 @@ workspace, as long as the share includes `read_data` on that stream. Such a flow
 result to a resource of its own (`across: "group"`), and it never reads data from before the share's
 `dataFrom`; when the share is revoked or expires, those devices drop out of the next run. A client
 can, for example, total the energy of every meter their installers share with them.
+
+### Wind
+
+Directions can't be averaged like other numbers: 350° and 10° average to north, not to 180°. The
+`wind` function reads a speed stream and a direction stream together and averages them as vectors:
+
+```json
+{
+  "name": "Wind 10 min",
+  "spec": {
+    "source": { "labels": { "kind": "weather-station" }, "stream": "wind_speed", "directionStream": "wind_direction" },
+    "aggregate": { "fn": "wind", "window": "10m" },
+    "output": { "stream": "wind_10m" }
+  }
+}
+```
+
+| Stream | Value |
+| --- | --- |
+| `wind_10m` | Average speed (scalar mean) |
+| `wind_10m.min`, `wind_10m.max` | Lowest and highest speed sample |
+| `wind_10m.max_dir` | Direction at the highest speed |
+| `wind_10m.stddev` | Standard deviation of the speed |
+| `wind_10m.dir` | Average direction, weighted by speed, 0 to 360° (360 is written as 0) |
+| `wind_10m.dir_stddev` | Standard deviation of the direction in degrees (Yamartino method) |
+| `wind_10m.vector_speed` | Speed of the average wind vector; lower than the average speed when the wind turns |
+
+Use one flow per window, such as `2m`, `10m` and `1h`; the web app creates them together when the
+window field lists several. Windows follow the clock and do not overlap. Speeds keep the unit they
+arrive in. A speed is paired with the nearest direction sample within one minute; speeds without one
+still count for the speed results. Calm samples (speed 0) have no direction, and negative speeds and
+directions outside 0 to 360 are ignored as sensor error codes. `max` is the highest sample received,
+so it is a 3-second gust only if the station reports 3-second averages. With `across: "group"`, the
+readings of all stations are pooled. For shared devices, the share must include both streams.
 
 An alarm rule raises an alarm when the latest value meets a condition for a while, and clears it
 when it stops:
