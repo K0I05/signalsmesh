@@ -122,6 +122,43 @@ func (s *Store) RawPoints(ctx context.Context, resourceID, stream string, from, 
 	return pts, prev, err
 }
 
+// LastSample returns when any of the resources last had a sample of a
+// stream, up to the time before, and which of them have any. The zero time
+// means none has.
+func (s *Store) LastSample(ctx context.Context, resourceIDs []string, stream string, before time.Time) (time.Time, []string, error) {
+	rows, err := s.db.Query(ctx, `SELECT l.resource_id::text, p.ts FROM stream_latest l
+		CROSS JOIN LATERAL (SELECT ts FROM stream_points p WHERE p.resource_id = l.resource_id AND p.stream = l.stream AND p.ts <= $3
+			ORDER BY ts DESC LIMIT 1) p
+		WHERE l.resource_id = ANY($1::uuid[]) AND l.stream = $2`, resourceIDs, stream, before)
+	if err != nil {
+		return time.Time{}, nil, err
+	}
+	defer rows.Close()
+	var last time.Time
+	var ids []string
+	for rows.Next() {
+		var id string
+		var ts time.Time
+		if err := rows.Scan(&id, &ts); err != nil {
+			return time.Time{}, nil, err
+		}
+		ids = append(ids, id)
+		if ts.After(last) {
+			last = ts
+		}
+	}
+	return last, ids, rows.Err()
+}
+
+// CountSamples counts the samples of streams in [from, to), stopping at max.
+func (s *Store) CountSamples(ctx context.Context, resourceIDs, streams []string, from, to time.Time, max int) (int, error) {
+	var n int
+	err := s.db.QueryRow(ctx, `SELECT count(*) FROM (SELECT 1 FROM stream_points
+		WHERE resource_id = ANY($1::uuid[]) AND stream = ANY($2) AND ts >= $3 AND ts < $4 LIMIT $5) x`,
+		resourceIDs, streams, from, to, max).Scan(&n)
+	return n, err
+}
+
 // NumbersAt returns the numeric values of a stream at exactly the given
 // times, keyed by UnixNano. Flows use it to fetch anomaly baselines without
 // reading every point in between.

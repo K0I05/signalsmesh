@@ -378,13 +378,27 @@ func nextWindow(all map[string]*series, end time.Time) (map[string][]Sample, map
 	return perDev, prevs
 }
 
-// computeWindows writes the results of the windows from start to end. A last
-// window that is still open at end counts up to end.
+// writeFunc takes the results of one window: values by stream for a
+// device or asset, at the start of the window.
+type writeFunc func(id string, t time.Time, values map[string]any) error
+
+// computeWindows writes the results of the windows from start to end.
 func (e *Engine) computeWindows(ctx context.Context, f store.Flow, spec FlowSpec, win windows, start, end time.Time) error {
 	devs, err := e.flowSources(ctx, f.WorkspaceID, spec.Source)
 	if err != nil {
 		return err
 	}
+	_, err = e.windowResults(ctx, spec, win, devs, start, end, func(id string, t time.Time, values map[string]any) error {
+		return e.db.WritePoints(ctx, id, t, values)
+	})
+	return err
+}
+
+// windowResults works out the windows from start to end over devs and hands
+// each result to write. A last window that is still open at end counts up
+// to end. It returns the samples read from the source stream, by device.
+func (e *Engine) windowResults(ctx context.Context, spec FlowSpec, win windows, devs []source, start, end time.Time, write writeFunc) (map[string]*series, error) {
+	var err error
 	agg := spec.Aggregate
 	all, dirs := map[string]*series{}, map[string]*series{}
 	for _, d := range devs {
@@ -396,18 +410,18 @@ func (e *Engine) computeWindows(ctx context.Context, f store.Flow, spec FlowSpec
 			continue
 		}
 		if all[d.ID], err = e.loadSeries(ctx, d, spec.Source.Stream, from, end); err != nil {
-			return err
+			return nil, err
 		}
 		if agg.Fn == FnWind {
 			if dirs[d.ID], err = e.loadSeries(ctx, d, spec.Source.DirectionStream, from, end); err != nil {
-				return err
+				return nil, err
 			}
 		}
 	}
 	if win.calendar != "" {
 		for _, s := range all {
 			if len(s.samples) >= store.MaxRawPoints {
-				return fmt.Errorf("a device has more than %d samples in one %s; aggregate them hourly in another flow and read its output here", store.MaxRawPoints, win.calendar)
+				return nil, fmt.Errorf("a device has more than %d samples in one %s; aggregate them hourly in another flow and read its output here", store.MaxRawPoints, win.calendar)
 			}
 		}
 	}
@@ -421,7 +435,7 @@ func (e *Engine) computeWindows(ctx context.Context, f store.Flow, spec FlowSpec
 			}
 		}
 		if hist, err = e.loadHistory(ctx, spec, targets, start, end); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	for t := start; t.Before(end); t = win.next(t) {
@@ -434,16 +448,16 @@ func (e *Engine) computeWindows(ctx context.Context, f store.Flow, spec FlowSpec
 			perDir, prevDirs := nextWindow(dirs, wend)
 			if agg.Across == "group" {
 				if v, extra, ok := groupWind(perDev, perDir, prevDirs); ok {
-					if err := e.writeResult(ctx, spec, hist, spec.Output.ResourceID, t, v, extra); err != nil {
-						return err
+					if err := writeResult(write, spec, hist, spec.Output.ResourceID, t, v, extra); err != nil {
+						return nil, err
 					}
 				}
 				continue
 			}
 			for id := range all {
 				if v, extra, ok := windStats(pairWind(perDev[id], perDir[id], prevDirs[id])); ok {
-					if err := e.writeResult(ctx, spec, hist, id, t, v, extra); err != nil {
-						return err
+					if err := writeResult(write, spec, hist, id, t, v, extra); err != nil {
+						return nil, err
 					}
 				}
 			}
@@ -451,21 +465,21 @@ func (e *Engine) computeWindows(ctx context.Context, f store.Flow, spec FlowSpec
 		}
 		if agg.Across == "group" {
 			if v, ok := Group(agg.Fn, perDev, prevs, t, wend, agg.State); ok {
-				if err := e.writeResult(ctx, spec, hist, spec.Output.ResourceID, t, v, nil); err != nil {
-					return err
+				if err := writeResult(write, spec, hist, spec.Output.ResourceID, t, v, nil); err != nil {
+					return nil, err
 				}
 			}
 			continue
 		}
 		for id := range all {
 			if v, ok := Window(agg.Fn, perDev[id], prevs[id], t, wend, agg.State); ok {
-				if err := e.writeResult(ctx, spec, hist, id, t, v, nil); err != nil {
-					return err
+				if err := writeResult(write, spec, hist, id, t, v, nil); err != nil {
+					return nil, err
 				}
 			}
 		}
 	}
-	return nil
+	return all, nil
 }
 
 // loadHistory fetches, for anomaly detection, the earlier results each
@@ -495,9 +509,9 @@ func (e *Engine) loadHistory(ctx context.Context, spec FlowSpec, targets []strin
 	return out, nil
 }
 
-// writeResult stores a window's value, any extra results keyed by stream
+// writeResult hands on a window's value, any extra results keyed by stream
 // suffix and, with detection on, the value's score.
-func (e *Engine) writeResult(ctx context.Context, spec FlowSpec, hist map[string]history, id string, t time.Time, v float64, extra map[string]float64) error {
+func writeResult(write writeFunc, spec FlowSpec, hist map[string]history, id string, t time.Time, v float64, extra map[string]float64) error {
 	values := map[string]any{spec.Output.Stream: v}
 	for suffix, x := range extra {
 		values[spec.Output.Stream+suffix] = x
@@ -514,7 +528,7 @@ func (e *Engine) writeResult(ctx context.Context, spec FlowSpec, hist map[string
 		}
 		h[t.UnixNano()] = v
 	}
-	return e.db.WritePoints(ctx, id, t, values)
+	return write(id, t, values)
 }
 
 // Tree returns ws and all its child workspaces.

@@ -91,6 +91,21 @@ export interface Flow {
   lastError: string
 }
 
+export interface PreviewPoint {
+  ts: string
+  value: number
+}
+export interface FlowPreview {
+  from: string
+  to: string
+  matched: number
+  sending: number
+  used: number
+  windows: string[] // where windows start, and where the last one ends
+  inputs: { id: string; name: string; points: PreviewPoint[]; texts?: string[] }[]
+  results: { id: string; name: string; streams?: Record<string, PreviewPoint[]> }[]
+}
+
 // What a calculation or automation runs on, and where it writes.
 export interface ResourceSelector {
   resourceId?: string
@@ -775,6 +790,7 @@ export const api = {
     ).then((r) => r.buckets),
   sharedAlarms: (token: string) => items<Alarm>(`/api/v1/shared/${encodeURIComponent(token)}/alarms`),
 
+  getResource: (id: string) => request<Device>(`/api/v1/devices/${id}`), // a device or an asset
   listDevices: (labels: Record<string, string> = {}) => {
     const q = new URLSearchParams()
     for (const [k, v] of Object.entries(labels)) q.append('label', `${k}=${v}`)
@@ -826,7 +842,8 @@ export const api = {
 
   flows: (ws: string) => items<Flow>(`/api/v1/workspaces/${ws}/flows`),
   createFlow: (ws: string, f: { name: string; spec: FlowSpec; enabled?: boolean }) => post<Flow>(`/api/v1/workspaces/${ws}/flows`, f),
-  updateFlow: (f: Flow) => put<Flow>(`/api/v1/flows/${f.id}`, { name: f.name, spec: f.spec, enabled: f.enabled }),
+  previewFlow: (ws: string, spec: FlowSpec) => post<FlowPreview>(`/api/v1/workspaces/${ws}/flows/preview`, { spec }),
+  updateFlow: (f: Pick<Flow, 'id' | 'name' | 'spec' | 'enabled'>) => put<Flow>(`/api/v1/flows/${f.id}`, { name: f.name, spec: f.spec, enabled: f.enabled }),
   deleteFlow: (id: string) => del(`/api/v1/flows/${id}`),
   runFlow: (id: string) => post<Flow>(`/api/v1/flows/${id}/run`),
   backfillFlow: (id: string, from: string) => post<Flow>(`/api/v1/flows/${id}/backfill`, { from }),

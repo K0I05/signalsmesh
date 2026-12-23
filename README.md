@@ -341,6 +341,7 @@ token or a sign-in session).
 | GET, PUT, DELETE | `/api/v1/device-types/{id}` | Read, change, delete a device type |
 | POST | `/api/v1/assets` | Create an asset (for example to hold group results) |
 | GET, POST | `/api/v1/workspaces/{id}/flows` | Flows: windowed aggregation per device or across a group |
+| POST | `/api/v1/workspaces/{id}/flows/preview` | What an unsaved `spec` would write for recent samples; writes nothing |
 | GET, PUT, DELETE | `/api/v1/flows/{id}` | Read, change, pause (`enabled`), delete a flow |
 | POST | `/api/v1/flows/{id}/backfill` | Recompute windows from `{"from": time}` |
 | POST | `/api/v1/flows/{id}/run` | Compute due windows now |
@@ -663,6 +664,16 @@ fixed window as a new stream:
   }
 }
 ```
+
+The **Flows** page draws every flow, calculation, automation and alarm rule as a map, with a line for
+each stream one of them reads from another. Press **New flow**, or the **+** beside a stream, to build a
+flow block by block: devices, reading, function and window, anomalies, result. A chart shows the stored
+readings and what the flow would make of them before anything is saved. Drag a stream's **+** onto a
+flow to make that flow read it. The map is worked out from the definitions, so cards have no positions
+to keep.
+
+The preview covers up to the last 48 windows, fewer when they hold more than 200,000 samples, and ends
+at the devices' last sample when they went quiet. It shows five devices one by one, or reads up to 200 for a group result.
 
 Functions: `avg`, `min`, `max`, `sum`, `count`, `first`, `last`, `stddev`, `delta` (counter increase,
 reset-safe), `rate`, `twa` (time-weighted average), `integral` (value × hours), `time_in_state`,
