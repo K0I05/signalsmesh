@@ -35,6 +35,7 @@ type Agent struct {
 	polls  map[string]*pollState  // by source name
 
 	cameras []*cameraState // fixed after New
+	rules   []*queueRule   // fixed after New
 }
 
 type queueState struct {
@@ -73,6 +74,13 @@ func New(cfg *Config, log *slog.Logger) (*Agent, error) {
 			return nil, err
 		}
 		a.cameras = append(a.cameras, c)
+	}
+	for i := range cfg.QueueWarnings {
+		r, err := a.openQueueRule(&cfg.QueueWarnings[i])
+		if err != nil {
+			return nil, err
+		}
+		a.rules = append(a.rules, r)
 	}
 	if cfg.Token != "" {
 		if _, err := a.queue(cfg.Token, "edge"); err != nil {
@@ -168,6 +176,9 @@ func (a *Agent) Run(ctx context.Context) error {
 			continue
 		}
 		every(ps.src.Every(), func(context.Context) { a.Poll(ps) })
+	}
+	for _, r := range a.rules {
+		r.run(ctx, &wg)
 	}
 	every(a.cfg.ForwardEvery.or(5*time.Second), func(ctx context.Context) { a.Forward(ctx) })
 	for _, c := range a.cameras {
@@ -334,6 +345,10 @@ func (a *Agent) record(ps *pollState, ts time.Time, values map[string]any, errs 
 	if len(values) == 0 {
 		return
 	}
+	// Before buffering, so that a full disk does not stop the rules.
+	for _, r := range a.rules {
+		r.observe(ps.src.Name(), ts, values)
+	}
 	qs, err := a.queue(ps.src.Token(), ps.src.Name())
 	if err == nil {
 		err = qs.q.Append(line(ts, values))
@@ -492,6 +507,9 @@ func (a *Agent) Commands(ctx context.Context) {
 			return a.capture(ctx, cam)
 		}})
 	}
+	for _, r := range a.rules {
+		targets = append(targets, target{r.cfg.Name, r.cfg.Token, r.execute})
+	}
 	for _, tg := range targets {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.cfg.Server+"/api/v1/device/commands", nil)
 		if err != nil {
@@ -523,21 +541,30 @@ func (a *Agent) Commands(ctx context.Context) {
 	}
 }
 
-func (a *Agent) execute(ps *pollState, c command) error {
+// writeParams reads what a write command sets.
+func writeParams(c command) (stream string, value json.RawMessage, err error) {
 	if c.Name != WriteCommand && c.Name != legacyWriteCommand {
-		return fmt.Errorf("this edge node only handles %s", WriteCommand)
+		return "", nil, fmt.Errorf("this edge node only handles %s", WriteCommand)
 	}
 	var p struct {
 		Stream string          `json:"stream"`
 		Value  json.RawMessage `json:"value"`
 	}
 	if err := json.Unmarshal(c.Params, &p); err != nil || len(p.Value) == 0 {
-		return errors.New(`params must be {"stream": ..., "value": ...}`)
+		return "", nil, errors.New(`params must be {"stream": ..., "value": ...}`)
 	}
-	if err := ps.src.Write(p.Stream, p.Value); err != nil {
+	return p.Stream, p.Value, nil
+}
+
+func (a *Agent) execute(ps *pollState, c command) error {
+	stream, value, err := writeParams(c)
+	if err != nil {
 		return err
 	}
-	a.log.Info("wrote point", "kind", ps.src.Kind(), "device", ps.src.Name(), "stream", p.Stream, "value", string(p.Value))
+	if err := ps.src.Write(stream, value); err != nil {
+		return err
+	}
+	a.log.Info("wrote point", "kind", ps.src.Kind(), "device", ps.src.Name(), "stream", stream, "value", string(value))
 	return nil
 }
 
@@ -605,6 +632,7 @@ func localName(token string) string {
 type Status struct {
 	Buffers []BufferStatus `json:"buffers"`
 	Sources []PollStatus   `json:"sources"`
+	Rules   []RuleStatus   `json:"rules,omitempty"`
 }
 
 type BufferStatus struct {
@@ -633,9 +661,14 @@ func timePtr(t time.Time) *time.Time {
 }
 
 func (a *Agent) Status() Status {
+	var s Status
+	for _, r := range a.rules {
+		r.mu.Lock()
+		s.Rules = append(s.Rules, r.status(a.now()))
+		r.mu.Unlock()
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	var s Status
 	for _, qs := range a.queues {
 		s.Buffers = append(s.Buffers, BufferStatus{Name: qs.name, BacklogBytes: qs.q.Size(), Sent: qs.sent,
 			Dropped: qs.dropped, LastForward: timePtr(qs.lastForward), LastError: qs.lastError})

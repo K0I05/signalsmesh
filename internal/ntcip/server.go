@@ -101,6 +101,13 @@ func (s *Server) AddSign(slots int) {
 	s.blank(1)
 }
 
+// SetClock replaces the clock of the sign, which must have been added.
+func (s *Server) SetClock(now func() time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sign.now = now
+}
+
 func (s *Server) putRow(memory, n int, multi, who string, beacon, pixel, priority, state int) {
 	row := fmt.Sprintf(".%d.%d", memory, n)
 	s.put(msgMulti+row, multi)

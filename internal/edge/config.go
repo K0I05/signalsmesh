@@ -50,6 +50,9 @@ type Config struct {
 	// NTCIP lists the message signs, vehicle detectors and road weather
 	// stations to read.
 	NTCIP []NTCIPDevice `json:"ntcip"`
+	// QueueWarnings lists rules that warn of a queue on message signs, run
+	// by the edge node itself.
+	QueueWarnings []QueueWarning `json:"queueWarnings"`
 	// Cameras lists network cameras to take pictures with.
 	Cameras []Camera `json:"cameras"`
 	// MaxImageBufferMB caps the pictures waiting to be sent. Default 512.
@@ -213,7 +216,10 @@ func (c *Config) check() error {
 	if err := c.checkNTCIP(names); err != nil {
 		return err
 	}
-	return c.checkCameras(names)
+	if err := c.checkCameras(names); err != nil {
+		return err
+	}
+	return c.checkQueueWarnings()
 }
 
 // uniqueStream checks a point's stream name.
