@@ -166,8 +166,8 @@ func (e *Engine) RunAlarmRule(ctx context.Context, r store.AlarmRule) error {
 	for _, d := range devs {
 		watched[d.ID] = true
 	}
-	// The device list is capped, so look at a missing device's own labels
-	// before giving up its alarm.
+	// Labels may have changed since the list was read, so look at a missing
+	// device's own labels before giving up its alarm.
 	dropped := func(id string) (bool, error) {
 		if watched[id] {
 			return false, nil
@@ -202,13 +202,17 @@ func (e *Engine) RunAlarmRule(ctx context.Context, r store.AlarmRule) error {
 			e.notify(ctx, spec, Event{Kind: "cleared", Alarm: cleared})
 		}
 	}
+	ids := make([]string, len(devs))
+	for i, d := range devs {
+		ids[i] = d.ID
+	}
+	latest, err := e.db.LatestOf(ctx, ids, []string{spec.Source.Stream})
+	if err != nil {
+		return err
+	}
 	for _, d := range devs {
-		latest, err := e.db.Latest(ctx, d.ID)
-		if err != nil {
-			return err
-		}
-		p, ok := latest[spec.Source.Stream]
-		v, isNum := toFloat(p.Value)
+		p, ok := latest[d.ID][spec.Source.Stream]
+		v, isNum := toFloat(p.Value())
 		holds := ok && isNum && spec.Condition.Holds(v)
 		a, isOpen := open[d.ID]
 		if !holds {

@@ -187,7 +187,7 @@ func (s *Server) sharedWith(ctx context.Context, c *caller, onlyWS string, kind 
 		var matches []model.Resource
 		switch kind {
 		case model.KindDevice:
-			matches, err = s.db.ListDevices(ctx, store.DeviceFilter{Workspaces: []string{g.OwnerWorkspace}, Labels: g.Selector.Labels})
+			matches, err = s.db.ListDevices(ctx, store.DeviceFilter{Workspaces: []string{g.OwnerWorkspace}, Labels: g.Selector.Labels, Max: maxListed})
 		case model.KindDashboard:
 			var ds []model.Dashboard
 			ds, err = s.db.ListDashboards(ctx, []string{g.OwnerWorkspace}, nil)
@@ -218,7 +218,7 @@ func (s *Server) visibleDevices(ctx context.Context, c *caller, labels map[strin
 	if err != nil {
 		return nil, nil, err
 	}
-	f := store.DeviceFilter{Labels: labels, Workspaces: wss}
+	f := store.DeviceFilter{Labels: labels, Workspaces: wss, Max: maxListed}
 	for id := range sharedBy {
 		f.IDs = append(f.IDs, id)
 	}
