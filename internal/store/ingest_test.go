@@ -155,9 +155,9 @@ func TestIngestQueuesChanges(t *testing.T) {
 		if id == b {
 			name = "b"
 		}
-		got = append(got, fmt.Sprint(name, v, n, back))
+		got = append(got, fmt.Sprintf("%s=%s trail=%d backfill=%t", name, v, n, back))
 	}
-	if want := "[b12true a10false a20false a50false]"; fmt.Sprint(got) != want {
+	if want := "[b=1 trail=2 backfill=true a=1 trail=0 backfill=false a=2 trail=0 backfill=false a=5 trail=0 backfill=false]"; fmt.Sprint(got) != want {
 		t.Fatalf("queued %v, want %v", got, want)
 	}
 	latest, err := s.Latest(ctx, a)
