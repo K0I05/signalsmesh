@@ -233,13 +233,23 @@ let timer = 0
 const refresh = debounce(() => {
   if (!editing.value) tick.value++
 }, 800)
+// The tile settings panel floats over the grid: Escape, its close button or a click
+// on an empty part of the grid puts it away. The drawing board handles its own keys.
+function closeSettings() {
+  selected.value = null
+}
+function onKey(e: KeyboardEvent) {
+  if (e.key === 'Escape' && editing.value && selected.value && !board.value) closeSettings()
+}
 onMounted(() => {
+  window.addEventListener('keydown', onKey)
   load()
   timer = window.setInterval(() => {
     if (!editing.value && document.visibilityState === 'visible') tick.value++
   }, 60000)
 })
 onUnmounted(() => {
+  window.removeEventListener('keydown', onKey)
   clearInterval(timer)
 })
 // A public dashboard is read again now and then: follow its layout.
@@ -658,7 +668,7 @@ async function cancel() {
       <button class="small" @click="addVariable">Add picker</button>
     </div>
 
-    <div ref="gridEl" class="grid" :style="{ gridTemplateRows: `repeat(${gridRows}, ${ROW}px)` }">
+    <div ref="gridEl" class="grid" :style="{ gridTemplateRows: `repeat(${gridRows}, ${ROW}px)` }" @click.self="editing && closeSettings()">
       <section
         v-for="w in tiles"
         :key="w.id"
@@ -711,7 +721,10 @@ async function cancel() {
     </div>
 
     <aside v-if="editing && selected" class="card settings">
-      <h2>{{ TILES[selected.type] }} tile</h2>
+      <div class="settings-head">
+        <h2>{{ TILES[selected.type] }} tile</h2>
+        <button type="button" class="link close" aria-label="Close tile settings" title="Close (Esc)" @click="closeSettings">×</button>
+      </div>
       <label>Title <input v-model="selected.title" @input="dirty = true" /></label>
       <template v-if="ONE_DEVICE.includes(selected.type) || selected.type === 'map'">
         <label>
