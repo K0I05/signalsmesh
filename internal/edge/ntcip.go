@@ -1,0 +1,133 @@
+package edge
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"time"
+
+	"github.com/K0I05/signalsmesh/internal/ntcip"
+)
+
+// NTCIPDevice is one roadside device that speaks NTCIP, mapped to one
+// SignalsMesh device. The standard says what such a device holds, so there
+// are no points to list: kind decides which streams it reports.
+type NTCIPDevice struct {
+	Name    string `json:"name"`
+	Kind    string `json:"kind"`    // sign (NTCIP 1203), detector (1209) or weather (1204)
+	Address string `json:"address"` // host or host:port (default 161)
+	Token   string `json:"token"`
+	// Every is how often it is read. Default 30s. Read detectors at least
+	// once per sample period, or samples are missed.
+	Every   Duration `json:"every"`
+	Timeout Duration `json:"timeout"` // per request, default 3s
+	// Version of SNMP: 1 (default), 2c or 3.
+	Version string `json:"version"`
+	// Community (default public) and WriteCommunity (default the same) are
+	// for versions 1 and 2c. They and the passwords may be written as
+	// ${ENV_NAME} to read them from the environment.
+	Community      string `json:"community"`
+	WriteCommunity string `json:"writeCommunity"`
+	Username       string `json:"username"` // version 3, with the rest
+	AuthProtocol   string `json:"authProtocol"`
+	AuthPassword   string `json:"authPassword"`
+	PrivProtocol   string `json:"privProtocol"`
+	PrivPassword   string `json:"privPassword"`
+	// Zones limits a detector to these detection zones. Default all.
+	Zones []int `json:"zones"`
+	// Writable lets the server put messages on a sign, with a write command
+	// on the stream message.
+	Writable bool `json:"writable"`
+	// Slot is the changeable message number on the sign that messages are
+	// stored in; what is there is overwritten. Default the sign's last one,
+	// if it is free.
+	Slot int `json:"slot"`
+}
+
+func (d *NTCIPDevice) options() ntcip.Options {
+	return ntcip.Options{Address: d.Address, Version: d.Version, Community: d.Community, WriteCommunity: d.WriteCommunity,
+		Username: d.Username, AuthProtocol: d.AuthProtocol, AuthPassword: d.AuthPassword,
+		PrivProtocol: d.PrivProtocol, PrivPassword: d.PrivPassword, Timeout: time.Duration(d.Timeout)}
+}
+
+func (c *Config) checkNTCIP(names map[string]bool) error {
+	for i := range c.NTCIP {
+		d := &c.NTCIP[i]
+		where := fmt.Sprintf("ntcip[%d] %s", i, d.Name)
+		if d.Name == "" || names[d.Name] {
+			return fmt.Errorf("%s: each device needs a unique name", where)
+		}
+		names[d.Name] = true
+		if d.Address == "" || d.Token == "" {
+			return fmt.Errorf("%s: address and token are required", where)
+		}
+		switch d.Kind {
+		case "sign", "detector", "weather":
+		default:
+			return fmt.Errorf("%s: kind must be sign, detector or weather", where)
+		}
+		for _, s := range []*string{&d.Community, &d.WriteCommunity, &d.AuthPassword, &d.PrivPassword} {
+			if m := envRef.FindStringSubmatch(*s); m != nil {
+				if *s = os.Getenv(m[1]); *s == "" {
+					return fmt.Errorf("%s: the environment has no %s", where, m[1])
+				}
+			}
+		}
+		if err := d.options().Check(); err != nil {
+			return fmt.Errorf("%s: %v", where, err)
+		}
+		if d.Kind != "sign" && (d.Writable || d.Slot != 0) {
+			return fmt.Errorf("%s: writable and slot are for signs", where)
+		}
+		if d.Slot < 0 || d.Slot > 65535 {
+			return fmt.Errorf("%s: slot must be 1 to 65535", where)
+		}
+		if d.Kind != "detector" && len(d.Zones) > 0 {
+			return fmt.Errorf("%s: zones are for detectors", where)
+		}
+		for _, z := range d.Zones {
+			if z < 1 || z > 255 {
+				return fmt.Errorf("%s: zones are numbered 1 to 255", where)
+			}
+		}
+	}
+	return nil
+}
+
+type ntcipSource struct {
+	dev    *NTCIPDevice
+	client *ntcip.Client
+}
+
+func (s *ntcipSource) Kind() string         { return "ntcip " + s.dev.Kind }
+func (s *ntcipSource) Name() string         { return s.dev.Name }
+func (s *ntcipSource) Address() string      { return ntcip.WithPort(s.dev.Address) }
+func (s *ntcipSource) Token() string        { return s.dev.Token }
+func (s *ntcipSource) Every() time.Duration { return s.dev.Every.or(30 * time.Second) }
+func (s *ntcipSource) Close()               { s.client.Close() }
+
+func (s *ntcipSource) Read() (map[string]any, []error) {
+	switch s.dev.Kind {
+	case "sign":
+		return s.client.ReadSign()
+	case "detector":
+		return s.client.ReadDetector(s.dev.Zones)
+	}
+	return s.client.ReadWeather()
+}
+
+// Write puts a message on a sign. It returns once the sign says it shows it.
+func (s *ntcipSource) Write(stream string, value json.RawMessage) error {
+	if s.dev.Kind != "sign" || stream != "message" {
+		return fmt.Errorf("%q is not writable on %s", stream, s.dev.Name)
+	}
+	if !s.dev.Writable {
+		return errors.New("this sign is read-only: set writable in the edge node's configuration to allow messages")
+	}
+	m, err := ntcip.ParseMessage(value)
+	if err != nil {
+		return err
+	}
+	return s.client.ShowMessage(m, s.dev.Slot)
+}

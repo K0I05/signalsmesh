@@ -15,10 +15,12 @@ import (
 
 	"github.com/K0I05/signalsmesh/internal/bacnet"
 	"github.com/K0I05/signalsmesh/internal/modbus"
+	"github.com/K0I05/signalsmesh/internal/ntcip"
 )
 
 // Source is one piece of equipment the edge node polls: a Modbus unit, an
-// OPC UA server or a BACnet device, mapped to one SignalsMesh device.
+// OPC UA server, a BACnet device or a roadside device (NTCIP), mapped to
+// one SignalsMesh device.
 type Source interface {
 	Kind() string
 	Name() string
@@ -64,6 +66,10 @@ func OpenSources(cfg *Config) []Source {
 			c.Timeout = time.Duration(d.Timeout)
 		}
 		out = append(out, &bacnetSource{dev: d, client: c})
+	}
+	for i := range cfg.NTCIP {
+		d := &cfg.NTCIP[i]
+		out = append(out, &ntcipSource{dev: d, client: ntcip.NewClient(d.options())})
 	}
 	return out
 }

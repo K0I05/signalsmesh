@@ -220,7 +220,7 @@ with the reason shown; resuming accepts that wave and carries on.
 ### Edge node: Modbus, OPC UA and BACnet
 
 `smedge` runs next to the equipment (a Raspberry Pi is plenty). It polls Modbus TCP units, OPC UA
-servers and BACnet/IP controllers, accepts readings from local devices on the LAN, keeps everything
+servers, BACnet/IP controllers and roadside equipment (NTCIP), accepts readings from local devices on the LAN, keeps everything
 in a disk buffer while the link to the server is down, and sends it in order, with the original
 times, when the link is back. Each unit, server or controller maps to one SignalsMesh device by its
 token.
@@ -270,6 +270,45 @@ the last error. The buffer is capped by `maxBufferMB`; past it the oldest data g
 server refuses as invalid is dropped so it cannot block newer data; anything else (offline, 5xx,
 quota) is kept and retried. Give the edge its own `token` to get `edge.backlog_bytes`,
 `edge.dropped_samples` and `edge.poll_errors` as streams you can alarm on.
+
+#### Roadside equipment (NTCIP)
+
+`smedge` also reads traffic equipment that speaks NTCIP over SNMP. Give each device a `kind` instead of
+points, since the standards say what it holds:
+
+| `kind` | Standard | Streams |
+| --- | --- | --- |
+| `sign` | 1203, message signs | `message`, `message_multi` (with its markup), `minutes_left` (0 when it has no end), `control_mode`, `message_source`, `error`, `errors`, `door_open` |
+| `detector` | 1209, vehicle detection | per zone `zone1.volume` (vehicles in the sample period), `zone1.flow` (vehicles an hour), `zone1.occupancy` (%), `zone1.speed` (km/h), `zone1.status` |
+| `weather` | 1204, road weather stations | `wind_speed`, `wind_direction`, `wind_gust`, `temperature`, `dewpoint`, `humidity`, `pressure`, `visibility`, `precipitation`, `precipitation_type`, `precipitation_rate`; per road sensor `pavement1.surface_temperature`, `pavement1.condition`, `pavement1.water_depth`, `pavement1.freeze_point`, `pavement1.friction` |
+
+Values the device marks as missing or in error are left out. Read a detector at least once per sample
+period (`every`): each sample is reported once, so volumes can be added up, but a skipped one is lost.
+Weather stations work with the Weather station starter pack once the device has the label
+`kind=weather-station`.
+
+**Signs** take messages only with `writable: true`. Send the `write` command with the stream `message`:
+
+```json
+{"stream": "message", "value": {"text": "QUEUE AHEAD\nSLOW DOWN", "minutes": 30, "priority": 128, "beacon": true}}
+```
+
+A line break starts a new line and an empty line a new page; use `multi` instead of `text` for MULTI
+markup. `"value": null` blanks the sign. A message ends after `minutes` (60 unless stated; 0 keeps it until
+it is replaced). It does not replace one with a higher `priority`. The sign checks the message first, and the
+command succeeds only once the sign says it shows it; otherwise the result says why not. Messages are
+stored in the sign's last changeable slot, unless something else is already there; set `slot` to choose
+the slot, which is then overwritten.
+
+SNMP version 1 is the default; `version` can be `2c` or `3`. Versions 1 and 2c send everything, the
+community included, unencrypted, so keep them on a private network or VPN, and use version 3 with
+`username`, `authPassword` and `privPassword` where the equipment has it. Try it without equipment:
+
+```sh
+smedge simulate -ntcip :1161      # a sign, two detection zones with a queue now and then, a weather station
+```
+
+Not covered yet: traffic signals (1202), graphics and fonts on signs, and SNMP traps.
 
 ### LoRaWAN network server
 
@@ -926,7 +965,7 @@ or asset read with `from` is used the next time the source itself changes.
 cmd/signalsmesh        server entry point
 cmd/smctl              command-line tool (sync, ThingsBoard import, CSV import, packs, secrets)
 cmd/smload             load test tool
-cmd/smedge             edge node: Modbus TCP, OPC UA and BACnet polling, cameras, disk buffer, local ingest
+cmd/smedge             edge node: Modbus TCP, OPC UA, BACnet and NTCIP polling, cameras, disk buffer, local ingest
 internal/auth        passwords (Argon2id), TOTP two-factor codes, secret sealing (AES-GCM)
 internal/convert     declarative converters for integrations (TTN, ChirpStack, generic JSON)
 internal/secrets     workspace secrets and ${secret:NAME} expansion
@@ -941,6 +980,7 @@ internal/edge        edge node agent (buffer, pollers, forwarding)
 internal/images      camera picture checks and previews
 internal/modbus      Modbus TCP client and in-memory server
 internal/bacnet      BACnet/IP client (Who-Is, ReadProperty(Multiple), WriteProperty, segmentation) and test device
+internal/ntcip       NTCIP client for signs, detectors and weather stations over SNMP, and test device
 internal/lorawan     LoRaWAN 1.0.x network server, payload formats, and a simulated gateway and device
 internal/lns         connects the LoRaWAN server to devices, keys, streams and downlink commands
 internal/api         REST handlers and web app serving

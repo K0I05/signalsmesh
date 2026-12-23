@@ -129,3 +129,12 @@ Summary of decisions so far (2026-12-20):
    `image`, which lets shares, flows, limits on it and "last seen" work without a second set of rules. Retention per
    camera with pictures kept by hand, a quota in megabytes, a camera tile, public links.)* Left out: live video,
    object storage, pictures attached to alarms, camera movement (PTZ).
+13. Traffic management. *(13a done: `smedge` reads message signs (NTCIP 1203), vehicle detectors (1209) and
+   road weather stations (1204) over SNMP 1, 2c and 3 with the BSD-licensed gosnmp, and puts messages on signs.
+   Object numbers come from the MIBs that ITE publishes; the older objects are used where a device lacks the
+   newer ones. A sign message is stored, checked by the sign, read back and only then shown, never over
+   another owner's stored message, and ends by itself unless told otherwise, so that a lost link does not
+   leave a stale warning up. The simulator is an SNMP agent with the sign's own message states.)*
+   Next: fixed safety rules in the edge node (queue end, stopped vehicle, wrong way), an operator's approval
+   before an automation acts, a corridor starter pack, and exchange between centers (ngTMDD). Signal timing
+   stays in the signal controllers.

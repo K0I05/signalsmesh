@@ -1,5 +1,5 @@
 // Package edge is the SignalsMesh edge node: it reads local equipment
-// (Modbus TCP, OPC UA and BACnet/IP), accepts readings from local devices, buffers
+// (Modbus TCP, OPC UA, BACnet/IP and NTCIP), accepts readings from local devices, buffers
 // everything on disk while the server is unreachable, forwards it in order
 // when the link comes back, and carries out write commands from the server.
 package edge
@@ -47,6 +47,9 @@ type Config struct {
 	OPCUA []OPCUADevice `json:"opcua"`
 	// BACnet lists the BACnet/IP devices to read.
 	BACnet []BACnetDevice `json:"bacnet"`
+	// NTCIP lists the message signs, vehicle detectors and road weather
+	// stations to read.
+	NTCIP []NTCIPDevice `json:"ntcip"`
 	// Cameras lists network cameras to take pictures with.
 	Cameras []Camera `json:"cameras"`
 	// MaxImageBufferMB caps the pictures waiting to be sent. Default 512.
@@ -205,6 +208,9 @@ func (c *Config) check() error {
 		return err
 	}
 	if err := c.checkBACnet(names); err != nil {
+		return err
+	}
+	if err := c.checkNTCIP(names); err != nil {
 		return err
 	}
 	return c.checkCameras(names)

@@ -1,5 +1,5 @@
-// Command smedge is the SignalsMesh edge node. It polls Modbus TCP, OPC UA
-// and BACnet/IP equipment and network cameras, takes readings from local devices, buffers them
+// Command smedge is the SignalsMesh edge node. It polls Modbus TCP, OPC UA,
+// BACnet/IP and NTCIP equipment and network cameras, takes readings from local devices, buffers them
 // on disk while the server is unreachable and forwards them when it is back.
 //
 //	smedge run -config edge.yaml       run the edge node
@@ -24,6 +24,7 @@ import (
 	"github.com/K0I05/signalsmesh/internal/bacnet"
 	"github.com/K0I05/signalsmesh/internal/edge"
 	"github.com/K0I05/signalsmesh/internal/modbus"
+	"github.com/K0I05/signalsmesh/internal/ntcip"
 )
 
 const usage = `smedge, the SignalsMesh edge node
@@ -32,7 +33,7 @@ const usage = `smedge, the SignalsMesh edge node
   smedge check -config edge.yaml     read every point once and print it
   smedge discover bacnet [-target 192.168.1.255] [-local :47808]
                                      list BACnet devices that answer Who-Is
-  smedge simulate [-listen :5020] [-bacnet :47808] [-bacnet-device 1001]
+  smedge simulate [-listen :5020] [-bacnet :47808] [-bacnet-device 1001] [-ntcip :1161]
                                      simulated equipment (see below)
 
 The Modbus simulator serves, on any unit ID:
@@ -48,6 +49,11 @@ With -bacnet it is also a BACnet device holding:
   analog-value:1         zone setpoint (writable)
   binary-output:1        fan on/off (writable)
   multi-state-value:1    mode, 1-3 (writable)
+
+With -ntcip it is also roadside equipment, all at that one address:
+  sign                   3 lines of 18 characters, 20 stored messages (write community "public")
+  detector               zones 1 and 2, a sample every 20 seconds; a queue builds up and clears every 10 minutes
+  weather                a road weather station with one pavement sensor, around freezing
 `
 
 func main() {
@@ -96,7 +102,7 @@ func run(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	slog.Info("smedge started", "server", cfg.Server, "modbus", len(cfg.Modbus), "opcua", len(cfg.OPCUA),
-		"bacnet", len(cfg.BACnet), "cameras", len(cfg.Cameras), "buffer", cfg.DataDir)
+		"bacnet", len(cfg.BACnet), "ntcip", len(cfg.NTCIP), "cameras", len(cfg.Cameras), "buffer", cfg.DataDir)
 	return a.Run(ctx)
 }
 
@@ -146,6 +152,7 @@ func simulate(args []string) error {
 	listen := fs.String("listen", ":5020", "address to serve Modbus TCP on")
 	bacAddr := fs.String("bacnet", "", "also be a BACnet/IP device on this address, like :47808")
 	bacDev := fs.Uint("bacnet-device", 1001, "BACnet device instance")
+	road := fs.String("ntcip", "", "also be roadside equipment on this address, like :1161")
 	fs.Parse(args)
 	var s modbus.Server
 	if err := s.Listen(*listen); err != nil {
@@ -170,9 +177,23 @@ func simulate(args []string) error {
 		defer bac.Close()
 		fmt.Printf("simulated BACnet device %d on %s\n", *bacDev, bac.Addr())
 	}
+	var roadside *ntcip.Server
+	if *road != "" {
+		roadside = &ntcip.Server{}
+		roadside.AddSign(20)
+		roadside.AddZone(1, roadSample)
+		roadside.AddZone(2, roadSample)
+		simulateRoad(roadside, 0)
+		if err := roadside.Listen(*road); err != nil {
+			return err
+		}
+		defer roadside.Close()
+		fmt.Printf("simulated sign, detector and weather station (NTCIP) on %s\n", roadside.Addr())
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	t := time.NewTicker(time.Second)
+	nextRoad := roadSample
 	defer t.Stop()
 	var wh uint32
 	for start := time.Now(); ; {
@@ -198,12 +219,41 @@ func simulate(args []string) error {
 			}
 			bac.Set(zone, "", math.Round(t*10)/10)
 		}
+		if roadside != nil && time.Since(start) >= nextRoad {
+			simulateRoad(roadside, nextRoad)
+			nextRoad += roadSample
+		}
 		select {
 		case <-ctx.Done():
 			return nil
 		case <-t.C:
 		}
 	}
+}
+
+// roadSample is the simulated detector's sample period.
+const roadSample = 20 * time.Second
+
+// simulateRoad finishes a sample period: free-flowing traffic, except for
+// a queue that builds up from the fifth to the eighth of every ten minutes,
+// first in zone 2, then in zone 1 upstream of it.
+func simulateRoad(s *ntcip.Server, at time.Duration) {
+	el := at.Seconds()
+	for zone, begin := range map[int]float64{1: 340, 2: 300} {
+		volume, occupancy, speed := 9+2*math.Sin(el/70+float64(zone)), 8+2*math.Sin(el/50), 98+4*math.Sin(el/40)
+		if m := math.Mod(el, 600); m >= begin && m < 480 {
+			volume, occupancy, speed = 5, 55+5*math.Sin(el/30), 14+6*math.Sin(el/25)
+		}
+		s.Sample(zone, int(math.Round(volume)), occupancy, speed)
+	}
+	temp := math.Sin(el/600) * 2
+	w := ntcip.Station{WindSpeed: 4 + 2*math.Sin(el/80), WindDirection: 250 + math.Round(20*math.Sin(el/100)),
+		WindGust: 8 + 2*math.Sin(el/80), Temperature: temp, Dewpoint: temp - 1, Humidity: 92, Pressure: 1006,
+		Visibility: 6000, SurfaceTemperature: temp - 0.5, FreezePoint: -0.2, WaterDepth: 0.2, Condition: 6, Precipitation: 3}
+	if w.SurfaceTemperature < w.FreezePoint {
+		w.Condition = 12 // ice
+	}
+	s.SetWeather(w)
 }
 
 func discover(args []string) error {
