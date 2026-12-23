@@ -865,6 +865,7 @@ or asset read with `from` is used the next time the source itself changes.
 ```
 cmd/signalsmesh        server entry point
 cmd/smctl              command-line tool (sync, ThingsBoard import, CSV import, packs, secrets)
+cmd/smload             load test tool
 cmd/smedge             edge node: Modbus TCP, OPC UA and BACnet polling, disk buffer, local ingest
 internal/auth        passwords (Argon2id), TOTP two-factor codes, secret sealing (AES-GCM)
 internal/convert     declarative converters for integrations (TTN, ChirpStack, generic JSON)
@@ -896,6 +897,22 @@ make test
 # with a disposable database for integration tests:
 SIGNALSMESH_TEST_DATABASE_URL=postgres://signalsmesh:signalsmesh@localhost:5432/signalsmesh?sslmode=disable make test
 ```
+
+## Load testing
+
+`smload` finds the message rate a server can keep up with. It fills the database with made-up devices and
+readings, so run it only against an install you can throw away.
+
+```sh
+go build -o bin/smload ./cmd/smload
+bin/smload setup --server http://localhost:8080 --token smu_... --workspaces 20 --devices 2000 -o load.json
+bin/smload run -f load.json --mqtt localhost:1883 --rates 250,500,1000,2000,4000
+```
+
+Every device keeps its own MQTT connection open and publishes with QoS 1. The server answers once a reading
+is stored, so the times shown are times to a durable write. Run it on another computer than the server where
+you can: on the same one, the two compete for the processor. Try one workspace as well as many, because a
+workspace's daily count of readings is one row that its writes take turns to update.
 
 ## License
 
