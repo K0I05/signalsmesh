@@ -92,3 +92,15 @@ Summary of decisions so far (2026-12-20):
    on any latest-value tile. Charts stay hand-drawn SVG; maps use Leaflet (BSD), loaded only by
    dashboards that show one.)* Next: several pages per dashboard with click-through, CSV from a tile,
    and a library of diagram symbols.
+8. Data processing *(done: calculations and automations as separate, flat definitions rather than one
+   graph of rule nodes, since most rules are "work this out" or "when this, do that". Changes go into
+   `data_queue` in the transaction that writes them, only while something is enabled and only when a
+   value differs. The engine leader works through the queue in order for each device or asset. Each
+   change carries the calculations and automations it passed through, which stops loops. Automation runs
+   are rows claimed with `SKIP LOCKED` by any server; their state is saved after every step, so retries
+   and waits survive restarts. Delivery is at least once: a crash between an action and its save can
+   repeat that action. Expressions are a small language of our own, with no loops and no access outside
+   its inputs, instead of embedded JavaScript. Labels stand in for a relation graph. Flows gained calendar
+   windows in a time zone and results for the window in progress.)* Left out: direct Kafka, SQS or MQTT
+   outputs (use a webhook), using a webhook's reply in later steps, and starting from changes on a device
+   that is only read with `from`.

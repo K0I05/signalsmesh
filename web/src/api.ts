@@ -67,7 +67,16 @@ export interface Source {
 }
 export interface FlowSpec {
   source: Source
-  aggregate: { fn: string; window: string; across?: 'device' | 'group'; grace?: string; state?: unknown }
+  aggregate: {
+    fn: string
+    window?: string
+    calendar?: 'day' | 'week' | 'month' | 'quarter' | 'year'
+    timezone?: string
+    partial?: boolean
+    across?: 'device' | 'group'
+    grace?: string
+    state?: unknown
+  }
   output: { stream: string; resourceId?: string }
   detect?: { method?: 'mad' | 'zscore'; baseline?: number; seasonal?: '' | 'daily' | 'weekly'; threshold?: number }
 }
@@ -80,6 +89,130 @@ export interface Flow {
   watermark?: string
   lastRunAt?: string
   lastError: string
+}
+
+// What a calculation or automation runs on, and where it writes.
+export interface ResourceSelector {
+  resourceId?: string
+  labels?: Record<string, string>
+  kind?: 'device' | 'asset'
+}
+export interface Target {
+  resourceId?: string
+  label?: string
+  kind?: 'device' | 'asset'
+  labels?: Record<string, string>
+}
+export interface CalcInput {
+  stream?: string
+  attribute?: string
+  scope?: 'server' | 'shared' | 'client'
+  from?: Target
+  window?: string
+  max?: number
+  maxAge?: string
+  default?: number | string | boolean
+}
+export interface CalcOutput {
+  stream?: string
+  attribute?: string
+  scope?: 'server' | 'shared'
+  expr: string
+  fn?: string
+}
+export interface Zone {
+  name: string
+  shapes?: { polygon?: [number, number][]; circle?: { lat: number; lon: number; radius: number } }[]
+  attribute?: string
+  from?: Target
+}
+export interface CalcSpec {
+  kind: 'expression' | 'rollup' | 'geofence'
+  source: ResourceSelector
+  inputs?: Record<string, CalcInput>
+  when?: string
+  outputs?: CalcOutput[]
+  to?: Target
+  every?: string
+  position?: { lat: string; lon: string }
+  zones?: Zone[]
+}
+export type StepType = 'set' | 'if' | 'ai' | 'wait' | 'write' | 'command' | 'webhook' | 'email'
+export interface Step {
+  type: StepType
+  name?: string
+  expr?: string
+  when?: string
+  then?: Step[]
+  else?: Step[]
+  prompt?: string
+  fields?: { name: string; type?: 'text' | 'number' | 'bool'; choices?: string[]; description?: string }[]
+  model?: string
+  for?: string
+  stream?: string
+  attribute?: string
+  scope?: 'server' | 'shared'
+  to?: Target
+  command?: string
+  params?: Record<string, unknown>
+  ttl?: string
+  url?: string
+  method?: 'POST' | 'PUT'
+  headers?: Record<string, string>
+  body?: unknown
+  emails?: string[]
+  subject?: string
+  text?: string
+}
+export interface AutomationSpec {
+  source: ResourceSelector
+  on?: 'data' | 'alarm'
+  inputs?: Record<string, CalcInput>
+  streams?: string[]
+  when?: string
+  mode?: 'change' | 'every'
+  cooldown?: string
+  maxPerHour?: number
+  steps: Step[]
+}
+export interface Processor<S> {
+  id: string
+  workspaceId: string
+  name: string
+  spec: S
+  enabled: boolean
+  runs: number
+  lastRunAt?: string
+  lastError: string
+}
+export interface RunLogEntry {
+  at: string
+  step: string
+  detail?: string
+  error?: string
+}
+export interface Run {
+  id: string
+  resourceName: string
+  ts: string
+  status: 'queued' | 'waiting' | 'running' | 'done' | 'failed'
+  attempts: number
+  nextAt: string
+  log: RunLogEntry[] | null
+  error: string
+  createdAt: string
+  finishedAt?: string
+}
+export interface Trial {
+  ts: string
+  inputs: Record<string, unknown> | null
+  holds: boolean
+  members?: number
+  streams?: Record<string, unknown>
+  attributes?: Record<string, unknown>
+  targets?: string[]
+  steps?: RunLogEntry[]
+  error?: string
 }
 
 export type WidgetType = 'value' | 'chart' | 'table' | 'alarms' | 'text' | 'diagram' | 'gauge' | 'status' | 'map' | 'control'
@@ -517,6 +650,16 @@ const items = <T>(path: string) => request<{ items: T[] }>(path).then((r) => r.i
 const post = <T>(path: string, body?: unknown) =>
   request<T>(path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) })
 
+// Calculations and automations have the same endpoints.
+const processors = <S>(kind: 'calculations' | 'automations') => ({
+  list: (ws: string) => items<Processor<S>>(`/api/v1/workspaces/${ws}/${kind}`),
+  create: (ws: string, p: { name: string; spec: S; enabled?: boolean }) => post<Processor<S>>(`/api/v1/workspaces/${ws}/${kind}`, p),
+  update: (p: Pick<Processor<S>, 'id' | 'name' | 'spec' | 'enabled'>) =>
+    put<Processor<S>>(`/api/v1/${kind}/${p.id}`, { name: p.name, spec: p.spec, enabled: p.enabled }),
+  remove: (id: string) => del(`/api/v1/${kind}/${id}`),
+  test: (ws: string, spec: S, resourceId: string) => post<Trial>(`/api/v1/workspaces/${ws}/${kind}/test`, { spec, resourceId }),
+})
+
 export const api = {
   health: () => request<{ status: string; version: string }>('/healthz'),
   me: () => request<{ user: User }>('/api/v1/me'),
@@ -666,6 +809,17 @@ export const api = {
   deleteFlow: (id: string) => del(`/api/v1/flows/${id}`),
   runFlow: (id: string) => post<Flow>(`/api/v1/flows/${id}/run`),
   backfillFlow: (id: string, from: string) => post<Flow>(`/api/v1/flows/${id}/backfill`, { from }),
+
+  calculations: {
+    ...processors<CalcSpec>('calculations'),
+    backfill: (id: string, from: string) => post<{ queued: number }>(`/api/v1/calculations/${id}/backfill`, { from }),
+  },
+  automations: {
+    ...processors<AutomationSpec>('automations'),
+    runs: (id: string) => items<Run>(`/api/v1/automations/${id}/runs`),
+  },
+  processing: (ws: string) =>
+    request<{ waiting: number; backfillWaiting: number; oldest?: string }>(`/api/v1/workspaces/${ws}/processing`),
 
   alarmRules: (ws: string) => items<AlarmRule>(`/api/v1/workspaces/${ws}/alarm-rules`),
   createAlarmRule: (ws: string, r: { name: string; spec: AlarmSpec; enabled?: boolean }) =>

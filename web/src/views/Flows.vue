@@ -31,6 +31,9 @@ const blank = () => ({
   direction: '',
   fn: 'avg',
   window: '15m',
+  period: '' as '' | 'day' | 'week' | 'month' | 'quarter' | 'year',
+  timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  partial: false,
   across: 'device' as 'device' | 'group',
   output: '',
   resourceId: '',
@@ -43,7 +46,7 @@ const blank = () => ({
 })
 const form = ref(blank())
 // One flow is created per window, so "2m, 10m, 1h" makes three.
-const windows = computed(() => [...new Set(form.value.window.split(',').map((w) => w.trim()).filter(Boolean))])
+const windows = computed(() => form.value.period ? [form.value.period as string] : [...new Set(form.value.window.split(',').map((w) => w.trim()).filter(Boolean))])
 function outputFor(window: string) {
   const f = form.value
   if (f.output) return windows.value.length > 1 ? `${f.output}_${window}` : f.output
@@ -66,9 +69,16 @@ async function create() {
       ...(f.fn === 'wind' ? { directionStream: f.direction } : {}),
       ...(f.across === 'group' && f.shared ? { shared: true } : {}),
     },
-    aggregate: { fn: f.fn, window, across: f.across, ...(f.grace ? { grace: f.grace } : {}), ...(f.fn === 'time_in_state' ? { state: stateValue(f.state) } : {}) },
+    aggregate: {
+      fn: f.fn,
+      ...(f.period ? { calendar: f.period, timezone: f.timezone } : { window }),
+      across: f.across,
+      ...(f.partial ? { partial: true } : {}),
+      ...(f.grace ? { grace: f.grace } : {}),
+      ...(f.fn === 'time_in_state' ? { state: stateValue(f.state) } : {}),
+    },
     output: { stream: outputFor(window), ...(f.across === 'group' ? { resourceId: f.resourceId } : {}) },
-    ...(f.detect ? { detect: { seasonal: f.seasonal || undefined, threshold: Number(f.threshold) } } : {}),
+    ...(f.detect && !f.period ? { detect: { seasonal: f.seasonal || undefined, threshold: Number(f.threshold) } } : {}),
   })
   const all = windows.value
   const todo = all.map((w) => ({ window: w, name: all.length > 1 ? `${f.name} ${w}` : f.name, spec: specFor(w) }))
@@ -105,7 +115,9 @@ async function remove(f: Flow) {
   if (window.confirm(`Delete the flow ${f.name}? Results already written stay.`)) await attempt(() => api.deleteFlow(f.id))
 }
 const describe = (s: FlowSpec) =>
-  `${s.aggregate.fn} of ${s.source.stream}${s.source.directionStream ? ` and ${s.source.directionStream}` : ''} every ${s.aggregate.window}` +
+  `${s.aggregate.fn} of ${s.source.stream}${s.source.directionStream ? ` and ${s.source.directionStream}` : ''} every ${s.aggregate.calendar ?? s.aggregate.window}` +
+  (s.aggregate.timezone ? ` (${s.aggregate.timezone})` : '') +
+  (s.aggregate.partial ? ', updated as it goes' : '') +
   (s.aggregate.across === 'group' ? ', across the group' : ', per device') +
   (s.source.shared ? ', including shared devices' : '')
 const from = (s: FlowSpec) => (s.source.deviceId ? `device ${s.source.deviceId.slice(0, 8)}` : formatLabels(s.source.labels))
@@ -114,7 +126,7 @@ const from = (s: FlowSpec) => (s.source.deviceId ? `device ${s.source.deviceId.s
 <template>
   <h1>Flows</h1>
   <p>
-    A flow turns raw samples into fixed windows: per device, or one result for a whole labelled group. Results are
+    A flow turns raw samples into fixed or calendar windows: per device, or one result for a whole labelled group. Results are
     written as a new stream, so dashboards and alarms use them like any other data. Late samples are picked up during the
     grace period, and a backfill recomputes past windows.
   </p>
@@ -137,7 +149,19 @@ const from = (s: FlowSpec) => (s.source.deviceId ? `device ${s.source.deviceId.s
       <select v-model="form.fn"><option v-for="[v, l] in FNS" :key="v" :value="v">{{ l }}</option></select>
     </label>
     <label v-if="form.fn === 'time_in_state'">State <input v-model="form.state" required placeholder="running" /></label>
-    <label>Window <input v-model="form.window" required size="12" placeholder="15m or 2m, 10m, 1h" /></label>
+    <label>
+      Window
+      <select v-model="form.period">
+        <option value="">Fixed length</option>
+        <option value="day">Calendar day</option>
+        <option value="week">Calendar week</option>
+        <option value="month">Calendar month</option>
+        <option value="quarter">Calendar quarter</option>
+        <option value="year">Calendar year</option>
+      </select>
+    </label>
+    <label v-if="!form.period">Length <input v-model="form.window" required size="12" placeholder="15m or 2m, 10m, 1h" /></label>
+    <label v-else>Time zone <input v-model="form.timezone" placeholder="UTC" /></label>
     <label>
       Result
       <select v-model="form.across">
@@ -154,8 +178,9 @@ const from = (s: FlowSpec) => (s.source.deviceId ? `device ${s.source.deviceId.s
     </label>
     <label>Output stream <input v-model="form.output" :placeholder="outputHint || 'energy_sum_1h'" /></label>
     <label>Grace <input v-model="form.grace" size="6" placeholder="1m" /></label>
-    <label class="check"><input v-model="form.detect" type="checkbox" /> Flag anomalies</label>
-    <template v-if="form.detect">
+    <label class="check"><input v-model="form.partial" type="checkbox" :disabled="form.detect" /> Show the window in progress</label>
+    <label v-if="!form.period" class="check"><input v-model="form.detect" type="checkbox" :disabled="form.partial" /> Flag anomalies</label>
+    <template v-if="form.detect && !form.period">
       <label>
         Compare with
         <select v-model="form.seasonal">

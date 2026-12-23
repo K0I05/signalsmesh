@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"net/http"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -26,12 +27,16 @@ type Engine struct {
 	Notify     Notifier
 	Secrets    *secrets.Vault // expands ${secret:NAME} in notifications; nil leaves references as they are
 	Mail       Mailer         // sends scheduled reports
+	AI         AI             // answers the AI step of automations; nil fails those steps
+	HTTP       *http.Client   // sends webhooks of automations; nil uses a client with a 15s timeout
 	leading    atomic.Bool
+	pruned     time.Time            // when old automation runs were last deleted
+	partials   map[string]time.Time // when each flow last refreshed its open window
 }
 
 // New returns an engine using the wall clock.
 func New(db *store.Store) *Engine {
-	return &Engine{db: db, Now: time.Now, MaxWindows: 2000, Notify: &DefaultNotifier{}, Mail: SMTPMailer{}}
+	return &Engine{db: db, Now: time.Now, MaxWindows: 2000, partials: map[string]time.Time{}, Notify: &DefaultNotifier{}, Mail: SMTPMailer{}}
 }
 
 // Run calls RunOnce every interval until ctx ends. With several servers on
@@ -40,6 +45,8 @@ func New(db *store.Store) *Engine {
 func (e *Engine) Run(ctx context.Context, every time.Duration) {
 	t := time.NewTicker(every)
 	defer t.Stop()
+	go e.processLoop(ctx)
+	go e.runLoop(ctx)
 	var lead *store.Leader
 	defer func() {
 		if lead != nil {
@@ -87,7 +94,7 @@ func (e *Engine) RunOnce(ctx context.Context) error {
 		return err
 	}
 	for _, f := range flows {
-		if err := e.RunFlow(ctx, f); err != nil {
+		if err := e.runFlow(ctx, f, false); err != nil {
 			slog.Warn("flow run failed", "flow", f.ID, "err", err)
 		}
 	}
@@ -96,6 +103,12 @@ func (e *Engine) RunOnce(ctx context.Context) error {
 	}
 	if err := e.RunRollouts(ctx); err != nil {
 		return err
+	}
+	if now := e.Now(); now.Sub(e.pruned) > time.Hour {
+		if err := e.db.PruneRuns(ctx, now.Add(-runRetention)); err != nil {
+			return err
+		}
+		e.pruned = now
 	}
 	return e.RunReports(ctx)
 }
@@ -268,28 +281,44 @@ func rawSample(p store.RawPoint) Sample {
 }
 
 // RunFlow computes every closed window since the flow's watermark, plus the
-// windows still inside the grace period so late data is picked up.
-func (e *Engine) RunFlow(ctx context.Context, f store.Flow) error {
+// windows still inside the grace period so late data is picked up. For flows
+// with partial results it refreshes the window in progress too.
+func (e *Engine) RunFlow(ctx context.Context, f store.Flow) error { return e.runFlow(ctx, f, true) }
+
+func (e *Engine) runFlow(ctx context.Context, f store.Flow, force bool) error {
 	now := e.Now().UTC()
 	spec, err := DecodeFlowSpec(f.Spec)
 	if err != nil {
 		_ = e.db.SetFlowProgress(ctx, f.ID, nil, now, err.Error())
 		return err
 	}
-	w, grace := spec.Aggregate.Window.D(), spec.Aggregate.Grace.D()
-	wm := f.CreatedAt.Truncate(w)
+	win, err := newWindows(spec.Aggregate)
+	if err != nil {
+		return err // checked by DecodeFlowSpec
+	}
+	grace := spec.Aggregate.Grace.D()
+	wm := win.start(f.CreatedAt)
 	if f.Watermark != nil {
 		wm = *f.Watermark
 	}
-	start := wm.Add(-grace).Truncate(w)
-	end := now.Add(-grace).Truncate(w)
-	if limit := start.Add(time.Duration(e.MaxWindows) * w); end.After(limit) {
-		end = limit
+	start := win.start(wm.Add(-grace))
+	if win.calendar != "" && now.Sub(wm) > 2*grace+time.Minute {
+		start = win.start(wm) // too long to read again on every run
 	}
-	if !end.After(start) {
+	due := win.start(now.Add(-grace))
+	end := win.limit(start, due, e.MaxWindows)
+	partial := spec.Aggregate.Partial && !end.Before(due) && (force || now.Sub(e.partials[f.ID]) >= win.partialEvery())
+	if !end.After(start) && !partial {
 		return e.db.SetFlowProgress(ctx, f.ID, nil, now, "")
 	}
-	err = e.computeWindows(ctx, f, spec, start, end)
+	if end.After(start) {
+		err = e.computeWindows(ctx, f, spec, win, start, end)
+	}
+	if err == nil && partial {
+		if err = e.computeWindows(ctx, f, spec, win, due, now); err == nil && !force {
+			e.partials[f.ID] = now
+		}
+	}
 	msg := ""
 	if err != nil {
 		msg = err.Error()
@@ -349,12 +378,14 @@ func nextWindow(all map[string]*series, end time.Time) (map[string][]Sample, map
 	return perDev, prevs
 }
 
-func (e *Engine) computeWindows(ctx context.Context, f store.Flow, spec FlowSpec, start, end time.Time) error {
+// computeWindows writes the results of the windows from start to end. A last
+// window that is still open at end counts up to end.
+func (e *Engine) computeWindows(ctx context.Context, f store.Flow, spec FlowSpec, win windows, start, end time.Time) error {
 	devs, err := e.flowSources(ctx, f.WorkspaceID, spec.Source)
 	if err != nil {
 		return err
 	}
-	agg, w := spec.Aggregate, spec.Aggregate.Window.D()
+	agg := spec.Aggregate
 	all, dirs := map[string]*series{}, map[string]*series{}
 	for _, d := range devs {
 		from := start
@@ -373,6 +404,13 @@ func (e *Engine) computeWindows(ctx context.Context, f store.Flow, spec FlowSpec
 			}
 		}
 	}
+	if win.calendar != "" {
+		for _, s := range all {
+			if len(s.samples) >= store.MaxRawPoints {
+				return fmt.Errorf("a device has more than %d samples in one %s; aggregate them hourly in another flow and read its output here", store.MaxRawPoints, win.calendar)
+			}
+		}
+	}
 	var hist map[string]history
 	if spec.Detect != nil {
 		targets := []string{spec.Output.ResourceID}
@@ -386,8 +424,11 @@ func (e *Engine) computeWindows(ctx context.Context, f store.Flow, spec FlowSpec
 			return err
 		}
 	}
-	for t := start; t.Before(end); t = t.Add(w) {
-		wend := t.Add(w)
+	for t := start; t.Before(end); t = win.next(t) {
+		wend := win.next(t)
+		if wend.After(end) {
+			wend = end
+		}
 		perDev, prevs := nextWindow(all, wend)
 		if agg.Fn == FnWind {
 			perDir, prevDirs := nextWindow(dirs, wend)

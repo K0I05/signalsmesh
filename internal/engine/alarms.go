@@ -190,6 +190,13 @@ func (e *Engine) RunAlarmRule(ctx context.Context, r store.AlarmRule) error {
 }
 
 func (e *Engine) notify(ctx context.Context, spec AlarmSpec, ev Event) {
+	vals := map[string]any{"kind": ev.Kind, "alarm": ev.Alarm.RuleName, "severity": ev.Alarm.Severity, "value": nil}
+	if ev.Alarm.RaiseValue != nil {
+		vals["value"] = *ev.Alarm.RaiseValue
+	}
+	if err := e.db.QueueAlarm(ctx, ev.Alarm.ResourceID, e.Now().UTC(), vals); err != nil {
+		slog.Warn("alarm not passed to automations", "alarm", ev.Alarm.ID, "err", err)
+	}
 	if e.Notify == nil {
 		return
 	}

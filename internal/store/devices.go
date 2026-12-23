@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"sort"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -188,7 +189,7 @@ func (s *Store) WritePoints(ctx context.Context, resourceID string, ts time.Time
 
 // WriteSamples stores many samples of one resource in a single transaction.
 func (s *Store) WriteSamples(ctx context.Context, resourceID string, samples []ingest.Sample) error {
-	batch := sampleBatch(resourceID, samples)
+	batch := sampleBatch(ctx, resourceID, samples)
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error { return tx.SendBatch(ctx, batch).Close() })
 	if err == nil {
 		s.touch(ChangeData, resourceID)
@@ -196,8 +197,10 @@ func (s *Store) WriteSamples(ctx context.Context, resourceID string, samples []i
 	return err
 }
 
-// sampleBatch queues the writes for samples of one resource.
-func sampleBatch(resourceID string, samples []ingest.Sample) *pgx.Batch {
+// sampleBatch queues the writes for samples of one resource, and puts what
+// changed on the processing queue. Streams are written in name order so
+// that two writers to one resource cannot deadlock.
+func sampleBatch(ctx context.Context, resourceID string, samples []ingest.Sample) *pgx.Batch {
 	batch := &pgx.Batch{}
 	// Only the newest sample per stream can change the latest value.
 	newest := map[string]int{}
@@ -208,16 +211,24 @@ func sampleBatch(resourceID string, samples []ingest.Sample) *pgx.Batch {
 			}
 		}
 	}
+	trail := trailOf(ctx)
 	for _, sm := range samples {
+		queueSample(batch, resourceID, trail, sm)
 		ts := sm.TS
-		for stream, v := range sm.Values {
-			num, txt := splitValue(v)
+		for _, stream := range sortedKeys(sm.Values) {
+			num, txt := splitValue(sm.Values[stream])
 			batch.Queue(`INSERT INTO stream_points (resource_id, stream, ts, num, txt) VALUES ($1, $2, $3, $4, $5)
 			ON CONFLICT (resource_id, stream, ts) DO UPDATE SET num = EXCLUDED.num, txt = EXCLUDED.txt`,
 				resourceID, stream, ts, num, txt)
 		}
 	}
-	for stream, i := range newest {
+	latest := make([]string, 0, len(newest))
+	for stream := range newest {
+		latest = append(latest, stream)
+	}
+	sort.Strings(latest)
+	for _, stream := range latest {
+		i := newest[stream]
 		ts, v := samples[i].TS, samples[i].Values[stream]
 		num, txt := splitValue(v)
 		batch.Queue(`INSERT INTO stream_latest (resource_id, stream, ts, num, txt) VALUES ($1, $2, $3, $4, $5)

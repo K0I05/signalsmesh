@@ -83,6 +83,15 @@ func (s *Store) SetAttributes(ctx context.Context, deviceID, scope string, value
 		if n+added > MaxAttributes {
 			return &InvalidError{Msg: "a device holds at most 500 attributes"}
 		}
+		trail := trailOf(ctx)
+		if _, err := tx.Exec(ctx, `INSERT INTO data_queue (resource_id, kind, ts, vals, trail, backfill)
+			SELECT $1::uuid, 'attributes', now(), jsonb_object_agg($2::text || '/' || n.k, n.v::jsonb), $5::text[], $6::bool
+			FROM unnest($3::text[], $4::text[]) AS n(k, v)
+			LEFT JOIN device_attributes a ON a.resource_id = $1::uuid AND a.scope = $2 AND a.key = n.k
+			WHERE `+anyProcessor+` AND a.value IS DISTINCT FROM n.v::jsonb
+			HAVING count(*) > 0`, deviceID, scope, keys, vals, trail.IDs, trail.Backfill); err != nil {
+			return mapErr(err)
+		}
 		if _, err := tx.Exec(ctx, `INSERT INTO device_attributes (resource_id, scope, key, value)
 			SELECT $1::uuid, $2, k, v::jsonb FROM unnest($3::text[], $4::text[]) AS t(k, v)
 			ON CONFLICT (resource_id, scope, key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,

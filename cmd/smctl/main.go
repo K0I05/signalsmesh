@@ -27,7 +27,7 @@ Usage:
   smctl login --server URL [--token TOKEN]   save the server and an API token (or set SIGNALSMESH_TOKEN)
   smctl workspaces                          list workspaces you can see
   smctl devices [--label key=value ...]     list devices you own or that are shared with you
-  smctl export WORKSPACE [-o FILE]          write a workspace's device types, flows, alarm rules and dashboards as YAML
+  smctl export WORKSPACE [-o FILE]          write a workspace's device types, flows, calculations, automations, alarm rules and dashboards as YAML
   smctl apply WORKSPACE -f FILE [--dry-run] create or update them in a workspace from YAML (a template)
   smctl devices import WORKSPACE -f FILE.csv [-o TOKENS.csv] [--dry-run]
                                             create devices from CSV (name, type, label:<key> columns)

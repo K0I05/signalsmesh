@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/K0I05/signalsmesh/internal/ai"
 	"github.com/K0I05/signalsmesh/internal/api"
 	"github.com/K0I05/signalsmesh/internal/auth"
 	"github.com/K0I05/signalsmesh/internal/config"
@@ -109,6 +110,7 @@ func run() error {
 
 	eng := engine.New(db)
 	eng.Secrets = &secrets.Vault{DB: db, Sealer: sealer}
+	eng.AI = &ai.Client{Secrets: eng.Secrets, Key: cfg.AIKey, Model: cfg.AIModel, BaseURL: cfg.AIBaseURL}
 	go eng.Run(ctx, cfg.EngineEvery)
 	go (&outbound.Dispatcher{DB: db, Secrets: eng.Secrets}).Run(ctx, 2*time.Second)
 	slog.Info("flow and alarm engine started", "every", cfg.EngineEvery)

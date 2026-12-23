@@ -54,7 +54,14 @@ func (s FlowSource) streams() []string {
 // FlowAggregate is the aggregation step.
 type FlowAggregate struct {
 	Fn     Fn       `json:"fn"`
-	Window Duration `json:"window"`
+	Window Duration `json:"window,omitempty"`
+	// Calendar replaces Window with "day", "week", "month", "quarter" or
+	// "year" in Timezone (UTC when empty).
+	Calendar string `json:"calendar,omitempty"`
+	Timezone string `json:"timezone,omitempty"`
+	// Partial also writes a result for the window in progress, refreshed
+	// until the window closes.
+	Partial bool `json:"partial,omitempty"`
 	// Across is "device" (one result per device, written back to it) or
 	// "group" (one result for all devices, written to Output.ResourceID).
 	Across string `json:"across"`
@@ -94,17 +101,17 @@ func (s *FlowSpec) Validate() error {
 	if err := s.validateWind(); err != nil {
 		return err
 	}
-	if agg.Window.D() < 10*time.Second || agg.Window.D() > 7*24*time.Hour {
-		return errors.New("window must be between 10s and 7 days")
-	}
-	if (24*time.Hour)%agg.Window.D() != 0 && agg.Window.D()%(24*time.Hour) != 0 {
-		return errors.New("window must divide a day evenly (for example 1m, 15m, 1h) or be whole days")
+	if err := s.validateWindow(); err != nil {
+		return err
 	}
 	if agg.Grace.D() < 0 || agg.Grace.D() > 24*time.Hour {
 		return errors.New("grace must be between 0 and 24h")
 	}
 	if agg.Grace == 0 {
-		agg.Grace = Duration(min(agg.Window.D(), time.Minute))
+		agg.Grace = Duration(time.Minute)
+		if agg.Calendar == "" {
+			agg.Grace = min(agg.Window, agg.Grace)
+		}
 	}
 	switch agg.Across {
 	case "", "device":
