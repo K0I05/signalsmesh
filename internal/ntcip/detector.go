@@ -20,6 +20,8 @@ const (
 	sampleSpeed    = tssSamples + ".6"
 	sampleState    = tssSamples + ".7"
 	sampleSequence = tssSamples + ".8"
+	outputZone     = tss + ".2.2.1.2" // outputConfigurationEntry: output
+	outputState    = tss + ".2.4.1.2" // outputGroupEntry: group of eight outputs
 	// The last finished sample period, all vehicle classes together.
 	lastSample = ".2.1"
 
@@ -78,6 +80,60 @@ func (c *Client) ReadDetector(zones []int) (map[string]any, []error) {
 	for _, z := range use {
 		if err := c.readZone(z, out); err != nil {
 			return out, append(errs, err)
+		}
+	}
+	return out, errs
+}
+
+// ReadOutputs reads whether outputs of a detector are on: output<n>, and
+// output<n>.status, the state of the zone that drives it. What makes an
+// output switch on, such as a vehicle against the traffic, is set up on the
+// device.
+func (c *Client) ReadOutputs(outputs []int) (map[string]any, []error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if time.Since(c.outputsAt) > recheck {
+		clear(c.outputZones)
+		c.outputsAt = time.Now()
+	}
+	// Which zone is behind an output comes first: without the state of that
+	// zone an output can't be judged.
+	var ask []string
+	for _, n := range outputs {
+		if _, ok := c.outputZones[n]; !ok {
+			ask = append(ask, fmt.Sprintf("%s.%d", outputZone, n))
+		}
+	}
+	v, err := c.get(ask...)
+	if err != nil {
+		return nil, []error{err}
+	}
+	ask = nil
+	for _, n := range outputs {
+		if z, ok := v.num(fmt.Sprintf("%s.%d", outputZone, n)); ok {
+			c.outputZones[n] = z
+		}
+		ask = append(ask, fmt.Sprintf("%s.%d", outputState, (n-1)/8+1))
+		if z := c.outputZones[n]; z > 0 {
+			ask = append(ask, fmt.Sprintf("%s.%d", zoneStatus, z))
+		}
+	}
+	slices.Sort(ask)
+	if v, err = c.get(slices.Compact(ask)...); err != nil {
+		return nil, []error{err}
+	}
+	out := map[string]any{}
+	var errs []error
+	for _, n := range outputs {
+		bits, ok := v.num(fmt.Sprintf("%s.%d", outputState, (n-1)/8+1))
+		if !ok {
+			errs = append(errs, fmt.Errorf("the detector has no output %d", n))
+			continue
+		}
+		name := fmt.Sprintf("output%d", n)
+		out[name] = bits>>((n-1)%8)&1 == 1
+		if s, ok := v.num(fmt.Sprintf("%s.%d", zoneStatus, c.outputZones[n])); ok {
+			out[name+".status"] = zoneStates(s)
 		}
 	}
 	return out, errs

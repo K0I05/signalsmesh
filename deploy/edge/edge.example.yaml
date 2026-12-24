@@ -60,6 +60,7 @@ ntcip:
     token: smd_replace_me
     every: 20s                    # at least once per sample period of the detector
     # zones: [1, 2, 3]            # default all
+    outputs: [1, 2]               # read every second, for the rules below
   - name: summit-weather
     kind: weather
     address: 10.20.0.77
@@ -85,6 +86,22 @@ queueWarnings:
     # raiseAfter: 2               # sample periods in a row; clearAfter 3
     # minutes: 10                 # a warning ends by itself after this unless renewed
     # priority: 100               # people's messages have 128, so theirs stay
+
+stoppedVehicles:
+  - name: km-41-shoulder
+    token: smd_replace_me_three
+    detectors: [{name: km-41-loops, outputs: [1]}]    # on while a vehicle stands there
+    signs: [{name: sign-12, text: "STOPPED VEHICLE\nAHEAD\nUSE CAUTION"}]
+    watchOnly: true
+    # raiseAfter: 10s             # on for this long; clearAfter 30s off
+
+wrongWay:
+  - name: km-41-wrong-way
+    token: smd_replace_me_four
+    detectors: [{name: km-41-loops, outputs: [2]}]    # on for a vehicle against the traffic
+    signs: [{name: sign-12, text: "WRONG WAY DRIVER\nAHEAD\nUSE CAUTION", beacon: true}]
+    watchOnly: true
+    # holdFor: 10m                # after the last sighting
 
 cameras:
   - name: gate-camera

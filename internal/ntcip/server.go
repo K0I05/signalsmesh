@@ -140,6 +140,25 @@ func (s *Server) AddZone(n int, period time.Duration) {
 	s.put(sampleSequence+row+lastSample, 0)
 }
 
+// SetOutput switches an output of the detector, driven by a zone, on or off.
+func (s *Server) SetOutput(n, zone int, on bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.put(outputZone+"."+strconv.Itoa(n), zone)
+	group := fmt.Sprintf("%s.%d", outputState, (n-1)/8+1)
+	bits, _ := s.objects[group].(int)
+	bit := 1 << ((n - 1) % 8)
+	if bits &^= bit; on {
+		bits |= bit
+	}
+	s.put(group, bits)
+}
+
+// SetZoneStatus sets a zone's state, as numbered in the standard (2 is OK).
+func (s *Server) SetZoneStatus(n, status int) {
+	s.Set(zoneStatus+"."+strconv.Itoa(n), status)
+}
+
 // Sample finishes a sample period of a zone: vehicles counted, the percent
 // of time covered and the mean speed in km/h.
 func (s *Server) Sample(n, volume int, occupancy, speed float64) {
