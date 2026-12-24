@@ -53,6 +53,10 @@ const (
 	defaultStoppedVehicle = "STOPPED VEHICLE\nAHEAD\nUSE CAUTION"
 	defaultWrongWay       = "WRONG WAY DRIVER\nAHEAD\nUSE CAUTION"
 
+	// wrongWayPriority is above that of messages people send (128): seconds
+	// count, and nobody may be watching.
+	wrongWayPriority = 200
+
 	// stuckAfter is when an output that stays on no longer means a passing
 	// vehicle but a fault.
 	stuckAfter = 2 * time.Minute
@@ -68,6 +72,7 @@ func (q *StoppedVehicle) check(k *ruleChecker) error {
 }
 
 func (q *WrongWay) check(k *ruleChecker) error {
+	orDefault(&q.Priority, wrongWayPriority)
 	if err := k.base(&q.RuleBase); err != nil {
 		return err
 	}

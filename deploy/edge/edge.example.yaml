@@ -102,6 +102,7 @@ wrongWay:
     signs: [{name: sign-12, text: "WRONG WAY DRIVER\nAHEAD\nUSE CAUTION", beacon: true}]
     watchOnly: true
     # holdFor: 10m                # after the last sighting
+    # priority: 200               # replaces people's messages, which have 128
 
 cameras:
   - name: gate-camera

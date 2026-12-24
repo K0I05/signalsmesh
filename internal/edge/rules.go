@@ -31,7 +31,8 @@ type RuleBase struct {
 	// Minutes until a warning ends by itself unless renewed. Default 10.
 	Minutes int `json:"minutes"`
 	// Priority of the warnings, 1 to 255. The default of 100 is below that
-	// of messages people send (128), so theirs stay.
+	// of messages people send (128), so theirs stay. For wrong-way drivers it
+	// is 200, which replaces them.
 	Priority int `json:"priority"`
 	// WatchOnly reports what the rule sees without touching the signs.
 	WatchOnly bool `json:"watchOnly"`
@@ -244,7 +245,11 @@ type board struct {
 	level   level
 	renewed time.Time // when it was last put up
 	checked time.Time
-	retryAt time.Time
+	// After a failure the same is not tried again before retryAt. Something
+	// else is: a more urgent warning must not wait for a refused one.
+	retryAt     time.Time
+	failed      *ruleSign
+	failedLevel level
 }
 
 func (a *Agent) openRules() error {
@@ -359,9 +364,10 @@ func (a *Agent) tend(b *board) {
 			s.settle()
 		}
 	}
-	if now.Before(b.retryAt) {
+	if now.Before(b.retryAt) && top == b.failed && want == b.failedLevel {
 		return
 	}
+	b.failed, b.failedLevel = top, want // if it fails
 	fail := func(s *ruleSign, err error) {
 		if b.cur != nil && b.cur != s {
 			b.cur.set(false, nil)

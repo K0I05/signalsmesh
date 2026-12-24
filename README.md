@@ -391,8 +391,9 @@ wrongWay:
   driver but a fault. Without a reading for `staleAfter` (1m) the state is unknown.
 
 `minutes`, `priority`, `watchOnly`, `paused` and `smedge check -signs` work as for queue warnings, and so does what
-happens on a failure. That includes priority: a person's message stays up even when a wrong-way driver is seen. Set
-the rule's `priority` above 128 to have it replace such messages. The rule's device gets `stopped_vehicle` or
+happens on a failure. Only the priority of wrong-way warnings differs: it is 200, so they **replace a message a person
+put on the sign**, which does not come back afterwards. While one is up, the sign refuses messages below 200; pause
+the rule to take it down first, or set its `priority` below 128 to let people's messages stay. The rule's device gets `stopped_vehicle` or
 `wrong_way`, `warning_state` (`clear`, `active`, `unknown`), `detected_by`, `signs_showing`, `sign_error` and
 `paused`.
 

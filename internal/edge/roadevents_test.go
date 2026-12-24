@@ -192,3 +192,25 @@ func TestRoadEventConfigErrors(t *testing.T) {
 		}
 	}
 }
+
+// A wrong-way driver can't wait for a person's message to end; a stopped
+// vehicle can.
+func TestWrongWayReplacesPeoplesMessages(t *testing.T) {
+	c := newCorridor(t, stoppedRule+wrongWayRule)
+	send := func(v string) error { return c.agent.polls["sign"].src.Write("message", json.RawMessage(v)) }
+	if err := send(`"ROAD WORK"`); err != nil {
+		t.Fatal(err)
+	}
+	c.step(12, true, false)
+	c.expectRule("shoulder", "active", "ROAD WORK")
+	c.step(1, false, true)
+	c.expectRule("ramp", "active", "WRONG WAY")
+	if err := send(`"ROAD WORK"`); err == nil || !strings.Contains(err.Error(), "higher priority") {
+		t.Errorf("a message during a wrong-way warning: %v", err)
+	}
+	c.step(5*60+40, false, false)
+	c.expectRule("ramp", "clear", "")
+	if err := send(`"ROAD WORK"`); err != nil {
+		t.Errorf("a message after it: %v", err)
+	}
+}
