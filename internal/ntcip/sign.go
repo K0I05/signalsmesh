@@ -226,6 +226,22 @@ func (c *Client) ShowMessage(m Message, slot int) error {
 	return c.activate(m, memChangeable, slot, crc)
 }
 
+// CheckMessage stores a message on the sign and has the sign check it, as
+// ShowMessage does, without showing it.
+func (c *Client) CheckMessage(m Message, slot int) error {
+	if err := m.check(); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	slot, err := c.slot(slot)
+	if err != nil {
+		return err
+	}
+	_, err = c.store(m, slot)
+	return err
+}
+
 // slot picks where to store a message, without overwriting one that the
 // sign's operators keep there unless told to use that slot.
 func (c *Client) slot(slot int) (int, error) {

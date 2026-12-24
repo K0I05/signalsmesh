@@ -70,6 +70,22 @@ ntcip:
     # authPassword: ${STATION_AUTH}
     # privPassword: ${STATION_PRIV}
 
+# Rules the edge node runs by itself, also while the server can't be reached.
+queueWarnings:
+  - name: km-41-queue
+    token: smd_replace_me_too     # a device of its own: reports the state, takes the pause command
+    detectors:
+      - {name: km-41-loops, zones: [1, 2]}
+    signs:                        # each must be writable
+      - name: sign-12
+        slow: "SLOW TRAFFIC\nAHEAD\nPREPARE TO STOP"
+        stopped: "STOPPED TRAFFIC\nAHEAD\nPREPARE TO STOP"
+    watchOnly: true               # reports only; remove once the reports look right
+    # slowBelow: 70               # km/h; stoppedBelow 25, clearAbove 80
+    # raiseAfter: 2               # sample periods in a row; clearAfter 3
+    # minutes: 10                 # a warning ends by itself after this unless renewed
+    # priority: 100               # people's messages have 128, so theirs stay
+
 cameras:
   - name: gate-camera
     url: http://192.168.1.60/snapshot.jpg    # where the camera serves a still picture

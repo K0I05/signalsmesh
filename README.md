@@ -308,7 +308,59 @@ community included, unencrypted, so keep them on a private network or VPN, and u
 smedge simulate -ntcip :1161      # a sign, two detection zones with a queue now and then, a weather station
 ```
 
-Not covered yet: traffic signals (1202), graphics and fonts on signs, and SNMP traps.
+##### Queue warnings
+
+A queue warning is a rule that `smedge` runs by itself: when a detector sees a queue, the signs upstream warn
+of it. It needs no server, so it keeps working when the link is down, and its reports are sent once the
+link is back.
+
+```yaml
+queueWarnings:
+  - name: km-41-queue
+    token: smd_...                                 # a device of its own
+    detectors: [{name: km-41-loops, zones: [1, 2]}]
+    signs: [{name: sign-12}]                       # must be writable; slow, stopped and beacon set what it shows
+    watchOnly: true                                # start by only reporting
+```
+
+| Setting | Default | |
+| --- | --- | --- |
+| `slowBelow`, `stoppedBelow`, `clearAbove` | 70, 25, `slowBelow` + 10 | km/h. Set them for the road's speed limit |
+| `raiseAfter`, `clearAfter` | 2, 3 | sample periods in a row that must agree |
+| `staleAfter` | 3m | a zone without a sample for this long counts as unknown |
+| `minutes` | 10 | a warning ends by itself after this, unless renewed |
+| `priority` | 100 | messages sent with `write` have 128 unless they say otherwise, so they stay; go above 128 to have warnings replace them |
+
+A queue in any zone counts, and the worst zone decides the message. Where a zone reports no speed, high
+occupancy stands in for it. A low speed at under 10% occupancy is taken for a single slow vehicle.
+
+What happens when something fails:
+
+- **The edge node or its link to the sign stops**: the sign ends the warning itself within `minutes`.
+- **A detector stops**: missing readings never raise a warning, and never take one down early. A warning
+  that no fresh reading supports ends within `minutes`.
+- **Someone puts a message on the sign**: it stays, and the warning follows once it is gone. The end of the
+  queue does not take it down either.
+
+A warning replaces messages of the same or a lower priority, and what was there before is not put back
+afterwards: the sign goes blank.
+
+The rule's device gets `queue_state` (`clear`, `slow`, `stopped`, `unknown`), `queue`, `signs_showing`,
+`sign_error` and `paused`, on every change and at least once a minute. To take warnings down and keep them off,
+send that device `write` with `{"stream": "paused", "value": 30}` (minutes, up to 1440; 0 resumes). The pause
+ends by itself and survives a restart. With the link down it can't be sent; use the sign's local control.
+
+Before relying on it, have the signs check that the messages fit, without showing them:
+
+```sh
+smedge check -signs -config edge.yaml
+```
+
+This has been tested against the simulator only, not on real equipment. The defaults are a starting point:
+the road's operator should set the speeds, the wording and the sign positions, and run with `watchOnly` first.
+
+Not covered yet: distances on signs ("2 KM"), different messages for near and far signs of one queue,
+stopped vehicles and wrong-way drivers, traffic signals (1202), graphics and fonts on signs, and SNMP traps.
 
 ### LoRaWAN network server
 

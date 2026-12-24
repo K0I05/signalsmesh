@@ -31,6 +31,7 @@ const usage = `smedge, the SignalsMesh edge node
 
   smedge run -config edge.yaml       run the edge node
   smedge check -config edge.yaml     read every point once and print it
+               [-signs]              also have signs check their queue warnings, without showing them
   smedge discover bacnet [-target 192.168.1.255] [-local :47808]
                                      list BACnet devices that answer Who-Is
   smedge simulate [-listen :5020] [-bacnet :47808] [-bacnet-device 1001] [-ntcip :1161]
@@ -102,12 +103,16 @@ func run(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	slog.Info("smedge started", "server", cfg.Server, "modbus", len(cfg.Modbus), "opcua", len(cfg.OPCUA),
-		"bacnet", len(cfg.BACnet), "ntcip", len(cfg.NTCIP), "cameras", len(cfg.Cameras), "buffer", cfg.DataDir)
+		"bacnet", len(cfg.BACnet), "ntcip", len(cfg.NTCIP), "cameras", len(cfg.Cameras), "queueWarnings", len(cfg.QueueWarnings), "buffer", cfg.DataDir)
 	return a.Run(ctx)
 }
 
 func check(args []string) error {
-	cfg, err := loadConfig(args, "check")
+	fs := flag.NewFlagSet("check", flag.ExitOnError)
+	path := fs.String("config", "edge.yaml", "config file")
+	signs := fs.Bool("signs", false, "store the queue warnings on their signs and have the signs check them, without showing them")
+	fs.Parse(args)
+	cfg, err := edge.LoadConfig(*path)
 	if err != nil {
 		return err
 	}
@@ -141,8 +146,18 @@ func check(args []string) error {
 		}
 		fmt.Printf("  %-24s %d KB\n", "picture", len(data)/1000)
 	}
+	if *signs {
+		edge.CheckSigns(cfg, func(rule, sign string, err error) {
+			if err != nil {
+				failed = true
+				fmt.Printf("%s: %s can't show its warnings: %v\n", rule, sign, err)
+				return
+			}
+			fmt.Printf("%s: %s accepts its warnings\n", rule, sign)
+		})
+	}
 	if failed {
-		return fmt.Errorf("some points could not be read")
+		return fmt.Errorf("some checks failed")
 	}
 	return nil
 }
