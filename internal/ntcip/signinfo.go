@@ -95,7 +95,7 @@ func (c *Client) SignAttributes() (map[string]any, error) {
 		if was, ok := c.pictures[key]; ok && was == f.version() {
 			return nil
 		}
-		if time.Now().After(until) {
+		if time.Now().After(until) || c.urgent.Load() > 0 {
 			all = false
 			return nil
 		}

@@ -20,8 +20,8 @@ const (
 	manualEnable      = sectionControl + ".1"
 	centralEnable     = sectionControl + ".5"
 	centralOperation  = sectionControl + ".6"
-	outputPattern     = sectionControl + ".15"
-	outputMode        = sectionControl + ".17"
+	patternOutput     = sectionControl + ".15"
+	patternMode       = sectionControl + ".17"
 	failedCount       = sectionControl + ".23"
 	maxMasterPatterns = ssm + ".11.2.0"
 	masterCycle       = ssm + ".11.3.1.2" // by section and pattern
@@ -90,7 +90,7 @@ func (c *Client) ReadMaster() (map[string]any, []error) {
 	}
 	var oids []string
 	for _, s := range m.info.Sections {
-		for _, column := range []string{centralEnable, centralOperation, outputPattern, outputMode, failedCount} {
+		for _, column := range []string{centralEnable, centralOperation, patternOutput, patternMode, failedCount} {
 			oids = append(oids, at(column, s.Section))
 		}
 	}
@@ -107,10 +107,10 @@ func (c *Client) ReadMaster() (map[string]any, []error) {
 	var errs []error
 	for _, s := range m.info.Sections {
 		name := fmt.Sprintf("section%d.", s.Section)
-		if n, ok := v.num(at(outputPattern, s.Section)); ok {
+		if n, ok := v.num(at(patternOutput, s.Section)); ok {
 			out[name+"pattern"], out[name+"plan"] = float64(n), masterPlan(n)
 		}
-		if n, ok := v.num(at(outputMode, s.Section)); ok {
+		if n, ok := v.num(at(patternMode, s.Section)); ok {
 			out[name+"mode"] = masterModes(n)
 		}
 		if n, ok := v.num(at(failedCount, s.Section)); ok {
