@@ -22,17 +22,18 @@ import (
 const BundleVersion = "signalsmesh/v1"
 
 // Bundle is a workspace's configuration as text: device types, flows,
-// calculations, automations, alarm rules and dashboards, matched by name. Devices and assets are
+// calculations, automations, alarm rules, response plans and dashboards, matched by name. Devices and assets are
 // referenced as "@name" so a bundle can be applied to another workspace,
 // which is how templates work.
 type Bundle struct {
-	APIVersion   string       `json:"apiVersion"`
-	DeviceTypes  []bundleType `json:"deviceTypes,omitempty"`
-	Flows        []bundleRule `json:"flows,omitempty"`
-	Calculations []bundleRule `json:"calculations,omitempty"`
-	Automations  []bundleRule `json:"automations,omitempty"`
-	AlarmRules   []bundleRule `json:"alarmRules,omitempty"`
-	Dashboards   []bundleDash `json:"dashboards,omitempty"`
+	APIVersion    string       `json:"apiVersion"`
+	DeviceTypes   []bundleType `json:"deviceTypes,omitempty"`
+	Flows         []bundleRule `json:"flows,omitempty"`
+	Calculations  []bundleRule `json:"calculations,omitempty"`
+	Automations   []bundleRule `json:"automations,omitempty"`
+	AlarmRules    []bundleRule `json:"alarmRules,omitempty"`
+	ResponsePlans []bundleRule `json:"responsePlans,omitempty"`
+	Dashboards    []bundleDash `json:"dashboards,omitempty"`
 }
 
 type bundleType struct {
@@ -224,6 +225,18 @@ func (s *Server) buildBundle(ctx context.Context, ws string) (Bundle, error) {
 		}
 		en := a.Enabled
 		b.AlarmRules = append(b.AlarmRules, bundleRule{Name: a.Name, Enabled: &en, Spec: spec})
+	}
+	plans, err := s.db.ResponsePlans(ctx, []string{ws})
+	if err != nil {
+		return b, err
+	}
+	for _, p := range plans {
+		spec, err := rewriteRefs(p.Spec, toName)
+		if err != nil {
+			return b, err
+		}
+		en := p.Enabled
+		b.ResponsePlans = append(b.ResponsePlans, bundleRule{Name: p.Name, Enabled: &en, Spec: spec})
 	}
 	dashes, err := s.db.ListDashboards(ctx, []string{ws}, nil)
 	if err != nil {
@@ -552,6 +565,39 @@ func (s *Server) planBundle(ctx context.Context, c *caller, ws string, b Bundle)
 		}
 		a.Spec, a.Enabled = norm, en
 		add("alarmRule", ba.Name, action, func(ctx context.Context, db *store.Store) error { _, err := db.UpdateAlarmRule(ctx, a); return err })
+	}
+
+	plans, err := s.db.ResponsePlans(ctx, []string{ws})
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, bp := range b.ResponsePlans {
+		if err := checkName("response plan", bp.Name); err != nil {
+			return nil, nil, err
+		}
+		where := fmt.Sprintf("response plan %q", bp.Name)
+		raw, err := rewriteRefs(bp.Spec, resolve(where))
+		if err != nil {
+			return nil, nil, err
+		}
+		norm, err := s.checkPlan(ctx, ws, raw)
+		if err != nil {
+			return nil, nil, prefixInvalid(where, err)
+		}
+		en := bp.Enabled == nil || *bp.Enabled
+		i := slices.IndexFunc(plans, func(p store.ResponsePlan) bool { return p.Name == bp.Name })
+		if i < 0 {
+			p := store.ResponsePlan{WorkspaceID: ws, Name: bp.Name, Spec: norm, Enabled: en}
+			add("responsePlan", bp.Name, "create", func(ctx context.Context, db *store.Store) error { _, err := db.CreateResponsePlan(ctx, p); return err })
+			continue
+		}
+		p := plans[i]
+		action := "unchanged"
+		if p.Enabled != en || !sameJSON(p.Spec, norm) {
+			action = "update"
+		}
+		p.Spec, p.Enabled = norm, en
+		add("responsePlan", bp.Name, action, func(ctx context.Context, db *store.Store) error { _, err := db.UpdateResponsePlan(ctx, p); return err })
 	}
 
 	dashes, err := s.db.ListDashboards(ctx, []string{ws}, nil)

@@ -269,6 +269,8 @@ func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options
 	auth("PUT /api/v1/devices/{id}/hold", s.putHold)
 	auth("DELETE /api/v1/devices/{id}/hold", s.deleteHold)
 
+	s.incidentRoutes(auth)
+
 	auth("GET /api/v1/workspaces/{id}/alarm-rules", s.listAlarmRules)
 	auth("POST /api/v1/workspaces/{id}/alarm-rules", s.createAlarmRule)
 	auth("POST /api/v1/workspaces/{id}/alarm-rules/preview", s.previewAlarmRule)

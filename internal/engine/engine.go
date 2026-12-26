@@ -108,6 +108,9 @@ func (e *Engine) RunOnce(ctx context.Context) error {
 	if err := e.RunRollouts(ctx); err != nil {
 		return err
 	}
+	if err := e.db.KeepUp(ctx, e.Now().UTC(), Unattended); err != nil {
+		return err
+	}
 	if now := e.Now(); now.Sub(e.pruned) > time.Hour {
 		if err := e.db.PruneRuns(ctx, now.Add(-runRetention)); err != nil {
 			return err

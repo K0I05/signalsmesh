@@ -253,6 +253,78 @@ alarmRules:
     condition: {op: eq, value: 1}
     for: 10m
     severity: minor
+# Suggested for incidents. Opening one at a device of the corridor, or from its alarm, takes over
+# the corridor label. A person looks at what would be sent and sends it. Fill in who to call.
+responsePlans:
+- name: Crash
+  spec:
+    about: Warns drivers, gives the signals their incident pattern and turns the cameras.
+    kinds: [crash, fire, spill]
+    actions:
+    - title: Warn drivers
+      command: write
+      to: {label: corridor, kind: device, labels: {kind: message-sign}}
+      params: {stream: message, value: {text: "CRASH AHEAD\n{{incident.lanes == '' ? 'USE CAUTION' : upper(incident.lanes)}}", minutes: 60}}
+    - &pattern
+      # The attribute incident_pattern of a signal is the number of a pattern that moves the
+      # traffic that leaves the highway.
+      title: Incident timing
+      command: write
+      to: {label: corridor, kind: device, labels: {kind: traffic-signal}}
+      params: {stream: pattern, value: {pattern: "{{attributes.incident_pattern}}", minutes: 60}}
+    - &look
+      # The attribute incident_preset of a camera is the name of a saved position.
+      title: Turn the camera
+      command: ptz
+      to: {label: corridor, kind: device, labels: {kind: camera}}
+      params: {preset: "{{attributes.incident_preset}}"}
+    tasks:
+    - Confirm it on the cameras and note the lanes that are blocked
+    - Ask the police whether anyone is hurt
+    - Send a crew if the road is damaged or needs sweeping
+    contacts:
+    - {name: Police dispatch, role: Highway patrol}
+    - {name: Tow operator, role: On call}
+- name: Stopped vehicle or debris
+  spec:
+    about: Warns drivers and has someone look.
+    kinds: [stopped-vehicle, debris]
+    actions:
+    - title: Warn drivers
+      command: write
+      to: {label: corridor, kind: device, labels: {kind: message-sign}}
+      params: {stream: message, value: {text: "{{incident.kind == 'debris' ? 'DEBRIS ON ROAD' : 'STOPPED VEHICLE'}}\nUSE CAUTION", minutes: 60}}
+    - *look
+    tasks:
+    - Confirm it on the cameras
+    contacts:
+    - {name: Service patrol, role: On call}
+- name: Wrong-way driver
+  spec:
+    # No message: smedge puts one on the signs at once, and it outranks everything else.
+    about: The signs warn drivers by themselves. This turns the cameras and says who to call.
+    kinds: [wrong-way]
+    actions:
+    - *look
+    tasks:
+    - Follow the driver on the cameras and tell the police where they are
+    contacts:
+    - {name: Police dispatch, role: Highway patrol}
+- name: Road closed
+  spec:
+    about: For when no lane is open.
+    from: major
+    actions:
+    - title: Close the road
+      command: write
+      to: {label: corridor, kind: device, labels: {kind: message-sign}}
+      params: {stream: message, value: {text: "ROAD CLOSED\nUSE OTHER ROUTE", minutes: 60}}
+    - *pattern
+    tasks:
+    - Agree on the detour with the police
+    - Tell the neighboring traffic centers
+    contacts:
+    - {name: Police dispatch, role: Highway patrol}
 dashboards:
 - name: Highway corridor
   spec:
@@ -260,8 +332,9 @@ dashboards:
     variables:
     - {name: corridor, title: Corridor, labels: {kind: message-sign}, by: corridor}
     widgets:
-    - {id: approvals, type: approvals, title: Waiting for approval and live, x: 0, y: 0, w: 6, h: 3, source: {}}
-    - {id: alarms, type: alarms, title: Open alarms, x: 6, y: 0, w: 6, h: 3, source: {}}
+    - {id: approvals, type: approvals, title: Waiting for approval and live, x: 0, y: 0, w: 4, h: 3, source: {}}
+    - {id: alarms, type: alarms, title: Open alarms, x: 4, y: 0, w: 4, h: 3, source: {}}
+    - {id: incidents, type: incidents, title: Open incidents, x: 8, y: 0, w: 4, h: 3, source: {}}
     - id: map
       type: map
       title: Corridor
@@ -271,7 +344,7 @@ dashboards:
       h: 5
       source: {labels: {corridor: $corridor}}
       streams: [hazard_level, surface_level, visibility_level, wind_level]
-      options: {assets: true, staleAfter: 15m, rules: '>= 2 #d64545 "Warning", = 1 #f2a600 "Advisory", = 0 #00976e "No warning"'}
+      options: {assets: true, incidents: true, staleAfter: 15m, rules: '>= 2 #d64545 "Warning", = 1 #f2a600 "Advisory", = 0 #00976e "No warning"'}
     - {id: cameras, type: camera, title: Cameras, x: 6, y: 3, w: 6, h: 5, source: {labels: {kind: camera, corridor: $corridor}}}
     - {id: signs, type: table, title: Message signs, x: 0, y: 8, w: 6, h: 3, source: {labels: {kind: message-sign, corridor: $corridor}}, streams: [message, minutes_left, errors]}
     - {id: warnings, type: table, title: Traffic warnings, x: 6, y: 8, w: 6, h: 3, source: {labels: {kind: traffic-warning, corridor: $corridor}}, streams: [queue_state, warning_state, signs_showing]}
