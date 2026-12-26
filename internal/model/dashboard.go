@@ -29,11 +29,14 @@ const (
 	// WidgetApprovals lists what waits for a person's approval in the
 	// dashboard's workspace. Public links do not show it.
 	WidgetApprovals = "approvals"
+	// WidgetIncidents lists the open incidents of the dashboard's workspace.
+	// Visitors of a public link see none.
+	WidgetIncidents = "incidents"
 	WidgetCamera    = "camera" // newest picture of one camera or of several
 )
 
 var widgetTypes = []string{WidgetValue, WidgetChart, WidgetTable, WidgetAlarms, WidgetText, WidgetDiagram,
-	WidgetGauge, WidgetStatus, WidgetMap, WidgetControl, WidgetCamera, WidgetApprovals}
+	WidgetGauge, WidgetStatus, WidgetMap, WidgetControl, WidgetCamera, WidgetApprovals, WidgetIncidents}
 
 // AttrPrefix marks an attribute where a tile lists streams: "attr:site"
 // is the attribute "site".
@@ -255,7 +258,7 @@ func (s *DashboardSpec) Validate() error {
 			if err := validateDiagram(w.Options, checkLink); err != nil {
 				return fmt.Errorf("widget %s: %w", w.ID, err)
 			}
-		case WidgetAlarms, WidgetApprovals, WidgetText:
+		case WidgetAlarms, WidgetApprovals, WidgetIncidents, WidgetText:
 			if set != 0 {
 				return fmt.Errorf("widget %s: this widget has no data source", w.ID)
 			}

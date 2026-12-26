@@ -94,7 +94,11 @@ function what(stream: string, value: unknown) {
     <template v-if="now"><strong>{{ now }}</strong> <span class="hint">{{ left ? `${left} min left` : 'until replaced' }}</span></template>
     <span v-else class="hint">The sign is blank.</span>
   </p>
-  <p v-if="hold" class="hint">
+  <p v-if="hold?.incident" class="hint">
+    In use for <RouterLink v-if="hold.incident.id" :to="`/incidents/${hold.incident.id}`">incident {{ hold.incident.number }}</RouterLink><template v-else>an incident of another workspace</template>.
+    Automatic messages ask first until that is over. What you send here replaces what the incident shows.
+  </p>
+  <p v-else-if="hold" class="hint">
     No automatic messages until {{ clock(hold.until) }}, set by {{ hold.setBy }}{{ hold.reason ? `: ${hold.reason}` : '' }}.
     <button v-if="info.writable" type="button" class="link" @click="release">End now</button>
   </p>

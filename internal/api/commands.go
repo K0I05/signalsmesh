@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -40,50 +41,9 @@ func (s *Server) sendCommand(w http.ResponseWriter, r *http.Request, c *caller) 
 		return
 	}
 	in.Name = strings.TrimSpace(in.Name)
-	if !model.ValidCommandName(in.Name) {
-		writeError(w, http.StatusBadRequest, "command names use letters, digits, _ . - (max 64)")
+	ttl, err := s.checkCommand(r.Context(), d, in.Name, in.Params, in.TTL)
+	if !s.valid(w, r, err) {
 		return
-	}
-	if in.Name == engine.OTACommand {
-		writeError(w, http.StatusBadRequest, "firmware updates are sent with a rollout")
-		return
-	}
-	if len(in.Params) > 0 {
-		var obj map[string]any
-		if json.Unmarshal(in.Params, &obj) != nil {
-			writeError(w, http.StatusBadRequest, "params must be a JSON object")
-			return
-		}
-		if len(in.Params) > 64<<10 {
-			writeError(w, http.StatusBadRequest, "params are at most 64 KiB")
-			return
-		}
-	}
-	if in.Name == lns.DownlinkCommand {
-		if _, _, err := lns.ParseDownlink(in.Params); err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
-			return
-		}
-	}
-	ttl := defaultCommandTTL
-	if in.TTL != "" {
-		t, err := time.ParseDuration(in.TTL)
-		if err != nil || t < 10*time.Second || t > maxCommandTTL {
-			writeError(w, http.StatusBadRequest, "ttl is a duration from 10s to 168h")
-			return
-		}
-		ttl = t
-	}
-	if d.DeviceTypeID != nil {
-		t, err := s.db.GetDeviceType(r.Context(), *d.DeviceTypeID)
-		if err != nil {
-			s.fail(w, r, err)
-			return
-		}
-		if len(t.Spec.Commands) > 0 && !slices.ContainsFunc(t.Spec.Commands, func(cs model.CommandSpec) bool { return cs.Name == in.Name }) {
-			writeError(w, http.StatusBadRequest, "device type "+t.Name+" does not declare the command "+in.Name)
-			return
-		}
 	}
 	uid := c.user.ID
 	cmd, err := s.db.CreateCommand(r.Context(), store.Command{ResourceID: d.ID, Name: in.Name, Params: in.Params, CreatedBy: &uid}, ttl)
@@ -98,6 +58,49 @@ func (s *Server) sendCommand(w http.ResponseWriter, r *http.Request, c *caller) 
 	}
 	s.audit(r, c, d.OwnerWorkspace, "command.send", "device:"+d.ID, nil, map[string]any{"command": in.Name, "id": cmd.ID})
 	writeJSON(w, http.StatusCreated, cmd)
+}
+
+// checkCommand validates a command for a device and returns how long it may
+// wait. A problem the caller can fix comes back as a store.InvalidError.
+func (s *Server) checkCommand(ctx context.Context, d model.Resource, name string, params json.RawMessage, ttlText string) (time.Duration, error) {
+	if !model.ValidCommandName(name) {
+		return 0, invalid("command names use letters, digits, _ . - (max 64)")
+	}
+	if name == engine.OTACommand {
+		return 0, invalid("firmware updates are sent with a rollout")
+	}
+	if len(params) > 0 {
+		var obj map[string]any
+		if json.Unmarshal(params, &obj) != nil {
+			return 0, invalid("params must be a JSON object")
+		}
+		if len(params) > 64<<10 {
+			return 0, invalid("params are at most 64 KiB")
+		}
+	}
+	if name == lns.DownlinkCommand {
+		if _, _, err := lns.ParseDownlink(params); err != nil {
+			return 0, invalid("%v", err)
+		}
+	}
+	ttl := defaultCommandTTL
+	if ttlText != "" {
+		t, err := time.ParseDuration(ttlText)
+		if err != nil || t < 10*time.Second || t > maxCommandTTL {
+			return 0, invalid("ttl is a duration from 10s to 168h")
+		}
+		ttl = t
+	}
+	if d.DeviceTypeID != nil {
+		t, err := s.db.GetDeviceType(ctx, *d.DeviceTypeID)
+		if err != nil {
+			return 0, err
+		}
+		if len(t.Spec.Commands) > 0 && !slices.ContainsFunc(t.Spec.Commands, func(cs model.CommandSpec) bool { return cs.Name == name }) {
+			return 0, invalid("device type %s does not declare the command %s", t.Name, name)
+		}
+	}
+	return ttl, nil
 }
 
 func (s *Server) listCommands(w http.ResponseWriter, r *http.Request, c *caller) {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -207,6 +208,15 @@ func (s *Server) overrideApproval(w http.ResponseWriter, r *http.Request, c *cal
 
 // ---- Holds ----
 
+// seen takes the ID away from an incident that the caller may not open: that
+// another agency uses the device is all they learn.
+func (c *caller) seen(i *store.HoldIncident) *store.HoldIncident {
+	if i != nil && !c.visibleWorkspace(i.WorkspaceID) {
+		return &store.HoldIncident{Number: i.Number}
+	}
+	return i
+}
+
 func (s *Server) listHolds(w http.ResponseWriter, r *http.Request, c *caller) {
 	id := r.PathValue("id")
 	if !c.visibleWorkspace(id) {
@@ -226,6 +236,9 @@ func (s *Server) listHolds(w http.ResponseWriter, r *http.Request, c *caller) {
 		s.fail(w, r, err)
 		return
 	}
+	for i := range list {
+		list[i].Incident = c.seen(list[i].Incident)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": nonNil(list)})
 }
 
@@ -242,6 +255,7 @@ func (s *Server) getHold(w http.ResponseWriter, r *http.Request, c *caller) {
 	}
 	var hold *store.Hold
 	if h, on := holds[d.ID]; on {
+		h.Incident = c.seen(h.Incident)
 		hold = &h
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"hold": hold})
@@ -285,6 +299,10 @@ func (s *Server) deleteHold(w http.ResponseWriter, r *http.Request, c *caller) {
 	was, err := s.db.ReleaseHold(r.Context(), d.ID, s.now())
 	if err != nil {
 		s.fail(w, r, err)
+		return
+	}
+	if holds, err := s.db.Holds(r.Context(), []string{d.ID}, s.now()); err == nil && !was && holds[d.ID].Incident != nil {
+		writeError(w, http.StatusConflict, fmt.Sprintf("incident %d uses this device: take that back on the incident", holds[d.ID].Incident.Number))
 		return
 	}
 	if was {

@@ -176,6 +176,11 @@ func (s *Server) sharedWith(ctx context.Context, c *caller, onlyWS string, kind 
 	if err != nil {
 		return nil, err
 	}
+	return out, s.granted(ctx, grants, kind, out)
+}
+
+// granted adds the resources of a kind that grants cover to out.
+func (s *Server) granted(ctx context.Context, grants []access.Grant, kind model.Kind, out map[string]string) error {
 	for _, g := range grants {
 		if g.ResourceID != "" {
 			out[g.ResourceID] = g.ID // other kinds are dropped by the kind filter of the caller's query
@@ -185,6 +190,7 @@ func (s *Server) sharedWith(ctx context.Context, c *caller, onlyWS string, kind 
 			continue
 		}
 		var matches []model.Resource
+		var err error
 		switch kind {
 		case model.KindDevice:
 			matches, err = s.db.ListDevices(ctx, store.DeviceFilter{Workspaces: []string{g.OwnerWorkspace}, Labels: g.Selector.Labels, Max: maxListed})
@@ -196,7 +202,7 @@ func (s *Server) sharedWith(ctx context.Context, c *caller, onlyWS string, kind 
 			}
 		}
 		if err != nil {
-			return nil, err
+			return err
 		}
 		for _, m := range matches {
 			if g.Selector.Matches(m) {
@@ -204,7 +210,7 @@ func (s *Server) sharedWith(ctx context.Context, c *caller, onlyWS string, kind 
 			}
 		}
 	}
-	return out, nil
+	return nil
 }
 
 // visible lists the devices or assets the caller owns through workspaces or

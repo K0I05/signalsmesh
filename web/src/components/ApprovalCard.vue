@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
-import { api, type Approval, type Attribute } from '../api'
+import { api, type Approval } from '../api'
 import { readings, says, signValue, timeLeft } from '../approval'
 import { when } from '../composables'
 import { ask, say } from '../dialogs'
-import { compose, summary, type Glyphs, type SignInfo } from '../sign'
+import { summary } from '../sign'
+import { preview, readSign, type Sign } from '../signs'
 import { ago } from '../widgets/format'
 import JsonInput from './JsonInput.vue'
 import SignPreview from './SignPreview.vue'
@@ -19,24 +20,11 @@ onUnmounted(() => clearInterval(timer))
 
 // ---- The signs it goes to, and what they show now ----
 const MOST = 3 // previews; the rest are named
-interface Sign {
-  id: string
-  name: string
-  info?: SignInfo
-  glyphs?: Glyphs
-  shows: string
-}
 const signs = ref<Sign[]>([])
 const sign = computed(() => signValue(props.approval.command, props.approval.params))
 watch(() => props.approval.id, async () => {
   if (!sign.value) return
-  signs.value = await Promise.all(props.approval.targets.slice(0, MOST).map(async (t) => {
-    const [attrs, latest] = await Promise.all([api.attributes(t.id).catch((): Attribute[] => []), api.latest(t.id).catch(() => null)])
-    const get = (key: string) => attrs.find((a) => a.scope === 'client' && a.key === key)?.value
-    const info = get('sign') as SignInfo | undefined
-    const shows = String(latest?.message?.value || '') || summary(String(latest?.message_multi?.value ?? ''))
-    return { ...t, info, glyphs: info?.font ? (get(`sign.font.${info.font}`) as Glyphs) : undefined, shows: latest ? shows || 'nothing' : '' }
-  }))
+  signs.value = await Promise.all(props.approval.targets.slice(0, MOST).map(readSign))
 }, { immediate: true })
 
 // ---- Changing it first ----
@@ -55,14 +43,7 @@ const answer = computed(() =>
   !changing.value ? undefined : wording.value ? { ...props.approval.params, value: { ...sign.value, text: text.value, minutes: minutes.value } } : (params.value ?? {}),
 )
 const shown = computed(() => signValue(props.approval.command, answer.value ?? props.approval.params))
-const previews = computed(() =>
-  signs.value.map((s) => ({
-    ...s,
-    draft: s.info && shown.value?.text !== undefined
-      ? compose(s.info, { text: shown.value.text, font: s.info.font ?? 0, align: 'center', graphic: 0, side: 'left' }, s.glyphs)
-      : undefined,
-  })),
-)
+const previews = computed(() => signs.value.map((s) => ({ ...s, draft: preview(s, shown.value?.text) })))
 const problems = computed(() => [...new Set(previews.value.flatMap((p) => (p.draft?.problems ?? []).map((x) => (signs.value.length > 1 ? `${p.name}: ${x}` : x))))])
 
 // ---- The answer ----

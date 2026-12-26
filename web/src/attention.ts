@@ -17,6 +17,14 @@ export async function countApprovals() {
   const n = ws ? await api.approvals(ws, { pending: true, below: true, limit: 500 }).then((l) => l.length).catch(() => 0) : 0
   if (ws === current.value) waitingApprovals.value = n
 }
+
+// Open incidents there.
+export const openIncidents = ref(0)
+export async function countIncidents() {
+  const ws = current.value
+  const n = ws ? await api.incidents(ws, false, 1000).then((l) => l.length).catch(() => 0) : 0
+  if (ws === current.value) openIncidents.value = n
+}
 export const badge = (n: number) => (n >= 1000 ? '999+' : String(n))
 
 // A device is quiet when it has not sent anything for this long.

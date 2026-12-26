@@ -19,7 +19,7 @@ var LiveHeartbeat = 25 * time.Second
 
 // liveStream sends Server-Sent Events while the request is open: one
 // "change" event ({"k": kind, "id": resource}) per change to the resources
-// in ?ids=, after a "ready" event. Data and attribute changes need
+// (or incidents) in ?ids=, after a "ready" event. Data and attribute changes need
 // read_data; alarm and command changes need view. When the client falls
 // behind, a "resync" event says to reload everything.
 func (s *Server) liveStream(w http.ResponseWriter, r *http.Request, c *caller) {
@@ -43,7 +43,12 @@ func (s *Server) liveStream(w http.ResponseWriter, r *http.Request, c *caller) {
 	for _, id := range ids {
 		res, err := s.db.GetResource(ctx, id)
 		if err != nil {
-			continue // unknown IDs are ignored, like ones the caller cannot see
+			// It may be an incident. Unknown IDs are ignored, like ones the
+			// caller cannot see.
+			if i, err := s.db.GetIncident(ctx, id); err == nil && c.visibleWorkspace(i.WorkspaceID) {
+				follow = append(follow, id)
+			}
+			continue
 		}
 		if d, err := s.decide(ctx, c, res, access.PermView, ""); err != nil || !d.Allowed {
 			continue

@@ -10,6 +10,7 @@ import ChartWidget from '../widgets/ChartWidget.vue'
 import TableWidget from '../widgets/TableWidget.vue'
 import AlarmsWidget from '../widgets/AlarmsWidget.vue'
 import ApprovalsWidget from '../widgets/ApprovalsWidget.vue'
+import IncidentsWidget from '../widgets/IncidentsWidget.vue'
 import DiagramWidget from '../widgets/DiagramWidget.vue'
 import { parseRules, type Binding, type Click } from '../widgets/diagram'
 import { SAMPLE_BINDINGS, SAMPLE_CLICKS, SAMPLE_SVG } from '../widgets/sampleDiagram'
@@ -305,7 +306,7 @@ const followed = computed(() => {
     if (w.type === 'map' && w.options?.assets && labels && Object.keys(labels).length)
       for (const a of allAssets.value) if (matches(a.labels, labels)) ids.add(a.id)
   }
-  if (ws.some((w) => w.type === 'alarms' || w.type === 'approvals')) for (const d of allDevices.value) ids.add(d.id)
+  if (ws.some((w) => ['alarms', 'approvals', 'incidents'].includes(w.type))) for (const d of allDevices.value) ids.add(d.id)
   return [...ids]
 })
 useLive(followed, refresh, refresh)
@@ -371,6 +372,7 @@ const DEFAULTS: Record<WidgetType, Partial<Widget>> = {
   table: { w: 12, h: 4, source: { labels: {} } },
   alarms: { w: 6, h: 3 },
   approvals: { w: 6, h: 3 },
+  incidents: { w: 6, h: 3 },
   text: { w: 4, h: 2, options: { text: 'Notes' } },
   diagram: { w: 6, h: 5, streams: [], options: { bindings: [], clicks: [] } },
   gauge: { w: 3, h: 3, streams: [] },
@@ -384,7 +386,7 @@ const BY_LABELS: WidgetType[] = ['chart', 'status', 'map', 'camera'] // may also
 const WITH_STREAMS: WidgetType[] = ['value', 'chart', 'table', 'gauge', 'status', 'map']
 const TILES: Record<WidgetType, string> = {
   value: 'Values', chart: 'Chart', gauge: 'Gauge', status: 'Status', table: 'Table', map: 'Map',
-  camera: 'Camera', control: 'Controls', alarms: 'Alarms', approvals: 'Approvals', diagram: 'Diagram', text: 'Text',
+  camera: 'Camera', control: 'Controls', alarms: 'Alarms', approvals: 'Approvals', incidents: 'Incidents', diagram: 'Diagram', text: 'Text',
 }
 function heading(w: Widget) {
   if (w.title) return w.title
@@ -724,7 +726,7 @@ async function cancel() {
           <ChartWidget v-else-if="w.type === 'chart'" :ref="keep(w.id)" :widget="w" :device-ids="devicesOf(w)" :names="names" :window="timeWindow" :timezone="zone" :tick="tick" :editing="editing" @zoom="zoom" @unzoom="unzoom" />
           <GaugeWidget v-else-if="w.type === 'gauge'" :ref="keep(w.id)" :widget="w" :device-id="single(w)" :name="names[single(w)] ?? ''" :timezone="zone" :tick="tick" />
           <StatusWidget v-else-if="w.type === 'status'" :ref="keep(w.id)" :widget="shownTiles[w.id]!" :device-id="single(w)" :timezone="zone" :tick="tick" @pick="(id) => go(w.open, id)" />
-          <MapWidget v-else-if="w.type === 'map'" :ref="keep(w.id)" :widget="shownTiles[w.id]!" :device-id="single(w)" :window="timeWindow" :timezone="zone" :tick="tick" @pick="(r) => goMap(w, r)" />
+          <MapWidget v-else-if="w.type === 'map'" :ref="keep(w.id)" :workspace="dash.ownerWorkspace" :widget="shownTiles[w.id]!" :device-id="single(w)" :window="timeWindow" :timezone="zone" :tick="tick" @pick="(r) => goMap(w, r)" />
           <p v-else-if="w.type === 'control' && shared" class="muted">Controls are only for people who sign in.</p>
           <ControlWidget v-else-if="w.type === 'control'" :widget="w" :device-id="single(w)" :tick="tick" :editing="editing" />
           <CameraWidget v-else-if="w.type === 'camera'" :device-ids="devicesOf(w)" :names="names" :many="!!w.source.labels" :live="!!w.options?.live" :timezone="zone" :tick="tick" :editing="editing" />
@@ -732,6 +734,8 @@ async function cancel() {
           <AlarmsWidget v-else-if="w.type === 'alarms'" :ref="keep(w.id)" :workspace="dash.ownerWorkspace" :timezone="zone" :tick="tick" />
           <p v-else-if="w.type === 'approvals' && shared" class="muted">Approvals are only for people who sign in.</p>
           <ApprovalsWidget v-else-if="w.type === 'approvals'" :workspace="dash.ownerWorkspace" :tick="tick" />
+          <p v-else-if="w.type === 'incidents' && shared" class="muted">Incidents are only for people who sign in.</p>
+          <IncidentsWidget v-else-if="w.type === 'incidents'" :workspace="dash.ownerWorkspace" :tick="tick" />
           <DiagramWidget
             v-else-if="w.type === 'diagram'"
             :ref="keep(w.id)"
