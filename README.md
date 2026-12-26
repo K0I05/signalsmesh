@@ -1628,6 +1628,8 @@ responsePlans:
 - **Automations ask first** on devices in use for an incident. Edge node rules (queue, stopped vehicle, wrong way) go on as always.
 - **Closing takes everything back**: signs that still show the message go blank and signals return to their schedule. Cameras stay
   where they are. One device can also be taken back earlier. If another incident takes a sign over, both logs say so.
+  A message or pattern of an automation that the incident replaced goes up again, or is asked about again, with the next
+  reading, if it is still needed.
 
 Contacts are shown for people to call; SignalsMesh does not call, text or email them. Plans have been tried with
 simulated signs, signals and cameras only.

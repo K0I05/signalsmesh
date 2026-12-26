@@ -463,6 +463,9 @@ func (s *Store) endActions(ctx context.Context, id string, ids []string, user, u
 		now, id, uids(ids)); err != nil {
 		return nil, err
 	}
+	if err := s.giveBack(ctx, `a.incident_id = $2::uuid AND `+isActive+` AND ($3::uuid[] IS NULL OR a.id = ANY($3::uuid[]))`, now, id, uids(ids)); err != nil {
+		return nil, err
+	}
 	list, err := s.actions(ctx, `UPDATE incident_actions a SET ended_at = $1, ended_by_name = $2, end_reason = $3
 		WHERE a.incident_id = $4::uuid AND `+isActive+` AND ($5::uuid[] IS NULL OR a.id = ANY($5::uuid[])) RETURNING `+actionCols, now, user, reason, id, uids(ids))
 	if err != nil {
@@ -499,6 +502,18 @@ func (s *Store) endActions(ctx context.Context, id string, ids []string, user, u
 		}
 	}
 	return list, nil
+}
+
+// giveBack has automations fire again, without waiting for their cooldown,
+// when an incident took the place of what they have in effect on a device and
+// is done with it. Their conditions still decide whether it is needed. picked
+// says which actions a of incidents are over; $1 is now.
+func (s *Store) giveBack(ctx context.Context, picked string, args ...any) error {
+	_, err := s.db.Exec(ctx, `UPDATE automation_state SET retry_at = $1 WHERE (automation_id, resource_id) IN (
+		SELECT p.automation_id, p.resource_id FROM incident_actions a, LATERAL (SELECT a.* FROM approvals a WHERE `+isLive+`) p
+		WHERE `+picked+` AND p.targets @> jsonb_build_array(jsonb_build_object('id', a.device_id::text)) AND p.decided_at <= a.created_at
+			AND p.command = a.command AND COALESCE(p.sent_params->>'stream', '') = COALESCE(a.params->>'stream', ''))`, args...)
+	return err
 }
 
 // CloseIncident ends an incident and everything it does to devices.
@@ -582,6 +597,15 @@ func (s *Store) KeepUp(ctx context.Context, now time.Time, unattended time.Durat
 	over, err := s.actions(ctx, `UPDATE incident_actions a SET ended_at = $1, end_reason = 'its time was up' WHERE `+isActive+` AND a.lasts_until <= $1 RETURNING `+actionCols, now)
 	if err != nil {
 		return err
+	}
+	if len(over) > 0 {
+		ids := make([]string, len(over))
+		for n, a := range over {
+			ids[n] = a.ID
+		}
+		if err := s.giveBack(ctx, `a.id = ANY($2::uuid[])`, now, uids(ids)); err != nil {
+			return err
+		}
 	}
 	for n, a := range slices.Concat(failed, gone, over) {
 		what := "no longer on"

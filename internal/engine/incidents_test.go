@@ -343,6 +343,66 @@ func TestIncidentHolds(t *testing.T) {
 	f.noErrors(store.Automations)
 }
 
+// A warning that an incident took a sign from is back after it, without
+// waiting for the cooldown, if it is still needed.
+func TestIncidentGivesBack(t *testing.T) {
+	f, far := newOverrides(t, "engine_incident_back")
+	f.automatic(true)
+	f.step(0, 1, -1)
+	f.answer(f.sign, true)
+	f.answer(far, true)
+	f.newest(f.sign, 1, "ICE")
+	i := f.incident("Crash")
+	f.now = f.now.Add(time.Minute)
+	f.respond(i, crash, f.sign, far)
+	f.answer(f.sign, true)
+	f.answer(far, true)
+	f.step(time.Minute, 1, -1)
+	f.newest(f.sign, 2, "CRASH")
+	if _, _, err := f.db.CloseIncident(f.ctx, i.ID, store.OutcomeResolved, "", "op@example.com", f.user, f.now); err != nil {
+		t.Fatal(err)
+	}
+	f.newest(f.sign, 3, noCrash)
+	f.step(time.Minute, 1, -1)
+	f.newest(f.sign, 4, "ICE")
+	f.newest(far, 4, "ICE")
+	f.live(1)
+	f.step(time.Minute, 1, -1) // once
+	f.newest(f.sign, 4, "ICE")
+
+	// Something else that the incident did there does not repeat the message.
+	i = f.incident("Look")
+	if err := f.db.Respond(f.ctx, i.ID, store.Response{User: "op@example.com", UserID: f.user, Actions: []store.IncidentAction{{Title: "Dim", DeviceID: &f.sign, DeviceName: "sign",
+		Command: "write", Params: json.RawMessage(`{"stream":"brightness","value":5}`), Undo: json.RawMessage(`{"stream":"brightness","value":null}`), TTL: time.Minute}}}, f.now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.EndActions(f.ctx, i.ID, nil, "op@example.com", f.user, "", f.now); err != nil {
+		t.Fatal(err)
+	}
+	f.step(time.Minute, 1, -1)
+	f.newest(far, 4, "ICE")
+
+	// Also when nobody closes the incident, and its message just ran out.
+	i = f.incident("Forgotten")
+	f.respond(i, strings.Replace(crash, `"text"`, `"minutes":5,"text"`, 1), f.sign)
+	f.keepUp(6 * time.Minute)
+	f.step(time.Minute, 1, -1)
+	f.newest(f.sign, 8, "ICE")
+
+	// But not when the ice is gone by then.
+	i = f.incident("Debris")
+	f.respond(i, crash, f.sign)
+	f.step(time.Minute, 0, 2)
+	if _, _, err := f.db.CloseIncident(f.ctx, i.ID, store.OutcomeResolved, "", "op@example.com", f.user, f.now); err != nil {
+		t.Fatal(err)
+	}
+	f.newest(f.sign, 11, "")
+	f.step(time.Minute, 0, 2)
+	f.newest(f.sign, 11, "")
+	f.live(0)
+	f.noErrors(store.Automations)
+}
+
 func TestIncidentAllOrNothing(t *testing.T) {
 	f, far := newOverrides(t, "engine_incident_all")
 	i := f.incident("Crash")

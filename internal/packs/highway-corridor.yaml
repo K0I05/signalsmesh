@@ -75,7 +75,8 @@ calculations:
     # How many signs of a corridor a weather message may go to, kept on the corridor's weather
     # station. free_signs are blank, or show an advisory with a few minutes left. A warning may
     # replace any advisory, and a warning with a few minutes left; an advisory never replaces a
-    # warning, which has a higher priority.
+    # warning, which has a higher priority. Other messages also say USE CAUTION, such as those
+    # for incidents and of the edge node's rules; no weather message may go to their signs.
     kind: rollup
     source: {labels: {kind: message-sign}}
     inputs:
@@ -83,10 +84,10 @@ calculations:
       minutes_left: {stream: minutes_left, default: 0}
     outputs:
     - stream: free_signs
-      expr: "message == '' or (contains(message, 'USE CAUTION') and minutes_left > 0 and minutes_left <= 5) ? 1 : null"
+      expr: "message == '' or (contains(message, 'USE CAUTION') and (contains(message, 'ROAD MAY BE ICY') or contains(message, 'FOG AHEAD') or contains(message, 'STRONG WINDS')) and minutes_left > 0 and minutes_left <= 5) ? 1 : null"
       fn: count
     - stream: free_for_warning
-      expr: "message == '' or contains(message, 'USE CAUTION') or (contains(message, 'REDUCE SPEED') and minutes_left > 0 and minutes_left <= 5) ? 1 : null"
+      expr: "message == '' or (contains(message, 'USE CAUTION') and (contains(message, 'ROAD MAY BE ICY') or contains(message, 'FOG AHEAD') or contains(message, 'STRONG WINDS'))) or (contains(message, 'REDUCE SPEED') and (contains(message, 'ICE ON ROAD') or contains(message, 'FOG AHEAD') or contains(message, 'STRONG WINDS')) and minutes_left > 0 and minutes_left <= 5) ? 1 : null"
       fn: count
     to: {label: corridor, kind: device, labels: {kind: road-weather}}
 # Each asks a person first, until someone lets it send by itself for a corridor (Approvals,

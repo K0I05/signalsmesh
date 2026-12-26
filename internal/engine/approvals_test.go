@@ -384,17 +384,19 @@ func TestCorridorPack(t *testing.T) {
 	weather(1, -3, 9000, 5)
 	f.pending(0)
 
-	// A queue warning takes the signs. Once it is over they are blank, and
+	// Another warning takes the signs. Once it is over they are blank, and
 	// the weather message is proposed again without waiting for the hour.
 	put(warning, time.Second, map[string]any{"queue": true, "queue_state": "slow"})
 	f.pending(0) // no timing plan was chosen
-	shows("SLOW TRAFFIC\nAHEAD\nPREPARE TO STOP", 10)
-	weather(1, -4, 9000, 5)
-	f.pending(0)
-	shows("", 0)
-	weather(1, -4, 9000, 5)
-	f.decide(asks("ICE ON ROAD"), true, "")
-	shows("ICE ON ROAD\nREDUCE SPEED", 60)
+	for _, text := range []string{"SLOW TRAFFIC\nAHEAD\nPREPARE TO STOP", "STOPPED VEHICLE\nAHEAD\nUSE CAUTION", "SLOW TRAFFIC\nREDUCE SPEED"} {
+		shows(text, 4)
+		weather(1, -4, 9000, 5)
+		f.pending(0)
+		shows("", 0)
+		weather(1, -4, 9000, 5)
+		f.decide(asks("ICE ON ROAD"), true, "")
+		shows("ICE ON ROAD\nREDUCE SPEED", 60)
+	}
 
 	// Before the message ends, the next one is proposed.
 	shows("ICE ON ROAD\nREDUCE SPEED", 4)
