@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
-import { api, type Alarm, type Dashboard, type Device } from '../api'
+import { api, type Alarm, type Approval, type Dashboard, type Device } from '../api'
 import { PULSE, countAlarms, waitingApprovals, pulseOf, starred } from '../attention'
 import { useWorkspace, when } from '../composables'
 import { SEVERITIES } from '../flows/alarm'
@@ -11,10 +11,12 @@ import PageHead from '../components/PageHead.vue'
 const devices = ref<Device[]>([])
 const alarms = ref<Alarm[]>([])
 const dashboards = ref<Dashboard[]>([])
+const live = ref<Approval[]>([]) // what automations did that is in effect
 const { workspaces, current, error, ready, canEdit, attempt, reload } = useWorkspace(async (ws) => {
-  const [d, a, b] = await Promise.all([api.listDevices({}, true), api.alarms(ws, { open: true, below: true, limit: 1000 }), api.dashboards()])
+  const [d, a, b, l] = await Promise.all([api.listDevices({}, true), api.alarms(ws, { open: true, below: true, limit: 1000 }), api.dashboards(),
+    api.approvals(ws, { live: true, below: true }).catch(() => [])])
   if (ws !== current.value) return
-  ;[devices.value, alarms.value, dashboards.value] = [d, a, b]
+  ;[devices.value, alarms.value, dashboards.value, live.value] = [d, a, b, l]
 })
 const timer = setInterval(() => !document.hidden && reload(), 60000)
 onUnmounted(() => clearInterval(timer))
@@ -89,8 +91,12 @@ const parts = computed(() => (['live', 'quiet', 'never'] as const).filter((k) =>
 
   <template v-else-if="ready && mine.length">
     <p v-if="waitingApprovals" class="card notice">
-      <strong>{{ waitingApprovals === 1 ? 'One action waits' : `${waitingApprovals} actions wait` }} for approval.</strong>
+      <strong>{{ waitingApprovals === 1 ? 'One action waits' : `${waitingApprovals} actions wait` }} for approval.</strong>{{ ' ' }}
       <RouterLink to="/approvals">Review {{ waitingApprovals === 1 ? 'it' : 'them' }}</RouterLink>
+    </p>
+    <p v-if="live.length" class="card notice">
+      <strong>{{ live.length === 1 ? 'One automatic action is' : `${live.length} automatic actions are` }} in effect.</strong>{{ ' ' }}
+      <RouterLink :to="{ path: '/approvals', query: { view: 'live' } }">See {{ live.length === 1 ? 'it' : 'them' }}</RouterLink>
     </p>
     <div class="stats">
       <RouterLink to="/devices" class="card stat">

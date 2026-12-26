@@ -31,7 +31,7 @@ var All = []Pack{
 		Description: "Roadside weather stations (NTCIP 1204): ice, freezing, visibility, gust and fault alarms, road surface temperatures, and a dashboard with a map.",
 		Label:       "kind=road-weather"},
 	{Name: "highway-corridor", Title: "Highway corridor",
-		Description: "Signs, detectors, weather stations, signals and cameras of one road that work together: proposes advisories and warnings for ice, fog and gusts and a timing plan for queues, each sent only once an operator approves it, with traffic alarms, and a dashboard whose map colours each road segment by its worst level. Give the devices of a road the same corridor label, and kinds message-sign, vehicle-detector, road-weather, traffic-signal, camera and traffic-warning (the edge node's rules).",
+		Description: "Signs, detectors, weather stations, signals and cameras of one road that work together: proposes advisories and warnings for ice, fog and gusts and a timing plan for queues, which an operator approves or lets go out by themselves and can take down, with traffic alarms, and a dashboard whose map colours each road segment by its worst level. Give the devices of a road the same corridor label, and kinds message-sign, vehicle-detector, road-weather, traffic-signal, camera and traffic-warning (the edge node's rules).",
 		Label:       "corridor=my-road"},
 	{Name: "energy-metering", Title: "Energy metering",
 		Description: "kWh counters, power and voltage: energy per hour and day, peak power, voltage alarms (230 V ±10%), and a dashboard.",

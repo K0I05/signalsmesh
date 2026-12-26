@@ -271,8 +271,9 @@ func TestCorridorPack(t *testing.T) {
 	for _, c := range b.Calculations {
 		f.calc(c.Name, spec(c.Spec))
 	}
+	autos := map[string]string{}
 	for _, a := range b.Automations {
-		f.fixture.auto(a.Name, spec(a.Spec))
+		autos[a.Name] = f.fixture.auto(a.Name, spec(a.Spec))
 	}
 	on := func(name, kind string) string {
 		return f.device(name, map[string]string{"kind": kind, "corridor": "102"})
@@ -404,6 +405,35 @@ func TestCorridorPack(t *testing.T) {
 	lasting(24, 0, 2, 9000, 5)
 	level(road, "wind_level", 0)
 	f.pending(0)
+
+	// Without asking: the advisory, the warning in its place, and a blank sign
+	// once the wind is over.
+	for _, name := range []string{"Wind advisory", "Strong gusts"} {
+		if err := f.db.SetAutomatic(f.ctx, autos[name], []string{station}, true, "op@example.com", f.now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	last := func(want string) {
+		t.Helper()
+		f.pending(0)
+		if list, err := f.db.Commands(f.ctx, near, 1); err != nil || !strings.Contains(string(list[0].Params), want) {
+			t.Fatalf("want %s, got %+v %v", want, list, err)
+		}
+	}
+	shows("", 0)
+	weather(0, 2, 9000, 17)
+	last("TALL VEHICLES")
+	shows("STRONG WINDS\nTALL VEHICLES\nUSE CAUTION", 60)
+	weather(0, 2, 9000, 28)
+	last("STRONG WINDS\\nREDUCE SPEED")
+	shows("STRONG WINDS\nREDUCE SPEED", 60)
+	lasting(24, 0, 2, 9000, 5)
+	if list, err := f.db.Commands(f.ctx, near, 2); err != nil || !strings.Contains(string(list[0].Params)+string(list[1].Params), `"replaces": "STRONG WINDS\nREDUCE SPEED"`) {
+		t.Fatalf("not taken down: %+v %v", list, err)
+	}
+	if live, err := f.db.Live(f.ctx, []string{f.ws}, f.now, 10); err != nil || len(live) != 0 {
+		t.Errorf("still live: %+v %v", live, err)
+	}
 
 	put(warning, time.Second, map[string]any{"queue": false})
 	if err := f.db.SetAttributes(f.ctx, warning, store.ScopeServer, map[string]json.RawMessage{"signal_plan": json.RawMessage("3")}); err != nil {

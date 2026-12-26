@@ -366,7 +366,8 @@ sign has, and says when the text won't fit. To send one from elsewhere, use the 
 
 A line break starts a new line and an empty line a new page; use `multi` instead of `text` for MULTI
 markup. `"value": null` blanks the sign. A message ends after `minutes` (60 unless stated; 0 keeps it until
-it is replaced). It does not replace one with a higher `priority`. The sign checks the message first, and the
+it is replaced). It does not replace one with a higher `priority`. With `"replaces": "ICE ON ROAD"` it is sent only
+if the sign still shows that text; otherwise the sign is left as it is, and the command succeeds. The sign checks the message first, and the
 command succeeds only once the sign says it shows it; otherwise the result says why not. Messages are
 stored in the sign's last changeable slot, unless something else is already there; set `slot` to choose
 the slot, which is then overwritten.
@@ -908,6 +909,9 @@ token or a sign-in session).
 | GET | `/api/v1/workspaces/{id}/approvals` | Commands that automations proposed (`?pending=true`, `?below=true` for the workspaces inside, `limit`) |
 | GET | `/api/v1/approvals/{id}` | One of them |
 | POST | `/api/v1/approvals/{id}/approve`, `.../reject` | Answer: `params` sends something else than proposed, `reason` is kept |
+| POST | `/api/v1/approvals/{id}/override` | Take back what an automation did (`{"for": "1h", "reason": "..."}`), or send `params` instead; `GET .../approvals?live=true` lists what is in effect |
+| GET | `/api/v1/workspaces/{id}/automatic` | Which automations ask first, for each device they run on; `PUT /automations/{id}/automatic` with `resourceIds` and `automatic` changes it |
+| GET | `/api/v1/workspaces/{id}/holds` | Devices that automatic commands are kept off; `GET`, `PUT` (`{"for": "1h"}`) and `DELETE /devices/{id}/hold` for one |
 | GET, POST | `/api/v1/workspaces/{id}/alarm-rules` | Alarm rules on raw or aggregated streams |
 | POST | `/api/v1/workspaces/{id}/alarm-rules/preview` | When an unsaved `spec` would have raised alarms over the last `hours`; writes nothing |
 | GET, PUT, DELETE | `/api/v1/alarm-rules/{id}` | Read, change, delete an alarm rule |
@@ -1183,14 +1187,18 @@ The highway corridor pack has the equipment of one road work together. Give ever
   reported in the last 15 minutes.
 - **Each level proposes a message** for the corridor's signs, for an operator to approve: an advisory such as "STRONG
   WINDS / TALL VEHICLES / USE CAUTION", or a warning such as "STRONG WINDS / REDUCE SPEED". It is proposed only while a
-  sign is blank, or shows such a message with 5 minutes or less to go. A warning may also replace an advisory. A message
-  stays up for its 60 minutes, also when the level ends sooner.
+  sign is blank, or shows such a message with 5 minutes or less to go. A warning may also replace an advisory, but an
+  advisory never a warning. A message stays up for 60 minutes at most, and comes down once its level is back to none.
+  A warning that drops to an advisory stays as it is.
+- **Or it goes up by itself.** Under **Approvals**, "Ask first or automatic", choose for each weather station which of its
+  messages go out without asking, for example the warnings but not the advisories. Every one asks until you do. See
+  "Without asking, and overriding it" under Automations for taking one down.
 - **Queue, stopped vehicle and wrong-way warnings** come from the edge node and need no approval. They replace the
   weather message, which has priority 80 (advisory) or 90 (warning) against their 100 or more. Afterwards the sign is blank, and the weather message is
   proposed again if it is still needed.
 - **A timing plan for queues** is proposed for the signals, for 30 minutes, once the queue warning's device has the server
-  attribute `signal_plan` with the number of a pattern that the controllers hold.
-- **The dashboard** has a corridor picker, what waits for approval, alarms, a map, cameras, signs, weather, signals and
+  attribute `signal_plan` with the number of a pattern that the controllers hold. While it runs, an operator can give control back early.
+- **The dashboard** has a corridor picker, what waits for approval and what is live, alarms, a map, cameras, signs, weather, signals and
   traffic. The map places devices by their attributes `latitude` and `longitude`.
 
 With several weather stations on a corridor, each proposes for all of its signs; use a `corridor` label per stretch to
@@ -1530,6 +1538,35 @@ approves it on the **Approvals** page or on a dashboard's approvals tile.
   the condition ends and comes back.
 - **The condition is only checked when the source sends something.** An automation with approval should set `maxAge`
   on its inputs, so that old readings do not ask for anything.
+
+**Without asking, and overriding it.** An automation with `approval` asks until someone lets it go ahead, for each
+device or asset it runs on, on the Approvals page under "Ask first or automatic". That takes an editor who may send commands
+to every device it goes to. The choice stays when the automation is changed or its pack is installed again, and is not part of
+exported YAML.
+
+- **Live** lists what was sent, by itself or after approval, and is still in effect, with what each sign reports. An operator can
+  **take it down**, or **replace** it with a message of their own, which has priority 128 or more.
+- Either one **keeps automatic commands off** those devices for a while: 1 hour unless you choose otherwise, or as long as
+  your own message lasts. What you took down does not come back in that time, whatever the readings say. If another automation
+  wants to send something there, such as a warning after an advisory, it asks first, even if it may otherwise go ahead. Devices that are not held
+  get theirs as usual. When the time is up, or you end it, what is still needed goes up again with the next reading.
+- The **Sign** tab can do the same for one sign: when you clear it, or with "Keep automatic messages off".
+- Commands of automations without `approval` skip a device that is held. The edge node's own rules (queue, stopped vehicle,
+  wrong way) know nothing of this; pause them on their own device.
+- **History** keeps what was sent, by whom or automatically, the readings behind it, and who ended it, when and why. The audit log
+  has every change of these settings.
+
+With `end`, what a command did is taken back when it is no longer needed:
+
+```yaml
+  approval: {within: 15m}
+  end: {when: surface_level == 0}                             # a sign message needs no more
+  # end: {when: queue == 0, params: {stream: pattern, value: null}}   # anything else says how
+```
+
+`when` is looked at with every new value of the source that it uses. A sign goes blank only if it still shows that message,
+which needs a `smedge` of the same version; with an older one it stays until its minutes are up. If the source goes quiet,
+nothing is taken down early either. Without `when`, `params` only lets an operator take it back.
 
 Kafka, SQS and other brokers are reached through a webhook. Calculations and automations read devices of
 their own workspace and its children; use a flow for devices shared by others. A change on another device

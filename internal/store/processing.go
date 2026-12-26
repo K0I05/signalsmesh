@@ -434,11 +434,12 @@ func collectRuns(rows pgx.Rows, err error) ([]Run, error) {
 	})
 }
 
-// AutomationActive reports whether the condition held last time, and when
-// the automation last fired for the resource.
-func (s *Store) AutomationActive(ctx context.Context, automationID, resourceID string) (active bool, firedAt *time.Time, err error) {
-	err = s.db.QueryRow(ctx, `SELECT active, fired_at FROM automation_state WHERE automation_id = $1::uuid AND resource_id = $2::uuid`,
-		automationID, resourceID).Scan(&active, &firedAt)
+// AutomationActive reports whether the condition held last time, when the
+// automation last fired for the resource, and from when it may do so again
+// regardless of that.
+func (s *Store) AutomationActive(ctx context.Context, automationID, resourceID string) (active bool, firedAt, retryAt *time.Time, err error) {
+	err = s.db.QueryRow(ctx, `SELECT active, fired_at, retry_at FROM automation_state WHERE automation_id = $1::uuid AND resource_id = $2::uuid`,
+		automationID, resourceID).Scan(&active, &firedAt, &retryAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = nil
 	}
@@ -469,7 +470,7 @@ func (s *Store) CreateRun(ctx context.Context, r Run, queueID int64, now time.Ti
 			return mapErr(err)
 		}
 		_, err := tx.Exec(ctx, `INSERT INTO automation_state (automation_id, resource_id, active, fired_at) VALUES ($1, $2, true, $3)
-			ON CONFLICT (automation_id, resource_id) DO UPDATE SET active = true, fired_at = EXCLUDED.fired_at`, r.AutomationID, r.ResourceID, now)
+			ON CONFLICT (automation_id, resource_id) DO UPDATE SET active = true, fired_at = EXCLUDED.fired_at, retry_at = NULL`, r.AutomationID, r.ResourceID, now)
 		return mapErr(err)
 	})
 }

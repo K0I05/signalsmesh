@@ -54,7 +54,7 @@ func (b *batch) consider(ctx context.Context, a *automation, r *model.Resource, 
 	if it.Kind == "data" {
 		fresh = it.Values
 	}
-	active, firedAt, err := b.e.db.AutomationActive(ctx, a.ID, r.ID)
+	active, firedAt, retryAt, err := b.e.db.AutomationActive(ctx, a.ID, r.ID)
 	if err != nil {
 		return err
 	}
@@ -78,10 +78,12 @@ func (b *batch) consider(ctx context.Context, a *automation, r *model.Resource, 
 			return nil
 		}
 	}
-	if a.spec.Mode == ModeChange && active {
+	// A hold that kept it from acting is over: it need not wait any longer.
+	retry := retryAt != nil && !b.now.Before(*retryAt)
+	if a.spec.Mode == ModeChange && active && !retry {
 		return nil
 	}
-	if firedAt != nil && b.now.Sub(*firedAt) < a.spec.Cooldown.D() {
+	if firedAt != nil && b.now.Sub(*firedAt) < a.spec.Cooldown.D() && !retry {
 		// Not marked active: if the condition still holds after the
 		// cooldown, it fires then.
 		return nil
@@ -128,6 +130,9 @@ type runState struct {
 	Done     int            `json:"done"`
 	Branches []bool         `json:"branches,omitempty"` // what the finished if steps decided
 	Waited   bool           `json:"waited,omitempty"`   // read the inputs again before going on
+	// SentTo are the devices that the step after Done went to without asking,
+	// while it still waits for an answer about others.
+	SentTo []string `json:"sentTo,omitempty"`
 }
 
 // packVars prepares variables for JSON. Lists of samples keep their times.
@@ -611,6 +616,17 @@ func (x *executor) command(ctx context.Context, s Step) (string, error) {
 	}
 	if x.dry {
 		return "would send " + detail, nil
+	}
+	holds, err := x.e.db.Holds(ctx, resourceIDs(rs), x.e.Now().UTC())
+	if err != nil {
+		return "", err
+	}
+	if len(holds) > 0 {
+		rs = slices.DeleteFunc(rs, func(r model.Resource) bool { _, held := holds[r.ID]; return held })
+		if len(rs) == 0 {
+			return "nothing sent: " + heldText(holds), nil
+		}
+		detail = fmt.Sprintf("%s %s to %s; not sent: %s", s.Command, raw, names(rs), heldText(holds))
 	}
 	// All devices get the command, or none and the step is tried again.
 	return detail, x.e.db.InTx(ctx, func(tx *store.Store) error {

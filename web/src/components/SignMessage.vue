@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { api, type Command, type Point } from '../api'
-import { confirm, say } from '../dialogs'
+import { api, type Command, type Hold, type Point } from '../api'
+import { HOLDS, clock } from '../approval'
+import { say } from '../dialogs'
 import { compose, summary, type Draft, type Glyphs, type Picture, type SignInfo } from '../sign'
+import Modal from './Modal.vue'
 import SentList from './SentList.vue'
 import SignPreview from './SignPreview.vue'
 
@@ -44,8 +46,39 @@ async function write(value: unknown, done: string) {
 }
 const send = () =>
   write({ multi: composed.value.multi, minutes: time.value.forever ? 0 : time.value.minutes, ...(props.info.beacons && beacon.value ? { beacon: true } : {}) }, 'Message sent to the sign')
-async function clear() {
-  if (await confirm('Clear the sign?', { text: now.value ? `It shows “${now.value.replace(/\s*\n\s*/g, ' ')}” now.` : 'It goes blank.', action: 'Clear' })) await write(null, 'Asked the sign to go blank')
+
+// ---- Keeping automatic messages off ----
+const hold = ref<Hold | null>(null)
+const loadHold = async () => (hold.value = await api.hold(props.device).catch(() => null))
+watch(() => [props.device, props.commands], loadHold, { immediate: true })
+const asking = ref<'' | 'clear' | 'hold'>('')
+const holdFor = ref('1h')
+function start(what: 'clear' | 'hold') {
+  holdFor.value = '1h'
+  asking.value = what
+}
+async function go() {
+  const what = asking.value
+  asking.value = ''
+  error.value = ''
+  try {
+    // The hold first, or the next reading could put a message back.
+    if (holdFor.value) hold.value = (await api.setHold(props.device, { for: holdFor.value })).hold
+  } catch (e) {
+    error.value = (e as Error).message
+    return
+  }
+  if (what === 'clear') await write(null, 'Asked the sign to go blank')
+}
+async function release() {
+  error.value = ''
+  try {
+    await api.release(props.device)
+    say('The sign takes automatic messages again')
+  } catch (e) {
+    error.value = (e as Error).message
+  }
+  await loadHold()
 }
 function what(stream: string, value: unknown) {
   if (stream !== 'message') return
@@ -60,6 +93,10 @@ function what(stream: string, value: unknown) {
   <p class="sign-now">
     <template v-if="now"><strong>{{ now }}</strong> <span class="hint">{{ left ? `${left} min left` : 'until replaced' }}</span></template>
     <span v-else class="hint">The sign is blank.</span>
+  </p>
+  <p v-if="hold" class="hint">
+    No automatic messages until {{ clock(hold.until) }}, set by {{ hold.setBy }}{{ hold.reason ? `: ${hold.reason}` : '' }}.
+    <button v-if="info.writable" type="button" class="link" @click="release">End now</button>
   </p>
   <p v-if="error" class="error" role="alert">{{ error }}</p>
   <p v-if="!info.writable" class="hint">This sign is read-only. To change what it shows, set <code>writable: true</code> for it in smedge's configuration.</p>
@@ -94,8 +131,27 @@ function what(stream: string, value: unknown) {
     </div>
     <div class="full actions">
       <button type="submit" :disabled="busy || empty">Send</button>
-      <button type="button" class="secondary" :disabled="busy" @click="clear">Clear the sign</button>
+      <button type="button" class="secondary" :disabled="busy" @click="start('clear')">Clear the sign</button>
+      <button v-if="!hold" type="button" class="secondary" :disabled="busy" @click="start('hold')">Keep automatic messages off</button>
     </div>
   </form>
   <SentList :commands="commands" :what="what" />
+  <Modal v-if="asking" :title="asking === 'clear' ? 'Clear the sign?' : 'Keep automatic messages off?'" @close="asking = ''">
+    <form class="ask" @submit.prevent="go">
+      <p v-if="asking === 'clear'">{{ now ? `It shows “${now.replace(/\s*\n\s*/g, ' ')}” now.` : 'It goes blank.' }}</p>
+      <p v-else>What the sign shows now stays until it ends. If automations want to show something else, you are asked first.</p>
+      <label>
+        {{ asking === 'clear' ? 'Automatic messages may come back' : 'For' }}
+        <select v-model="holdFor">
+          <option v-if="asking === 'clear'" value="">right away</option>
+          <option v-for="[v, t] in HOLDS" :key="v" :value="v">{{ asking === 'clear' ? `after ${t}` : t }}</option>
+        </select>
+      </label>
+      <p class="hint">Queue, stopped vehicle and wrong-way warnings of the edge node still show. Pause those on their own device.</p>
+      <div class="modal-foot">
+        <button type="button" class="secondary" @click="asking = ''">Cancel</button>
+        <button type="submit" :class="{ danger: asking === 'clear' }">{{ asking === 'clear' ? 'Clear' : 'Keep off' }}</button>
+      </div>
+    </form>
+  </Modal>
 </template>

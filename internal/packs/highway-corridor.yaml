@@ -73,8 +73,9 @@ calculations:
 - name: Free message signs
   spec:
     # How many signs of a corridor a weather message may go to, kept on the corridor's weather
-    # station. free_signs are blank, or show such a message with a few minutes left. A warning
-    # may also replace an advisory, which has a lower priority.
+    # station. free_signs are blank, or show an advisory with a few minutes left. A warning may
+    # replace any advisory, and a warning with a few minutes left; an advisory never replaces a
+    # warning, which has a higher priority.
     kind: rollup
     source: {labels: {kind: message-sign}}
     inputs:
@@ -82,12 +83,14 @@ calculations:
       minutes_left: {stream: minutes_left, default: 0}
     outputs:
     - stream: free_signs
-      expr: "message == '' or ((contains(message, 'REDUCE SPEED') or contains(message, 'USE CAUTION')) and minutes_left > 0 and minutes_left <= 5) ? 1 : null"
+      expr: "message == '' or (contains(message, 'USE CAUTION') and minutes_left > 0 and minutes_left <= 5) ? 1 : null"
       fn: count
     - stream: free_for_warning
       expr: "message == '' or contains(message, 'USE CAUTION') or (contains(message, 'REDUCE SPEED') and minutes_left > 0 and minutes_left <= 5) ? 1 : null"
       fn: count
     to: {label: corridor, kind: device, labels: {kind: road-weather}}
+# Each asks a person first, until someone lets it send by itself for a corridor (Approvals,
+# Automatic). A message comes down when its level is back to none.
 automations:
 - name: Ice on the road
   spec:
@@ -111,6 +114,7 @@ automations:
       to: {label: corridor, kind: device, labels: {kind: message-sign}}
       ttl: 3m
       approval: {within: 15m, note: "{{device.name}} sees ice or snow on the road, or did in the last 15 minutes."}
+      end: {when: surface_level == 0}
 - name: Ice advisory
   spec:
     source: {labels: {kind: road-weather}}
@@ -130,6 +134,7 @@ automations:
       to: {label: corridor, kind: device, labels: {kind: message-sign}}
       ttl: 3m
       approval: {within: 15m, note: "The road at {{device.name}} may freeze, or was frozen a short while ago."}
+      end: {when: surface_level == 0}
 - name: Fog
   spec:
     source: {labels: {kind: road-weather}}
@@ -148,6 +153,7 @@ automations:
       to: {label: corridor, kind: device, labels: {kind: message-sign}}
       ttl: 3m
       approval: {within: 15m, note: "{{device.name}} sees less than 200 m, or not yet 300 m again."}
+      end: {when: visibility_level == 0}
 - name: Fog advisory
   spec:
     source: {labels: {kind: road-weather}}
@@ -166,6 +172,7 @@ automations:
       to: {label: corridor, kind: device, labels: {kind: message-sign}}
       ttl: 3m
       approval: {within: 15m, note: "{{device.name}} sees less than 500 m, or not yet 600 m again."}
+      end: {when: visibility_level == 0}
 - name: Strong gusts
   spec:
     source: {labels: {kind: road-weather}}
@@ -184,6 +191,7 @@ automations:
       to: {label: corridor, kind: device, labels: {kind: message-sign}}
       ttl: 3m
       approval: {within: 15m, note: "{{device.name}} measured gusts of 25 m/s or more, and they are not yet under 21."}
+      end: {when: wind_level == 0}
 - name: Wind advisory
   spec:
     source: {labels: {kind: road-weather}}
@@ -202,6 +210,7 @@ automations:
       to: {label: corridor, kind: device, labels: {kind: message-sign}}
       ttl: 3m
       approval: {within: 15m, note: "{{device.name}} measured gusts of 15 m/s or more, and they are not yet under 13."}
+      end: {when: wind_level == 0}
 - name: Timing plan for a queue
   spec:
     # Off until the queue warning's device has the attribute signal_plan, the number of a pattern
@@ -219,6 +228,8 @@ automations:
       to: {label: corridor, kind: device, labels: {kind: traffic-signal}}
       ttl: 3m
       approval: {within: 15m, note: "{{device.name}} sees a queue."}
+      # Lets an operator give control back before the 30 minutes are over.
+      end: {params: {stream: pattern, value: null}}
 alarmRules:
 - name: Wrong-way driver
   spec:
@@ -249,7 +260,7 @@ dashboards:
     variables:
     - {name: corridor, title: Corridor, labels: {kind: message-sign}, by: corridor}
     widgets:
-    - {id: approvals, type: approvals, title: Waiting for approval, x: 0, y: 0, w: 6, h: 3, source: {}}
+    - {id: approvals, type: approvals, title: Waiting for approval and live, x: 0, y: 0, w: 6, h: 3, source: {}}
     - {id: alarms, type: alarms, title: Open alarms, x: 6, y: 0, w: 6, h: 3, source: {}}
     - id: map
       type: map

@@ -309,8 +309,17 @@ func (b *batch) item(ctx context.Context, it store.QueueItem) error {
 		return nil
 	}
 	for _, a := range b.autos {
-		if slices.Contains(it.Trail.IDs, a.ID) || !a.spec.Source.matches(*r) || !a.startsOn(it) ||
+		starts, ends := a.startsOn(it), it.Kind != "alarm" && overlaps(it.Values, a.ends)
+		if slices.Contains(it.Trail.IDs, a.ID) || !a.spec.Source.matches(*r) || !starts && !ends ||
 			!b.inWorkspace(r.OwnerWorkspace, a.WorkspaceID) {
+			continue
+		}
+		if ends {
+			if err := b.endLive(ctx, a, r, it); err != nil {
+				return err
+			}
+		}
+		if !starts {
 			continue
 		}
 		if err := b.consider(ctx, a, r, it); err != nil {

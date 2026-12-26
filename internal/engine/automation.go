@@ -67,6 +67,16 @@ type Approval struct {
 	Note   string   `json:"note,omitempty"` // why; may contain {{ expression }}
 }
 
+// End takes back what a command did, once it was sent.
+type End struct {
+	// When is looked at with every new value of the source that it uses. The
+	// command is taken back when it is true. Without it, only a person does so.
+	When string `json:"when,omitempty"`
+	// Params are those of the command that takes it back. A message for a sign
+	// needs none: the sign goes blank if it still shows that message.
+	Params map[string]any `json:"params,omitempty"`
+}
+
 // Step is one thing an automation does. Text fields of actions may contain
 // {{ expression }}.
 type Step struct {
@@ -94,8 +104,10 @@ type Step struct {
 	Params  map[string]any `json:"params,omitempty"`
 	TTL     Duration       `json:"ttl,omitempty"`
 	// Approval makes the command wait for a person. Later steps run only if
-	// it was approved.
+	// it was approved. For the sources that someone chose, it is sent at once
+	// instead (see store.SetAutomatic).
 	Approval *Approval `json:"approval,omitempty"`
+	End      *End      `json:"end,omitempty"` // commands with approval
 
 	URL     string            `json:"url,omitempty"`     // webhook; may use ${secret:NAME}
 	Method  string            `json:"method,omitempty"`  // POST (default) or PUT
@@ -122,6 +134,18 @@ type AutomationSpec struct {
 	// cannot send thousands of messages or AI requests.
 	MaxPerHour int    `json:"maxPerHour,omitempty"`
 	Steps      []Step `json:"steps"`
+}
+
+// Asks lists the steps that a person decides on.
+func (s AutomationSpec) Asks() []Step {
+	var out []Step
+	anyStep(s.Steps, func(st Step) bool {
+		if st.Approval != nil {
+			out = append(out, st)
+		}
+		return false
+	})
+	return out
 }
 
 // UsesSecrets reports whether any step names a workspace secret.
@@ -157,6 +181,7 @@ type automation struct {
 	streams  []string // what starts it
 	attrs    []string
 	whenVars []string // inputs the condition needs
+	ends     []string // streams and attributes that may end what it did
 }
 
 // CompileAutomation parses and validates a spec, filling defaults.
@@ -235,6 +260,26 @@ func CompileAutomation(raw json.RawMessage) (*automation, error) {
 	if err := a.checkSteps(s.Steps, &known, &n, 1); err != nil {
 		return nil, err
 	}
+	for _, st := range s.Asks() {
+		if st.End == nil || st.End.When == "" {
+			continue
+		}
+		used := map[string]Input{}
+		p, err := expr.Parse(st.End.When)
+		if err != nil {
+			return nil, err
+		}
+		for _, v := range p.Vars() {
+			if in, ok := a.inputs[v]; ok {
+				used[v] = in
+			}
+		}
+		own := append(ownInputs(used, "data"), ownInputs(used, "attributes")...)
+		if len(own) == 0 {
+			return nil, errors.New("end.when must use a stream or attribute of the source")
+		}
+		a.ends = append(a.ends, own...)
+	}
 	return a, nil
 }
 
@@ -291,6 +336,9 @@ func (a *automation) checkStep(s *Step, known *[]string) error {
 	}
 	if s.Approval != nil && s.Type != StepCommand {
 		return errors.New("only commands can wait for approval")
+	}
+	if s.End != nil && s.Approval == nil {
+		return errors.New("end is for commands with approval")
 	}
 	switch s.Type {
 	case StepSet:
@@ -383,6 +431,23 @@ func (a *automation) checkStep(s *Step, known *[]string) error {
 			}
 			if err := templates(ap.Note); err != nil {
 				return err
+			}
+		}
+		if s.End != nil {
+			if s.End.When == "" && s.End.Params == nil {
+				return errors.New("end needs when, params or both")
+			}
+			if s.End.When != "" {
+				// What earlier steps worked out is gone by then.
+				if _, err := parseUsing(s.End.When, a.inputs); err != nil {
+					return fmt.Errorf("end.when: %w", err)
+				}
+			}
+			if s.End.Params == nil && (s.Command != "write" || s.Params["stream"] != "message") {
+				return errors.New("end.params is needed to take back anything but a message")
+			}
+			if err := templates(s.End.Params); err != nil {
+				return fmt.Errorf("end.params: %w", err)
 			}
 		}
 		return templates(s.Params)

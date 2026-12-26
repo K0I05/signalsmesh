@@ -203,6 +203,7 @@ export interface Step {
   params?: Record<string, unknown>
   ttl?: string
   approval?: { within?: string; note?: string } // a person decides before the command is sent
+  end?: { when?: string; params?: Record<string, unknown> } // takes back what a command with approval did
   url?: string
   method?: 'POST' | 'PUT'
   headers?: Record<string, string>
@@ -577,7 +578,14 @@ export interface Command {
   result?: unknown
   error?: string
 }
-// A command that an automation proposes, and what became of it.
+export interface ApprovalCommand {
+  id: string
+  deviceId: string
+  status: Command['status']
+  error?: string
+  result?: unknown
+}
+// A command that an automation proposes, or sent without asking, and what became of it.
 export interface Approval {
   id: string
   workspaceId: string
@@ -590,15 +598,48 @@ export interface Approval {
   command: string
   params: Record<string, unknown> | null
   targets: { id: string; name: string }[]
-  status: 'pending' | 'approved' | 'rejected' | 'withdrawn' | 'expired'
+  status: 'pending' | 'approved' | 'rejected' | 'withdrawn' | 'expired' | 'sent'
   createdAt: string
   expiresAt: string
   decidedAt?: string
   decidedBy?: string
   reason?: string
   sentParams?: Record<string, unknown> | null
-  commands: { id: string; deviceId: string; status: Command['status']; error?: string; result?: unknown }[]
+  commands: ApprovalCommand[]
   canDecide: boolean
+  // What it did can be taken back while it is in effect.
+  endWhen?: string
+  lastsUntil?: string
+  endedAt?: string
+  endedBy?: string // missing when no person did it
+  endReason?: string
+  endCommands?: ApprovalCommand[]
+  showing?: Record<string, boolean> // by device, once it has reported
+}
+// Automatic commands are kept off a device until then.
+export interface Hold {
+  deviceId: string
+  deviceName: string
+  until: string
+  reason?: string
+  setBy: string
+  setAt: string
+}
+// Whether an automation asks first, for one of the devices it runs on.
+export interface Automatic {
+  automationId: string
+  automationName: string
+  workspaceId: string
+  enabled: boolean
+  resourceId: string
+  resourceName: string
+  labels: Record<string, string> | null
+  commands: { command: string; params: Record<string, unknown> | null }[]
+  targets: number
+  automatic: boolean
+  setBy?: string
+  setAt?: string
+  canSet: boolean
 }
 export interface Firmware {
   id: string
@@ -972,10 +1013,18 @@ export const api = {
     items<Alarm>(`/api/v1/workspaces/${ws}/alarms?` + new URLSearchParams({ open: String(!!q.open), below: String(!!q.below), limit: String(q.limit ?? 200) })),
   ackAlarm: (id: string) => post<Alarm>(`/api/v1/alarms/${id}/ack`),
 
-  approvals: (ws: string, q: { pending?: boolean; below?: boolean; limit?: number } = {}) =>
-    items<Approval>(`/api/v1/workspaces/${ws}/approvals?` + new URLSearchParams({ pending: String(!!q.pending), below: String(!!q.below), limit: String(q.limit ?? 100) })),
+  approvals: (ws: string, q: { pending?: boolean; live?: boolean; below?: boolean; limit?: number } = {}) =>
+    items<Approval>(`/api/v1/workspaces/${ws}/approvals?` + new URLSearchParams({ pending: String(!!q.pending), live: String(!!q.live), below: String(!!q.below), limit: String(q.limit ?? 100) })),
   approve: (id: string, params?: Record<string, unknown>) => post<Approval>(`/api/v1/approvals/${id}/approve`, { params }),
   reject: (id: string, reason: string) => post<Approval>(`/api/v1/approvals/${id}/reject`, { reason }),
+  // override takes back what an automation did, or sends params instead, and keeps automatic commands off for a while.
+  override: (id: string, o: { for: string; reason?: string; params?: Record<string, unknown> }) => post<Approval>(`/api/v1/approvals/${id}/override`, o),
+  automatic: (ws: string) => items<Automatic>(`/api/v1/workspaces/${ws}/automatic?below=true`),
+  setAutomatic: (automation: string, resourceIds: string[], automatic: boolean) => put<void>(`/api/v1/automations/${automation}/automatic`, { resourceIds, automatic }),
+  holds: (ws: string) => items<Hold>(`/api/v1/workspaces/${ws}/holds?below=true`),
+  hold: (device: string) => request<{ hold: Hold | null }>(`/api/v1/devices/${device}/hold`).then((r) => r.hold),
+  setHold: (device: string, o: { for: string; reason?: string }) => put<{ hold: Hold }>(`/api/v1/devices/${device}/hold`, o),
+  release: (device: string) => del(`/api/v1/devices/${device}/hold`),
 
   exportWorkspace: (ws: string) => requestText(`/api/v1/workspaces/${ws}/export`),
   applyBundle: (ws: string, yaml: string, dryRun: boolean) =>

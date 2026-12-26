@@ -180,5 +180,9 @@ Summary of decisions so far (2026-12-20):
    but what a person saw can go out. A proposal is withdrawn when its condition ends. Rules on the edge node stay
    without approval, since they must work when the link is down. The highway corridor pack ties the devices of a
    road together with a `corridor` label.)*
+   *(Automatic sending with override done: someone may let an automation with `approval` go ahead for one source. The
+   check and the sending share a transaction that locks the devices, so nothing goes out after an operator put one on
+   hold. A hold has what was taken down stay down and everything else ask first, rather than silencing a worse
+   warning. Taking a message down names the text it replaces, so it never blanks something newer.)*
    Next: exchange between centers (ngTMDD). Signal timing
    stays in the signal controllers.
