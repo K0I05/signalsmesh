@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simulated weather station</title>
+<style>
+:root { color-scheme: light dark;
+  --bg: light-dark(#eef1f4, #14181d); --panel: light-dark(#fff, #1c2228); --line: light-dark(#d5dbe1, #303841);
+  --text: light-dark(#1b232b, #e4e9ee); --dim: light-dark(#5a6774, #97a4b1); --accent: light-dark(#0b6bcb, #6bb1f5);
+  --bad: light-dark(#b3261e, #ff8f85); --good: light-dark(#19703d, #6fd195); }
+* { box-sizing: border-box }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, sans-serif }
+header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 12px 20px; border-bottom: 1px solid var(--line); background: var(--panel) }
+h1 { font-size: 16px; margin: 0 } h2 { font-size: 13px; margin: 0 0 10px } header .dim { flex: 1 }
+.dim { color: var(--dim) }
+main { max-width: 1240px; margin: 0 auto; padding: 20px; display: grid; gap: 16px }
+.scene { position: relative; border-radius: 10px; overflow: hidden; border: 1px solid var(--line) }
+.scene canvas { display: block; width: 100%; height: 340px }
+.tags { position: absolute; left: 12px; top: 12px; display: flex; flex-wrap: wrap; gap: 6px } .tags span { background: #10161ccc; color: #fff; border-radius: 6px; padding: 3px 9px; font-variant-numeric: tabular-nums }
+.tags .alarm { background: #ffd34d; color: #222 }
+table { width: 100%; border-collapse: collapse } th { text-align: left; font-weight: 500; color: var(--dim) } td, th { padding: 4px 10px 4px 0; border-bottom: 1px solid var(--line) } .n { text-align: right; font-variant-numeric: tabular-nums }
+.scroll { overflow-x: auto }
+.cols { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); align-items: start }
+section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; min-width: 0 }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0 } dt { color: var(--dim) } dd { margin: 0; overflow-wrap: anywhere }
+code, .log { font: 12.5px/1.5 ui-monospace, monospace }
+.bad { color: var(--bad) } .good { color: var(--good) }
+.row { display: flex; align-items: center; gap: 8px; min-height: 32px; justify-content: space-between } .row > span:last-child { display: flex; gap: 6px; align-items: center }
+button, select, input[type=text], input[type=number] { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; min-height: 30px }
+button { cursor: pointer } button:hover { border-color: var(--accent) } :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px }
+input[type=number] { width: 76px } input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent) } input[type=range] { width: 130px; accent-color: var(--accent) }
+.log { max-height: 380px; overflow: auto; border-top: 1px solid var(--line) } .log > div { display: grid; grid-template-columns: 70px 62px 130px 1fr; gap: 10px; padding: 5px 0; border-bottom: 1px solid var(--line) }
+.log span { overflow-wrap: anywhere; min-width: 0 } label { display: inline-flex; gap: 6px; align-items: center } .log .what div + div { color: var(--dim) }
+#problem { position: fixed; inset: auto 20px 20px; margin: auto; max-width: 520px; background: #7c1d17; color: #fff; padding: 10px 14px; border-radius: 8px }
+[hidden] { display: none !important }
+@media (max-width: 620px) { .log > div { grid-template-columns: 1fr 1fr 1fr } .log .what { grid-column: 1 / -1 } .scene canvas { height: 260px } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Simulated weather station</h1>
+  <span class="dim" id="address"></span>
+  <label id="chooser" hidden>Station <select id="which"></select></label>
+</header>
+<main>
+  <div class="scene"><canvas id="scene" role="img" aria-label="The station beside the road"></canvas><div class="tags" id="tags"></div></div>
+  <section><h2>On the road</h2><div class="scroll"><table><thead><tr><th>Sensor</th><th>Condition</th><th class="n">Surface</th><th class="n">Freezes at</th><th class="n">Water</th><th class="n">Ice</th><th class="n">Snow</th><th class="n">Salt</th><th>The sensor</th></tr></thead><tbody id="road"></tbody></table></div></section>
+  <div class="cols">
+    <section><h2>Weather</h2><div id="weather"></div></section>
+    <section><h2>Sensors</h2><div id="sensors"></div></section>
+    <section><h2>Station</h2><div id="station"></div></section>
+    <section id="treatment"><h2>Sprayer</h2><div id="sprayer"></div></section>
+    <section id="pictures"><h2>Cameras for still pictures</h2><div id="cameras"></div></section>
+  </div>
+  <section><div class="row"><h2>SNMP requests</h2><span><label>Writes and errors only <input type="checkbox" id="only"></label><button id="clear">Clear</button></span></div>
+    <div class="log" id="log"></div></section>
+</main>
+<div id="problem" role="alert" hidden></div>
+<script>
+'use strict'
+const $ = id => document.getElementById(id)
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e }
+let state, source, number = 1, log = []
+
+async function act(action) {
+  $('problem').hidden = true
+  try {
+    const r = await fetch(`api/stations/${number}/actions`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(action) })
+    if (!r.ok) throw new Error((await r.text()).trim())
+    state = await r.json(); show()
+  } catch (e) { complain(e.message) }
+}
+function complain(text) { $('problem').textContent = text; $('problem').hidden = false }
+
+// Controls: a label, and how to show the state in the control.
+const updates = []
+function row(parent, label, ...controls) { $(parent).append(el('div', { className: 'row' }, el('span', { textContent: label }), el('span', {}, ...controls))) }
+function toggle(parent, label, key, name = key) {
+  const box = el('input', { type: 'checkbox', ariaLabel: label, onchange: () => act({ do: name, on: box.checked }) })
+  updates.push(() => { box.checked = state[key] }); row(parent, label, box)
+}
+function amount(parent, label, key, low, high, unit, name = key) {
+  const box = el('input', { type: 'number', min: low, max: high, ariaLabel: label, onchange: () => act({ do: name, value: +box.value }) })
+  updates.push(() => { if (document.activeElement !== box) box.value = state[key] }); row(parent, label, box, unit)
+}
+const button = (text, action) => el('button', { type: 'button', textContent: text, onclick: () => act(action) })
+const choice = (label, options, onpick) => {
+  const box = el('select', { ariaLabel: label, onchange: () => onpick(box.value) }, ...options.map(([value, text]) => el('option', { value, textContent: text })))
+  return box
+}
+const held = box => document.activeElement === box
+// Rows that depend on what the station has are made once it is known.
+let made = ''
+function make() {
+  const is = JSON.stringify([number, state.sensors, state.road.length, state.subsurface.length, state.cameras.length, state.hasSprayer])
+  if (is === made) return
+  made = is; updates.length = 0
+  for (const id of ['weather', 'sensors', 'station', 'sprayer', 'cameras']) $(id).replaceChildren()
+  const kind = choice('Weather', [['', 'as set below'], ...state.weathers.map(w => [w, w === 'changing' ? 'changing every 10 minutes' : w])], v => v && act({ do: 'weather', text: v }))
+  updates.push(() => { if (!held(kind)) kind.value = state.weather })
+  row('weather', 'It is', kind)
+  for (const [key, label, low, high, unit, step] of [['temperature', 'Air', -60, 60, '°C', .5], ['humidity', 'Humidity', 1, 100, '%', 1], ['windSpeed', 'Wind', 0, 80, 'm/s', .5], ['windDirection', 'Wind from', 0, 360, '°', 5],
+    ['precipitation', 'Rain or snow', 0, 200, 'mm/h', .5], ['visibility', 'Visibility', 10, 100000, 'm', 50], ['pressure', 'Pressure', 500, 1100, 'hPa', 1], ['cloud', 'Cloud', 0, 8, 'eighths', 1]]) {
+    const box = el('input', { type: 'number', min: low, max: high, step, ariaLabel: label, onchange: () => act({ do: 'set', text: key, value: +box.value }) })
+    updates.push(() => { if (!held(box)) box.value = state.now[key] }); row('weather', label, box, unit)
+  }
+  const surface = el('input', { type: 'number', min: -60, max: 90, step: .5, ariaLabel: 'Road surface', onchange: () => act({ do: 'set', text: 'road', value: +surface.value }) })
+  updates.push(() => { if (!held(surface)) surface.value = state.road[0]?.surface ?? '' })
+  if (state.road.length) row('weather', 'Road surface', surface, '°C')
+  for (const name of state.sensors) {
+    const box = el('input', { type: 'checkbox', ariaLabel: name + ' works', onchange: () => act({ do: 'sensor', text: name, on: box.checked }) })
+    updates.push(() => { box.checked = !state.failed.includes(name) }); row('sensors', name[0].toUpperCase() + name.slice(1) + ' works', box)
+  }
+  state.subsurface.forEach((_, i) => {
+    const box = choice(`Subsurface probe ${i + 1}`, ERRORS.slice(0, 5), v => act({ do: 'subsurface', index: i + 1, value: +v }))
+    updates.push(() => { if (!held(box)) box.value = state.subsurface[i] }); row('sensors', `Subsurface probe ${i + 1}`, box)
+  })
+  toggle('station', 'Power switch on', 'powerOn', 'power')
+  toggle('station', 'Answers the network', 'communicating', 'communications')
+  amount('station', 'Requests lost', 'loss', 0, 100, '%')
+  amount('station', 'Slow to answer', 'delayMs', 0, 60000, 'ms', 'delay')
+  toggle('station', 'Cabinet door open', 'door')
+  toggle('station', 'Line power present', 'linePower')
+  const battery = el('span'), clock = el('span')
+  updates.push(() => { battery.textContent = state.battery + ' %'; clock.textContent = state.clock })
+  row('station', 'Battery', battery); row('station', 'Station clock', clock)
+  row('station', 'Move the clock on', button('10 min', { do: 'skip', value: 10 }), button('1 hour', { do: 'skip', value: 60 }))
+  row('station', 'Restart the controller', button('Restart', { do: 'reset' }))
+  $('treatment').hidden = !state.hasSprayer; $('pictures').hidden = !state.cameras.length
+  if (state.hasSprayer) {
+    const mode = choice('Mode', ['off', 'manual', 'automatic'].map(v => [v, v]), v => act({ do: 'mode', text: v })), count = el('span')
+    updates.push(() => { if (!held(mode)) mode.value = state.mode; count.textContent = state.sprayings })
+    row('sprayer', 'Mode', mode); row('sprayer', 'Sprayed', count, 'times', button('Spray now', { do: 'spray' }))
+    toggle('sprayer', 'Sprayer works', 'sprayerWorks'); amount('sprayer', 'Tank', 'tank', 0, 100, '%')
+  }
+  state.cameras.forEach((c, i) => {
+    const box = el('input', { type: 'checkbox', ariaLabel: c.name + ' works', onchange: () => act({ do: 'camera', index: i + 1, on: box.checked }) }), latest = el('span', { className: 'dim' })
+    updates.push(() => { const c = state.cameras[i]; box.checked = c.works; latest.textContent = c.busy ? 'taking a picture' : c.latest || 'no picture yet' })
+    row('cameras', c.name + ' works', latest, box)
+  })
+}
+const ERRORS = [['2', 'works'], ['3', 'no response'], ['4', 'cut cable'], ['5', 'short circuit'], ['1', 'other error'], ['6', 'dirty lens']]
+
+function showRoad() {
+  const body = $('road')
+  if (body.contains(document.activeElement)) return
+  const cell = (text, className = '') => el('td', { textContent: text, className })
+  body.replaceChildren(...state.road.map((r, i) => {
+    const box = choice(`Sensor ${i + 1}`, ERRORS, v => { box.blur(); act({ do: 'road', index: i + 1, value: +v }) })
+    box.value = r.error
+    return el('tr', {}, cell(`${i + 1} ${r.location}`), cell(r.condition, /ice|snow|frost|slush/.test(r.condition) ? 'bad' : ''), cell(r.surface.toFixed(1) + ' °C', 'n'), cell(r.freezePoint.toFixed(1) + ' °C', 'n'),
+      cell(r.water.toFixed(2) + ' mm', 'n'), cell(r.ice.toFixed(2) + ' mm', 'n'), cell(r.snow.toFixed(1) + ' mm', 'n'), cell(r.salt.toFixed(0) + ' g/m²', 'n'), el('td', {}, box))
+  }))
+  if (!state.road.length) body.replaceChildren(el('tr', {}, el('td', { colSpan: 9, className: 'dim', textContent: 'No sensors in the road.' })))
+}
+function show() {
+  if (!state) return
+  make(); updates.forEach(f => f()); showRoad()
+  const w = state.now
+  const tags = [state.online ? '' : [state.powerOn ? 'starting or out of power' : 'switched off', 'alarm'], state.door && ['door open', 'alarm'], !state.linePower && [`on battery, ${state.battery} %`, 'alarm'],
+    [`${w.temperature.toFixed(1)} °C, dew point ${state.dewpoint.toFixed(1)} °C`], [`wind ${state.average.toFixed(1)} m/s from ${state.direction}°, gusts ${state.gust.toFixed(1)}`],
+    [state.falls === 'nothing' ? 'dry' : `${state.falls} ${w.precipitation.toFixed(1)} mm/h`], [`${state.fallen.toFixed(1)} mm in the last hour`], [w.visibility >= 1000 ? `sight ${(w.visibility / 1000).toFixed(0)} km` : `sight ${w.visibility} m`],
+    state.mobile && [`${state.speed} km/h at ${state.latitude.toFixed(4)}, ${state.longitude.toFixed(4)}`]]
+  $('tags').replaceChildren(...tags.filter(Boolean).map(([text, c = '']) => el('span', { textContent: text, className: c })))
+  $('scene').ariaLabel = `The station beside the road, ${state.falls === 'nothing' ? 'no precipitation' : state.falls}`
+  if (still) draw(0)
+}
+
+// The scene: sky, mast, what falls, and the road with what lies on it.
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+const drops = Array.from({ length: 260 }, () => ({ x: Math.random(), y: Math.random(), v: .7 + .6 * Math.random() }))
+let cups = 0, before = 0
+const mix = (a, b, t) => `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * t))})`
+function draw(time) {
+  if (!still) requestAnimationFrame(draw)
+  if (!state) return
+  const dt = Math.min(.1, (time - before) / 1000); before = time
+  const c = $('scene'), W = c.clientWidth, H = c.clientHeight, dpr = devicePixelRatio
+  if (c.width !== Math.round(W * dpr)) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr) }
+  const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0)
+  const w = state.now, grey = w.cloud / 8, day = Math.min(1, .5 + state.sun / 350), ground = H * .72
+  const lit = rgb => rgb.map(v => v * day)
+  const sky = g.createLinearGradient(0, 0, 0, ground)
+  sky.addColorStop(0, mix(lit([92, 150, 208]), lit([120, 130, 140]), grey)); sky.addColorStop(1, mix(lit([200, 224, 240]), lit([176, 184, 190]), grey))
+  g.fillStyle = sky; g.fillRect(0, 0, W, H)
+  g.fillStyle = mix(lit([96, 116, 130]), lit([190, 198, 204]), Math.min(1, state.snow / 3))
+  g.beginPath(); g.moveTo(0, ground); [[.12, .42], [.25, .56], [.42, .3], [.6, .55], [.78, .38], [1, .6]].forEach(([x, y]) => g.lineTo(x * W, y * H)); g.lineTo(W, ground); g.fill()
+  const soil = mix(lit([104, 122, 78]), lit([236, 240, 244]), Math.min(1, state.snow / 1.5))
+  g.fillStyle = soil; g.fillRect(0, ground, W, H)
+  // The road, one patch for each sensor.
+  const n = Math.max(1, state.road.length), x0 = W * .3, wide = (W * .68) / n, top = ground + 16
+  for (let i = 0; i < n; i++) {
+    const r = state.road[i], x = x0 + i * wide
+    g.fillStyle = r?.bridge ? mix([0, 0, 0], [150, 150, 146], day) : mix([0, 0, 0], [74, 76, 80], day); g.fillRect(x, top, wide - 3, r?.bridge ? 20 : 44)
+    if (!r) continue
+    if (r.water > .01) { g.fillStyle = `rgba(70,120,190,${Math.min(.75, .25 + r.water / 2)})`; g.fillRect(x, top, wide - 3, 5) }
+    if (r.ice > .002) { g.fillStyle = `rgba(190,235,255,${Math.min(.95, .4 + r.ice)})`; g.fillRect(x, top - 2, wide - 3, 5) }
+    if (r.snow > .05) { const h = Math.min(18, 2 + r.snow * 1.5); g.fillStyle = mix([70, 78, 90], [246, 249, 252], day); g.fillRect(x, top - h, wide - 3, h) }
+    g.fillStyle = r.error === 2 ? '#59d98c' : '#ff6b5e'; g.beginPath(); g.arc(x + wide / 2, top + 12, 5, 0, 7); g.fill()
+    g.fillStyle = '#fff'; g.font = '12px system-ui'; g.textAlign = 'center'
+    g.fillText(`${i + 1}: ${r.surface.toFixed(1)} °C`, x + wide / 2, top + (r.bridge ? 36 : 34))
+    if (state.spraying && (r.bridge || n === 1)) for (let k = 0; k < 40; k++) { g.fillStyle = 'rgba(220,245,255,.7)'; g.fillRect(x + Math.random() * (wide - 3), top - Math.random() * 26, 2, 2) }
+  }
+  // The mast, with its anemometer, vane, thermometer shield and cabinet.
+  const mx = W * .16, mt = H * .2, parts = day > .75 ? '#30363b' : '#e4e8eb'
+  cups += dt * w.windSpeed * 1.6
+  g.strokeStyle = '#d9dee2'; g.lineWidth = 5; g.beginPath(); g.moveTo(mx, ground + 12); g.lineTo(mx, mt); g.stroke()
+  g.lineWidth = 3; g.beginPath(); g.moveTo(mx - 34, mt); g.lineTo(mx + 34, mt); g.moveTo(mx, H * .46); g.lineTo(mx + 34, H * .46); g.stroke()
+  g.fillStyle = parts; for (let k = 0; k < 3; k++) { g.beginPath(); g.arc(mx - 34 + 15 * Math.cos(cups + k * 2.1), mt - 9, 5, 0, 7); g.fill() }
+  const turn = -Math.sin(w.windDirection * Math.PI / 180) || .2
+  g.fillStyle = g.strokeStyle = parts; g.beginPath(); g.moveTo(mx + 34 - 18 * turn, mt - 9); g.lineTo(mx + 34 + 18 * turn, mt - 9); g.stroke(); g.fillRect(mx + 34 + 14 * turn - 4, mt - 16, 8, 14)
+  g.fillStyle = '#f4f6f7'; for (let k = 0; k < 5; k++) g.fillRect(mx + 26, H * .46 - 14 + k * 6, 20, 4)
+  g.fillStyle = state.door ? '#ffd34d' : '#b9c1c7'; g.fillRect(mx - 15, H * .55, 30, 40)
+  g.fillStyle = state.online ? '#59d98c' : '#ff6b5e'; g.fillRect(mx - 9, H * .55 + 6, 6, 6)
+  // Rain and snow, more for more.
+  const snow = state.falls === 'snow', falling = state.falls === 'nothing' ? 0 : Math.min(drops.length, Math.round(30 + w.precipitation * 14)), lean = -Math.sin(w.windDirection * Math.PI / 180) * w.windSpeed
+  g.strokeStyle = 'rgba(200,220,240,.65)'; g.fillStyle = '#fff'; g.lineWidth = 1.2
+  for (const d of drops.slice(0, falling)) {
+    d.y += dt * d.v * (snow ? .28 : 1.9); d.x += dt * lean * (snow ? .03 : .02)
+    if (d.y > 1) { d.y = 0; d.x = Math.random() } d.x = (d.x + 1) % 1
+    const x = d.x * W, y = d.y * (ground + 20)
+    if (snow) { g.beginPath(); g.arc(x, y, 1.3 + d.v, 0, 7); g.fill() } else { g.beginPath(); g.moveTo(x, y); g.lineTo(x - lean * .5, y - 11); g.stroke() }
+  }
+  const fog = Math.max(0, Math.min(.85, .9 - Math.log10(Math.max(10, w.visibility) / 30) * .42))
+  if (fog > 0) { g.fillStyle = `rgba(${lit([214, 220, 224]).map(Math.round)},${fog})`; g.fillRect(0, 0, W, H) }
+}
+
+function showLog() {
+  const only = $('only').checked
+  $('log').replaceChildren(...log.filter(e => !only || e.request === 'set' || e.result !== 'NoError').slice(-100).reverse().map(line))
+  if (!$('log').children.length) $('log').append(el('p', { className: 'dim', textContent: 'Nothing yet.' }))
+}
+function line(e) {
+  const objects = e.objects || []
+  return el('div', {}, el('span', { className: 'dim', textContent: new Date(e.time).toLocaleTimeString([], { hour12: false }), title: 'from ' + e.from }),
+    el('span', { textContent: e.request }), el('span', { className: e.result === 'NoError' ? 'good' : 'bad', textContent: e.result }),
+    el('span', { className: 'what' }, ...objects.slice(0, 12).map(o => el('div', { textContent: o })), ...(objects.length > 12 ? [el('div', { textContent: `and ${objects.length - 12} more` })] : [])))
+}
+$('only').onchange = showLog
+$('clear').onclick = () => { log = []; showLog() }
+
+function connect() {
+  source?.close(); log = []; showLog(); state = null
+  source = new EventSource(`api/stations/${number}/events`)
+  source.onmessage = e => {
+    const m = JSON.parse(e.data)
+    if (m.log) { const last = log.at(-1)?.seq || 0; log = log.concat(m.log.filter(x => x.seq > last)).slice(-400); showLog() }
+    if (m.state) { state = m.state; show() }
+    if ($('problem').dataset.lost) { delete $('problem').dataset.lost; $('problem').hidden = true }
+  }
+  source.onerror = () => { complain('Lost the connection to smess.'); $('problem').dataset.lost = 1 }
+}
+async function start() {
+  const stations = await (await fetch('api/stations')).json()
+  $('which').append(...stations.map((s, i) => el('option', { value: i + 1, textContent: s.name })))
+  $('chooser').hidden = stations.length < 2
+  const choose = () => { number = +$('which').value; $('address').textContent = `NTCIP 1204 version ${stations[number - 1].version}, SNMP on UDP ${stations[number - 1].address}`; connect() }
+  $('which').onchange = choose; choose()
+}
+start().catch(e => complain(e.message))
+if (!still) requestAnimationFrame(draw)
+</script>
+</body>
+</html>

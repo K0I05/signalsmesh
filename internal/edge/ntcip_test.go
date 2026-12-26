@@ -12,6 +12,7 @@ import (
 
 	"github.com/K0I05/signalsmesh/internal/dmssim"
 	"github.com/K0I05/signalsmesh/internal/elmssim"
+	"github.com/K0I05/signalsmesh/internal/esssim"
 	"github.com/K0I05/signalsmesh/internal/ntcip"
 	"github.com/K0I05/signalsmesh/internal/rsusim"
 	"github.com/K0I05/signalsmesh/internal/simagent"
@@ -190,6 +191,48 @@ ntcip:
 	expect("sign.graphic.4 sign")
 }
 
+func TestWeatherStation(t *testing.T) {
+	s, err := esssim.New(esssim.Config{Version: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go s.Serve(t.Context(), conn)
+	cfg, err := ParseConfig([]byte(fmt.Sprintf(`
+server: http://localhost:8080
+ntcip:
+  - {name: station, kind: weather, address: "%[1]s", token: a, writable: true}
+  - {name: locked, kind: weather, address: "%[1]s", token: d}
+`, conn.LocalAddr())))
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := OpenSources(cfg)
+	defer src[0].Close()
+	defer src[1].Close()
+	attrs, err := src[0].(Describer).Describe()
+	if b, _ := json.Marshal(attrs["station"]); err != nil || !strings.Contains(string(b), `"sprayer":true,"writable":true`) || attrs["latitude"] == nil {
+		t.Errorf("described as %s, %v", b, err)
+	}
+	if err := src[1].Write("spray", json.RawMessage(`true`)); err == nil || !strings.Contains(err.Error(), "read-only") {
+		t.Errorf("a station that is not writable: %v", err)
+	}
+	for _, w := range [][2]string{{"spray", `false`}, {"sprayer_mode", `3`}, {"sprayer_mode", `"full"`}, {"temperature", `3`}} {
+		if err := src[0].Write(w[0], json.RawMessage(w[1])); err == nil {
+			t.Errorf("wrote %v", w)
+		}
+	}
+	if err := src[0].Write("spray", json.RawMessage(`true`)); err != nil || !s.State().Spraying {
+		t.Errorf("not spraying: %v", err)
+	}
+	if err := src[0].Write("sprayer_mode", json.RawMessage(`"automatic"`)); err != nil || s.State().Mode != "automatic" {
+		t.Errorf("mode %s: %v", s.State().Mode, err)
+	}
+}
+
 func TestNTCIPConfigErrors(t *testing.T) {
 	for name, dev := range map[string]string{
 		"kind":     `{name: a, address: h, token: t, kind: radar}`,
@@ -197,7 +240,8 @@ func TestNTCIPConfigErrors(t *testing.T) {
 		"version":  `{name: a, address: h, token: t, kind: sign, version: "4"}`,
 		"v3 user":  `{name: a, address: h, token: t, kind: sign, version: "3"}`,
 		"env":      `{name: a, address: h, token: t, kind: sign, community: "${SM_TEST_NOT_SET}"}`,
-		"writable": `{name: a, address: h, token: t, kind: weather, writable: true}`,
+		"writable": `{name: a, address: h, token: t, kind: detector, writable: true}`,
+		"slot of":  `{name: a, address: h, token: t, kind: weather, slot: 2}`,
 		"zones":    `{name: a, address: h, token: t, kind: sign, zones: [1]}`,
 		"zone 0":   `{name: a, address: h, token: t, kind: detector, zones: [0]}`,
 		"slot":     `{name: a, address: h, token: t, kind: sign, slot: -1}`,
@@ -260,7 +304,7 @@ ntcip:
 			t.Errorf("%s, which is not writable: %v", s.Name(), err)
 		}
 	}
-	for _, dev := range []string{"kind: rsu, luminaires: [1]", "kind: lighting, zones: [1]", "kind: lighting, slot: 3", "kind: weather, writable: true", "kind: lighting, luminaires: [0]"} {
+	for _, dev := range []string{"kind: rsu, luminaires: [1]", "kind: lighting, zones: [1]", "kind: lighting, slot: 3", "kind: detector, writable: true", "kind: lighting, luminaires: [0]"} {
 		if _, err := ParseConfig([]byte("server: http://localhost\nntcip: [{name: x, address: h, token: t, " + dev + "}]")); err == nil {
 			t.Errorf("accepted %s", dev)
 		}

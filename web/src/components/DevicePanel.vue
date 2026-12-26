@@ -15,6 +15,7 @@ import LoRaWANPanel from './LoRaWANPanel.vue'
 import PicturesPanel from './PicturesPanel.vue'
 import RoadsidePanel from './RoadsidePanel.vue'
 import SignPanel from './SignPanel.vue'
+import StationPanel from './StationPanel.vue'
 import Modal from './Modal.vue'
 
 // Everything about one device, beside the list it was opened from.
@@ -24,12 +25,14 @@ const owned = computed(() => props.device.access === 'owner')
 const canEdit = computed(() => owned.value && hasRole(props.device.ownerWorkspace, 'editor'))
 const error = ref('')
 const loading = ref(true)
-const TABS = { readings: 'Readings', pictures: 'Pictures', attributes: 'Attributes', commands: 'Commands', sign: 'Sign', lighting: 'Lighting', roadside: 'Roadside unit', lorawan: 'LoRaWAN', settings: 'Settings' }
+const TABS = { readings: 'Readings', pictures: 'Pictures', attributes: 'Attributes', commands: 'Commands', sign: 'Sign', station: 'Station', lighting: 'Lighting', roadside: 'Roadside unit', lorawan: 'LoRaWAN', settings: 'Settings' }
 type Tab = keyof typeof TABS
 const tab = ref<Tab>(props.start ?? 'readings')
 // Some tabs are for one kind of equipment, which a stream only it has gives away.
 const ONLY: Partial<Record<Tab, string>> = { sign: 'message_multi', lighting: 'luminaires', roadside: 'stored_messages' }
-const tabs = computed(() => (Object.keys(TABS) as Tab[]).filter((t) => (t !== 'settings' || canEdit.value) && (!ONLY[t] || !!latest.value[ONLY[t]!])))
+const tabs = computed(() => (Object.keys(TABS) as Tab[]).filter((t) => (t !== 'settings' || canEdit.value) && (!ONLY[t] || !!latest.value[ONLY[t]!]) && (t !== 'station' || isStation.value)))
+// A road weather station (NTCIP 1204).
+const isStation = computed(() => !!latest.value.fault_count && !!(latest.value.temperature || latest.value.wind_avg_speed || latest.value.road_surface_min))
 
 async function run(fn: () => Promise<unknown>, done = '') {
   error.value = ''
@@ -190,6 +193,7 @@ async function remove() {
     <LoRaWANPanel v-else-if="tab === 'lorawan'" :device-id="device.id" :can-manage="owned" @sent="refreshCommands" />
 
     <SignPanel v-else-if="tab === 'sign'" :device="device.id" :latest="latest" :commands="commands" :bump="attrBump" @sent="refreshCommands" />
+    <StationPanel v-else-if="tab === 'station'" :device="device.id" :latest="latest" :commands="commands" :bump="attrBump" :can-edit="canEdit" @sent="refreshCommands" />
     <LightingPanel v-else-if="tab === 'lighting'" :device="device.id" :latest="latest" :commands="commands" :bump="attrBump" @sent="refreshCommands" />
     <RoadsidePanel v-else-if="tab === 'roadside'" :device="device.id" :latest="latest" :commands="commands" :bump="attrBump" @sent="refreshCommands" />
 
