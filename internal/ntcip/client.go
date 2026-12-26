@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gosnmp/gosnmp"
@@ -152,6 +153,10 @@ type Client struct {
 	zonesAt time.Time
 	seen    map[int]string // last sample reported per zone
 
+	outputZones map[int]int64 // the zone behind each output
+	outputsAt   time.Time
+
+	urgent    atomic.Int32              // messages waiting to be shown; reading pictures makes way
 	filesAt   time.Time                 // when a sign's fonts and graphics were last listed
 	lists     map[*fileTable][]SignFile // what was found then
 	described bool                      // SignAttributes gave all of it
@@ -169,7 +174,8 @@ const getSize = 16
 
 // NewClient makes a client. Nothing is sent until the first request.
 func NewClient(o Options) *Client {
-	return &Client{opts: o, missing: map[string]time.Time{}, seen: map[int]string{}}
+	return &Client{opts: o, missing: map[string]time.Time{}, seen: map[int]string{},
+		outputZones: map[int]int64{}}
 }
 
 // Close drops the connection; the next request opens a new one.
