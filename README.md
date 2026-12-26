@@ -282,17 +282,17 @@ points, since the standards say what it holds:
 | `detector` | 1209 versions 1 and 2, vehicle detection | per zone `zone1.volume` (vehicles in the sample period), `zone1.flow` (vehicles an hour), `zone1.occupancy` (%), `zone1.speed` (km/h), `zone1.status`; `status` of the whole detector; in version 2 also `zone1.class2.volume` and `.speed` for each class of vehicle it tells apart; with `outputs: [1, 2]` also `output1` (on or off) and `output1.status` |
 | `counter` | 1206, data collection stations | `study1.array1.volume` (vehicles in the recording interval), and by what the study counts, such as `study1.array1.class2.volume` or `study2.array1.speed3.volume`; `study1.status`, `battery_voltage`, `charging_current`, `clock_error` (s) |
 | `ramp` | 1207 versions 1 and 2, ramp meters | per metered lane `lane1.metering`, `lane1.interval` (what the signal shows), `lane1.action`, `lane1.source` (who told it to), `lane1.rate` (vehicles an hour), `lane1.vehicles_per_green`, `lane1.plan`, `lane1.queue`, `lane1.demand_detector`, `lane1.command` (what `smedge` has it do); `mainline.flow`, `mainline.occupancy`, `mainline.speed`, `mainline1.status` |
-| `weather` | 1204, road weather stations | `wind_speed`, `wind_direction`, `wind_gust`, `temperature`, `dewpoint`, `humidity`, `pressure`, `visibility`, `precipitation`, `precipitation_type`, `precipitation_rate`; per road sensor `pavement1.surface_temperature`, `pavement1.condition`, `pavement1.water_depth`, `pavement1.freeze_point`, `pavement1.friction` |
+| `weather` | 1204, road weather stations | `wind_speed`, `wind_direction`, `wind_gust`, `temperature`, `dewpoint`, `humidity`, `pressure`, `visibility`, `precipitation`, `precipitation_type`, `precipitation_rate`, `road_icy`, `faults`; per road sensor `pavement1.surface_temperature`, `pavement1.condition`, `pavement1.water_depth`, `pavement1.freeze_point`; and more, see below |
 
 Values the device marks as missing or in error are left out. Read a detector at least once per sample
 period (`every`): each sample is reported once, so volumes can be added up, but a skipped one is lost.
-Weather stations work with the Weather station starter pack once the device has the label
-`kind=weather-station`.
+Weather stations work with the Road weather starter pack once the device has the label
+`kind=road-weather`, or with the Weather station pack and `kind=weather-station`.
 
 **Counters** measure by themselves and keep the results in files, which `smedge` fetches over FTP from the same
 address (`ftpUsername`, `ftpPassword` and `ftpPort`; anonymous and port 21 unless set). Each reading has the time
 its interval ended, so nothing is lost while the edge node or the network is down, as long as the station still has
-the file. The first time, `smedge` takes the last 24 hours. The attribute `station` says what each class and speed
+the file. The first time, `smedge` takes the last 24 hours. The attribute `counter` says what each class and speed
 range stands for. If the station's clock is more than five minutes wrong, its counts stay on it, with an error,
 until that is put right. Only binned studies are read, not lists of single vehicles, and `smedge` changes nothing
 on the station: it does not mark files as downloaded, and studies are set up with the maker's software.
@@ -359,6 +359,37 @@ takes the nearest colors the sign has, and transparent parts let through what is
 the lit pixels are stored and take the color of the text; `invert` lights the dark ones, for black drawings on
 white. A font works on either version; its printable Latin-1 characters are used. A font or graphic with the
 same number is replaced, except one that is built in or in use by the message on the sign.
+
+**Road weather stations** follow version 1 of NTCIP 1204 more often than a later one, and `smedge` reads versions 1
+to 4 without being told which. It reports what the station has:
+
+| | Streams |
+| --- | --- |
+| Air | `temperature`, `temperature_min` and `temperature_max` (24 hours), `dewpoint`, `wet_bulb`, `humidity`, `pressure` |
+| Wind | `wind_speed` and `wind_direction` (now; the average on most version 1 stations, which have no other), `wind_avg_speed`, `wind_avg_direction`, `wind_gust`, `wind_gust_direction`, `wind_situation` |
+| Rain and snow | `precipitation`, `precipitation_type`, `precipitation_rate`, `precipitation_1h` to `precipitation_24h` (mm), `precipitation_start`, `precipitation_end`, `snowfall_rate`, `snow_depth`, `road_snow_depth`, `road_snow_pack` (cm), `ice_thickness` (mm) |
+| Sight and sun | `visibility` (m), `visibility_situation`, `cloud_situation`, `cloud_cover` (eighths), `solar_radiation`, `terrestrial_radiation`, `total_radiation` (W/m²), `sun_minutes` |
+| Road sensors | `pavement1.` with `condition`, `surface_temperature`, `temperature`, `freeze_point`, `water_depth` (mm of water or ice), `salinity` (%), `black_ice`; from version 2 `conductivity` (mS/cm); in version 4 `forecast`, `friction`, `ice_percentage`. Below the road `subsurface1.temperature` and `subsurface1.moisture` |
+| Road, summed up | `road_icy` when any sensor sees ice, snow, slush or frost, `road_ice_risk` also when the station warns of it or the road is damp and within 1 °C of freezing, `road_surface_min` |
+| Air quality and water | `co`, `co2` (ppm), `no`, `no2`, `so2`, `o3` (ppb), `pm10`, `pm25` (µg/m³), `water_level`, `water_level_warning` (cm) |
+| Station | `faults` (a line for each), `fault_count`; from version 2 `door_open`, `battery`, `line_voltage` |
+| Sprayer, from version 2 | `sprayer_mode`, `spraying`, `sprayings`, `last_sprayed` |
+| On a truck | `latitude`, `longitude`, `vehicle_speed`, `vehicle_bearing`, `odometer` (km), `friction`, `treatment_amount`, `treatment_width` |
+
+A second sensor of a kind adds `_2` to its streams, such as `temperature_2`. The **Station** tab of the device shows
+all this with the station's sensors, where they are and what is wrong. `smedge` keeps that in the attribute `station`,
+and the position in `latitude` and `longitude`, so that the station appears on maps.
+
+A station with a fixed sprayer lets you set its mode or spray from the Station tab once it has `writable: true`, or
+with a `write` command. Spraying puts de-icing chemical on the road at once:
+
+```json
+{"stream": "sprayer_mode", "value": "automatic"}
+{"stream": "spray", "value": true}
+```
+
+Not read: the compressed block objects, the station's snapshot pictures (they need FTP) and `essSolarRadiation`,
+which can't hold the radiation of a sunny day.
 
 SNMP version 1 is the default; `version` can be `2c` or `3`. Versions 1 and 2c send everything, the
 community included, unencrypted, so keep them on a private network or VPN, and use version 3 with
@@ -431,6 +462,32 @@ It has only been checked against the standards' texts, MIBs and examples and aga
 equipment, and version 2 of 1207 against its text alone, since we found no MIB for it. Left out: STMP, traps,
 setting up a station's studies over SNMP, studies of single vehicles, a detector's own set-up beyond the zones it
 has, and on ramp meters the schedule, groups of lanes that depend on each other and version 2's block objects.
+
+##### A simulated road weather station
+
+`smess` is a road weather station in the same way: strict, sharing no code with the client, and with a web page
+to watch and break it. It follows version 1 of NTCIP 1204 unless told otherwise.
+
+```sh
+go build -o smess ./cmd/smess
+smess                                    # version 1: SNMP on UDP port 11204, the page on http://localhost:8224
+smess -ntcip-version 4 -weather snow     # or 2 or 3; the weather changes every 10 minutes unless you choose one
+smess -first-edition                     # version 1 from before its amendment of September 1998
+smess -mobile                            # a station on a truck that spreads salt
+smess -count 200 -web ""                 # two hundred stations, on ports 11204 to 11403
+```
+
+The weather acts on the road: it gets wet, freezes, thaws, and salt lowers its freezing point. The page sets the
+weather or any one measure, fails sensors with the standard's error codes, opens the door, cuts the line power, the
+network or the power, loses or delays requests, runs the sprayer, empties its tank, moves the clock on, and shows
+every SNMP request with object names. As with `smsign`, it answers only on this computer unless `-web` says otherwise.
+
+A test compares its objects with the MIB of each version (1: amended edition, 2: 02.23, 3: 03.07, 4: 04.22 as
+corrected by the published 04.26). A version 1 station has nothing of later ones. Objects that a version calls
+deprecated are there only with `-older`, except visibility, which version 4 deprecates without a successor. Version 2
+was at hand only as drafts, which number two subsurface objects differently from the other versions. Not covered: the
+compressed block objects, traps, STMP, serial links, and the picture files of the snapshot cameras. It is not a
+certified reference, and neither it nor the client has been tried against a real station.
 
 ##### Queue warnings
 
@@ -877,7 +934,7 @@ SignalsMesh mark; the logo files (app tile, mark, favicon, maskable icon) are in
 ## Starter packs
 
 Ready-made device types, flows, alarm rules and dashboards: **environment monitoring**
-(`kind=environment`), **weather station** (`kind=weather-station`), **energy metering** (`kind=energy-meter`) and **cold chain**
+(`kind=environment`), **weather station** (`kind=weather-station`), **road weather** (`kind=road-weather`), **energy metering** (`kind=energy-meter`) and **cold chain**
 (`kind=cold-storage`). A pack works on every device in the workspace with its label. Install from the
 web app or `smctl packs install cold-chain my-site`.
 
@@ -1188,6 +1245,7 @@ cmd/smctl              command-line tool (sync, ThingsBoard import, CSV import, 
 cmd/smload             load test tool
 cmd/smsign             simulated message sign, with a web page to watch and break it
 cmd/smtraffic          simulated vehicle detector, data collection station or ramp meter, with a web page
+cmd/smess              simulated road weather station, likewise
 cmd/smedge             edge node: Modbus TCP, OPC UA, BACnet and NTCIP polling, cameras, disk buffer, local ingest
 internal/auth        passwords (Argon2id), TOTP two-factor codes, secret sealing (AES-GCM)
 internal/convert     declarative converters for integrations (TTN, ChirpStack, generic JSON)
@@ -1206,6 +1264,7 @@ internal/bacnet      BACnet/IP client (Who-Is, ReadProperty(Multiple), WriteProp
 internal/ntcip       NTCIP client for signs, detectors, counters, ramp meters and weather stations, and test device
 internal/dmssim      the sign that smsign simulates (NTCIP 1203 version 1 or 2), independent of internal/ntcip
 internal/trafficsim  what smtraffic simulates (NTCIP 1206, 1207 and 1209), independent of internal/ntcip
+internal/esssim      the station that smess simulates (NTCIP 1204 version 1 to 4), independent of internal/ntcip
 internal/lorawan     LoRaWAN 1.0.x network server, payload formats, and a simulated gateway and device
 internal/lns         connects the LoRaWAN server to devices, keys, streams and downlink commands
 internal/api         REST handlers and web app serving

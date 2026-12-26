@@ -127,7 +127,7 @@ func files(t *testing.T, s *trafficsim.Station) string {
 	return l.Addr().String()
 }
 
-func TestStrictStation(t *testing.T) {
+func TestStrictCounter(t *testing.T) {
 	for _, oer := range []bool{false, true} {
 		t.Run(map[bool]string{false: "BER", true: "OER"}[oer], func(t *testing.T) {
 			s, err := trafficsim.NewStation(trafficsim.Config{Lanes: 3, Seed: 5, OER: oer, FTPUser: "count", FTPPass: "er"})
@@ -139,7 +139,7 @@ func TestStrictStation(t *testing.T) {
 				t.Errorf("%v, %v", v, errs)
 			}
 			a, err := c.StationAttributes()
-			info, _ := a["station"].(ntcip.StationInfo)
+			info, _ := a["counter"].(ntcip.StationInfo)
 			if err != nil || len(info.Studies) != 2 || info.Studies[0].Type != "binned" || info.Studies[0].Seconds != 900 ||
 				len(info.Studies[1].Bins) != 5 || info.Studies[1].Bins[1] != (ntcip.StationBin{Name: "speed2", From: 50, Below: 70}) {
 				t.Errorf("%+v, %v", info, err)

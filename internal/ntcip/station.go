@@ -43,7 +43,7 @@ var (
 const binnedStudy = 2
 
 // StationInfo says what a data collection station is set up to count, in
-// the attribute station.
+// the attribute counter.
 type StationInfo struct {
 	ID          string         `json:"id,omitempty"`
 	Site        string         `json:"site,omitempty"`
@@ -145,7 +145,7 @@ func clockOf(v values, now time.Time) (zone, ahead time.Duration, ok bool) {
 	return zone, diff - zone, true
 }
 
-// StationAttributes says what the station counts, as the attribute station.
+// StationAttributes says what the station counts, as the attribute counter.
 func (c *Client) StationAttributes() (map[string]any, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -195,7 +195,7 @@ func (c *Client) StationAttributes() (map[string]any, error) {
 	}
 	slices.SortFunc(info.Studies, func(a, b StationStudy) int { return a.Number - b.Number })
 	c.detector.describedAt = time.Now()
-	return map[string]any{"station": info}, nil
+	return map[string]any{"counter": info}, nil
 }
 
 func round(n int64, scale float64) float64 {

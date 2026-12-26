@@ -161,6 +161,8 @@ type Client struct {
 	described bool                      // SignAttributes gave all of it
 	pictures  map[string]SignFile       // those it gave
 
+	stationAt time.Time // when a weather station was last described
+
 	detector detectorState
 }
 
