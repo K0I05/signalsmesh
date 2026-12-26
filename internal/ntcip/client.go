@@ -1,7 +1,8 @@
 // Package ntcip reads roadside traffic equipment over NTCIP, the North
 // American standards for ITS field devices: dynamic message signs (NTCIP
-// 1203), environmental sensor stations (1204) and transportation sensor
-// systems, that is vehicle detectors (1209). All of them are SNMP agents
+// 1203), environmental sensor stations (1204), transportation sensor
+// systems, that is vehicle detectors (1209), lighting (1213) and roadside
+// units (1218). All of them are SNMP agents
 // with standard objects. Server stands in for a device in tests and in
 // smedge's simulator.
 package ntcip
@@ -164,6 +165,9 @@ type Client struct {
 	stationAt time.Time // when a weather station was last described
 
 	detector detectorState
+
+	lights *lighting // of a lighting controller
+	unit   *roadside // of a roadside unit
 }
 
 // recheck is how long an object the device lacks is left alone.

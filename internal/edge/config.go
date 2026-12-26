@@ -48,7 +48,8 @@ type Config struct {
 	// BACnet lists the BACnet/IP devices to read.
 	BACnet []BACnetDevice `json:"bacnet"`
 	// NTCIP lists the message signs, vehicle detectors, traffic counters,
-	// ramp meters and road weather stations to read.
+	// ramp meters, road weather stations, lighting controllers and roadside
+	// units to read.
 	NTCIP []NTCIPDevice `json:"ntcip"`
 	// QueueWarnings, StoppedVehicles and WrongWay list rules that put
 	// warnings on message signs, run by the edge node itself.

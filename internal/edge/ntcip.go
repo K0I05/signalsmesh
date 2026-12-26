@@ -20,11 +20,12 @@ import (
 // are no points to list: kind decides which streams it reports.
 type NTCIPDevice struct {
 	Name    string `json:"name"`
-	Kind    string `json:"kind"`    // sign (NTCIP 1203), detector (1209), weather (1204), counter (1206) or ramp (1207)
+	Kind    string `json:"kind"`    // sign (NTCIP 1203), detector (1209), weather (1204), counter (1206), ramp (1207), lighting (1213) or rsu (1218)
 	Address string `json:"address"` // host or host:port (default 161)
 	Token   string `json:"token"`
-	// Every is how often it is read. Default 30s, or 5m for a counter. Read
-	// detectors at least once per sample period, or samples are missed.
+	// Every is how often it is read. Default 30s, for lighting 60s and for a
+	// counter 5m. Read detectors at least once per sample period, or samples
+	// are missed.
 	Every   Duration `json:"every"`
 	Timeout Duration `json:"timeout"` // per request, default 3s
 	// Version of SNMP: 1 (default), 2c or 3.
@@ -41,6 +42,9 @@ type NTCIPDevice struct {
 	PrivPassword   string `json:"privPassword"`
 	// Zones limits a detector to these detection zones. Default all.
 	Zones []int `json:"zones"`
+	// Luminaires limits a lighting controller's streams to these lights.
+	// Default all. Counts and faults are always about all of them.
+	Luminaires []int `json:"luminaires"`
 	// Outputs are the detector's outputs to read, every OutputsEvery (1s).
 	// An output must stay on for longer than that to be seen.
 	Outputs      []int    `json:"outputs"`
@@ -48,8 +52,11 @@ type NTCIPDevice struct {
 	// Writable lets the server put messages on a sign, with a write command
 	// on the stream message, and fonts and graphics, with one on font or
 	// graphic. On a weather station it lets the server run the road sprayer,
-	// with one on sprayer_mode (off, manual or automatic) or spray (true). On
-	// a ramp meter it allows commands on the stream meter.
+	// with one on sprayer_mode (off, manual or automatic) or spray (true). It
+	// lets it switch and dim lights, with one on lights or a stream such as
+	// zone1.on, and command a roadside unit, with one on mode, reboot or a
+	// stream such as radio1.enabled. On a ramp meter it allows commands on
+	// the stream meter.
 	Writable bool `json:"writable"`
 	// Slot is the changeable message number on the sign that messages are
 	// stored in; what is there is overwritten. Default the sign's last one,
@@ -88,9 +95,9 @@ func (c *Config) checkNTCIP(names map[string]bool) error {
 			return fmt.Errorf("%s: address and token are required", where)
 		}
 		switch d.Kind {
-		case "sign", "detector", "weather", "counter", "ramp":
+		case "sign", "detector", "weather", "counter", "ramp", "lighting", "rsu":
 		default:
-			return fmt.Errorf("%s: kind must be sign, detector, weather, counter or ramp", where)
+			return fmt.Errorf("%s: kind must be sign, detector, weather, counter, ramp, lighting or rsu", where)
 		}
 		for _, s := range []*string{&d.Community, &d.WriteCommunity, &d.AuthPassword, &d.PrivPassword, &d.FTPPassword} {
 			if m := envRef.FindStringSubmatch(*s); m != nil {
@@ -106,7 +113,7 @@ func (c *Config) checkNTCIP(names map[string]bool) error {
 			return fmt.Errorf("%s: slot is for signs", where)
 		}
 		if (d.Kind == "detector" || d.Kind == "counter") && d.Writable {
-			return fmt.Errorf("%s: writable is for signs, weather stations and ramp meters", where)
+			return fmt.Errorf("%s: writable is not for detectors and counters", where)
 		}
 		if d.Kind != "counter" && (d.FTPUsername != "" || d.FTPPassword != "" || d.FTPPort != 0) {
 			return fmt.Errorf("%s: ftpUsername, ftpPassword and ftpPort are for counters", where)
@@ -131,6 +138,14 @@ func (c *Config) checkNTCIP(names map[string]bool) error {
 		for _, z := range d.Zones {
 			if z < 1 || z > 255 {
 				return fmt.Errorf("%s: zones are numbered 1 to 255", where)
+			}
+		}
+		if d.Kind != "lighting" && len(d.Luminaires) > 0 {
+			return fmt.Errorf("%s: luminaires are for lighting", where)
+		}
+		for _, n := range d.Luminaires {
+			if n < 1 || n > 65535 {
+				return fmt.Errorf("%s: luminaires are numbered 1 to 65535", where)
 			}
 		}
 	}
@@ -169,8 +184,11 @@ func (s *ntcipSource) Close() {
 }
 
 func (s *ntcipSource) Every() time.Duration {
-	if s.dev.Kind == "counter" {
+	switch s.dev.Kind {
+	case "counter":
 		return s.dev.Every.or(5 * time.Minute)
+	case "lighting":
+		return s.dev.Every.or(time.Minute)
 	}
 	return s.dev.Every.or(30 * time.Second)
 }
@@ -215,6 +233,10 @@ func (s *ntcipSource) Read() (map[string]any, []error) {
 	case "ramp":
 		values, errs := s.client.ReadRamp()
 		return values, append(errs, s.meters.report(values)...)
+	case "lighting":
+		return s.client.ReadLights(s.dev.Luminaires)
+	case "rsu":
+		return s.client.ReadRoadside()
 	}
 	return s.client.ReadWeather()
 }
@@ -257,6 +279,24 @@ func (s *ntcipSource) Describe() (map[string]any, error) {
 			}{info, s.dev.Writable}
 		}
 		return out, err
+	case "lighting":
+		out, err := s.client.LightingAttributes()
+		if info, ok := out["lighting"].(ntcip.LightingInfo); ok {
+			out["lighting"] = struct {
+				ntcip.LightingInfo
+				Writable bool `json:"writable"`
+			}{info, s.dev.Writable}
+		}
+		return out, err
+	case "rsu":
+		out, err := s.client.RoadsideAttributes()
+		if info, ok := out["rsu"].(ntcip.RoadsideInfo); ok {
+			out["rsu"] = struct {
+				ntcip.RoadsideInfo
+				Writable bool `json:"writable"`
+			}{info, s.dev.Writable}
+		}
+		return out, err
 	default:
 		return nil, nil
 	}
@@ -271,17 +311,41 @@ func (s *ntcipSource) Describe() (map[string]any, error) {
 }
 
 // Write puts a message on a sign, and returns once the sign says it shows
-// it. It also stores fonts and graphics there, and runs the sprayer of a
-// weather station and commands ramp meters.
+// it. It also stores fonts and graphics there, runs the sprayer of a weather
+// station, switches lights and commands ramp meters and roadside units.
 func (s *ntcipSource) Write(stream string, value json.RawMessage) error {
-	if s.dev.Kind == "ramp" && stream == "meter" {
+	readOnly := errors.New("this device is read-only: set writable in the edge node's configuration to allow commands")
+	switch s.dev.Kind {
+	case "weather":
+		if stream == "spray" || stream == "sprayer_mode" {
+			return s.writeSprayer(stream, value)
+		}
+	case "ramp":
+		if stream != "meter" {
+			break
+		}
 		if !s.dev.Writable {
-			return errors.New("this ramp meter is read-only: set writable in the edge node's configuration to allow commands")
+			return readOnly
 		}
 		return s.meters.command(value)
-	}
-	if s.dev.Kind == "weather" && (stream == "spray" || stream == "sprayer_mode") {
-		return s.writeSprayer(stream, value)
+	case "lighting":
+		o, err := ntcip.ParseLights(stream, value)
+		if err != nil {
+			return err
+		}
+		if !s.dev.Writable {
+			return readOnly
+		}
+		return s.client.SetLights(o)
+	case "rsu":
+		o, err := ntcip.ParseRoadside(stream, value)
+		if err != nil {
+			return err
+		}
+		if !s.dev.Writable {
+			return readOnly
+		}
+		return s.client.CommandRoadside(o)
 	}
 	if s.dev.Kind != "sign" || !slices.Contains([]string{"message", "font", "graphic"}, stream) {
 		return fmt.Errorf("%q is not writable on %s", stream, s.dev.Name)

@@ -11,8 +11,11 @@ import (
 	"time"
 
 	"github.com/K0I05/signalsmesh/internal/dmssim"
+	"github.com/K0I05/signalsmesh/internal/elmssim"
 	"github.com/K0I05/signalsmesh/internal/esssim"
 	"github.com/K0I05/signalsmesh/internal/ntcip"
+	"github.com/K0I05/signalsmesh/internal/rsusim"
+	"github.com/K0I05/signalsmesh/internal/simagent"
 	"github.com/K0I05/signalsmesh/internal/trafficsim"
 )
 
@@ -314,6 +317,65 @@ func TestNTCIPConfigErrors(t *testing.T) {
 	} {
 		if _, err := ParseConfig([]byte("server: http://localhost\nntcip: [" + dev + "]")); err == nil {
 			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+func TestLightingAndRoadsideSources(t *testing.T) {
+	serve := func(d simagent.Device, err error) string {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		conn, err := net.ListenPacket("udp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		go d.Agent().Serve(t.Context(), conn)
+		return conn.LocalAddr().String()
+	}
+	lights, rsu := serve(elmssim.New(elmssim.Config{})), serve(rsusim.New(rsusim.Config{}))
+	t.Setenv("SM_TEST_RSU", "simulated-rsu")
+	const user = `version: "3", username: rsu, authProtocol: SHA256, authPassword: "${SM_TEST_RSU}", privProtocol: AES256, privPassword: "${SM_TEST_RSU}"`
+	cfg, err := ParseConfig([]byte(fmt.Sprintf(`
+server: http://localhost:8080
+ntcip:
+  - {name: lights, kind: lighting, address: "%[1]s", token: a, writable: true, luminaires: [3]}
+  - {name: lights-read, kind: lighting, address: "%[1]s", token: b}
+  - {name: rsu, kind: rsu, address: "%[2]s", token: c, writable: true, %[3]s}
+  - {name: rsu-read, kind: rsu, address: "%[2]s", token: d, %[3]s}
+`, lights, rsu, user)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := OpenSources(cfg)
+	if src[0].Every() != time.Minute || src[2].Every() != 30*time.Second {
+		t.Errorf("read every %v and %v", src[0].Every(), src[2].Every())
+	}
+	for i, x := range []struct {
+		stream, attribute, order, value string
+	}{{"light3.status", "lighting", "lights", `{"zone": 1, "level": 50}`}, {"light1.status", "lighting", "zone1.level", "50"},
+		{"mode", "rsu", "radio1.enabled", "false"}, {"mode", "rsu", "reboot", "true"}} {
+		s := src[i]
+		defer s.Close()
+		if v, errs := s.Read(); len(errs) > 0 || v[x.stream] == nil || i == 0 && v["light1.status"] != nil {
+			t.Errorf("%s: %v, %v", s.Name(), v, errs)
+		}
+		a, err := s.(Describer).Describe()
+		b, _ := json.Marshal(a[x.attribute])
+		if writable := i%2 == 0; err != nil || !strings.Contains(string(b), fmt.Sprintf(`"writable":%v`, writable)) {
+			t.Errorf("%s describes itself as %s, %v", s.Name(), b, err)
+		}
+		switch err := s.Write(x.order, json.RawMessage(x.value)); {
+		case i%2 == 0 && err != nil:
+			t.Errorf("%s: %v", s.Name(), err)
+		case i%2 == 1 && (err == nil || !strings.Contains(err.Error(), "read-only")):
+			t.Errorf("%s, which is not writable: %v", s.Name(), err)
+		}
+	}
+	for _, dev := range []string{"kind: rsu, luminaires: [1]", "kind: lighting, zones: [1]", "kind: lighting, slot: 3", "kind: detector, writable: true", "kind: lighting, luminaires: [0]"} {
+		if _, err := ParseConfig([]byte("server: http://localhost\nntcip: [{name: x, address: h, token: t, " + dev + "}]")); err == nil {
+			t.Errorf("accepted %s", dev)
 		}
 	}
 }
