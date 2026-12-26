@@ -58,7 +58,6 @@ const (
 	overlapGroupGreen = asc + ".9.4.1.4"
 
 	globalSetID = global + ".1.1.0"
-	globalTime  = global + ".3.1.0"
 
 	// NTCIP 1211.
 	requestID          = scp + ".1.1.1.2"

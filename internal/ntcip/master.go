@@ -268,7 +268,7 @@ func (c *Client) HoldSection(section int, p PatternCommand, every time.Duration)
 	case theirs && p.Pattern == 0:
 		return fmt.Errorf("another system has section %d on %s; it was left alone", section, masterPlan(now))
 	case p.Pattern == 0:
-		if err := c.release(section); err != nil {
+		if err := c.releaseSection(section); err != nil {
 			return err
 		}
 		delete(m.holds, section)
@@ -299,9 +299,9 @@ func (c *Client) command(section, pattern int) error {
 	return c.setAll(object{at(centralOperation, section), pattern}, object{at(centralEnable, section), enabled})
 }
 
-// release lets the master choose for itself. Standby would not do: with
+// releaseSection lets the master choose for itself. Standby would not do: with
 // central operation enabled it leaves the intersections on their own.
-func (c *Client) release(section int) error {
+func (c *Client) releaseSection(section int) error {
 	return c.setAll(object{at(centralEnable, section), 1}, object{at(centralOperation, section), 0})
 }
 
@@ -319,7 +319,7 @@ func (c *Client) keepSection(v values, section int, now time.Time, out map[strin
 		case on != enabled || int(n) != h.pattern:
 			delete(m.holds, section)
 		case !now.Before(h.until):
-			if err := c.release(section); err != nil {
+			if err := c.releaseSection(section); err != nil {
 				return fmt.Errorf("could not give section %d back yet: %w", section, err)
 			}
 			delete(m.holds, section)

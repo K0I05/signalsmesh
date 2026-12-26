@@ -148,7 +148,7 @@ func TestHoldSection(t *testing.T) {
 			t.Errorf("%s: %v", s, err)
 		}
 	}
-	if err := c.release(1); err != nil {
+	if err := c.releaseSection(1); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.set(masterBackupTime, 0); err != nil {

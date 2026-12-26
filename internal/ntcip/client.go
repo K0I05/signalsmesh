@@ -169,6 +169,8 @@ type Client struct {
 
 	stationAt time.Time // when a weather station was last described
 
+	detector detectorState
+
 	lights *lighting // of a lighting controller
 	unit   *roadside // of a roadside unit
 
