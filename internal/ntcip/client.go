@@ -166,9 +166,10 @@ type Client struct {
 	described bool                      // SignAttributes gave all of it
 	pictures  map[string]SignFile       // those it gave
 
-	signal signalMemory
-	master masterMemory
-	now    func() time.Time // for signals; tests change it
+	signal    signalMemory
+	master    masterMemory
+	now       func() time.Time // for signals; tests change it
+	stationAt time.Time        // when a weather station was last described
 }
 
 // recheck is how long an object the device lacks is left alone.

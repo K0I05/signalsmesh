@@ -155,6 +155,10 @@ Summary of decisions so far (2026-12-20):
    a preempt or a timing. The command is renewed within the controller's own backup time, so when the edge node
    stops the controller goes back to its schedule by itself. The same holds for the sections of a field master
    (NTCIP 1210), which `smsignal -master` simulates.)*
+   *(Road weather done: `smedge` reads road weather stations of NTCIP 1204 versions 1 to 4, by asking first how many
+   sensors of each kind there are. `smess` simulates one, on the same terms as `smsign`. The versions name the state
+   of a road differently, so `road_icy` and `road_ice_risk` sum it up for alarms. A sprayer runs only where the edge
+   node's configuration says `writable`.)*
    Next: an operator's approval
    before an automation acts, a corridor starter pack, and exchange between centers (ngTMDD). Signal timing
    stays in the signal controllers.

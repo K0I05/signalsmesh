@@ -44,7 +44,9 @@ type NTCIPDevice struct {
 	OutputsEvery Duration `json:"outputsEvery"`
 	// Writable lets the server put messages on a sign, with a write command
 	// on the stream message, and fonts and graphics, with one on font or
-	// graphic. On a signal controller it allows the stream pattern, a timing
+	// graphic. On a weather station it lets the server run the road sprayer,
+	// with one on sprayer_mode (off, manual or automatic) or spray (true).
+	// On a signal controller it allows the stream pattern, a timing
 	// plan to run for a while, and priority, a request for a green; on a
 	// field master pattern, for one of its sections.
 	Writable bool `json:"writable"`
@@ -91,10 +93,10 @@ func (c *Config) checkNTCIP(names map[string]bool) error {
 			return fmt.Errorf("%s: %v", where, err)
 		}
 		signals := d.Kind == "signal" || d.Kind == "signal-master"
-		if d.Writable && d.Kind != "sign" && !signals {
-			return fmt.Errorf("%s: writable is for signs and signals", where)
+		if d.Kind == "detector" && d.Writable {
+			return fmt.Errorf("%s: writable is for signs, weather stations and signals", where)
 		}
-		if d.Slot != 0 && d.Kind != "sign" {
+		if d.Kind != "sign" && d.Slot != 0 {
 			return fmt.Errorf("%s: slot is for signs", where)
 		}
 		if d.AllowFlash && (!signals || !d.Writable) {
@@ -190,29 +192,21 @@ func (s *ntcipSource) ReadOutputs() (map[string]any, []error) {
 }
 
 // Describe says what a sign can show, for the form that messages are
-// written in, or how an intersection is programmed.
+// written in, what a weather station is made of, or how a signal is
+// programmed.
 func (s *ntcipSource) Describe() (map[string]any, error) {
-	if s.dev.Kind == "signal" {
-		info := s.client.SignalAttributes()
-		if info == nil {
-			return nil, nil
-		}
-		return map[string]any{"signal": struct {
-			*ntcip.SignalInfo
-			Writable   bool `json:"writable"`
-			AllowFlash bool `json:"allowFlash"`
-		}{info, s.dev.Writable, s.dev.AllowFlash}}, nil
+	if s.dev.Kind == "signal" || s.dev.Kind == "signal-master" {
+		return s.describeSignal()
 	}
-	if s.dev.Kind == "signal-master" {
-		info := s.client.MasterAttributes()
-		if info == nil {
-			return nil, nil
+	if s.dev.Kind == "weather" {
+		out, err := s.client.WeatherAttributes()
+		if info, ok := out["station"].(ntcip.WeatherInfo); ok {
+			out["station"] = struct {
+				ntcip.WeatherInfo
+				Writable bool `json:"writable"`
+			}{info, s.dev.Writable}
 		}
-		return map[string]any{"signalMaster": struct {
-			*ntcip.MasterInfo
-			Writable   bool `json:"writable"`
-			AllowFlash bool `json:"allowFlash"`
-		}{info, s.dev.Writable, s.dev.AllowFlash}}, nil
+		return out, err
 	}
 	if s.dev.Kind != "sign" {
 		return nil, nil
@@ -228,11 +222,14 @@ func (s *ntcipSource) Describe() (map[string]any, error) {
 }
 
 // Write puts a message on a sign, and returns once the sign says it shows
-// it. It also stores fonts and graphics there. For a signal controller see
-// writeSignal.
+// it. It also stores fonts and graphics there, and runs the sprayer of a
+// weather station. For signals see writeSignal.
 func (s *ntcipSource) Write(stream string, value json.RawMessage) error {
 	if s.dev.Kind == "signal" || s.dev.Kind == "signal-master" {
 		return s.writeSignal(stream, value)
+	}
+	if s.dev.Kind == "weather" && (stream == "spray" || stream == "sprayer_mode") {
+		return s.writeSprayer(stream, value)
 	}
 	if s.dev.Kind != "sign" || !slices.Contains([]string{"message", "font", "graphic"}, stream) {
 		return fmt.Errorf("%q is not writable on %s", stream, s.dev.Name)
@@ -261,40 +258,19 @@ func (s *ntcipSource) Write(stream string, value json.RawMessage) error {
 	return s.client.ShowMessage(m, s.dev.Slot)
 }
 
-// writeSignal has a signal controller, or a section of a field master, run a timing plan for a while, or
-// passes on a request for priority. Nothing else can be written: no single
-// phases, no preempts and no timings.
-func (s *ntcipSource) writeSignal(stream string, value json.RawMessage) error {
-	master := s.dev.Kind == "signal-master"
-	if stream != "pattern" && (stream != "priority" || master) {
-		return fmt.Errorf("%q is not writable on %s", stream, s.dev.Name)
-	}
+func (s *ntcipSource) writeSprayer(stream string, value json.RawMessage) error {
 	if !s.dev.Writable {
-		return errors.New("this signal is read-only: set writable in the edge node's configuration to allow timing plans")
+		return errors.New("this station is read-only: set writable in the edge node's configuration to allow road treatment")
 	}
-	if stream == "priority" {
-		q, err := ntcip.ParsePriority(value)
-		if err != nil {
-			return err
+	if stream == "sprayer_mode" {
+		var mode string
+		if json.Unmarshal(value, &mode) != nil {
+			return errors.New("the mode must be off, manual or automatic")
 		}
-		return s.client.RequestPriority(q)
+		return s.client.SetSprayerMode(mode)
 	}
-	var section int
-	var p ntcip.PatternCommand
-	var err error
-	if master {
-		section, p, err = ntcip.ParseSection(value)
-	} else {
-		p, err = ntcip.ParsePattern(value)
+	if string(value) != "true" {
+		return errors.New("spray takes only true: it stops by itself")
 	}
-	if err != nil {
-		return err
-	}
-	if p.Pattern == ntcip.PatternFlash && !s.dev.AllowFlash {
-		return errors.New("flash is not allowed for this signal: set allowFlash in the edge node's configuration")
-	}
-	if master {
-		return s.client.HoldSection(section, p, s.Every())
-	}
-	return s.client.HoldPattern(p, s.Every())
+	return s.client.Spray()
 }
