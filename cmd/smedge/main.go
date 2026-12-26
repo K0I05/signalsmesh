@@ -131,6 +131,18 @@ func check(args []string) error {
 	failed := false
 	for _, src := range edge.OpenSources(cfg) {
 		values, errs := src.Read()
+		if b, ok := src.(edge.Backlogger); ok && len(errs) == 0 {
+			var state json.RawMessage
+			n := 0
+			for more := true; more && len(errs) == 0; {
+				var readings []edge.Reading
+				readings, state, more, errs = b.Backlog(state)
+				n += len(readings)
+			}
+			if n > 0 {
+				values["(readings kept there)"] = n
+			}
+		}
 		src.Close()
 		fmt.Printf("%s (%s %s)\n", src.Name(), src.Kind(), src.Address())
 		keys := make([]string, 0, len(values))
