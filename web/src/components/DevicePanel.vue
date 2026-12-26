@@ -10,8 +10,10 @@ import { ago, fmt, toNumber } from '../widgets/format'
 import { browserZone, resolveRange } from '../widgets/timerange'
 import ChartWidget from '../widgets/ChartWidget.vue'
 import AttributesPanel from './AttributesPanel.vue'
+import LightingPanel from './LightingPanel.vue'
 import LoRaWANPanel from './LoRaWANPanel.vue'
 import PicturesPanel from './PicturesPanel.vue'
+import RoadsidePanel from './RoadsidePanel.vue'
 import MasterPanel from './MasterPanel.vue'
 import SignalPanel from './SignalPanel.vue'
 import SignPanel from './SignPanel.vue'
@@ -25,7 +27,7 @@ const owned = computed(() => props.device.access === 'owner')
 const canEdit = computed(() => owned.value && hasRole(props.device.ownerWorkspace, 'editor'))
 const error = ref('')
 const loading = ref(true)
-const TABS = { readings: 'Readings', pictures: 'Pictures', attributes: 'Attributes', commands: 'Commands', sign: 'Sign', station: 'Station', signal: 'Signal', master: 'Signals', lorawan: 'LoRaWAN', settings: 'Settings' }
+const TABS = { readings: 'Readings', pictures: 'Pictures', attributes: 'Attributes', commands: 'Commands', sign: 'Sign', station: 'Station', lighting: 'Lighting', roadside: 'Roadside unit', signal: 'Signal', master: 'Signals', lorawan: 'LoRaWAN', settings: 'Settings' }
 type Tab = keyof typeof TABS
 const tab = ref<Tab>(props.start ?? 'readings')
 // Tabs that only some devices have.
@@ -33,6 +35,8 @@ const has: Partial<Record<Tab, () => boolean>> = {
   settings: () => canEdit.value,
   sign: () => !!latest.value.message_multi,
   station: () => isStation.value,
+  lighting: () => !!latest.value.luminaires,
+  roadside: () => !!latest.value.stored_messages,
   signal: () => !!latest.value.phases_green,
   master: () => Object.keys(latest.value).some((k) => /^section\d+\.mode$/.test(k)),
 }
@@ -200,6 +204,8 @@ async function remove() {
 
     <SignPanel v-else-if="tab === 'sign'" :device="device.id" :latest="latest" :commands="commands" :bump="attrBump" @sent="refreshCommands" />
     <StationPanel v-else-if="tab === 'station'" :device="device.id" :latest="latest" :commands="commands" :bump="attrBump" :can-edit="canEdit" @sent="refreshCommands" />
+    <LightingPanel v-else-if="tab === 'lighting'" :device="device.id" :latest="latest" :commands="commands" :bump="attrBump" @sent="refreshCommands" />
+    <RoadsidePanel v-else-if="tab === 'roadside'" :device="device.id" :latest="latest" :commands="commands" :bump="attrBump" @sent="refreshCommands" />
     <SignalPanel v-else-if="tab === 'signal'" :device="device.id" :latest="latest" :commands="commands" :bump="attrBump" @sent="refreshCommands" />
     <MasterPanel v-else-if="tab === 'master'" :device="device.id" :latest="latest" :commands="commands" :bump="attrBump" @sent="refreshCommands" />
 

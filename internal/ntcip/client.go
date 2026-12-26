@@ -1,9 +1,10 @@
 // Package ntcip reads roadside traffic equipment over NTCIP, the North
 // American standards for ITS field devices: dynamic message signs (NTCIP
 // 1203), environmental sensor stations (1204), transportation sensor
-// systems, that is vehicle detectors (1209), and traffic signal controllers
-// (1202, and 1211 for signal priority) with their field masters (1210). All of them are SNMP agents with
-// standard objects. Server stands in for a device in tests and in
+// systems, that is vehicle detectors (1209), lighting (1213), roadside units
+// (1218), and traffic signal controllers (1202, and 1211 for signal
+// priority) with their field masters (1210). All of them are SNMP agents
+// with standard objects. Server stands in for a device in tests and in
 // smedge's simulator.
 package ntcip
 
@@ -166,10 +167,14 @@ type Client struct {
 	described bool                      // SignAttributes gave all of it
 	pictures  map[string]SignFile       // those it gave
 
-	signal    signalMemory
-	master    masterMemory
-	now       func() time.Time // for signals; tests change it
-	stationAt time.Time        // when a weather station was last described
+	stationAt time.Time // when a weather station was last described
+
+	lights *lighting // of a lighting controller
+	unit   *roadside // of a roadside unit
+
+	signal signalMemory
+	master masterMemory
+	now    func() time.Time // for signals; tests change it
 }
 
 // recheck is how long an object the device lacks is left alone.

@@ -4,7 +4,7 @@
 // 1 or version 2, and signal priority by NTCIP 1211, and shows the
 // intersection on a web page, where it can also be broken.
 //
-//	smsignal                        one controller on UDP port 1165, its page on http://localhost:8205
+//	smsignal                        one controller on UDP port 1165, its page on http://localhost:8225
 //	smsignal -ntcip-version 1       one that has only what version 1 defines
 //	smsignal -count 4 -master :1170 four controllers and the field master (NTCIP 1210) that runs them
 //	smsignal -count 100 -web ""     a hundred controllers on ports 1165 to 1264, without the page
@@ -37,7 +37,7 @@ func main() {
 func run() error {
 	var c ascsim.Config
 	listen := flag.String("listen", ":1165", "UDP address to answer SNMP on")
-	web := flag.String("web", "localhost:8205", `address of the web page; "" for none. Anyone who can open it can control the signals`)
+	web := flag.String("web", "localhost:8225", `address of the web page; "" for none. Anyone who can open it can control the signals`)
 	count := flag.Int("count", 1, "how many controllers, on ports one after another")
 	flag.IntVar(&c.Version, "ntcip-version", 2, "version of NTCIP 1202 that the controller follows: 1 or 2")
 	flag.StringVar(&c.Community, "community", "public", "SNMP community for reading")
@@ -46,7 +46,7 @@ func run() error {
 	flag.BoolVar(&c.NoPriority, "no-priority", false, "a controller without signal priority (NTCIP 1211)")
 	traffic := flag.Int("traffic", 100, "how much traffic there is, in percent of an ordinary day")
 	master := flag.String("master", "", "UDP address of a field master (NTCIP 1210) for the controllers, like :1170; none unless given")
-	masterWeb := flag.String("master-web", "localhost:8206", `address of the field master's web page; "" for none`)
+	masterWeb := flag.String("master-web", "localhost:8226", `address of the field master's web page; "" for none`)
 	flag.Parse()
 	if flag.NArg() > 0 {
 		return fmt.Errorf("unexpected argument %q", flag.Arg(0))
