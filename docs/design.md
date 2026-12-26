@@ -143,6 +143,8 @@ Summary of decisions so far (2026-12-20):
    blanking a version 1 sign kept later, less important messages off it, a message row left half written blocked the
    next message, a version 2 sign under local control gave an error that did not say so, and text in version 2's
    rectangles was read as one word.)*
+   *(Sign files done: `smedge` stores fonts and graphics on signs and reads the fault tables of version 2, from the
+   Sign tab of a device, a `write` command or `smedge sign`.)*
    Next: stopped vehicles and wrong-way drivers in the edge node, an operator's approval
    before an automation acts, a corridor starter pack, and exchange between centers (ngTMDD). Signal timing
    stays in the signal controllers.

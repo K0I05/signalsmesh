@@ -80,9 +80,9 @@ func run() error {
 		signs, addresses = append(signs, s), append(addresses, conn.LocalAddr().String())
 	}
 	if *count == 1 {
-		fmt.Printf("simulated message sign (NTCIP 1203 version 1) on UDP %s\n", addresses[0])
+		fmt.Printf("simulated message sign (NTCIP 1203 version %d) on UDP %s\n", c.Version, addresses[0])
 	} else {
-		fmt.Printf("%d simulated message signs (NTCIP 1203 version 1) on UDP %s to %s\n", *count, addresses[0], addresses[*count-1])
+		fmt.Printf("%d simulated message signs (NTCIP 1203 version %d) on UDP %s to %s\n", *count, c.Version, addresses[0], addresses[*count-1])
 	}
 	if *web == "" {
 		<-ctx.Done()

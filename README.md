@@ -278,7 +278,7 @@ points, since the standards say what it holds:
 
 | `kind` | Standard | Streams |
 | --- | --- | --- |
-| `sign` | 1203, message signs | `message`, `message_multi` (with its markup), `minutes_left` (0 when it has no end), `control_mode`, `message_source`, `error`, `errors`, `door_open` |
+| `sign` | 1203, message signs | `message`, `message_multi` (with its markup), `minutes_left` (0 when it has no end), `control_mode`, `message_source`, `error`, `errors`, `door_open`, `faults`, `failed_pixels`, `fonts`; more on version 2 signs, see below |
 | `detector` | 1209, vehicle detection | per zone `zone1.volume` (vehicles in the sample period), `zone1.flow` (vehicles an hour), `zone1.occupancy` (%), `zone1.speed` (km/h), `zone1.status` |
 | `weather` | 1204, road weather stations | `wind_speed`, `wind_direction`, `wind_gust`, `temperature`, `dewpoint`, `humidity`, `pressure`, `visibility`, `precipitation`, `precipitation_type`, `precipitation_rate`; per road sensor `pavement1.surface_temperature`, `pavement1.condition`, `pavement1.water_depth`, `pavement1.freeze_point`, `pavement1.friction` |
 
@@ -299,6 +299,33 @@ it is replaced). It does not replace one with a higher `priority`. The sign chec
 command succeeds only once the sign says it shows it; otherwise the result says why not. Messages are
 stored in the sign's last changeable slot, unless something else is already there; set `slot` to choose
 the slot, which is then overwritten.
+
+`faults` has a line for each fault, such as `Fan 2: failed`. On signs that follow version 2 of NTCIP 1203 it
+comes from the tables of power supplies, climate units, lamps, drums and sensors; `failed_power_supplies` and
+the like count them, and `temperature1`, `humidity1` and `voltage1` are the readings of the sign's own sensors.
+A version 1 sign only says how many pixels failed and how its controller is.
+
+**Fonts and graphics** go to a writable sign from the **Sign** tab of its device, with a `write` command, or on
+the edge node. `fonts` and `graphics` list what the sign has.
+
+```sh
+smedge sign -config edge.yaml my-sign                                   # list them
+smedge sign -config edge.yaml -number 3 -name arrow my-sign arrow.png   # then show it with [g3]
+smedge sign -config edge.yaml -number 5 my-sign 7x13.bdf                # then write in it with [fo5]
+smedge sign -config edge.yaml -number 3 -delete graphic my-sign
+```
+
+```json
+{"stream": "graphic", "value": {"number": 3, "name": "arrow", "image": "<PNG, GIF or JPEG file in base64>"}}
+{"stream": "font", "value": {"number": 5, "bdf": "STARTFONT 2.1\n...", "charSpacing": 2, "lineSpacing": 3}}
+{"stream": "message", "value": {"multi": "[g3][tr30,1,0,0]ROAD[nl]WORK"}}
+```
+
+A graphic needs a version 2 sign and an image with one pixel for each pixel of the sign; it is not scaled. It
+takes the nearest colors the sign has, and transparent parts let through what is behind. With `oneColor` only
+the lit pixels are stored and take the color of the text; `invert` lights the dark ones, for black drawings on
+white. A font works on either version; its printable Latin-1 characters are used. A font or graphic with the
+same number is replaced, except one that is built in or in use by the message on the sign.
 
 SNMP version 1 is the default; `version` can be `2c` or `3`. Versions 1 and 2c send everything, the
 community included, unencrypted, so keep them on a private network or VPN, and use version 3 with
