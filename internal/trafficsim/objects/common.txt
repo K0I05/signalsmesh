@@ -1,0 +1,13 @@
+# SNMP's system group and the clock of NTCIP 1201, below iso.org.dod.internet
+# number name type access rows [value at the start]
+2.1.1.1 sysDescr text(0..255) ro -
+2.1.1.2 sysObjectID oid ro - 1.3.6.1.4.1.1206
+2.1.1.3 sysUpTime count ro -
+2.1.1.4 sysContact text(0..255) rw -
+2.1.1.5 sysName text(0..255) rw -
+2.1.1.6 sysLocation text(0..255) rw -
+2.1.1.7 sysServices int(0..127) ro - 72
+4.1.1206.4.2.6.3.1 globalTime count rw -
+4.1.1206.4.2.6.3.2 globalDaylightSaving enum(1..5) rw - 2
+4.1.1206.4.2.6.3.5 controllerStandardTimeZone int(-43200..43200) rw - -18000
+4.1.1206.4.2.6.3.6 controllerLocalTime count ro -

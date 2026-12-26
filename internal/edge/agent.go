@@ -347,7 +347,57 @@ func (a *Agent) Poll(ps *pollState) {
 		}
 		a.describe(ps, attrs)
 	}
+	if b, ok := ps.src.(Backlogger); ok && len(errs) == 0 {
+		errs = a.catchUp(ps, b)
+	}
 	a.record(ps, ts, values, errs)
+}
+
+// catchUp buffers what a source kept for us. What has been read is only
+// noted once it is in the buffer, so that nothing gets lost; at worst some
+// is sent twice, which changes nothing. Rules don't see it: it is history.
+func (a *Agent) catchUp(ps *pollState, b Backlogger) []error {
+	path := filepath.Join(a.cfg.DataDir, "backlog", filepath.Base(QueueDir(a.cfg.DataDir, ps.src.Token()))+".json")
+	state, _ := os.ReadFile(path)
+	for {
+		readings, next, more, errs := b.Backlog(state)
+		if next == nil {
+			return errs
+		}
+		qs, err := a.queue(ps.src.Token(), ps.src.Name())
+		if err != nil {
+			return append(errs, err)
+		}
+		var lines [][]byte
+		for _, r := range readings {
+			lines = append(lines, line(r.Time, r.Values))
+		}
+		if len(lines) == 0 {
+			// Files with nothing new in them; only the state changed.
+		} else if err := qs.q.Append(lines...); err != nil {
+			return append(errs, fmt.Errorf("buffering failed: %w", err))
+		}
+		if bytes.Equal(next, state) {
+			return errs // no progress
+		}
+		if err := saveFile(path, next); err != nil {
+			return append(errs, err)
+		}
+		if state = next; !more || len(errs) > 0 {
+			return errs
+		}
+	}
+}
+
+// saveFile replaces a file, so that a power cut leaves the old or the new.
+func saveFile(path string, b []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	if err := os.WriteFile(path+".tmp", b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(path+".tmp", path)
 }
 
 // outputReader is a Source with states that change too fast for its usual

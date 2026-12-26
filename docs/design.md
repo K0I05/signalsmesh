@@ -155,6 +155,12 @@ Summary of decisions so far (2026-12-20):
    Sign tab of a device, a `write` command or `smedge sign`.)*
    *(Message form done: the Sign tab writes messages, with a preview drawn from the sign's own fonts and graphics.
    `smedge` reports those as attributes; it sends only what changed, and keeps no backlog of them.)*
+   *(Counters and ramp meters done: `smedge` reads data collection stations (NTCIP 1206) and ramp meters (1207), and
+   version 1 detectors, which it took for empty before. A station's files are its own backlog, so the edge node only
+   remembers what it has read; the counts go to the buffer with the time they are for, past the rules, which are
+   about now. A ramp command is a loan: it is repeated while it lasts and lapses by itself without us, so a meter
+   that would keep it for ever gets none, and what does not take effect is taken back. `smtraffic` simulates all
+   three, and like `smsign` shares no code with the client.)*
    *(Road weather done: `smedge` reads road weather stations of NTCIP 1204 versions 1 to 4, by asking first how many
    sensors of each kind there are. `smess` simulates one, on the same terms as `smsign`. The versions name the state
    of a road differently, so `road_icy` and `road_ice_risk` sum it up for alarms. A sprayer runs only where the edge

@@ -15,7 +15,6 @@ import (
 
 	"github.com/K0I05/signalsmesh/internal/bacnet"
 	"github.com/K0I05/signalsmesh/internal/modbus"
-	"github.com/K0I05/signalsmesh/internal/ntcip"
 )
 
 // Source is one piece of equipment the edge node polls: a Modbus unit, an
@@ -50,6 +49,20 @@ type Describer interface {
 	Describe() (map[string]any, error)
 }
 
+// Backlogger is a Source that measures by itself and keeps the results, such
+// as a traffic counter. Backlog returns those that came since the state it
+// gave the last time, and the state to give the next time; more says that it
+// has not given all.
+type Backlogger interface {
+	Backlog(state json.RawMessage) (readings []Reading, next json.RawMessage, more bool, errs []error)
+}
+
+// Reading is one from the past.
+type Reading struct {
+	Time   time.Time
+	Values map[string]any
+}
+
 // OpenSources makes a Source for every device in the config. Nothing is
 // dialled until the first Read.
 func OpenSources(cfg *Config) []Source {
@@ -75,8 +88,7 @@ func OpenSources(cfg *Config) []Source {
 		out = append(out, &bacnetSource{dev: d, client: c})
 	}
 	for i := range cfg.NTCIP {
-		d := &cfg.NTCIP[i]
-		out = append(out, &ntcipSource{dev: d, client: ntcip.NewClient(d.options())})
+		out = append(out, newNTCIPSource(&cfg.NTCIP[i]))
 	}
 	return out
 }

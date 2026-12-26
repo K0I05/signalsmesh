@@ -317,7 +317,9 @@ points, since the standards say what it holds:
 | `kind` | Standard | Streams |
 | --- | --- | --- |
 | `sign` | 1203, message signs | `message`, `message_multi` (with its markup), `minutes_left` (0 when it has no end), `control_mode`, `message_source`, `error`, `errors`, `door_open`, `faults`, `failed_pixels`, `fonts`; more on version 2 signs, see below |
-| `detector` | 1209, vehicle detection | per zone `zone1.volume` (vehicles in the sample period), `zone1.flow` (vehicles an hour), `zone1.occupancy` (%), `zone1.speed` (km/h), `zone1.status`; with `outputs: [1, 2]` also `output1` (on or off) and `output1.status` |
+| `detector` | 1209 versions 1 and 2, vehicle detection | per zone `zone1.volume` (vehicles in the sample period), `zone1.flow` (vehicles an hour), `zone1.occupancy` (%), `zone1.speed` (km/h), `zone1.status`; `status` of the whole detector; in version 2 also `zone1.class2.volume` and `.speed` for each class of vehicle it tells apart; with `outputs: [1, 2]` also `output1` (on or off) and `output1.status` |
+| `counter` | 1206, data collection stations | `study1.array1.volume` (vehicles in the recording interval), and by what the study counts, such as `study1.array1.class2.volume` or `study2.array1.speed3.volume`; `study1.status`, `battery_voltage`, `charging_current`, `clock_error` (s) |
+| `ramp` | 1207 versions 1 and 2, ramp meters | per metered lane `lane1.metering`, `lane1.interval` (what the signal shows), `lane1.action`, `lane1.source` (who told it to), `lane1.rate` (vehicles an hour), `lane1.vehicles_per_green`, `lane1.plan`, `lane1.queue`, `lane1.demand_detector`, `lane1.command` (what `smedge` has it do); `mainline.flow`, `mainline.occupancy`, `mainline.speed`, `mainline1.status` |
 | `weather` | 1204, road weather stations | `wind_speed`, `wind_direction`, `wind_gust`, `temperature`, `dewpoint`, `humidity`, `pressure`, `visibility`, `precipitation`, `precipitation_type`, `precipitation_rate`, `road_icy`, `faults`; per road sensor `pavement1.surface_temperature`, `pavement1.condition`, `pavement1.water_depth`, `pavement1.freeze_point`; and more, see below |
 | `lighting` | 1213, street lighting | `luminaires`, `luminaires_on`, `luminaire_faults`, `error`, `faults`, `photocell`, `light_level`; per light `light1.on`, `.level` (%), `.status`, `.temperature`, `.voltage`, `.current`, `.energy` (kWh), `.burn_hours`; `circuit1.status`, `.on`, `.power` (kW), `.energy`, `.voltage_an`, `.current`, `.leakage` (mA), the same for `service1`; `zone1.switch_mode`, `zone1.level` |
 | `rsu` | 1218, roadside units | `mode`, `status`, `uptime` (hours), `temperature`, `satellites`, `clock_source`, `latitude`, `longitude`, `elevation`, `position_deviation` (m), `radio1.enabled`, `.channel`, `.power` (dBm), `pc5_status`, `stored_messages`, `stored_messages_on`, `certificates_valid`, `certificate_hours`, `enrollment`, `enrollment_days`, `error`, `faults`; messages by kind, such as `sent_spat_map` and `received_bsm`, and `sent_spat_map_rate` (per second) |
@@ -326,6 +328,30 @@ Values the device marks as missing or in error are left out. Read a detector at 
 period (`every`): each sample is reported once, so volumes can be added up, but a skipped one is lost.
 Weather stations work with the Road weather starter pack once the device has the label
 `kind=road-weather`, or with the Weather station pack and `kind=weather-station`.
+
+**Counters** measure by themselves and keep the results in files, which `smedge` fetches over FTP from the same
+address (`ftpUsername`, `ftpPassword` and `ftpPort`; anonymous and port 21 unless set). Each reading has the time
+its interval ended, so nothing is lost while the edge node or the network is down, as long as the station still has
+the file. The first time, `smedge` takes the last 24 hours. The attribute `counter` says what each class and speed
+range stands for. If the station's clock is more than five minutes wrong, its counts stay on it, with an error,
+until that is put right. Only binned studies are read, not lists of single vehicles, and `smedge` changes nothing
+on the station: it does not mark files as downloaded, and studies are set up with the maker's software.
+
+**Ramp meters** take commands only with `writable: true`, from the **Ramp meter** tab of the device or with the
+`write` command on the stream `meter`:
+
+```json
+{"stream": "meter", "value": {"lane": 1, "action": "fixed_rate", "rate": 600, "vehiclesPerGreen": 1, "minutes": 60}}
+{"stream": "meter", "value": {"action": "release"}}
+```
+
+`action` is `fixed_rate`, `traffic_responsive` (with a `plan`), `rest_in_green`, `dark`, `emergency_green` or
+`release`, which ends a command. Without a `lane` it goes to all lanes. The command succeeds once the meter says it
+goes by it. If something comes before the network, such as a switch at the cabinet, it is taken back and the result
+says so. `smedge` repeats a command until its `minutes` are up (60 unless stated, at most a day) and then ends it. If
+the edge node or the network fails, or `smedge` restarts, the meter goes back to its own schedule after its
+communications refresh threshold; a meter where that is 0 would never do so, and gets no commands. A command that
+another system gives the meter meanwhile is left alone.
 
 **Signs** take messages only with `writable: true`. Write them on the **Sign** tab of the device: type the lines,
 choose a font, a graphic and how long it stays, and see a preview before you send it. The tab offers only what the
@@ -487,6 +513,32 @@ This is not a certified reference. The rules for MULTI follow the published stan
 and section 6 of version 2 (02.35). Version 1 leaves several things open, such as a value that is wider than
 its field; the sign then does what version 2 says. On a sign with full color `cf` also takes the ten numbered
 colors of version 1, which the standard does not mention. Tags inside moving text are not supported.
+
+##### Simulated traffic equipment
+
+`smtraffic` is a vehicle detector, a data collection station or a ramp meter to test against. Like `smsign` it
+follows the published standards strictly, shares no code with the client in `smedge`, and has a web page where you
+change the traffic, break things and see each SNMP request:
+
+```sh
+go build -o smtraffic ./cmd/smtraffic
+smtraffic                               # NTCIP 1209 version 1: SNMP on UDP port 1171, the page on http://localhost:8211
+smtraffic -ntcip-version 2              # a version 2 detector, which tells classes of vehicle apart
+smtraffic -device station               # NTCIP 1206: 1172, 8212, and a day of data files over FTP on 2121
+smtraffic -device ramp                  # NTCIP 1207 version 1: 1173, 8213; -ntcip-version 2 works here too
+smtraffic -count 500 -web ""            # many of them, on ports one after another; smtraffic -h lists the options
+```
+
+| Device | Follows | What it does |
+| --- | --- | --- |
+| Detector | 1209 v01.18 or v02.18 (MIB v02.17) | a zone for each lane, sample periods, faults, outputs with fail safe and override, and two outputs for a stopped vehicle and a wrong-way driver |
+| Station | 1206 v01.23 | two binned studies, by class and by speed, in hourly files in BER or OER (`-oer`) |
+| Ramp meter | 1207 v01.17 or v02.14 | the signal's intervals, command sources and their priority, lapsing commands, fixed and traffic responsive rates, queues |
+
+It has only been checked against the standards' texts, MIBs and examples and against `smedge`, not against real
+equipment, and version 2 of 1207 against its text alone, since we found no MIB for it. Left out: STMP, traps,
+setting up a station's studies over SNMP, studies of single vehicles, a detector's own set-up beyond the zones it
+has, and on ramp meters the schedule, groups of lanes that depend on each other and version 2's block objects.
 
 ##### A simulated camera
 
@@ -1316,6 +1368,7 @@ cmd/smctl              command-line tool (sync, ThingsBoard import, CSV import, 
 cmd/smload             load test tool
 cmd/smsign             simulated message sign, with a web page to watch and break it
 cmd/smcam              simulated ONVIF camera, with a web page to watch and break it
+cmd/smtraffic          simulated vehicle detector, data collection station or ramp meter, with a web page
 cmd/smess              simulated road weather station, likewise
 cmd/smlight            simulated street lighting controller, with a web page like that of smsign
 cmd/smrsu              simulated roadside unit, with a web page too
@@ -1334,11 +1387,12 @@ internal/edge        edge node agent (buffer, pollers, forwarding)
 internal/images      camera picture checks and previews
 internal/modbus      Modbus TCP client and in-memory server
 internal/bacnet      BACnet/IP client (Who-Is, ReadProperty(Multiple), WriteProperty, segmentation) and test device
-internal/ntcip       NTCIP client for signs, detectors, weather stations, lighting and roadside units over SNMP, and test device
+internal/ntcip       NTCIP client for signs, detectors, counters, ramp meters, weather stations, lighting and roadside units, and test device
 internal/onvif       ONVIF client: finding cameras, their pictures and streams, pan, tilt and zoom
 internal/video       live video on its way from edge nodes to viewers
 internal/camsim      the camera that smcam simulates, independent of internal/onvif
 internal/dmssim      the sign that smsign simulates (NTCIP 1203 version 1 or 2), independent of internal/ntcip
+internal/trafficsim  what smtraffic simulates (NTCIP 1206, 1207 and 1209), independent of internal/ntcip
 internal/esssim      the station that smess simulates (NTCIP 1204 version 1 to 4), independent of internal/ntcip
 internal/simagent    SNMP agent (versions 1, 2c and 3) and web page that simulated devices share
 internal/elmssim     the lighting controller that smlight simulates (NTCIP 1213 version 2 or 3)
