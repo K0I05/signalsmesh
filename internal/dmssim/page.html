@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simulated message sign</title>
+<style>
+:root { color-scheme: light dark;
+  --bg: light-dark(#eef1f4, #14181d); --panel: light-dark(#fff, #1c2228); --line: light-dark(#d5dbe1, #303841);
+  --text: light-dark(#1b232b, #e4e9ee); --dim: light-dark(#5a6774, #97a4b1); --accent: light-dark(#0b6bcb, #6bb1f5);
+  --bad: light-dark(#b3261e, #ff8f85); --good: light-dark(#19703d, #6fd195); }
+* { box-sizing: border-box }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, sans-serif }
+header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 12px 20px; border-bottom: 1px solid var(--line); background: var(--panel) }
+h1 { font-size: 16px; margin: 0 } h2 { font-size: 13px; margin: 0 0 10px } header .dim { flex: 1 }
+.dim { color: var(--dim) }
+main { max-width: 1240px; margin: 0 auto; padding: 20px; display: grid; gap: 16px }
+.gantry { background: linear-gradient(light-dark(#a9c4dc, #0c1016), light-dark(#dfe9f1, #232b35)); border-radius: 10px; padding: 26px 20px 0; border: 1px solid var(--line); overflow: hidden }
+.housing { display: flex; align-items: center; gap: 14px; background: #2b2f33; border: 2px solid #454b51; border-radius: 6px; padding: 14px; max-width: 1080px; margin: 0 auto; position: relative }
+.housing.open::after { content: "cabinet door open"; position: absolute; right: 8px; top: -11px; background: #ffd34d; color: #222; font-size: 12px; padding: 1px 7px; border-radius: 4px }
+canvas { display: block; width: 100%; min-width: 0; background: #0b0c0d; border-radius: 2px }
+.lamps { display: grid; gap: 60%; flex: 0 0 22px; align-self: stretch; align-content: space-between }
+.lamps i { display: block; width: 22px; height: 22px; border-radius: 50%; background: #4a3b14; border: 2px solid #17191b }
+.beacon .lamps i { animation: blink 1s steps(1) infinite } .beacon .lamps i.b { animation-delay: -.5s }
+@keyframes blink { 0% { background: #ffc229; box-shadow: 0 0 14px #ffc229 } 50% { background: #4a3b14; box-shadow: none } }
+.legs { display: flex; justify-content: space-between; max-width: 760px; margin: 0 auto; height: 46px } .legs i { width: 14px; background: #5a626a }
+.cols { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); align-items: start }
+section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; min-width: 0 }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0 } dt { color: var(--dim) } dd { margin: 0; overflow-wrap: anywhere }
+code, .log { font: 12.5px/1.5 ui-monospace, monospace }
+.bad { color: var(--bad) } .good { color: var(--good) }
+.row { display: flex; align-items: center; gap: 8px; min-height: 32px; justify-content: space-between } .row > span:last-child { display: flex; gap: 6px; align-items: center }
+button, select, input[type=text], input[type=number] { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; min-height: 30px }
+button { cursor: pointer } button:hover { border-color: var(--accent) } :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px }
+input[type=number] { width: 76px } input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent) } input[type=range] { width: 130px; accent-color: var(--accent) }
+#local { display: flex; gap: 6px; margin-top: 6px } #local input { flex: 1; min-width: 0 }
+.log { max-height: 380px; overflow: auto; border-top: 1px solid var(--line) } .log > div { display: grid; grid-template-columns: 70px 62px 130px 1fr; gap: 10px; padding: 5px 0; border-bottom: 1px solid var(--line) }
+.log span { overflow-wrap: anywhere; min-width: 0 } label { display: inline-flex; gap: 6px; align-items: center } .log .what div + div { color: var(--dim) }
+#problem { position: fixed; inset: auto 20px 20px; margin: auto; max-width: 520px; background: #7c1d17; color: #fff; padding: 10px 14px; border-radius: 8px }
+[hidden] { display: none !important }
+@media (max-width: 620px) { .log > div { grid-template-columns: 1fr 1fr 1fr } .log .what { grid-column: 1 / -1 } .lamps { flex-basis: 12px } .lamps i { width: 12px; height: 12px } .housing { gap: 8px; padding: 8px } }
+@media (prefers-reduced-motion: reduce) { .beacon .lamps i { animation: none; background: #ffc229 } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Simulated message sign</h1>
+  <span class="dim" id="address"></span>
+  <label id="chooser" hidden>Sign <select id="sign"></select></label>
+</header>
+<main>
+  <div class="gantry"><div class="housing" id="housing">
+    <div class="lamps"><i></i><i class="b"></i></div>
+    <canvas id="face" role="img" aria-label="Sign face"></canvas>
+    <div class="lamps"><i class="b"></i><i></i></div>
+  </div><div class="legs"><i></i><i></i></div></div>
+  <div class="cols">
+    <section><h2>On the sign now</h2><dl id="now"></dl></section>
+    <section><h2>Break it</h2><div id="faults"></div></section>
+    <section><h2>Surroundings</h2><div id="around"></div>
+      <h2 style="margin-top:14px">At the cabinet</h2><div id="cabinet"></div>
+      <form id="local" hidden><input type="text" id="text" aria-label="Message in MULTI" placeholder="[jp3]ROAD WORK[nl]AHEAD"><button>Show</button></form></section>
+  </div>
+  <section><div class="row"><h2>SNMP requests</h2><span><label>Writes and errors only <input type="checkbox" id="only"></label><button id="clear">Clear</button></span></div>
+    <div class="log" id="log"></div></section>
+</main>
+<div id="problem" role="alert" hidden></div>
+<script>
+'use strict'
+const $ = id => document.getElementById(id)
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e }
+const colors = [[0, 0, 0], [255, 45, 35], [255, 225, 50], [50, 225, 90], [60, 225, 240], [60, 110, 255], [240, 70, 225], [255, 255, 255], [255, 130, 30], [255, 176, 40]]
+let state, picture, source, number = 1, log = []
+
+async function act(action) {
+  $('problem').hidden = true
+  try {
+    const r = await fetch(`api/signs/${number}/actions`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(action) })
+    if (!r.ok) throw new Error((await r.text()).trim())
+    state = await r.json(); show()
+  } catch (e) { complain(e.message) }
+}
+function complain(text) { $('problem').textContent = text; $('problem').hidden = false }
+
+// Controls: a label, and how to show the state in the control.
+const updates = []
+function row(parent, label, ...controls) { $(parent).append(el('div', { className: 'row' }, el('span', { textContent: label }), el('span', {}, ...controls))) }
+function toggle(parent, label, key, name = key) {
+  const box = el('input', { type: 'checkbox', ariaLabel: label, onchange: () => act({ do: name, on: box.checked }) })
+  updates.push(() => { box.checked = state[key] }); row(parent, label, box)
+}
+function amount(parent, label, key, low, high, unit, name = key) {
+  const box = el('input', { type: 'number', min: low, max: high, ariaLabel: label, onchange: () => act({ do: name, value: +box.value }) })
+  updates.push(() => { if (document.activeElement !== box) box.value = state[key] }); row(parent, label, box, unit)
+}
+const button = (text, action) => el('button', { type: 'button', textContent: text, onclick: () => act(action) })
+toggle('faults', 'Power switch on', 'powerOn', 'power')
+toggle('faults', 'Answers the network', 'communicating', 'communications')
+amount('faults', 'Requests lost', 'loss', 0, 100, '%')
+amount('faults', 'Slow to answer', 'delayMs', 0, 60000, 'ms', 'delay')
+const pixels = el('span')
+updates.push(() => { pixels.textContent = state.failedPixels })
+row('faults', 'Failed pixels', pixels, button('Break 10', { do: 'pixels', value: 10 }), button('Repair', { do: 'repair' }))
+toggle('faults', 'Cabinet door open', 'door')
+toggle('faults', 'Fan failed', 'fan')
+toggle('faults', 'Line power present', 'linePower')
+toggle('faults', 'Light sensor works', 'photocellOK')
+toggle('faults', 'Controller works', 'controllerOK')
+row('faults', 'Restart the controller', button('Restart', { do: 'reset' }))
+const daylight = el('input', { type: 'range', min: 0, max: 100, ariaLabel: 'Daylight', onchange: () => act({ do: 'daylight', value: +daylight.value }) })
+updates.push(() => { if (document.activeElement !== daylight) daylight.value = state.photocell })
+row('around', 'Daylight', daylight)
+amount('around', 'Outside temperature', 'temperature', -60, 60, '°C')
+amount('around', 'Cabinet temperature', 'cabinetTemp', -60, 100, '°C')
+const sensor = el('select', { ariaLabel: 'Speed sensor', onchange: () => act({ do: 'speedSensor', text: sensor.value }) }, ...['none', 'ok', 'failed'].map(v => el('option', { textContent: v })))
+updates.push(() => { sensor.value = state.speedSensor })
+row('around', 'Speed sensor', sensor)
+amount('around', 'Approaching vehicle', 'speed', 0, 255, 'km/h')
+row('around', 'Move the clock on', button('10 min', { do: 'skip', value: 10 }), button('1 hour', { do: 'skip', value: 60 }))
+toggle('cabinet', 'Switch on local', 'localSwitch', 'local')
+$('local').onsubmit = e => { e.preventDefault(); act({ do: 'message', text: $('text').value }) }
+
+function show() {
+  if (!state) return
+  updates.forEach(f => f())
+  $('local').hidden = state.mode !== 'local'
+  $('housing').className = 'housing' + (state.beacon ? ' beacon' : '') + (state.door ? ' open' : '')
+  $('face').ariaLabel = state.multi ? 'Sign face showing ' + state.multi : 'Sign face, blank'
+  const facts = [
+    ['State', state.online ? 'running' : state.powerOn ? 'starting' : 'switched off', state.online ? 'good' : 'bad'],
+    ['Message', state.multi || 'blank', '', 'code'],
+    ['Shown by', state.source + (state.owner ? ', owner ' + state.owner : '')],
+    ['Stored as', state.tableSource],
+    ['Ends', state.minutesLeft < 0 ? 'never' : `in ${state.minutesLeft} min`],
+    ['Priority', state.priority], ['Pages', state.pages],
+    ['Last activation', state.activateError === 'none' ? 'no error' : state.activateError, state.activateError === 'none' ? '' : 'bad'],
+    ['Message check', state.syntaxError === 'none' ? 'no error' : state.syntaxError, state.syntaxError === 'none' ? '' : 'bad'],
+    ['Reported faults', state.errors.join(', ') || 'none', state.errors.length ? 'bad' : ''],
+    ['Control', state.mode], ['Light output', state.brightness + ' %'],
+    ['Stored messages', `${state.stored} of ${state.capacity}`],
+    ['Sign clock', state.clock]]
+  $('now').replaceChildren(...facts.flatMap(([k, v, c = '', tag]) => [el('dt', { textContent: k }), el('dd', { className: c }, tag ? el(tag, { textContent: v }) : String(v))]))
+  draw()
+}
+
+// What is around a pixel: gaps between the characters or lines of signs that aren't a full matrix.
+function draw() {
+  if (!state || !picture) return
+  const c = $('face'), w = state.width, h = state.height
+  const gapX = i => state.charWidth ? Math.floor(i / state.charWidth) : 0, gapY = i => state.charHeight ? Math.floor(i / state.charHeight) * 2 : 0
+  const across = w + gapX(w - 1) + 2, down = h + gapY(h - 1) + 2
+  const p = Math.max(2, Math.floor(c.parentElement.clientWidth * devicePixelRatio / across))
+  if (c.width !== across * p || c.height !== down * p) { c.width = across * p; c.height = down * p }
+  const g = c.getContext('2d')
+  g.fillStyle = '#0b0c0d'; g.fillRect(0, 0, c.width, c.height)
+  const light = 0.6 + 0.4 * state.brightness / 100
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const n = picture[y * w + x], rgb = colors[n]
+    const cx = (x + gapX(x) + 1.5) * p, cy = (y + gapY(y) + 1.5) * p
+    if (n) { g.fillStyle = `rgba(${rgb},${.22 * light})`; g.beginPath(); g.arc(cx, cy, p * .75, 0, 7); g.fill() }
+    g.fillStyle = n ? `rgba(${rgb},${light})` : '#1e2022'
+    g.beginPath(); g.arc(cx, cy, p * (n ? .42 : .3), 0, 7); g.fill()
+  }
+}
+addEventListener('resize', draw)
+
+function showLog() {
+  const only = $('only').checked
+  $('log').replaceChildren(...log.filter(e => !only || e.request === 'set' || e.result !== 'NoError').slice(-100).reverse().map(line))
+  if (!$('log').children.length) $('log').append(el('p', { className: 'dim', textContent: 'Nothing yet.' }))
+}
+function line(e) {
+  const objects = e.objects || []
+  return el('div', {}, el('span', { className: 'dim', textContent: new Date(e.time).toLocaleTimeString([], { hour12: false }), title: 'from ' + e.from }),
+    el('span', { textContent: e.request }), el('span', { className: e.result === 'NoError' ? 'good' : 'bad', textContent: e.result }),
+    el('span', { className: 'what' }, ...objects.slice(0, 12).map(o => el('div', { textContent: o })), ...(objects.length > 12 ? [el('div', { textContent: `and ${objects.length - 12} more` })] : [])))
+}
+$('only').onchange = showLog
+$('clear').onclick = () => { log = []; showLog() }
+
+function connect() {
+  source?.close(); log = []; showLog(); state = picture = null
+  source = new EventSource(`api/signs/${number}/events`)
+  source.onmessage = e => {
+    const m = JSON.parse(e.data)
+    if (m.picture) picture = Uint8Array.from(atob(m.picture), c => c.charCodeAt(0))
+    if (m.log) { const last = log.at(-1)?.seq || 0; log = log.concat(m.log.filter(x => x.seq > last)).slice(-400); showLog() }
+    if (m.state) { state = m.state; show() } else if (m.picture) draw()
+    if ($('problem').dataset.lost) { delete $('problem').dataset.lost; $('problem').hidden = true }
+  }
+  source.onerror = () => { complain('Lost the connection to smsign.'); $('problem').dataset.lost = 1 }
+}
+async function start() {
+  const signs = await (await fetch('api/signs')).json()
+  $('sign').append(...signs.map((s, i) => el('option', { value: i + 1, textContent: s.name })))
+  $('chooser').hidden = signs.length < 2
+  const choose = () => { number = +$('sign').value; $('address').textContent = 'NTCIP 1203 version 1, SNMP on UDP ' + signs[number - 1].address; connect() }
+  $('sign').onchange = choose; choose()
+}
+start().catch(e => complain(e.message))
+</script>
+</body>
+</html>

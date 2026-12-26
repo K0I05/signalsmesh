@@ -308,6 +308,41 @@ community included, unencrypted, so keep them on a private network or VPN, and u
 smedge simulate -ntcip :1161      # a sign, two detection zones with a queue now and then, a weather station
 ```
 
+##### A simulated message sign
+
+`smsign` is a message sign to test against that is stricter than `smedge simulate`. It follows version 1 of
+NTCIP 1203, as older signs do, shares no code with the client that `smedge` uses, and shows its face on a web
+page where you can also break it:
+
+```sh
+go build -o smsign ./cmd/smsign
+smsign                                  # SNMP on UDP port 1161, the page on http://localhost:8203
+smsign -type char -color -no-beacons    # another kind of sign; smsign -h lists the options
+smsign -count 1000 -web ""              # a thousand signs, on ports 1161 to 2160
+```
+
+The page shows every SNMP request with object names, and can cut the power or the network, lose or delay
+requests, fail pixels, a fan or the light sensor, open the door, switch the sign to local control and move
+its clock on, so that you need not wait for a message to end. Anyone who can open the page or reach the SNMP
+port controls the sign, so the page answers only on this computer unless `-web` says otherwise.
+
+| Covered | |
+| --- | --- |
+| Messages | permanent, changeable, volatile, current and scheduled ones, with the states, checks, checksums, priorities and activation errors of version 1 |
+| MULTI markup | `cb` `cf` `f1`-`f11` `fl` `fo` `hc` `jl` `jp` `mv` `nl` `np` `pt` `sc`, with version 1's error codes and positions |
+| Falling back | the messages after a power loss, a reset, lost communications and the end of a message; the schedule and the clock (NTCIP 1201) |
+| Equipment | fonts that can be read and written, brightness, beacons, pixel, fan and lamp tests, short error status, temperatures, power |
+| SNMP | version 1 with communities; a request that fails changes nothing. `-v2c` adds version 2c |
+
+It has nothing from later versions: no blank message type, graphics, or 24-bit color. Not covered: serial
+links (PMPP) and STMP, auxiliary I/O, traps, pixel service, and a message shown while the power is out.
+
+This is not a certified reference. The object definitions come from the text of version 1 up to the
+illumination objects. The rest of that text could not be read, so the status objects and the details of MULTI
+follow the MIB that ITE publishes and an independent open source implementation, less what those mark as
+newer, and version 1's list of mandatory and optional objects was not checked. Font versions follow the
+example in later editions, since version 1 leaves their encoding open.
+
 ##### Queue warnings
 
 A queue warning is a rule that `smedge` runs by itself: when a detector sees a queue, the signs upstream warn
@@ -1017,6 +1052,7 @@ or asset read with `from` is used the next time the source itself changes.
 cmd/signalsmesh        server entry point
 cmd/smctl              command-line tool (sync, ThingsBoard import, CSV import, packs, secrets)
 cmd/smload             load test tool
+cmd/smsign             simulated message sign, with a web page to watch and break it
 cmd/smedge             edge node: Modbus TCP, OPC UA, BACnet and NTCIP polling, cameras, disk buffer, local ingest
 internal/auth        passwords (Argon2id), TOTP two-factor codes, secret sealing (AES-GCM)
 internal/convert     declarative converters for integrations (TTN, ChirpStack, generic JSON)
@@ -1033,6 +1069,7 @@ internal/images      camera picture checks and previews
 internal/modbus      Modbus TCP client and in-memory server
 internal/bacnet      BACnet/IP client (Who-Is, ReadProperty(Multiple), WriteProperty, segmentation) and test device
 internal/ntcip       NTCIP client for signs, detectors and weather stations over SNMP, and test device
+internal/dmssim      the sign that smsign simulates (NTCIP 1203 version 1), independent of internal/ntcip
 internal/lorawan     LoRaWAN 1.0.x network server, payload formats, and a simulated gateway and device
 internal/lns         connects the LoRaWAN server to devices, keys, streams and downlink commands
 internal/api         REST handlers and web app serving

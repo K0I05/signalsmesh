@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"strings"
 	"time"
 
@@ -219,7 +220,13 @@ func (c *Client) ShowMessage(m Message, slot int) error {
 	if err != nil {
 		return err
 	}
-	crc, err := c.store(m, slot)
+	stored := m
+	if m.Multi == "" {
+		// While it shows, its stored priority is what others must reach. An
+		// empty message keeps nothing off the sign.
+		stored.Priority = 1
+	}
+	crc, err := c.store(stored, slot)
 	if err != nil {
 		return err
 	}
@@ -287,7 +294,7 @@ func (c *Client) store(m Message, slot int) (uint16, error) {
 	if crc, ok, err := c.stored(row, text, beacon, m.Priority); err != nil || ok {
 		return crc, err
 	}
-	if err := c.set(msgStatus+row, rowModifyReq); err != nil {
+	if err := c.request(row, rowModifyReq, rowModifying); err != nil {
 		return 0, fmt.Errorf("could not start writing message %d: %w", slot, err)
 	}
 	if _, err := c.await(msgStatus+row, 10*time.Second, rowModifying); err != nil {
@@ -309,7 +316,7 @@ func (c *Client) store(m Message, slot int) (uint16, error) {
 	if err := c.set(msgPixel+row, 0); err != nil && !refused(err) {
 		return 0, err
 	}
-	if err := c.set(msgStatus+row, rowValidateReq); err != nil {
+	if err := c.request(row, rowValidateReq, rowValidating, rowValid, rowError); err != nil {
 		return 0, c.explain("the sign did not accept the message", err)
 	}
 	state, err := c.await(msgStatus+row, 10*time.Second, rowValid, rowError)
@@ -327,6 +334,25 @@ func (c *Client) store(m Message, slot int) (uint16, error) {
 		return 0, errors.New("the sign stored something other than the message sent; not showing it")
 	}
 	return crc, nil
+}
+
+// request asks for another state of a stored message. A sign refuses that
+// when the message is in that state already: because an earlier attempt
+// broke off, or because the answer got lost and this is the second time of
+// asking. Neither is an error.
+func (c *Client) request(row string, state int, done ...int64) error {
+	err := c.set(msgStatus+row, state)
+	if err == nil || !refused(err) {
+		return err
+	}
+	v, gerr := c.get(msgStatus + row)
+	if gerr != nil {
+		return errors.Join(err, gerr)
+	}
+	if n, ok := v.num(msgStatus + row); ok && slices.Contains(done, n) {
+		return nil
+	}
+	return err
 }
 
 // stored reports whether a slot holds exactly this message, ready to show.
