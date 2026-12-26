@@ -20,12 +20,12 @@ import (
 // are no points to list: kind decides which streams it reports.
 type NTCIPDevice struct {
 	Name    string `json:"name"`
-	Kind    string `json:"kind"`    // sign (NTCIP 1203), detector (1209), weather (1204), counter (1206), ramp (1207), lighting (1213) or rsu (1218)
+	Kind    string `json:"kind"`    // sign (NTCIP 1203), detector (1209), weather (1204), counter (1206), ramp (1207), lighting (1213), rsu (1218), signal (1202) or signal-master (1210)
 	Address string `json:"address"` // host or host:port (default 161)
 	Token   string `json:"token"`
-	// Every is how often it is read. Default 30s, for lighting 60s and for a
-	// counter 5m. Read detectors at least once per sample period, or samples
-	// are missed.
+	// Every is how often it is read. Default 30s, for lighting 60s, for a
+	// counter 5m, for signals 1s and for their masters 10s. Read
+	// detectors at least once per sample period, or samples are missed.
 	Every   Duration `json:"every"`
 	Timeout Duration `json:"timeout"` // per request, default 3s
 	// Version of SNMP: 1 (default), 2c or 3.
@@ -56,8 +56,12 @@ type NTCIPDevice struct {
 	// lets it switch and dim lights, with one on lights or a stream such as
 	// zone1.on, and command a roadside unit, with one on mode, reboot or a
 	// stream such as radio1.enabled. On a ramp meter it allows commands on
-	// the stream meter.
+	// the stream meter. On a signal controller it allows the stream pattern,
+	// a timing plan to run for a while, and priority, a request for a green;
+	// on a field master pattern, for one of its sections.
 	Writable bool `json:"writable"`
+	// AllowFlash lets the server put a writable signal in flash too.
+	AllowFlash bool `json:"allowFlash"`
 	// Slot is the changeable message number on the sign that messages are
 	// stored in; what is there is overwritten. Default the sign's last one,
 	// if it is free.
@@ -95,9 +99,9 @@ func (c *Config) checkNTCIP(names map[string]bool) error {
 			return fmt.Errorf("%s: address and token are required", where)
 		}
 		switch d.Kind {
-		case "sign", "detector", "weather", "counter", "ramp", "lighting", "rsu":
+		case "sign", "detector", "weather", "counter", "ramp", "lighting", "rsu", "signal", "signal-master":
 		default:
-			return fmt.Errorf("%s: kind must be sign, detector, weather, counter, ramp, lighting or rsu", where)
+			return fmt.Errorf("%s: kind must be sign, detector, weather, counter, ramp, lighting, rsu, signal or signal-master", where)
 		}
 		for _, s := range []*string{&d.Community, &d.WriteCommunity, &d.AuthPassword, &d.PrivPassword, &d.FTPPassword} {
 			if m := envRef.FindStringSubmatch(*s); m != nil {
@@ -108,6 +112,10 @@ func (c *Config) checkNTCIP(names map[string]bool) error {
 		}
 		if err := d.options().Check(); err != nil {
 			return fmt.Errorf("%s: %v", where, err)
+		}
+		signals := d.Kind == "signal" || d.Kind == "signal-master"
+		if d.AllowFlash && (!signals || !d.Writable) {
+			return fmt.Errorf("%s: allowFlash is for writable signals", where)
 		}
 		if d.Kind != "sign" && d.Slot != 0 {
 			return fmt.Errorf("%s: slot is for signs", where)
@@ -187,6 +195,10 @@ func (s *ntcipSource) Every() time.Duration {
 	switch s.dev.Kind {
 	case "counter":
 		return s.dev.Every.or(5 * time.Minute)
+	case "signal":
+		return s.dev.Every.or(time.Second)
+	case "signal-master":
+		return s.dev.Every.or(10 * time.Second)
 	case "lighting":
 		return s.dev.Every.or(time.Minute)
 	}
@@ -237,6 +249,10 @@ func (s *ntcipSource) Read() (map[string]any, []error) {
 		return s.client.ReadLights(s.dev.Luminaires)
 	case "rsu":
 		return s.client.ReadRoadside()
+	case "signal":
+		return s.client.ReadSignal()
+	case "signal-master":
+		return s.client.ReadMaster()
 	}
 	return s.client.ReadWeather()
 }
@@ -257,6 +273,8 @@ func (s *ntcipSource) ReadOutputs() (map[string]any, []error) {
 func (s *ntcipSource) Describe() (map[string]any, error) {
 	switch s.dev.Kind {
 	case "sign":
+	case "signal", "signal-master":
+		return s.describeSignal()
 	case "detector":
 		return s.client.DetectorAttributes()
 	case "counter":
@@ -312,10 +330,13 @@ func (s *ntcipSource) Describe() (map[string]any, error) {
 
 // Write puts a message on a sign, and returns once the sign says it shows
 // it. It also stores fonts and graphics there, runs the sprayer of a weather
-// station, switches lights and commands ramp meters and roadside units.
+// station, switches lights and commands ramp meters and roadside units. For
+// signals see writeSignal.
 func (s *ntcipSource) Write(stream string, value json.RawMessage) error {
 	readOnly := errors.New("this device is read-only: set writable in the edge node's configuration to allow commands")
 	switch s.dev.Kind {
+	case "signal", "signal-master":
+		return s.writeSignal(stream, value)
 	case "weather":
 		if stream == "spray" || stream == "sprayer_mode" {
 			return s.writeSprayer(stream, value)

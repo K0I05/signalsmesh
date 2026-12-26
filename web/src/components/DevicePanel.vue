@@ -15,6 +15,8 @@ import LoRaWANPanel from './LoRaWANPanel.vue'
 import PicturesPanel from './PicturesPanel.vue'
 import RampPanel from './RampPanel.vue'
 import RoadsidePanel from './RoadsidePanel.vue'
+import MasterPanel from './MasterPanel.vue'
+import SignalPanel from './SignalPanel.vue'
 import SignPanel from './SignPanel.vue'
 import StationPanel from './StationPanel.vue'
 import Modal from './Modal.vue'
@@ -26,12 +28,21 @@ const owned = computed(() => props.device.access === 'owner')
 const canEdit = computed(() => owned.value && hasRole(props.device.ownerWorkspace, 'editor'))
 const error = ref('')
 const loading = ref(true)
-const TABS = { readings: 'Readings', pictures: 'Pictures', attributes: 'Attributes', commands: 'Commands', sign: 'Sign', ramp: 'Ramp meter', station: 'Station', lighting: 'Lighting', roadside: 'Roadside unit', lorawan: 'LoRaWAN', settings: 'Settings' }
+const TABS = { readings: 'Readings', pictures: 'Pictures', attributes: 'Attributes', commands: 'Commands', sign: 'Sign', ramp: 'Ramp meter', station: 'Station', lighting: 'Lighting', roadside: 'Roadside unit', signal: 'Signal', master: 'Signals', lorawan: 'LoRaWAN', settings: 'Settings' }
 type Tab = keyof typeof TABS
 const tab = ref<Tab>(props.start ?? 'readings')
-// Some tabs are for one kind of equipment, which a stream only it has gives away.
-const ONLY: Partial<Record<Tab, string>> = { sign: 'message_multi', ramp: 'mainline.flow', lighting: 'luminaires', roadside: 'stored_messages' }
-const tabs = computed(() => (Object.keys(TABS) as Tab[]).filter((t) => (t !== 'settings' || canEdit.value) && (!ONLY[t] || !!latest.value[ONLY[t]!]) && (t !== 'station' || isStation.value)))
+// Tabs that only some devices have.
+const has: Partial<Record<Tab, () => boolean>> = {
+  settings: () => canEdit.value,
+  sign: () => !!latest.value.message_multi,
+  ramp: () => !!latest.value['mainline.flow'],
+  station: () => isStation.value,
+  lighting: () => !!latest.value.luminaires,
+  roadside: () => !!latest.value.stored_messages,
+  signal: () => !!latest.value.phases_green,
+  master: () => Object.keys(latest.value).some((k) => /^section\d+\.mode$/.test(k)),
+}
+const tabs = computed(() => (Object.keys(TABS) as Tab[]).filter((t) => has[t]?.() ?? true))
 // A road weather station (NTCIP 1204).
 const isStation = computed(() => !!latest.value.fault_count && !!(latest.value.temperature || latest.value.wind_avg_speed || latest.value.road_surface_min))
 
@@ -198,6 +209,8 @@ async function remove() {
     <StationPanel v-else-if="tab === 'station'" :device="device.id" :latest="latest" :commands="commands" :bump="attrBump" :can-edit="canEdit" @sent="refreshCommands" />
     <LightingPanel v-else-if="tab === 'lighting'" :device="device.id" :latest="latest" :commands="commands" :bump="attrBump" @sent="refreshCommands" />
     <RoadsidePanel v-else-if="tab === 'roadside'" :device="device.id" :latest="latest" :commands="commands" :bump="attrBump" @sent="refreshCommands" />
+    <SignalPanel v-else-if="tab === 'signal'" :device="device.id" :latest="latest" :commands="commands" :bump="attrBump" @sent="refreshCommands" />
+    <MasterPanel v-else-if="tab === 'master'" :device="device.id" :latest="latest" :commands="commands" :bump="attrBump" @sent="refreshCommands" />
 
     <template v-else-if="tab === 'commands'">
       <form class="form" @submit.prevent="sendCommand">
