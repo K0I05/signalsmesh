@@ -155,6 +155,8 @@ type Client struct {
 	lists     map[*fileTable][]SignFile // what was found then
 	described bool                      // SignAttributes gave all of it
 	pictures  map[string]SignFile       // those it gave
+
+	stationAt time.Time // when a weather station was last described
 }
 
 // recheck is how long an object the device lacks is left alone.

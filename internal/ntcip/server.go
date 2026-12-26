@@ -194,7 +194,8 @@ func (s *Server) SetWeather(w Station) {
 		essVis + ".1.0": ten(w.Visibility), essPrecipRow + ".11.1": raining, essPrecipRow + ".14.1": w.Precipitation,
 		essPrecipRow + ".12.1": int(w.PrecipitationRate/0.36 + 0.5),
 		essStation + ".1.0":    0, essStation + ".2.0": 100,
-		ess + ".2.9.1.0": 1, ess + ".2.9.3.0": 0,
+		ess + ".2.1.1.0": 2, ess + ".2.9.1.0": 1, ess + ".2.9.3.0": 0,
+		ess + ".2.4.7.0": 1, essTemp + ".1.0": 1, essPrecip + ".15.0": 1, essPrecip + ".13.0": 1, ess + ".2.16.1.0": 1,
 		essPavement + ".8.1": ten(w.SurfaceTemperature), essPavement + ".13.1": ten(w.FreezePoint),
 		essPavement + ".16.1": ten(w.WaterDepth), pavementNew + ".1": w.Condition,
 	} {

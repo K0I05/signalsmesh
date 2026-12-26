@@ -1,0 +1,101 @@
+apiVersion: signalsmesh/v1
+deviceTypes:
+- name: Road weather station
+  description: Environmental sensor station beside a road (NTCIP 1204), read by smedge. The streams are those of a station with two sensors in the road.
+  spec:
+    strict: false
+    streams:
+    - {name: temperature, type: number, unit: "°C"}
+    - {name: dewpoint, type: number, unit: "°C"}
+    - {name: humidity, type: number, unit: "%"}
+    - {name: pressure, type: number, unit: hPa}
+    - {name: wind_speed, type: number, unit: m/s}
+    - {name: wind_direction, type: number, unit: "°"}
+    - {name: wind_avg_speed, type: number, unit: m/s}
+    - {name: wind_gust, type: number, unit: m/s}
+    - {name: visibility, type: number, unit: m}
+    - {name: precipitation, type: bool}
+    - {name: precipitation_rate, type: number, unit: mm/h}
+    - {name: precipitation_1h, type: number, unit: mm}
+    - {name: precipitation_24h, type: number, unit: mm}
+    - {name: snow_depth, type: number, unit: cm}
+    - {name: solar_radiation, type: number, unit: W/m²}
+    - {name: water_level, type: number, unit: cm}
+    - {name: battery, type: number, unit: "%"}
+    - {name: line_voltage, type: number, unit: V}
+    - {name: door_open, type: bool}
+    - {name: road_icy, type: bool}
+    - {name: road_ice_risk, type: bool}
+    - {name: road_surface_min, type: number, unit: "°C"}
+    - {name: fault_count, type: number}
+    - {name: pavement1.surface_temperature, type: number, unit: "°C"}
+    - {name: pavement1.freeze_point, type: number, unit: "°C"}
+    - {name: pavement1.water_depth, type: number, unit: mm}
+    - {name: pavement2.surface_temperature, type: number, unit: "°C"}
+    - {name: pavement2.freeze_point, type: number, unit: "°C"}
+    - {name: pavement2.water_depth, type: number, unit: mm}
+flows:
+- name: Coldest road surface per hour
+  spec:
+    source: {labels: {kind: road-weather}, stream: road_surface_min}
+    aggregate: {fn: min, window: 1h, across: device, grace: 5m}
+    output: {stream: road_surface_min_1h}
+- name: Strongest gust per hour
+  spec:
+    source: {labels: {kind: road-weather}, stream: wind_gust}
+    aggregate: {fn: max, window: 1h, across: device, grace: 5m}
+    output: {stream: wind_gust_max_1h}
+alarmRules:
+- name: Ice or snow on the road
+  spec:
+    # A road sensor sees something frozen, whatever its version of the standard calls it.
+    source: {labels: {kind: road-weather}, stream: road_icy}
+    condition: {op: eq, value: 1}
+    for: 5m
+    severity: critical
+- name: Road may freeze
+  spec:
+    # The station warns of it, or the road is damp and within 1 °C of the point where that freezes.
+    source: {labels: {kind: road-weather}, stream: road_ice_risk}
+    condition: {op: eq, value: 1}
+    for: 10m
+    severity: warning
+- name: Poor visibility
+  spec:
+    source: {labels: {kind: road-weather}, stream: visibility}
+    condition: {op: lt, value: 200}
+    for: 5m
+    severity: major
+- name: Strong gusts
+  spec:
+    source: {labels: {kind: road-weather}, stream: wind_gust}
+    condition: {op: gte, value: 25}
+    severity: major
+- name: Heavy rain or snow
+  spec:
+    source: {labels: {kind: road-weather}, stream: precipitation_rate}
+    condition: {op: gte, value: 10}
+    for: 5m
+    severity: minor
+- name: Station fault
+  spec:
+    source: {labels: {kind: road-weather}, stream: fault_count}
+    condition: {op: gt, value: 0}
+    for: 15m
+    severity: warning
+dashboards:
+- name: Road weather
+  spec:
+    range: 24h
+    variables:
+    - {name: station, title: Station, labels: {kind: road-weather}}
+    widgets:
+    - {id: now, type: value, title: Now, x: 0, y: 0, w: 4, h: 4, source: {variable: station}, streams: [temperature, road_surface_min, wind_gust, visibility, precipitation_1h]}
+    - {id: road, type: chart, title: Road surface and the point where it freezes, x: 4, y: 0, w: 8, h: 4, source: {variable: station}, streams: [pavement1.surface_temperature, pavement1.freeze_point, pavement2.surface_temperature, pavement2.freeze_point]}
+    - {id: air, type: chart, title: Air and dew point, x: 0, y: 4, w: 6, h: 3, source: {variable: station}, streams: [temperature, dewpoint]}
+    - {id: rain, type: chart, title: Rain and snow, x: 6, y: 4, w: 6, h: 3, source: {variable: station}, streams: [precipitation_rate]}
+    - {id: wind, type: chart, title: Wind, x: 0, y: 7, w: 6, h: 3, source: {variable: station}, streams: [wind_avg_speed, wind_gust]}
+    - {id: sight, type: chart, title: Visibility, x: 6, y: 7, w: 6, h: 3, source: {variable: station}, streams: [visibility]}
+    - {id: map, type: map, title: Stations, x: 0, y: 10, w: 6, h: 4, source: {labels: {kind: road-weather}}, streams: [road_surface_min]}
+    - {id: alarms, type: alarms, title: Open alarms, x: 6, y: 10, w: 6, h: 4, source: {}}
+    - {id: all, type: table, title: All stations, x: 0, y: 14, w: 12, h: 4, source: {labels: {kind: road-weather}}, streams: [temperature, road_surface_min, pavement1.condition, wind_gust, visibility, precipitation_type, fault_count]}

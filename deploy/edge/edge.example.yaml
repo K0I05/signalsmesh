@@ -65,6 +65,7 @@ ntcip:
     address: 10.20.0.77
     token: smd_replace_me
     every: 60s
+    # writable: true              # let the server run its road sprayer, if it has one
     # version: "3"                # SNMP: 1 (default), 2c, or 3 with a user:
     # username: smedge
     # authPassword: ${STATION_AUTH}
