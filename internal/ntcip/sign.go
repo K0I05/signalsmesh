@@ -88,6 +88,19 @@ var (
 		"bad character encoding")
 )
 
+// currentMulti is the message that the sign shows.
+var currentMulti = fmt.Sprintf("%s.%d.1", msgMulti, memCurrent)
+
+// showing is the markup of the message on the sign, from currentMulti and
+// tableSource; empty when the sign is blank.
+func (v values) showing() (string, bool) {
+	b, ok := v.bytes(currentMulti)
+	if id, known := v.bytes(tableSource); known && len(id) > 0 && id[0] == memBlank {
+		b = nil
+	}
+	return decodeText(b), ok
+}
+
 // ReadSign reads what a sign is showing and how it is: message (the text;
 // empty when blank), message_multi (with its markup), minutes_left (0 when
 // it has no end), control_mode, message_source, error with the kinds in
@@ -96,8 +109,7 @@ var (
 func (c *Client) ReadSign() (map[string]any, []error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	current := fmt.Sprintf("%s.%d.1", msgMulti, memCurrent)
-	v, err := c.get(current, controlMode, sourceMode, timeLeft, tableSource, shortError, doorOpen)
+	v, err := c.get(currentMulti, controlMode, sourceMode, timeLeft, tableSource, shortError, doorOpen)
 	if err != nil {
 		return nil, []error{err}
 	}
@@ -106,11 +118,7 @@ func (c *Client) ReadSign() (map[string]any, []error) {
 		return nil, []error{errors.New("the device answers but is not a message sign (NTCIP 1203)")}
 	}
 	out := map[string]any{}
-	if b, ok := v.bytes(current); ok {
-		if id, ok := v.bytes(tableSource); ok && len(id) > 0 && id[0] == memBlank {
-			b = nil
-		}
-		multi := decodeText(b)
+	if multi, ok := v.showing(); ok {
 		out["message_multi"], out["message"] = multi, PlainText(multi)
 	}
 	if n, ok := v.num(controlMode); ok {
@@ -176,6 +184,9 @@ type Message struct {
 	// or a lower priority, and stays when something lower comes along.
 	Priority int  `json:"priority"`
 	Beacon   bool `json:"beacon"` // flash the sign's beacons
+	// Replaces is the text or markup of a message. If the sign shows anything
+	// else by now, it is left as it is, which is no error.
+	Replaces string `json:"replaces"`
 }
 
 // ParseMessage reads a Message from JSON. A plain string is its text, null
@@ -235,6 +246,17 @@ func (c *Client) ShowMessage(m Message, slot int) error {
 	c.mu.Lock()
 	c.urgent.Add(-1)
 	defer c.mu.Unlock()
+	if m.Replaces != "" {
+		v, err := c.get(currentMulti, tableSource)
+		if err != nil {
+			return err
+		}
+		if now, ok := v.showing(); !ok {
+			return errors.New("the sign does not say what it shows")
+		} else if now != MULTI(m.Replaces) && now != m.Replaces {
+			return nil
+		}
+	}
 	if m.Multi == "" {
 		// The sign's own blank message. Number 1 has the lowest priority,
 		// so that anything may follow.

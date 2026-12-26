@@ -643,3 +643,9 @@ html:has(dialog[open]) { overflow: hidden; }
 .notice { padding: 12px 16px; margin: 0 0 16px; border-left: 4px solid #d9a514; }
 .approval .form { padding: 0; margin: 12px 0; border: 0; box-shadow: none; background: none; }
 .approval-answer button { margin: 0; }
+.live-devices { list-style: none; margin: 10px 0; padding: 0; display: grid; gap: 6px; }
+.automatic { margin-bottom: 16px; }
+.automatic header { display: flex; flex-wrap: wrap; gap: 8px 16px; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.automatic h2 { margin: 0; font-size: 17px; }
+.automatic .answer { width: 1%; white-space: nowrap; }
+.holds { margin-bottom: 16px; }

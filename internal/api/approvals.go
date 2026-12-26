@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
-	"strings"
 
 	"github.com/K0I05/signalsmesh/internal/access"
 	"github.com/K0I05/signalsmesh/internal/model"
@@ -16,9 +15,12 @@ import (
 // approvalView is an approval as one caller sees it.
 type approvalView struct {
 	store.Approval
-	// CanDecide is whether the caller may answer it: whoever may send
-	// commands to every device it goes to.
+	// CanDecide is whether the caller may answer it, or override what it did:
+	// whoever may send commands to every device it goes to.
 	CanDecide bool `json:"canDecide"`
+	// Showing says of each device whether what it did is still there, as far
+	// as the device's own reports tell.
+	Showing map[string]bool `json:"showing,omitempty"`
 }
 
 // mayDecide reports whether the caller may send commands to all targets.
@@ -51,7 +53,7 @@ func (s *Server) mayDecide(ctx context.Context, c *caller, a store.Approval, see
 
 // listApprovals lists what automations of a workspace propose, and with
 // ?below=true those of the workspaces in it. ?pending=true lists only what
-// waits for an answer.
+// waits for an answer, ?live=true what was sent and is still in effect.
 func (s *Server) listApprovals(w http.ResponseWriter, r *http.Request, c *caller) {
 	id := r.PathValue("id")
 	if !c.visibleWorkspace(id) {
@@ -70,6 +72,10 @@ func (s *Server) listApprovals(w http.ResponseWriter, r *http.Request, c *caller
 			s.fail(w, r, err)
 			return
 		}
+	}
+	if q.Get("live") == "true" {
+		s.listLive(w, r, c, tree, limit)
+		return
 	}
 	list, err := s.db.Approvals(ctx, tree, q.Get("pending") == "true", s.now(), limit)
 	if err != nil {
@@ -104,7 +110,7 @@ func (s *Server) loadApproval(w http.ResponseWriter, r *http.Request, c *caller)
 		s.fail(w, r, err)
 		return approvalView{}, false
 	}
-	return approvalView{a, ok}, true
+	return approvalView{Approval: a, CanDecide: ok}, true
 }
 
 func (s *Server) getApproval(w http.ResponseWriter, r *http.Request, c *caller) {
@@ -133,8 +139,7 @@ func (s *Server) decideApproval(approve bool) func(http.ResponseWriter, *http.Re
 		if !decode(w, r, &in) {
 			return
 		}
-		if in.Reason = strings.TrimSpace(in.Reason); len(in.Reason) > 500 {
-			writeError(w, http.StatusBadRequest, "the reason is at most 500 characters")
+		if !checkReason(w, &in.Reason) {
 			return
 		}
 		d := store.Decision{Approve: approve, Params: a.Params, UserID: c.user.ID, UserName: c.user.Email, Reason: in.Reason}
@@ -166,15 +171,9 @@ func (s *Server) decideApproval(approve bool) func(http.ResponseWriter, *http.Re
 		detail := map[string]any{"automation": a.AutomationName, "command": a.Command, "params": d.Params, "changed": changed}
 		s.audit(r, c, a.WorkspaceID, action, "approval:"+a.ID, nil, detail)
 		if approve {
-			for _, cmd := range out.Commands {
-				res, err := s.db.GetResource(r.Context(), cmd.DeviceID)
-				if err == nil {
-					s.audit(r, c, res.OwnerWorkspace, "command.send", "device:"+cmd.DeviceID, nil,
-						map[string]any{"command": a.Command, "id": cmd.ID, "approval": a.ID})
-				}
-			}
+			s.auditCommands(r, c, a.Approval, out.Commands)
 		}
-		writeJSON(w, http.StatusOK, approvalView{out, false})
+		writeJSON(w, http.StatusOK, approvalView{Approval: out})
 	}
 }
 

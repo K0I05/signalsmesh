@@ -114,6 +114,32 @@ func TestBlankLetsAnythingFollow(t *testing.T) {
 	})
 }
 
+// A message is taken down only while the sign still shows it.
+func TestReplacesOnlyThat(t *testing.T) {
+	eachVersion(t, func(t *testing.T, version int) {
+		s, c := simSign(t, dmssim.Config{Version: version})
+		ice := "ICE ON ROAD\nREDUCE SPEED"
+		show(t, c, ntcip.Message{Text: ice, Priority: 90})
+		show(t, c, ntcip.Message{Priority: 90, Replaces: "FOG AHEAD"})
+		if st := s.State(); st.Multi != ntcip.MULTI(ice) {
+			t.Errorf("the sign shows %q", st.Multi)
+		}
+		// Something as important, and the blank would be allowed to replace it.
+		show(t, c, ntcip.Message{Text: "FOG AHEAD", Priority: 90})
+		show(t, c, ntcip.Message{Priority: 90, Replaces: ice})
+		if st := s.State(); st.Multi != ntcip.MULTI("FOG AHEAD") {
+			t.Errorf("the sign shows %q", st.Multi)
+		}
+		for _, replaces := range []string{"FOG AHEAD", ntcip.MULTI(ice)} {
+			show(t, c, ntcip.Message{Priority: 90, Replaces: replaces})
+			if st := s.State(); st.Multi != "" {
+				t.Errorf("the sign shows %q", st.Multi)
+			}
+			show(t, c, ntcip.Message{Text: ice, Priority: 90})
+		}
+	})
+}
+
 // A connection that breaks while a message is being written leaves its row
 // in the modifying state, where a sign refuses another request to modify.
 func TestRowLeftHalfWritten(t *testing.T) {

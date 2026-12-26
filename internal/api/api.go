@@ -261,6 +261,13 @@ func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options
 	auth("GET /api/v1/approvals/{id}", s.getApproval)
 	auth("POST /api/v1/approvals/{id}/approve", s.decideApproval(true))
 	auth("POST /api/v1/approvals/{id}/reject", s.decideApproval(false))
+	auth("POST /api/v1/approvals/{id}/override", s.overrideApproval)
+	auth("GET /api/v1/workspaces/{id}/automatic", s.listAutomatic)
+	auth("PUT /api/v1/automations/{id}/automatic", s.setAutomatic)
+	auth("GET /api/v1/workspaces/{id}/holds", s.listHolds)
+	auth("GET /api/v1/devices/{id}/hold", s.getHold)
+	auth("PUT /api/v1/devices/{id}/hold", s.putHold)
+	auth("DELETE /api/v1/devices/{id}/hold", s.deleteHold)
 
 	auth("GET /api/v1/workspaces/{id}/alarm-rules", s.listAlarmRules)
 	auth("POST /api/v1/workspaces/{id}/alarm-rules", s.createAlarmRule)

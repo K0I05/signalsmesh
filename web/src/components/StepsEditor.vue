@@ -48,6 +48,11 @@ function move(i: number, by: number) {
 }
 const list = (s: string) => s.split(',').map((x) => x.trim()).filter(Boolean)
 const value = (e: Event) => (e.target as HTMLInputElement).value
+const isMessage = (s: Step) => s.command === 'write' && s.params?.stream === 'message'
+function setEnd(s: Step, by: NonNullable<Step['end']>) {
+  const end = { ...s.end, ...by }
+  s.end = end.when || end.params ? end : undefined
+}
 function setField(s: Step, e: Event) {
   const isAttr = value(e) === 'attribute'
   const name = s.stream ?? s.attribute ?? ''
@@ -86,11 +91,14 @@ function setField(s: Step, e: Event) {
           <label>Command <input v-model="s.command" required placeholder="set_speed" /></label>
           <label>To <TargetPicker v-model="s.to" self="the device itself" kind="device" /></label>
           <label class="full">Parameters (JSON) <JsonInput v-model="s.params" :rows="1" placeholder='{"speed": "{{level}}"}' /></label>
-          <label class="check full"><input type="checkbox" :checked="!!s.approval" @change="s.approval = ($event.target as HTMLInputElement).checked ? { within: '15m' } : undefined" /> Send it only after someone approves it</label>
+          <label class="check full"><input type="checkbox" :checked="!!s.approval" @change="s.approval = ($event.target as HTMLInputElement).checked ? { within: '15m' } : (s.end = undefined)" /> Send it only after someone approves it</label>
           <template v-if="s.approval">
             <label>Wait for an answer <input v-model.trim="s.approval.within" size="6" placeholder="15m" /></label>
             <label class="wide">Reason to show <input v-model="s.approval.note" maxlength="500" placeholder="{{device.name}} reports ice" /></label>
-            <span class="hint full">It appears on the Approvals page, and goes away by itself when the condition ends.</span>
+            <span class="hint full">It appears on the Approvals page, and goes away by itself when the condition ends. There you can also let it go out without asking.</span>
+            <label class="wide">Take it back when <input :value="s.end?.when" placeholder="surface_level == 0" @change="setEnd(s, { when: value($event).trim() || undefined })" /></label>
+            <label v-if="s.end && !isMessage(s)" class="full">Parameters that take it back (JSON) <JsonInput :model-value="s.end.params" :rows="1" placeholder='{"stream": "pattern", "value": null}' @update:model-value="setEnd(s, { params: $event as Record<string, unknown> })" /></label>
+            <span v-if="isMessage(s)" class="hint full">The message then comes off the signs that still show it.</span>
           </template>
         </template>
         <template v-else-if="s.type === 'write'">
