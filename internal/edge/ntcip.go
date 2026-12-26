@@ -1,11 +1,14 @@
 package edge
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/K0I05/signalsmesh/internal/ntcip"
@@ -16,11 +19,11 @@ import (
 // are no points to list: kind decides which streams it reports.
 type NTCIPDevice struct {
 	Name    string `json:"name"`
-	Kind    string `json:"kind"`    // sign (NTCIP 1203), detector (1209) or weather (1204)
+	Kind    string `json:"kind"`    // sign (NTCIP 1203), detector (1209), weather (1204), counter (1206) or ramp (1207)
 	Address string `json:"address"` // host or host:port (default 161)
 	Token   string `json:"token"`
-	// Every is how often it is read. Default 30s. Read detectors at least
-	// once per sample period, or samples are missed.
+	// Every is how often it is read. Default 30s, or 5m for a counter. Read
+	// detectors at least once per sample period, or samples are missed.
 	Every   Duration `json:"every"`
 	Timeout Duration `json:"timeout"` // per request, default 3s
 	// Version of SNMP: 1 (default), 2c or 3.
@@ -39,12 +42,23 @@ type NTCIPDevice struct {
 	Zones []int `json:"zones"`
 	// Writable lets the server put messages on a sign, with a write command
 	// on the stream message, and fonts and graphics, with one on font or
-	// graphic.
+	// graphic. On a ramp meter it allows commands on the stream meter.
 	Writable bool `json:"writable"`
 	// Slot is the changeable message number on the sign that messages are
 	// stored in; what is there is overwritten. Default the sign's last one,
 	// if it is free.
 	Slot int `json:"slot"`
+	// The FTP server that a counter gives its data files out on: a user
+	// (default anonymous), a password, which may be ${ENV_NAME}, and a port
+	// (default 21).
+	FTPUsername string `json:"ftpUsername"`
+	FTPPassword string `json:"ftpPassword"`
+	FTPPort     int    `json:"ftpPort"`
+}
+
+func (d *NTCIPDevice) files() ntcip.FileAccess {
+	host, _, _ := net.SplitHostPort(ntcip.WithPort(d.Address))
+	return ntcip.FileAccess{Address: net.JoinHostPort(host, strconv.Itoa(cmp.Or(d.FTPPort, 21))), Username: d.FTPUsername, Password: d.FTPPassword}
 }
 
 func (d *NTCIPDevice) options() ntcip.Options {
@@ -65,11 +79,11 @@ func (c *Config) checkNTCIP(names map[string]bool) error {
 			return fmt.Errorf("%s: address and token are required", where)
 		}
 		switch d.Kind {
-		case "sign", "detector", "weather":
+		case "sign", "detector", "weather", "counter", "ramp":
 		default:
-			return fmt.Errorf("%s: kind must be sign, detector or weather", where)
+			return fmt.Errorf("%s: kind must be sign, detector, weather, counter or ramp", where)
 		}
-		for _, s := range []*string{&d.Community, &d.WriteCommunity, &d.AuthPassword, &d.PrivPassword} {
+		for _, s := range []*string{&d.Community, &d.WriteCommunity, &d.AuthPassword, &d.PrivPassword, &d.FTPPassword} {
 			if m := envRef.FindStringSubmatch(*s); m != nil {
 				if *s = os.Getenv(m[1]); *s == "" {
 					return fmt.Errorf("%s: the environment has no %s", where, m[1])
@@ -79,8 +93,17 @@ func (c *Config) checkNTCIP(names map[string]bool) error {
 		if err := d.options().Check(); err != nil {
 			return fmt.Errorf("%s: %v", where, err)
 		}
-		if d.Kind != "sign" && (d.Writable || d.Slot != 0) {
-			return fmt.Errorf("%s: writable and slot are for signs", where)
+		if d.Kind != "sign" && d.Slot != 0 {
+			return fmt.Errorf("%s: slot is for signs", where)
+		}
+		if d.Kind != "sign" && d.Kind != "ramp" && d.Writable {
+			return fmt.Errorf("%s: writable is for signs and ramp meters", where)
+		}
+		if d.Kind != "counter" && (d.FTPUsername != "" || d.FTPPassword != "" || d.FTPPort != 0) {
+			return fmt.Errorf("%s: ftpUsername, ftpPassword and ftpPort are for counters", where)
+		}
+		if d.FTPPort < 0 || d.FTPPort > 65535 {
+			return fmt.Errorf("%s: ftpPort must be 1 to 65535", where)
 		}
 		if d.Slot < 0 || d.Slot > 65535 {
 			return fmt.Errorf("%s: slot must be 1 to 65535", where)
@@ -100,6 +123,12 @@ func (c *Config) checkNTCIP(names map[string]bool) error {
 type ntcipSource struct {
 	dev    *NTCIPDevice
 	client *ntcip.Client
+	meters *meterHolds // of a ramp meter
+}
+
+func newNTCIPSource(d *NTCIPDevice) *ntcipSource {
+	c := ntcip.NewClient(d.options())
+	return &ntcipSource{dev: d, client: c, meters: &meterHolds{client: c, lanes: map[int]*meterHold{}}}
 }
 
 // OpenSign connects to a sign by its name in the config file.
@@ -112,12 +141,41 @@ func OpenSign(cfg *Config, name string) (*ntcip.Client, error) {
 	return nil, fmt.Errorf("the config file has no sign named %q", name)
 }
 
-func (s *ntcipSource) Kind() string         { return "ntcip " + s.dev.Kind }
-func (s *ntcipSource) Name() string         { return s.dev.Name }
-func (s *ntcipSource) Address() string      { return ntcip.WithPort(s.dev.Address) }
-func (s *ntcipSource) Token() string        { return s.dev.Token }
-func (s *ntcipSource) Every() time.Duration { return s.dev.Every.or(30 * time.Second) }
-func (s *ntcipSource) Close()               { s.client.Close() }
+func (s *ntcipSource) Kind() string    { return "ntcip " + s.dev.Kind }
+func (s *ntcipSource) Name() string    { return s.dev.Name }
+func (s *ntcipSource) Address() string { return ntcip.WithPort(s.dev.Address) }
+func (s *ntcipSource) Token() string   { return s.dev.Token }
+
+func (s *ntcipSource) Close() {
+	s.meters.close()
+	s.client.Close()
+}
+
+func (s *ntcipSource) Every() time.Duration {
+	if s.dev.Kind == "counter" {
+		return s.dev.Every.or(5 * time.Minute)
+	}
+	return s.dev.Every.or(30 * time.Second)
+}
+
+// firstBacklog is how far back the counts of a new counter are taken.
+const firstBacklog = 24 * time.Hour
+
+// Backlog reads the data files of a counter.
+func (s *ntcipSource) Backlog(state json.RawMessage) ([]Reading, json.RawMessage, bool, []error) {
+	if s.dev.Kind != "counter" {
+		return nil, nil, false, nil
+	}
+	var old ntcip.StationState
+	json.Unmarshal(state, &old) // a broken one is as good as none
+	counts, next, more, errs := s.client.ReadCounts(s.dev.files(), old, firstBacklog)
+	var out []Reading
+	for _, c := range counts {
+		out = append(out, Reading(c))
+	}
+	b, _ := json.Marshal(next)
+	return out, b, more, errs
+}
 
 func (s *ntcipSource) Read() (map[string]any, []error) {
 	switch s.dev.Kind {
@@ -125,14 +183,34 @@ func (s *ntcipSource) Read() (map[string]any, []error) {
 		return s.client.ReadSign()
 	case "detector":
 		return s.client.ReadDetector(s.dev.Zones)
+	case "counter":
+		return s.client.ReadStation()
+	case "ramp":
+		values, errs := s.client.ReadRamp()
+		return values, append(errs, s.meters.report(values)...)
 	}
 	return s.client.ReadWeather()
 }
 
 // Describe says what a sign can show, for the form that messages are
-// written in.
+// written in, or what a detector, counter or ramp meter is.
 func (s *ntcipSource) Describe() (map[string]any, error) {
-	if s.dev.Kind != "sign" {
+	switch s.dev.Kind {
+	case "sign":
+	case "detector":
+		return s.client.DetectorAttributes()
+	case "counter":
+		return s.client.StationAttributes()
+	case "ramp":
+		out, err := s.client.RampAttributes()
+		if info, ok := out["ramp"].(ntcip.RampInfo); ok {
+			out["ramp"] = struct {
+				ntcip.RampInfo
+				Writable bool `json:"writable"`
+			}{info, s.dev.Writable}
+		}
+		return out, err
+	default:
 		return nil, nil
 	}
 	out, err := s.client.SignAttributes()
@@ -146,8 +224,15 @@ func (s *ntcipSource) Describe() (map[string]any, error) {
 }
 
 // Write puts a message on a sign, and returns once the sign says it shows
-// it. It also stores fonts and graphics there.
+// it. It also stores fonts and graphics there, and gives commands to a ramp
+// meter.
 func (s *ntcipSource) Write(stream string, value json.RawMessage) error {
+	if s.dev.Kind == "ramp" && stream == "meter" {
+		if !s.dev.Writable {
+			return errors.New("this ramp meter is read-only: set writable in the edge node's configuration to allow commands")
+		}
+		return s.meters.command(value)
+	}
 	if s.dev.Kind != "sign" || !slices.Contains([]string{"message", "font", "graphic"}, stream) {
 		return fmt.Errorf("%q is not writable on %s", stream, s.dev.Name)
 	}

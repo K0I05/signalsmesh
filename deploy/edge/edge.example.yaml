@@ -48,7 +48,7 @@ bacnet:
 
 ntcip:
   - name: sign-12
-    kind: sign                    # sign, detector or weather
+    kind: sign                    # sign, detector, weather, counter or ramp
     address: 10.20.0.12           # port 161 unless given
     token: smd_replace_me
     writable: true                # let the server put messages on it
@@ -69,6 +69,20 @@ ntcip:
     # username: smedge
     # authPassword: ${STATION_AUTH}
     # privPassword: ${STATION_PRIV}
+  - name: km-52-counter
+    kind: counter                 # a data collection station; its counts come from its files
+    address: 10.20.0.52
+    token: smd_replace_me
+    every: 5m
+    # ftpUsername: count          # FTP on the same address; default anonymous, port 21
+    # ftpPassword: ${COUNTER_FTP}
+    # ftpPort: 21
+  - name: exit-7-ramp
+    kind: ramp
+    address: 10.20.0.7
+    token: smd_replace_me
+    every: 15s
+    # writable: true              # let the server command the ramp meter
 
 # Rules the edge node runs by itself, also while the server can't be reached.
 queueWarnings:

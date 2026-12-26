@@ -47,8 +47,8 @@ type Config struct {
 	OPCUA []OPCUADevice `json:"opcua"`
 	// BACnet lists the BACnet/IP devices to read.
 	BACnet []BACnetDevice `json:"bacnet"`
-	// NTCIP lists the message signs, vehicle detectors and road weather
-	// stations to read.
+	// NTCIP lists the message signs, vehicle detectors, traffic counters,
+	// ramp meters and road weather stations to read.
 	NTCIP []NTCIPDevice `json:"ntcip"`
 	// QueueWarnings lists rules that warn of a queue on message signs, run
 	// by the edge node itself.

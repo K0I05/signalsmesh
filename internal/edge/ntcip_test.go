@@ -12,6 +12,7 @@ import (
 
 	"github.com/K0I05/signalsmesh/internal/dmssim"
 	"github.com/K0I05/signalsmesh/internal/ntcip"
+	"github.com/K0I05/signalsmesh/internal/trafficsim"
 )
 
 func TestNTCIPSources(t *testing.T) {
@@ -187,6 +188,70 @@ ntcip:
 	expect("sign.graphic.4 sign")
 }
 
+func TestCounterBacklog(t *testing.T) {
+	s, err := trafficsim.NewStation(trafficsim.Config{Lanes: 2, Seed: 3, FTPUser: "count", FTPPass: "secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go s.Serve(t.Context(), conn)
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go s.ServeFTP(t.Context(), l)
+	t.Setenv("SM_TEST_FTP", "secret")
+	cfg, err := ParseConfig([]byte(fmt.Sprintf(`
+server: http://localhost:8080
+dataDir: %q
+ntcip:
+  - {name: counter, kind: counter, address: "%s", token: a, ftpUsername: count, ftpPassword: "${SM_TEST_FTP}", ftpPort: %d}
+`, t.TempDir(), conn.LocalAddr(), l.Addr().(*net.TCPAddr).Port)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Each go takes a new agent, as after a restart.
+	poll := func() (int, string) {
+		a, err := New(cfg, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer a.Close()
+		a.PollAll()
+		n := 0
+		for {
+			lines, mark, err := a.queues["a"].q.Peek(100)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(lines) == 0 {
+				return n, a.polls["counter"].lastErr
+			}
+			for _, l := range lines {
+				if strings.Contains(string(l), ".volume") {
+					n++
+				}
+			}
+			a.queues["a"].q.Ack(mark)
+		}
+	}
+	s.Do(trafficsim.Action{Do: "ftp"})
+	if n, msg := poll(); n != 0 || msg == "" {
+		t.Errorf("without FTP: %d counts, error %q", n, msg)
+	}
+	s.Do(trafficsim.Action{Do: "ftp", On: true})
+	// Two studies, each quarter of an hour, for a day.
+	if n, msg := poll(); n < 2*94 || n > 2*97 || msg != "" {
+		t.Errorf("the first time: %d counts, error %q", n, msg)
+	}
+	if n, msg := poll(); n > 2 || msg != "" { // 2 if a quarter of an hour ended meanwhile
+		t.Errorf("the second time: %d counts, error %q", n, msg)
+	}
+}
+
 func TestNTCIPConfigErrors(t *testing.T) {
 	for name, dev := range map[string]string{
 		"kind":     `{name: a, address: h, token: t, kind: radar}`,
@@ -198,6 +263,10 @@ func TestNTCIPConfigErrors(t *testing.T) {
 		"zones":    `{name: a, address: h, token: t, kind: sign, zones: [1]}`,
 		"zone 0":   `{name: a, address: h, token: t, kind: detector, zones: [0]}`,
 		"slot":     `{name: a, address: h, token: t, kind: sign, slot: -1}`,
+		"ramp":     `{name: a, address: h, token: t, kind: ramp, slot: 1}`,
+		"counter":  `{name: a, address: h, token: t, kind: counter, writable: true}`,
+		"ftp":      `{name: a, address: h, token: t, kind: detector, ftpPort: 21}`,
+		"ftp port": `{name: a, address: h, token: t, kind: counter, ftpPort: 70000}`,
 	} {
 		if _, err := ParseConfig([]byte("server: http://localhost\nntcip: [" + dev + "]")); err == nil {
 			t.Errorf("%s: accepted", name)

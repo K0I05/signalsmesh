@@ -53,7 +53,9 @@ func names(list ...string) func(int64) string {
 // finished sample period zone<n>.volume (vehicles counted), .flow (the same
 // as vehicles an hour), .occupancy (percent of the time covered) and .speed
 // (mean, km/h). A sample already reported is left out, so counts can be
-// added up however often the detector is read.
+// added up however often the detector is read. Where the detector tells
+// classes of vehicle apart (version 2), there is also a volume and a speed
+// for each, as zone<n>.class2.volume and so on; class 1 is all together.
 func (c *Client) ReadDetector(zones []int) (map[string]any, []error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -80,11 +82,15 @@ func (c *Client) ReadDetector(zones []int) (map[string]any, []error) {
 			return out, append(errs, err)
 		}
 	}
-	return out, errs
+	return out, append(errs, c.systemStatus(out)...)
 }
 
 func (c *Client) findZones() error {
-	rows, err := c.column(zoneStatus)
+	// Version 1 has no status in this table, so go by what both have.
+	rows, err := c.column(zonePeriod)
+	if err == nil && len(rows) == 0 {
+		rows, err = c.column(zoneStatus)
+	}
 	if err != nil {
 		return err
 	}
@@ -126,7 +132,7 @@ func (c *Client) readZone(z int, out map[string]any) error {
 		out[name+".status"] = zoneStates(s)
 	}
 	e, hasEnd := v[end]
-	q, hasSeq := v[seq]
+	q, hasSeq := v.num(seq)
 	if hasEnd || hasSeq {
 		id := fmt.Sprint(e, "/", q)
 		if c.seen[z] == id {
@@ -145,6 +151,9 @@ func (c *Client) readZone(z int, out map[string]any) error {
 	}
 	if n, ok := v.num(speed); ok && n <= 2550 {
 		out[name+".speed"] = tenths(n)
+	}
+	if hasSeq {
+		return c.readClasses(z, q, out)
 	}
 	return nil
 }
