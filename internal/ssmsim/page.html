@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simulated field master</title>
+<style>
+:root { color-scheme: light dark; --bg: light-dark(#eef1f4, #14181d); --panel: light-dark(#fff, #1c2228); --line: light-dark(#d5dbe1, #303841);
+  --text: light-dark(#1b232b, #e4e9ee); --dim: light-dark(#5a6774, #97a4b1); --accent: light-dark(#0b6bcb, #6bb1f5); --bad: light-dark(#b3261e, #ff8f85) }
+* { box-sizing: border-box }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, sans-serif }
+header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 12px 20px; border-bottom: 1px solid var(--line); background: var(--panel) }
+h1 { font-size: 16px; margin: 0 } h2 { font-size: 13px; margin: 0 0 10px } .dim { color: var(--dim) } .bad { color: var(--bad) }
+main { max-width: 1000px; margin: 0 auto; padding: 20px; display: grid; gap: 16px }
+section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; overflow-x: auto }
+table { width: 100%; border-collapse: collapse } th { text-align: left; color: var(--dim); font-weight: 500 } td, th { padding: 6px 10px 6px 0; border-bottom: 1px solid var(--line) }
+button, select { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; min-height: 30px }
+:focus-visible { outline: 2px solid var(--accent) } .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center }
+.log { font: 12.5px/1.5 ui-monospace, monospace; max-height: 340px; overflow: auto } .log div { padding: 4px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere }
+</style>
+</head>
+<body>
+<header><h1>Simulated field master</h1><span class="dim">NTCIP 1210</span><span class="dim" id="clock"></span></header>
+<main>
+  <section><h2>Sections</h2><table><thead><tr><th>Section</th><th>Runs</th><th>Chosen by</th><th>Out of reach</th><th>Set by hand</th></tr></thead><tbody id="sections"></tbody></table>
+    <p class="dim" id="backup"></p></section>
+  <section><h2>Intersections</h2><table><thead><tr><th>Intersection</th><th>Section</th><th>Runs</th><th>Controlled by</th><th>Communication</th></tr></thead><tbody id="intersections"></tbody></table></section>
+  <section><h2>Try</h2><div class="row"><label><input type="checkbox" id="comm"> Answers the network</label><button id="hour">Clock one hour on</button></div></section>
+  <section><h2>SNMP requests from the central system</h2><div class="log" id="log"></div></section>
+</main>
+<script>
+'use strict'
+const $ = (id) => document.getElementById(id)
+const plan = (n) => (n === 0 ? 'standby' : n === 254 ? 'free' : n === 255 ? 'flash' : 'pattern ' + n)
+const row = (cells) => { const tr = document.createElement('tr'); for (const c of cells) { const td = tr.insertCell(); c instanceof Node ? td.append(c) : (td.textContent = c); if (c === 'notResponding') td.className = 'bad' } return tr }
+async function act(a) { show(await (await fetch('/api/actions', { method: 'POST', body: JSON.stringify(a) })).json()) }
+function hand(s) {
+  const e = document.createElement('select')
+  e.setAttribute('aria-label', 'Pattern by hand for section ' + s.section)
+  for (const [v, t] of [[0, 'not'], [1, 'pattern 1'], [2, 'pattern 2'], [3, 'pattern 3'], [4, 'pattern 4'], [5, 'pattern 5'], [254, 'free'], [255, 'flash']]) e.add(new Option(t, v))
+  e.value = s.manual
+  e.addEventListener('change', () => act({ do: 'manual', section: s.section, value: Number(e.value) }))
+  return e
+}
+let seen = 0
+function show({ state, log }) {
+  $('clock').textContent = state.clock
+  $('comm').checked = state.communicating
+  if (!$('sections').contains(document.activeElement)) $('sections').replaceChildren(...state.sections.map((s) => row([s.section + ' ' + s.name, plan(s.pattern), s.mode === 'failed' ? 'nothing (failed)' : s.mode, s.failed, hand(s)])))
+  $('intersections').replaceChildren(...state.intersections.map((x) => row([x.intersection + ' ' + x.name, x.section || 'none', plan(x.pattern), x.control, x.communication])))
+  $('backup').textContent = state.backup < 0 ? 'No central system is in command.' : 'The word of the central system lapses in ' + state.backup + ' s.'
+  for (const e of (log || []).filter((e) => e.seq > seen)) {
+    seen = e.seq
+    const d = document.createElement('div')
+    d.textContent = new Date(e.time).toLocaleTimeString() + ' ' + e.request + ' ' + e.result + ' ' + (e.objects || []).join(', ')
+    $('log').prepend(d)
+    if ($('log').childElementCount > 200) $('log').lastChild.remove()
+  }
+}
+$('comm').addEventListener('change', (e) => act({ do: 'communications', on: e.target.checked }))
+$('hour').addEventListener('click', () => act({ do: 'skip', value: 60 }))
+const load = () => fetch('/api/state').then((r) => r.json()).then(show, () => ($('clock').textContent = 'The simulator has stopped.'))
+load(); setInterval(load, 1000)
+</script>
+</body>
+</html>

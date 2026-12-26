@@ -6,6 +6,7 @@
 //
 //	smsignal                        one controller on UDP port 1165, its page on http://localhost:8205
 //	smsignal -ntcip-version 1       one that has only what version 1 defines
+//	smsignal -count 4 -master :1170 four controllers and the field master (NTCIP 1210) that runs them
 //	smsignal -count 100 -web ""     a hundred controllers on ports 1165 to 1264, without the page
 package main
 
@@ -23,6 +24,7 @@ import (
 	"time"
 
 	"github.com/K0I05/signalsmesh/internal/ascsim"
+	"github.com/K0I05/signalsmesh/internal/ssmsim"
 )
 
 func main() {
@@ -43,6 +45,8 @@ func run() error {
 	flag.BoolVar(&c.V2c, "v2c", false, "also answer SNMP version 2c")
 	flag.BoolVar(&c.NoPriority, "no-priority", false, "a controller without signal priority (NTCIP 1211)")
 	traffic := flag.Int("traffic", 100, "how much traffic there is, in percent of an ordinary day")
+	master := flag.String("master", "", "UDP address of a field master (NTCIP 1210) for the controllers, like :1170; none unless given")
+	masterWeb := flag.String("master-web", "localhost:8206", `address of the field master's web page; "" for none`)
 	flag.Parse()
 	if flag.NArg() > 0 {
 		return fmt.Errorf("unexpected argument %q", flag.Arg(0))
@@ -86,24 +90,58 @@ func run() error {
 	} else {
 		fmt.Printf("%d simulated signal controllers (NTCIP 1202 version %d) on UDP %s to %s\n", *count, c.Version, addresses[0], addresses[*count-1])
 	}
-	if *web == "" {
-		<-ctx.Done()
+	failed := make(chan error, 2)
+	if *master != "" {
+		m, err := ssmsim.New(ssmsim.Config{Controllers: addresses, Community: c.Community, WriteCommunity: c.WriteCommunity, V2c: c.V2c, ControllerCommunity: writeCommunity(c)})
+		if err != nil {
+			return err
+		}
+		conn, err := net.ListenPacket("udp", *master)
+		if err != nil {
+			return err
+		}
+		go m.Serve(ctx, conn)
+		fmt.Printf("simulated field master (NTCIP 1210) on UDP %s\n", conn.LocalAddr())
+		if err := serve(ctx, *masterWeb, "the field master's web page", m.Web, failed); err != nil {
+			return err
+		}
+	}
+	page := func(local bool) http.Handler { return ascsim.Web(controllers, addresses, local) }
+	if err := serve(ctx, *web, "web page", page, failed); err != nil {
+		return err
+	}
+	select {
+	case <-ctx.Done():
+		return nil
+	case err := <-failed:
+		return err
+	}
+}
+
+func writeCommunity(c ascsim.Config) string {
+	if c.WriteCommunity != "" {
+		return c.WriteCommunity
+	}
+	return c.Community
+}
+
+// serve shows a page until the context ends, unless its address is empty.
+func serve(ctx context.Context, address, what string, page func(local bool) http.Handler, failed chan<- error) error {
+	if address == "" {
 		return nil
 	}
-	l, err := net.Listen("tcp", *web)
+	l, err := net.Listen("tcp", address)
 	if err != nil {
 		return err
 	}
-	local := l.Addr().(*net.TCPAddr).IP.IsLoopback()
-	fmt.Printf("web page on http://%s (Ctrl-C to stop)\n", *web)
-	srv := &http.Server{Handler: ascsim.Web(controllers, addresses, local), ReadHeaderTimeout: 5 * time.Second,
+	fmt.Printf("%s on http://%s (Ctrl-C to stop)\n", what, address)
+	srv := &http.Server{Handler: page(l.Addr().(*net.TCPAddr).IP.IsLoopback()), ReadHeaderTimeout: 5 * time.Second,
 		BaseContext: func(net.Listener) context.Context { return ctx }}
+	context.AfterFunc(ctx, func() { srv.Close() })
 	go func() {
-		<-ctx.Done()
-		srv.Close()
+		if err := srv.Serve(l); !errors.Is(err, http.ErrServerClosed) {
+			failed <- err
+		}
 	}()
-	if err := srv.Serve(l); !errors.Is(err, http.ErrServerClosed) {
-		return err
-	}
 	return nil
 }

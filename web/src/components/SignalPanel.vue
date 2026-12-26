@@ -2,6 +2,7 @@
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { api, type Attribute, type Command, type Point } from '../api'
 import { confirm, say } from '../dialogs'
+import { CONTROLLED_BY, parsePlan, patternCommand, planName } from '../signal'
 import { ago } from '../widgets/format'
 import SentList from './SentList.vue'
 
@@ -52,12 +53,8 @@ const rings = computed(() => {
 })
 const COLORS = { green: 'Green', yellow: 'Yellow', red: 'Red', flash: 'Flashing', unknown: 'Not known' }
 const words = (s: string) => s.replaceAll('_', ' ')
-const BY: Record<string, string> = {
-  system: 'commanded by a central system', standby: 'on its own schedule, after a command', backup: 'on its own schedule, without word from a central system',
-  manual: 'set by hand', timebase: 'on its own schedule', interconnect: 'by its interconnect', interconnect_backup: 'on its own, as the interconnect failed', other: '',
-}
 const facts = computed(() => {
-  const out: [string, string][] = [['Runs', [text('plan'), BY[text('control')]].filter(Boolean).join(', ')]]
+  const out: [string, string][] = [['Runs', [text('plan'), CONTROLLED_BY[text('control')]].filter(Boolean).join(', ')]]
   if (!['', 'commanded'].includes(text('free_reason'))) out.push(['Free because', words(text('free_reason'))])
   if (flashing.value) out.push(['Flashing because of', words(text('flash'))])
   if (text('preempt')) out.push(['Preempt', `${text('preempt')}, ${words(text('preempt_state'))}`])
@@ -95,9 +92,8 @@ async function write(stream: string, value: unknown, done: string) {
     busy.value = false
   }
 }
-const planName = (p: unknown) => (typeof p === 'number' ? `pattern ${p}` : String(p))
 async function run() {
-  const p = /^\d+$/.test(pattern.value) ? Number(pattern.value) : pattern.value
+  const p = parsePlan(pattern.value)
   const text = `It keeps to it for ${minutes.value} min, then goes back to its own schedule.` + (p === 'flash' ? ' All approaches flash meanwhile, and nobody gets a green.' : '')
   if (await confirm(p === 'flash' ? 'Put this signal in flash?' : `Run ${planName(p)} on this signal?`, { text, action: p === 'flash' ? 'Flash' : 'Run', danger: p === 'flash' }))
     await write('pattern', { pattern: p, minutes: minutes.value }, 'Sent to the signal')
@@ -107,10 +103,7 @@ const ask = () => write('priority', { ...bus.value }, 'Request sent to the signa
 
 function what(stream: string, value: unknown) {
   if (stream === 'priority') return `Priority, strategy ${(value as { strategy?: number } | null)?.strategy ?? ''}`
-  if (stream !== 'pattern') return
-  const v = value as { pattern?: unknown; minutes?: number } | number | string | null
-  const p = v !== null && typeof v === 'object' ? v.pattern : v
-  return p == null ? 'Back to its own schedule' : `Run ${planName(p)}${v !== null && typeof v === 'object' && v.minutes ? ` for ${v.minutes} min` : ''}`
+  return stream === 'pattern' ? patternCommand(value) : undefined
 }
 </script>
 

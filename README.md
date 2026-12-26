@@ -282,6 +282,7 @@ points, since the standards say what it holds:
 | `detector` | 1209, vehicle detection | per zone `zone1.volume` (vehicles in the sample period), `zone1.flow` (vehicles an hour), `zone1.occupancy` (%), `zone1.speed` (km/h), `zone1.status` |
 | `weather` | 1204, road weather stations | `wind_speed`, `wind_direction`, `wind_gust`, `temperature`, `dewpoint`, `humidity`, `pressure`, `visibility`, `precipitation`, `precipitation_type`, `precipitation_rate`; per road sensor `pavement1.surface_temperature`, `pavement1.condition`, `pavement1.water_depth`, `pavement1.freeze_point`, `pavement1.friction` |
 | `signal` | 1202, traffic signal controllers | `phases_green`, `phases_yellow`, `phases_walk`, `vehicle_calls` and the like (phase numbers, such as `2, 6`), `phase2.green` (seconds its last green took), `pattern`, `plan`, `control`, `flash`, `preempt`, `alarms`, `detector1.volume`, `detector1.flow`, `detector1.occupancy`; see below |
+| `signal-master` | 1210, field masters of signals | per section `section1.plan`, `section1.pattern`, `section1.mode` (who chose it), `section1.failed_intersections`; per signal `intersection1.plan`, `intersection1.control`, `intersection1.alarms`, `intersection1.communication` |
 
 Values the device marks as missing or in error are left out. Read a detector at least once per sample
 period (`every`): each sample is reported once, so volumes can be added up, but a skipped one is lost.
@@ -367,6 +368,14 @@ comes of it:
 
 Single phases, preempts, holds and timings can't be written.
 
+A **field master** (`signal-master`) chooses plans for sections of signals and reports on each of them. It is read
+every 10 seconds and has a **Signals** tab. The same rules and settings apply; a command names the section, and
+`null` lets the master choose again:
+
+```json
+{"stream": "pattern", "value": {"section": 1, "pattern": 3, "minutes": 30}}
+```
+
 SNMP version 1 is the default; `version` can be `2c` or `3`. Versions 1 and 2c send everything, the
 community included, unencrypted, so keep them on a private network or VPN, and use version 3 with
 `username`, `authPassword` and `privPassword` where the equipment has it. Try it without equipment:
@@ -422,6 +431,7 @@ traffic that uses it. It shares no code with the client that `smedge` uses:
 go build -o smsignal ./cmd/smsignal
 smsignal                         # SNMP on UDP port 1165, the page on http://localhost:8205
 smsignal -ntcip-version 1        # only what version 1 of NTCIP 1202 has
+smsignal -count 4 -master :1170  # four of them with a field master (NTCIP 1210), its page on http://localhost:8206
 smsignal -count 200 -web ""      # two hundred of them, on ports 1165 to 1364
 ```
 
@@ -436,6 +446,11 @@ otherwise.
 | Coordination | patterns, splits, offsets with correction, sequences, free and flash, the schedule and clock (NTCIP 1201), backup time and who is in control |
 | Preemption and priority | preempts with track clearance, dwell and exit; NTCIP 1211 requests, updates, cancels and their states |
 | SNMP | version 1 with communities, and `-v2c`. Changes to phases, rings and the like take a database transaction, which checks them |
+
+With `-master` a field master runs the controllers over SNMP: two sections, one on the master's schedule and one
+left to itself, control by hand, by a central system or by schedule, the backup time, a common cycle, and the
+state of each controller. Its page sets patterns by hand. Not covered of NTCIP 1210: its traffic-responsive
+algorithms, configurable messages, passing on messages, block objects, and passing on special functions.
 
 It follows version 1 (1202:1996) or version 2 (1202 v02), the default, and a test compares its objects with those
 MIBs. Not covered: objects that are new in version 3, STMP, traps, PMPP, the block objects, the event log,
@@ -494,7 +509,7 @@ This has been tested against the simulator only, not on real equipment. The defa
 the road's operator should set the speeds, the wording and the sign positions, and run with `watchOnly` first.
 
 Not covered yet: distances on signs ("2 KM"), different messages for near and far signs of one queue,
-stopped vehicles and wrong-way drivers, field masters for signals (1210), and SNMP traps.
+stopped vehicles and wrong-way drivers, and SNMP traps.
 
 ### LoRaWAN network server
 

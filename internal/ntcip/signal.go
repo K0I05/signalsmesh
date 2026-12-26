@@ -133,8 +133,7 @@ type signalMemory struct {
 	phases  int64 // that the controller has room for
 	groups  int
 	extra   int // groups of overlaps
-	last    map[string]any
-	fullAt  time.Time
+	report  reporter
 	readAt  time.Time
 	greens  map[int]time.Time // since when; zero if it was on when first seen
 	counted int64             // volumeOccupancySequence reported last, plus one
@@ -149,6 +148,27 @@ type patternHold struct {
 	pattern int
 	until   time.Time
 	renew   time.Time
+}
+
+// reporter leaves out values that are as they were, except once in a while.
+type reporter struct {
+	last   map[string]any
+	fullAt time.Time
+}
+
+func (r *reporter) due(now time.Time) bool { return now.Sub(r.fullAt) >= fullReport }
+
+func (r *reporter) changed(all map[string]any, now time.Time) map[string]any {
+	out, full := map[string]any{}, r.due(now)
+	for k, x := range all {
+		if old, ok := r.last[k]; full || !ok || old != x {
+			out[k] = x
+		}
+	}
+	if r.last = all; full {
+		r.fullAt = now
+	}
+	return out
 }
 
 const (
@@ -266,7 +286,7 @@ func (c *Client) ReadSignal() (map[string]any, []error) {
 	if err := c.keepHold(v, now, out); err != nil {
 		errs = append(errs, err)
 	}
-	if now.Sub(m.fullAt) >= fullReport {
+	if m.report.due(now) {
 		extra, err := c.signalDetail(now)
 		if err != nil {
 			errs = append(errs, err)
@@ -276,17 +296,7 @@ func (c *Client) ReadSignal() (map[string]any, []error) {
 		}
 	}
 
-	report := map[string]any{}
-	full := now.Sub(m.fullAt) >= fullReport
-	for k, x := range out {
-		if old, ok := m.last[k]; full || !ok || old != x {
-			report[k] = x
-		}
-	}
-	if full {
-		m.fullAt = now
-	}
-	m.last = out
+	report := m.report.changed(out, now)
 	m.endedGreens(v, green, now, report)
 	if err := c.signalVolumes(v, report); err != nil {
 		errs = append(errs, err)
@@ -319,22 +329,31 @@ func signalState(v values, preempts int, out map[string]any) {
 	if preempts > 0 {
 		out["preempt"], out["preempt_state"] = list(active), state
 	}
+	one, _ := v.num(unitAlarmStatus1)
+	two, _ := v.num(unitAlarmStatus2)
+	short, _ := v.num(shortAlarmStatus)
+	out["alarms"] = signalAlarms(one, two, short)
+}
+
+// signalAlarms puts unitAlarmStatus1, unitAlarmStatus2 and shortAlarmStatus
+// into words.
+func signalAlarms(one, two, short int64) string {
 	alarms := []string{}
 	for _, a := range []struct {
-		oid  string
-		bit  int
-		text string
-	}{{unitAlarmStatus1, 0, "cycle fault"}, {unitAlarmStatus1, 1, "coordination fault"}, {unitAlarmStatus1, 2, "coordination failed"},
-		{unitAlarmStatus1, 3, "a call is not served"}, {unitAlarmStatus1, 4, "MMU flash"}, {unitAlarmStatus1, 5, "cabinet flash"},
-		{unitAlarmStatus1, 6, "running free against the plan"},
-		{unitAlarmStatus2, 0, "power restart"}, {unitAlarmStatus2, 1, "low battery"}, {unitAlarmStatus2, 2, "cabinet bus fault"},
-		{unitAlarmStatus2, 3, "external start"}, {unitAlarmStatus2, 4, "timing stopped"},
-		{shortAlarmStatus, 4, "not in step"}, {shortAlarmStatus, 5, "detector fault"}, {shortAlarmStatus, 6, "alarm input"}} {
-		if n, ok := v.num(a.oid); ok && n>>a.bit&1 == 1 {
+		value int64
+		bit   int
+		text  string
+	}{{one, 0, "cycle fault"}, {one, 1, "coordination fault"}, {one, 2, "coordination failed"},
+		{one, 3, "a call is not served"}, {one, 4, "MMU flash"}, {one, 5, "cabinet flash"},
+		{one, 6, "running free against the plan"},
+		{two, 0, "power restart"}, {two, 1, "low battery"}, {two, 2, "cabinet bus fault"},
+		{two, 3, "external start"}, {two, 4, "timing stopped"},
+		{short, 4, "not in step"}, {short, 5, "detector fault"}, {short, 6, "alarm input"}} {
+		if a.value>>a.bit&1 == 1 {
 			alarms = append(alarms, a.text)
 		}
 	}
-	out["alarms"] = strings.Join(alarms, ", ")
+	return strings.Join(alarms, ", ")
 }
 
 func planName(n int) string {

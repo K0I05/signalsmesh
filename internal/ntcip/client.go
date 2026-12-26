@@ -2,7 +2,7 @@
 // American standards for ITS field devices: dynamic message signs (NTCIP
 // 1203), environmental sensor stations (1204), transportation sensor
 // systems, that is vehicle detectors (1209), and traffic signal controllers
-// (1202, and 1211 for signal priority). All of them are SNMP agents with
+// (1202, and 1211 for signal priority) with their field masters (1210). All of them are SNMP agents with
 // standard objects. Server stands in for a device in tests and in
 // smedge's simulator.
 package ntcip
@@ -30,6 +30,7 @@ const (
 	ess     = devices + ".5"
 	asc     = devices + ".1"
 	global  = devices + ".6"
+	ssm     = devices + ".10"
 	scp     = devices + ".11"
 )
 
@@ -161,6 +162,7 @@ type Client struct {
 	pictures  map[string]SignFile       // those it gave
 
 	signal signalMemory
+	master masterMemory
 	now    func() time.Time // for signals; tests change it
 }
 

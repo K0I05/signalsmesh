@@ -151,7 +151,8 @@ Summary of decisions so far (2026-12-20):
    one, with its rings, coordination, preemption and signal priority (1211). By default it only reads. Where
    writing is allowed it can choose a timing plan for a limited time and ask for priority, never set a phase,
    a preempt or a timing. The command is renewed within the controller's own backup time, so when the edge node
-   stops the controller goes back to its schedule by itself.)*
+   stops the controller goes back to its schedule by itself. The same holds for the sections of a field master
+   (NTCIP 1210), which `smsignal -master` simulates.)*
    Next: stopped vehicles and wrong-way drivers in the edge node, an operator's approval
    before an automation acts, a corridor starter pack, and exchange between centers (ngTMDD). Signal timing
    stays in the signal controllers.

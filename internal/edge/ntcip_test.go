@@ -13,6 +13,7 @@ import (
 	"github.com/K0I05/signalsmesh/internal/ascsim"
 	"github.com/K0I05/signalsmesh/internal/dmssim"
 	"github.com/K0I05/signalsmesh/internal/ntcip"
+	"github.com/K0I05/signalsmesh/internal/ssmsim"
 )
 
 func TestNTCIPSources(t *testing.T) {
@@ -267,5 +268,52 @@ ntcip:
 		if _, err := ParseConfig([]byte("server: http://localhost\nntcip:\n  - " + bad)); err == nil {
 			t.Errorf("config passes: %s", bad)
 		}
+	}
+}
+
+func TestMasterSource(t *testing.T) {
+	m, err := ssmsim.New(ssmsim.Config{Controllers: []string{"127.0.0.1:1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go m.Serve(t.Context(), conn)
+	cfg, err := ParseConfig([]byte(fmt.Sprintf(`
+server: http://localhost:8080
+ntcip:
+  - {name: locked, kind: signal-master, address: "%[1]s", token: a}
+  - {name: master, kind: signal-master, address: "%[1]s", token: b, writable: true}
+`, conn.LocalAddr())))
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := OpenSources(cfg)
+	defer src[0].Close()
+	defer src[1].Close()
+	if v, errs := src[1].Read(); len(errs) > 0 || v["section1.mode"] == nil {
+		t.Errorf("read %v %v", v, errs)
+	}
+	about, err := src[1].(Describer).Describe()
+	if b, _ := json.Marshal(about["signalMaster"]); err != nil || !strings.Contains(string(b), `"name":"Main Street"`) || !strings.Contains(string(b), `"writable":true`) {
+		t.Errorf("described as %s %v", b, err)
+	}
+	for _, w := range []struct {
+		source        int
+		stream, value string
+		words         string
+	}{{0, "pattern", `{"section": 1, "pattern": 2}`, "read-only"}, {1, "priority", `{"strategy": 1, "arrive": 20}`, "not writable"},
+		{1, "pattern", `{"section": 1, "pattern": "flash"}`, "allowFlash"}, {1, "pattern", `2`, "field master"}} {
+		if err := src[w.source].Write(w.stream, json.RawMessage(w.value)); err == nil || !strings.Contains(err.Error(), w.words) {
+			t.Errorf("%s %s: %v", w.stream, w.value, err)
+		}
+	}
+	if s := m.State(); s.Backup != -1 {
+		t.Errorf("a refused write reached the master: %+v", s)
+	}
+	if err := src[1].Write("pattern", json.RawMessage(`{"section": 1, "pattern": 2, "minutes": 5}`)); err != nil || m.State().Backup < 0 {
+		t.Errorf("write: %v, %+v", err, m.State())
 	}
 }

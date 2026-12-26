@@ -16,10 +16,10 @@ import (
 // are no points to list: kind decides which streams it reports.
 type NTCIPDevice struct {
 	Name    string `json:"name"`
-	Kind    string `json:"kind"`    // sign (NTCIP 1203), detector (1209), weather (1204) or signal (1202)
+	Kind    string `json:"kind"`    // sign (NTCIP 1203), detector (1209), weather (1204), signal (1202) or signal-master (1210)
 	Address string `json:"address"` // host or host:port (default 161)
 	Token   string `json:"token"`
-	// Every is how often it is read. Default 30s, and 1s for signals. Read detectors at least
+	// Every is how often it is read. Default 30s, 1s for signals and 10s for their masters. Read detectors at least
 	// once per sample period, or samples are missed.
 	Every   Duration `json:"every"`
 	Timeout Duration `json:"timeout"` // per request, default 3s
@@ -40,7 +40,8 @@ type NTCIPDevice struct {
 	// Writable lets the server put messages on a sign, with a write command
 	// on the stream message, and fonts and graphics, with one on font or
 	// graphic. On a signal controller it allows the stream pattern, a timing
-	// plan to run for a while, and priority, a request for a green.
+	// plan to run for a while, and priority, a request for a green; on a
+	// field master pattern, for one of its sections.
 	Writable bool `json:"writable"`
 	// AllowFlash lets the server put a writable signal in flash too.
 	AllowFlash bool `json:"allowFlash"`
@@ -68,9 +69,9 @@ func (c *Config) checkNTCIP(names map[string]bool) error {
 			return fmt.Errorf("%s: address and token are required", where)
 		}
 		switch d.Kind {
-		case "sign", "detector", "weather", "signal":
+		case "sign", "detector", "weather", "signal", "signal-master":
 		default:
-			return fmt.Errorf("%s: kind must be sign, detector, weather or signal", where)
+			return fmt.Errorf("%s: kind must be sign, detector, weather, signal or signal-master", where)
 		}
 		for _, s := range []*string{&d.Community, &d.WriteCommunity, &d.AuthPassword, &d.PrivPassword} {
 			if m := envRef.FindStringSubmatch(*s); m != nil {
@@ -82,13 +83,14 @@ func (c *Config) checkNTCIP(names map[string]bool) error {
 		if err := d.options().Check(); err != nil {
 			return fmt.Errorf("%s: %v", where, err)
 		}
-		if d.Writable && d.Kind != "sign" && d.Kind != "signal" {
+		signals := d.Kind == "signal" || d.Kind == "signal-master"
+		if d.Writable && d.Kind != "sign" && !signals {
 			return fmt.Errorf("%s: writable is for signs and signals", where)
 		}
 		if d.Slot != 0 && d.Kind != "sign" {
 			return fmt.Errorf("%s: slot is for signs", where)
 		}
-		if d.AllowFlash && (d.Kind != "signal" || !d.Writable) {
+		if d.AllowFlash && (!signals || !d.Writable) {
 			return fmt.Errorf("%s: allowFlash is for writable signals", where)
 		}
 		if d.Slot < 0 || d.Slot > 65535 {
@@ -128,8 +130,11 @@ func (s *ntcipSource) Token() string   { return s.dev.Token }
 func (s *ntcipSource) Close()          { s.client.Close() }
 
 func (s *ntcipSource) Every() time.Duration {
-	if s.dev.Kind == "signal" {
+	switch s.dev.Kind {
+	case "signal":
 		return s.dev.Every.or(time.Second)
+	case "signal-master":
+		return s.dev.Every.or(10 * time.Second)
 	}
 	return s.dev.Every.or(30 * time.Second)
 }
@@ -142,6 +147,8 @@ func (s *ntcipSource) Read() (map[string]any, []error) {
 		return s.client.ReadDetector(s.dev.Zones)
 	case "signal":
 		return s.client.ReadSignal()
+	case "signal-master":
+		return s.client.ReadMaster()
 	}
 	return s.client.ReadWeather()
 }
@@ -156,6 +163,17 @@ func (s *ntcipSource) Describe() (map[string]any, error) {
 		}
 		return map[string]any{"signal": struct {
 			*ntcip.SignalInfo
+			Writable   bool `json:"writable"`
+			AllowFlash bool `json:"allowFlash"`
+		}{info, s.dev.Writable, s.dev.AllowFlash}}, nil
+	}
+	if s.dev.Kind == "signal-master" {
+		info := s.client.MasterAttributes()
+		if info == nil {
+			return nil, nil
+		}
+		return map[string]any{"signalMaster": struct {
+			*ntcip.MasterInfo
 			Writable   bool `json:"writable"`
 			AllowFlash bool `json:"allowFlash"`
 		}{info, s.dev.Writable, s.dev.AllowFlash}}, nil
@@ -177,7 +195,7 @@ func (s *ntcipSource) Describe() (map[string]any, error) {
 // it. It also stores fonts and graphics there. For a signal controller see
 // writeSignal.
 func (s *ntcipSource) Write(stream string, value json.RawMessage) error {
-	if s.dev.Kind == "signal" {
+	if s.dev.Kind == "signal" || s.dev.Kind == "signal-master" {
 		return s.writeSignal(stream, value)
 	}
 	if s.dev.Kind != "sign" || !slices.Contains([]string{"message", "font", "graphic"}, stream) {
@@ -207,11 +225,12 @@ func (s *ntcipSource) Write(stream string, value json.RawMessage) error {
 	return s.client.ShowMessage(m, s.dev.Slot)
 }
 
-// writeSignal has a signal controller run a timing plan for a while, or
+// writeSignal has a signal controller, or a section of a field master, run a timing plan for a while, or
 // passes on a request for priority. Nothing else can be written: no single
 // phases, no preempts and no timings.
 func (s *ntcipSource) writeSignal(stream string, value json.RawMessage) error {
-	if stream != "pattern" && stream != "priority" {
+	master := s.dev.Kind == "signal-master"
+	if stream != "pattern" && (stream != "priority" || master) {
 		return fmt.Errorf("%q is not writable on %s", stream, s.dev.Name)
 	}
 	if !s.dev.Writable {
@@ -224,12 +243,22 @@ func (s *ntcipSource) writeSignal(stream string, value json.RawMessage) error {
 		}
 		return s.client.RequestPriority(q)
 	}
-	p, err := ntcip.ParsePattern(value)
+	var section int
+	var p ntcip.PatternCommand
+	var err error
+	if master {
+		section, p, err = ntcip.ParseSection(value)
+	} else {
+		p, err = ntcip.ParsePattern(value)
+	}
 	if err != nil {
 		return err
 	}
 	if p.Pattern == ntcip.PatternFlash && !s.dev.AllowFlash {
 		return errors.New("flash is not allowed for this signal: set allowFlash in the edge node's configuration")
+	}
+	if master {
+		return s.client.HoldSection(section, p, s.Every())
 	}
 	return s.client.HoldPattern(p, s.Every())
 }

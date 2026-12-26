@@ -48,7 +48,7 @@ bacnet:
 
 ntcip:
   - name: sign-12
-    kind: sign                    # sign, detector, weather or signal
+    kind: sign                    # sign, detector, weather, signal or signal-master
     address: 10.20.0.12           # port 161 unless given
     token: smd_replace_me
     writable: true                # let the server put messages on it

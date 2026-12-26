@@ -25,7 +25,7 @@ type Object[T any] struct {
 	Name string // with its index
 	OID  []uint32
 	Kind gosnmp.Asn1BER
-	Get  func(T) any // int, []byte, uint32 or an OID as a string; nil if it can only be written
+	Get  func(T) any // int, []byte, uint32, or an OID or IP address as a string; nil if it can only be written
 	// Check says whether a value may be written; nil when none may.
 	Check func(T, any) gosnmp.SNMPError
 	Set   func(T, any)
@@ -343,7 +343,7 @@ func value(kind gosnmp.Asn1BER, v gosnmp.SnmpPDU) (any, bool) {
 			b, ok = []byte(s), true
 		}
 		return b, ok
-	case gosnmp.ObjectIdentifier:
+	case gosnmp.ObjectIdentifier, gosnmp.IPAddress:
 		x, ok := v.Value.(string)
 		return x, ok
 	}
