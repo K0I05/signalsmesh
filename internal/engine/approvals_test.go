@@ -250,7 +250,8 @@ func TestApprovalSpec(t *testing.T) {
 	}
 }
 
-// TestCorridorPack runs the starter pack on a road with two signs.
+// TestCorridorPack runs the starter pack on a road with two signs and one
+// segment.
 func TestCorridorPack(t *testing.T) {
 	f := &approvalFixture{fixture: newFixture(t, "engine_corridor")}
 	bundle, err := packs.Bundle("highway-corridor")
@@ -263,7 +264,7 @@ func TestCorridorPack(t *testing.T) {
 			Spec map[string]any `json:"spec"`
 		}
 	}
-	if err := yaml.Unmarshal(bundle, &b); err != nil || len(b.Automations) != 4 {
+	if err := yaml.Unmarshal(bundle, &b); err != nil || len(b.Automations) != 7 {
 		t.Fatal(b, err)
 	}
 	spec := func(m map[string]any) string { raw, _ := json.Marshal(m); return string(raw) }
@@ -276,9 +277,11 @@ func TestCorridorPack(t *testing.T) {
 	on := func(name, kind string) string {
 		return f.device(name, map[string]string{"kind": kind, "corridor": "102"})
 	}
-	station, near, far := on("station", "road-weather"), on("near", "message-sign"), on("far", "message-sign")
+	near, far := on("near", "message-sign"), on("far", "message-sign")
 	warning, signal := on("queue", "traffic-warning"), on("signal", "traffic-signal")
 	f.device("other", map[string]string{"kind": "message-sign", "corridor": "7"})
+	station := f.device("weather", map[string]string{"kind": "road-weather", "corridor": "102", "segment": "east"})
+	road := f.asset("East", map[string]string{"kind": "road-segment", "corridor": "102", "segment": "east"})
 	u, err := f.db.CreateUser(f.ctx, store.User{Email: "op@example.com", Name: "Op"})
 	if err != nil {
 		t.Fatal(err)
@@ -313,14 +316,32 @@ func TestCorridorPack(t *testing.T) {
 		return a
 	}
 
+	// lasting reports the same weather once a minute.
+	lasting := func(minutes int, icy float64, temp, visibility, gust float64) {
+		t.Helper()
+		for range minutes {
+			weather(icy, temp, visibility, gust)
+		}
+	}
+	level := func(id, stream string, want float64) {
+		t.Helper()
+		if v := f.latest(id, stream); v != want {
+			t.Fatalf("%s: want %v, got %v", stream, want, v)
+		}
+	}
+
 	shows("", 0)
 	weather(0, 3, 9000, 5)
 	f.pending(0)
+	level(road, "hazard_level", 0)
 	weather(1, -2, 9000, 5)
 	a := asks("ICE ON ROAD")
 	if len(a.Targets) != 2 || !strings.Contains(string(a.Params), `"priority": 90`) {
 		t.Errorf("%+v %s", a.Targets, a.Params)
 	}
+	level(road, "surface_level", 2)
+	level(road, "hazard_level", 2)
+	level(road, "wind_level", 0)
 	f.decide(a, true, "")
 	shows("ICE ON ROAD\nREDUCE SPEED", 60)
 	weather(1, -3, 9000, 5)
@@ -334,26 +355,54 @@ func TestCorridorPack(t *testing.T) {
 	weather(1, -4, 9000, 5)
 	f.pending(0)
 	shows("", 0)
+	weather(1, -4, 9000, 5)
 	f.decide(asks("ICE ON ROAD"), true, "")
 	shows("ICE ON ROAD\nREDUCE SPEED", 60)
 
 	// Before the message ends, the next one is proposed.
 	shows("ICE ON ROAD\nREDUCE SPEED", 4)
+	weather(1, -4, 9000, 5)
 	asks("ICE ON ROAD")
-	// When the weather is fine again nobody has to answer.
+	// A thaw has to last before the warning is over; then nobody has to answer.
 	weather(0, 2, 9000, 5)
+	f.pending(1)
+	level(road, "hazard_level", 2)
+	lasting(24, 0, 2, 9000, 5)
 	f.pending(0)
+	level(road, "hazard_level", 0)
 	shows("", 0)
 
 	weather(0, 2, 80, 5)
 	f.pending(0) // one reading is not fog yet
-	for range 12 {
-		weather(0, 2, 80, 5)
+	lasting(9, 0, 2, 80, 5)
+	shows("", 0)
+	weather(0, 2, 80, 5)
+	asks("FOG AHEAD\\nREDUCE SPEED")
+	lasting(24, 0, 2, 9000, 5)
+	f.pending(0)
+
+	// Gusts: an advisory first, which a warning takes over at once.
+	shows("", 0)
+	weather(0, 2, 9000, 17)
+	a = asks("TALL VEHICLES")
+	f.decide(a, true, "")
+	if !strings.Contains(string(a.Params), `"priority": 80`) {
+		t.Errorf("%s", a.Params)
 	}
-	asks("FOG AHEAD")
+	shows("STRONG WINDS\nTALL VEHICLES\nUSE CAUTION", 60)
 	weather(0, 2, 9000, 28)
-	asks("STRONG WINDS")
-	weather(0, 2, 9000, 5)
+	asks("STRONG WINDS\\nREDUCE SPEED")
+	// Between the limits the warning stays, and a new gust starts the wait again.
+	lasting(30, 0, 2, 9000, 22)
+	level(road, "wind_level", 2)
+	lasting(15, 0, 2, 9000, 18)
+	weather(0, 2, 9000, 23)
+	lasting(15, 0, 2, 9000, 18)
+	level(road, "wind_level", 2)
+	lasting(9, 0, 2, 9000, 18)
+	level(road, "wind_level", 1)
+	lasting(24, 0, 2, 9000, 5)
+	level(road, "wind_level", 0)
 	f.pending(0)
 
 	put(warning, time.Second, map[string]any{"queue": false})

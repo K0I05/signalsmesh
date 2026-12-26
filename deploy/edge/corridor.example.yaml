@@ -15,7 +15,7 @@ ntcip:
   - {name: sign-km-40, kind: sign, address: "127.0.0.1:1162", token: smd_sign_40, every: 10s, writable: true}
   # kind=vehicle-detector: smtraffic -ntcip-version 2 -period 20s (outputs 5 and 6 are its incidents)
   - {name: detector-km-41, kind: detector, address: "127.0.0.1:1171", token: smd_detector_41, every: 10s, outputs: [5, 6]}
-  # kind=road-weather: smess -weather "freezing rain" -latitude 44.868 -longitude -63.596
+  # kind=road-weather, and segment=102-north to colour that road segment: smess -weather "freezing rain" -latitude 44.868 -longitude -63.596
   - {name: weather-km-39, kind: weather, address: "127.0.0.1:11204", token: smd_weather_39, every: 30s}
   # kind=traffic-signal: smsignal
   - {name: signal-exit-12, kind: signal, address: "127.0.0.1:1165", token: smd_signal_12, writable: true}

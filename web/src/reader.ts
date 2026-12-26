@@ -4,12 +4,13 @@ import { api, type Alarm, type Bucket, type Camera, type CameraImage, type Devic
 // What tiles read data with: the signed-in API, or a public link that only
 // opens what its dashboard shows.
 export interface Reader {
-  latestMany(q: { labels?: Record<string, string>; devices?: string[]; streams?: string[] }): Promise<LatestRow[]>
+  latestMany(q: { labels?: Record<string, string>; devices?: string[]; streams?: string[]; assets?: boolean }): Promise<LatestRow[]>
   buckets(device: string, stream: string, q: { from: number; to: number; bucket: string; fn?: string; tz: string }): Promise<{ buckets: Bucket[] }>
   points(device: string, stream: string, from: string, to: string, limit: number): Promise<Point[]>
   mapSettings(): Promise<{ tiles: string; attribution: string }>
   openAlarms(workspace: string): Promise<Pick<Alarm, 'id' | 'severity' | 'ruleName' | 'resourceName' | 'workspaceId' | 'workspaceName' | 'raisedAt' | 'ackedAt'>[]>
   listDevices(labels?: Record<string, string>): Promise<Pick<Device, 'id' | 'name' | 'labels'>[]>
+  listAssets(): Promise<Pick<Device, 'id' | 'name' | 'labels'>[]>
   cameras(ids: string[]): Promise<Camera[]>
   images(device: string, q: ImageQuery): Promise<{ items: CameraImage[]; next: string }>
   picture(device: string, image: string, full: boolean): Promise<Blob>
@@ -24,6 +25,7 @@ const signedIn: Reader = {
   mapSettings: api.mapSettings,
   openAlarms: (ws) => api.alarms(ws, { open: true, below: true }),
   listDevices: (labels) => api.listDevices(labels),
+  listAssets: () => api.assets(),
   cameras: (ids) => api.cameras(ids),
   images: (d, q) => api.images(d, q),
   picture: (d, i, full) => api.picture(d, i, full),
@@ -41,7 +43,8 @@ export function visitorReader(token: string, page: () => SharedLink): Reader {
     points: (d, s, from, to, limit) => api.points(d, s, from, to, limit, base),
     mapSettings: async () => page().map ?? { tiles: '', attribution: '' },
     openAlarms: () => api.sharedAlarms(token),
-    listDevices: async (labels = {}) => (page().devices ?? []).filter((d) => matches(d.labels, labels)),
+    listDevices: async (labels = {}) => (page().devices ?? []).filter((d) => d.kind !== 'asset' && matches(d.labels, labels)),
+    listAssets: async () => (page().devices ?? []).filter((d) => d.kind === 'asset'),
     cameras: (ids) => api.cameras(ids, base),
     images: (d, q) => api.images(d, q, base),
     picture: (d, i, full) => api.picture(d, i, full, base),

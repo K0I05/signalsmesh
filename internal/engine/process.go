@@ -529,12 +529,18 @@ func (b *batch) calculate(ctx context.Context, c *calculation, r *model.Resource
 	}
 	var o results
 	var err error
-	if c.spec.Kind == CalcGeofence {
+	switch c.spec.Kind {
+	case CalcGeofence:
 		o, _, err = b.geofence(ctx, c, r, it.TS, fresh)
-	} else {
+	case CalcLevels:
+		if it.Kind != "data" || it.Trail.Backfill {
+			return nil // levels are about now, and follow what is measured
+		}
+		err = b.levels(ctx, c, r, it, fresh, trail)
+	default:
 		o, _, err = b.expressions(ctx, c, r, it.TS, fresh)
 	}
-	if err == nil {
+	if err == nil && c.spec.Kind != CalcLevels {
 		if it.Trail.Backfill {
 			o.attrs = nil // attributes describe the present
 		}
@@ -806,6 +812,9 @@ func (e *Engine) BackfillCalc(ctx context.Context, ws, id string, from time.Time
 	streams := c.triggers("data")
 	if c.spec.Kind == CalcRollup {
 		return 0, &store.InvalidError{Msg: "a rollup uses latest values and has no history to work out; use a flow for past windows"}
+	}
+	if c.spec.Kind == CalcLevels {
+		return 0, &store.InvalidError{Msg: "levels follow new readings and have no history to work out"}
 	}
 	if len(streams) == 0 {
 		return 0, &store.InvalidError{Msg: "this calculation uses attributes only, which have no history"}

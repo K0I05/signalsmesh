@@ -23,6 +23,10 @@ async function backfill(p: Processor<CalcSpec>) {
 }
 function describe(s: CalcSpec) {
   if (s.kind === 'geofence') return `zones: ${s.zones?.map((z) => z.name).join(', ')}`
+  if (s.kind === 'levels') {
+    const l = s.levels!
+    return `${l.stream} from ${l.value}: ${l.steps.map((x) => `${x.name} ${l.below ? '≤' : '≥'} ${x.at}`).join(', ')}`
+  }
   return (s.outputs ?? []).map((o) => `${o.stream ?? o.attribute} = ${o.fn ? `${o.fn} of ` : ''}${o.expr || '1'}`).join('; ')
 }
 const from = (s: CalcSpec) =>
@@ -33,7 +37,7 @@ const to = (s: CalcSpec) => (!s.to ? 'itself' : s.to.resourceId ? 'one resource'
 <template>
   <PageHead title="Calculations" scoped>
     A calculation works out new values as data comes in: a formula over a device's streams and attributes, one figure for
-    many devices, or whether something is inside an area. For averages over time, use a <RouterLink to="/flows">flow</RouterLink>.
+    many devices, whether something is inside an area, or how severe a reading is. For averages over time, use a <RouterLink to="/flows">flow</RouterLink>.
     <template #actions>
       <button v-if="canEdit && !open" @click="open = true">New calculation</button>
     </template>
@@ -70,7 +74,7 @@ const to = (s: CalcSpec) => (!s.to ? 'itself' : s.to.resourceId ? 'one resource'
         </td>
         <td v-if="canEdit" class="actions">
           <button class="small" @click="edit(p)">Edit</button>
-          <button v-if="p.spec.kind !== 'rollup' && p.enabled" class="small" @click="backfill(p)">Backfill</button>
+          <button v-if="p.spec.kind !== 'rollup' && p.spec.kind !== 'levels' && p.enabled" class="small" @click="backfill(p)">Backfill</button>
           <button class="small" @click="toggle(p)">{{ p.enabled ? 'Pause' : 'Resume' }}</button>
           <button class="danger small" @click="remove(p)">Delete</button>
         </td>

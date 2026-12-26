@@ -274,7 +274,8 @@ func (g *streamGate) allowed(ctx context.Context, d model.Resource, stream strin
 // latestMany returns the latest values of many devices in one call, for
 // tables and device pickers: ?label=k=v (repeatable), ?device=id
 // (repeatable), ?stream=name (repeatable; all streams if none). A stream
-// written attr:<key> is that attribute of the device.
+// written attr:<key> is that attribute of the device. With ?assets=true
+// assets with the labels, or among the IDs, are listed too.
 func (s *Server) latestMany(w http.ResponseWriter, r *http.Request, c *caller) {
 	ctx := r.Context()
 	labels, ok := parseLabelQuery(r)
@@ -297,10 +298,19 @@ func (s *Server) latestMany(w http.ResponseWriter, r *http.Request, c *caller) {
 			return
 		}
 	}
-	devices, sharedBy, err := s.visibleDevices(ctx, c, labels, "")
+	devices, sharedBy, err := s.visible(ctx, c, model.KindDevice, labels, "")
 	if err != nil {
 		s.fail(w, r, err)
 		return
+	}
+	if q.Get("assets") == "true" {
+		assets, _, err := s.visible(ctx, c, model.KindAsset, labels, "")
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		// First, so that many devices do not crowd them out.
+		devices = append(assets, devices...)
 	}
 	gate := &streamGate{s: s, c: c, grants: map[string][]access.Grant{}}
 	type row struct {

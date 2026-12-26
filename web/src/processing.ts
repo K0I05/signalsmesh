@@ -2,9 +2,11 @@ import { computed, ref } from 'vue'
 import { api, type AutomationSpec, type CalcSpec, type Device, type Processor, type Trial } from './api'
 import { useWorkspace } from './composables'
 import { confirm } from './dialogs'
+import { shortDuration } from './flows/spec'
 
 // Optional settings left empty in a form are left out, not sent as "".
-const OPTIONAL = ['when', 'every', 'cooldown', 'maxPerHour', 'model', 'maxAge', 'ttl', 'description']
+const OPTIONAL = ['when', 'every', 'cooldown', 'maxPerHour', 'model', 'maxAge', 'ttl', 'description', 'raiseAfter', 'clearAfter', 'clear']
+const DURATIONS = ['every', 'cooldown', 'maxAge', 'ttl', 'window', 'raiseAfter', 'clearAfter']
 export const clean = <S>(spec: unknown) =>
   JSON.parse(JSON.stringify(spec, (k, v) => (v === '' && OPTIONAL.includes(k) ? undefined : v))) as S
 
@@ -48,7 +50,7 @@ export function useProcessors<S>(noun: string, calls: Endpoints<S>, blank: () =>
   }
   function edit(p: Processor<S>) {
     name.value = p.name
-    spec.value = JSON.parse(JSON.stringify(p.spec))
+    spec.value = JSON.parse(JSON.stringify(p.spec), (k, v) => (typeof v === 'string' && DURATIONS.includes(k) ? shortDuration(v) : v))
     editing.value = p as typeof editing.value
     asJson.value = false
     open.value = true

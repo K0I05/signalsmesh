@@ -119,7 +119,7 @@ func (s *Server) listDevices(w http.ResponseWriter, r *http.Request, c *caller) 
 		return
 	}
 	onlyWS := r.URL.Query().Get("workspace")
-	devices, sharedBy, err := s.visibleDevices(ctx, c, labels, onlyWS)
+	devices, sharedBy, err := s.visible(ctx, c, model.KindDevice, labels, onlyWS)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -207,18 +207,18 @@ func (s *Server) sharedWith(ctx context.Context, c *caller, onlyWS string, kind 
 	return out, nil
 }
 
-// visibleDevices lists devices the caller owns through workspaces or that
-// are shared with them, filtered by labels.
-func (s *Server) visibleDevices(ctx context.Context, c *caller, labels map[string]string, onlyWS string) ([]model.Resource, map[string]string, error) {
+// visible lists the devices or assets the caller owns through workspaces or
+// that are shared with them, filtered by labels.
+func (s *Server) visible(ctx context.Context, c *caller, kind model.Kind, labels map[string]string, onlyWS string) ([]model.Resource, map[string]string, error) {
 	wss, err := s.visibleWorkspaces(ctx, c, onlyWS)
 	if err != nil {
 		return nil, nil, err
 	}
-	sharedBy, err := s.sharedWith(ctx, c, onlyWS, model.KindDevice)
+	sharedBy, err := s.sharedWith(ctx, c, onlyWS, kind)
 	if err != nil {
 		return nil, nil, err
 	}
-	f := store.DeviceFilter{Labels: labels, Workspaces: wss, Max: maxListed}
+	f := store.DeviceFilter{Kind: kind, Labels: labels, Workspaces: wss, Max: maxListed}
 	for id := range sharedBy {
 		f.IDs = append(f.IDs, id)
 	}
@@ -234,6 +234,15 @@ func (s *Server) getDevice(w http.ResponseWriter, r *http.Request, c *caller) {
 	v := deviceView{Resource: d, Access: "owner"}
 	if dec.Reason == "grant" {
 		v.Access, v.GrantID = "shared", dec.GrantID
+	} else {
+		activity, err := s.db.ActivityOf(r.Context(), []string{d.ID})
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if a, ok := activity[d.ID]; ok {
+			v.Activity = &a
+		}
 	}
 	if d.DeviceTypeID != nil {
 		t, err := s.db.GetDeviceType(r.Context(), *d.DeviceTypeID)
@@ -288,13 +297,13 @@ func (s *Server) updateDevice(w http.ResponseWriter, r *http.Request, c *caller)
 	}
 	d, err := s.db.UpdateResource(r.Context(), d)
 	if errors.Is(err, store.ErrConflict) {
-		writeError(w, http.StatusConflict, "a device with that name already exists in this workspace")
+		writeError(w, http.StatusConflict, "that name is already in use in this workspace")
 		return
 	} else if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	s.audit(r, c, d.OwnerWorkspace, "device.update", "device:"+d.ID, nil, nil)
+	s.audit(r, c, d.OwnerWorkspace, string(d.Kind)+".update", string(d.Kind)+":"+d.ID, nil, nil)
 	writeJSON(w, http.StatusOK, d)
 }
 
@@ -307,7 +316,7 @@ func (s *Server) deleteDevice(w http.ResponseWriter, r *http.Request, c *caller)
 		s.fail(w, r, err)
 		return
 	}
-	s.audit(r, c, d.OwnerWorkspace, "device.delete", "device:"+d.ID, nil, map[string]any{"name": d.Name})
+	s.audit(r, c, d.OwnerWorkspace, string(d.Kind)+".delete", string(d.Kind)+":"+d.ID, nil, map[string]any{"name": d.Name})
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -476,6 +485,27 @@ func (s *Server) ingestHTTP(w http.ResponseWriter, r *http.Request) {
 		n += len(sm.Values)
 	}
 	writeJSON(w, http.StatusAccepted, map[string]any{"accepted": n, "samples": len(samples)})
+}
+
+// listAssets returns the assets of the caller's workspaces.
+func (s *Server) listAssets(w http.ResponseWriter, r *http.Request, c *caller) {
+	labels, ok := parseLabelQuery(r)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "label filters look like label=key=value")
+		return
+	}
+	assets, _, err := s.visible(r.Context(), c, model.KindAsset, labels, r.URL.Query().Get("workspace"))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	out := []deviceView{}
+	for _, a := range assets {
+		if c.visibleWorkspace(a.OwnerWorkspace) {
+			out = append(out, deviceView{Resource: a, Access: "owner"})
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": out})
 }
 
 // createAsset adds a site, room or other non-device resource, often used as

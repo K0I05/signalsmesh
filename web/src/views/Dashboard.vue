@@ -22,6 +22,8 @@ import TileOptions from '../widgets/TileOptions.vue'
 import LinkOptions from '../widgets/LinkOptions.vue'
 import { labelsFor, usedVariables } from '../widgets/pickers'
 import { download, type CsvTile } from '../widgets/csv'
+import AssetPanel from '../components/AssetPanel.vue'
+import DevicePanel from '../components/DevicePanel.vue'
 import PublicLinks from '../components/PublicLinks.vue'
 import { matches, provideReader, visitorReader } from '../reader'
 import TimeRange from '../components/TimeRange.vue'
@@ -81,6 +83,7 @@ const pageName = (id?: string) => pages.value.find((p) => p.id === id)?.name ?? 
 const options = reactive<Record<string, { id: string; name: string }[]>>({})
 const picks = reactive<Record<string, string>>({})
 const allDevices = ref<Dev[]>([])
+const allAssets = ref<Dev[]>([]) // only when a map shows them
 const names = computed(() => Object.fromEntries(allDevices.value.map((d) => [d.id, d.name])))
 const vars = computed(() => dash.value?.spec.variables ?? [])
 // With several pages, only the pickers this page needs.
@@ -134,6 +137,7 @@ async function load() {
     page.value = pageOr(page.value || route.query.page)
     loadedFor = {}
     allDevices.value = await reader.listDevices().catch(() => [])
+    allAssets.value = d.spec.widgets.some((w) => w.options?.assets) ? await reader.listAssets().catch(() => []) : []
     await choose(asPicked)
   } catch (e) {
     error.value = (e as Error).message
@@ -201,6 +205,18 @@ async function go(link?: PageLink, id?: string, more: Record<string, string> = {
   if (link && link.page !== page.value && pages.value.some((p) => p.id === link.page)) {
     page.value = link.page
     window.scrollTo({ top: 0 })
+  }
+}
+// A click on the map opens what was clicked, unless the tile opens a page or
+// a picker follows the device.
+const opened = ref<Device | null>(null)
+async function goMap(w: Widget, r: Pick<Device, 'id' | 'kind'>) {
+  const follows = r.kind !== 'asset' && Object.values(picksFor(r.id)).includes(r.id)
+  if (editing.value || w.open || follows || props.shared) return go(w.open, r.id)
+  try {
+    opened.value = await api.getResource(r.id)
+  } catch (e) {
+    error.value = (e as Error).message
   }
 }
 const goGroup = (w: Widget, label: string, value: string) =>
@@ -284,6 +300,11 @@ const followed = computed(() => {
   if (props.shared) return [] // visitors are not sent live changes; the timer above reloads
   const ws = tiles.value
   const ids = new Set(ws.flatMap(devicesOf))
+  for (const w of ws) {
+    const labels = shownTiles.value[w.id]?.source.labels
+    if (w.type === 'map' && w.options?.assets && labels && Object.keys(labels).length)
+      for (const a of allAssets.value) if (matches(a.labels, labels)) ids.add(a.id)
+  }
   if (ws.some((w) => w.type === 'alarms' || w.type === 'approvals')) for (const d of allDevices.value) ids.add(d.id)
   return [...ids]
 })
@@ -703,7 +724,7 @@ async function cancel() {
           <ChartWidget v-else-if="w.type === 'chart'" :ref="keep(w.id)" :widget="w" :device-ids="devicesOf(w)" :names="names" :window="timeWindow" :timezone="zone" :tick="tick" :editing="editing" @zoom="zoom" @unzoom="unzoom" />
           <GaugeWidget v-else-if="w.type === 'gauge'" :ref="keep(w.id)" :widget="w" :device-id="single(w)" :name="names[single(w)] ?? ''" :timezone="zone" :tick="tick" />
           <StatusWidget v-else-if="w.type === 'status'" :ref="keep(w.id)" :widget="shownTiles[w.id]!" :device-id="single(w)" :timezone="zone" :tick="tick" @pick="(id) => go(w.open, id)" />
-          <MapWidget v-else-if="w.type === 'map'" :ref="keep(w.id)" :widget="shownTiles[w.id]!" :device-id="single(w)" :window="timeWindow" :timezone="zone" :tick="tick" @pick="(id) => go(w.open, id)" />
+          <MapWidget v-else-if="w.type === 'map'" :ref="keep(w.id)" :widget="shownTiles[w.id]!" :device-id="single(w)" :window="timeWindow" :timezone="zone" :tick="tick" @pick="(r) => goMap(w, r)" />
           <p v-else-if="w.type === 'control' && shared" class="muted">Controls are only for people who sign in.</p>
           <ControlWidget v-else-if="w.type === 'control'" :widget="w" :device-id="single(w)" :tick="tick" :editing="editing" />
           <CameraWidget v-else-if="w.type === 'camera'" :device-ids="devicesOf(w)" :names="names" :many="!!w.source.labels" :live="!!w.options?.live" :timezone="zone" :tick="tick" :editing="editing" />
@@ -729,6 +750,8 @@ async function cancel() {
       </section>
     </div>
 
+    <AssetPanel v-if="opened?.kind === 'asset'" :key="opened.id" :asset="opened" @close="opened = null" @changed="tick++" />
+    <DevicePanel v-else-if="opened" :key="opened.id" :device="opened" @close="opened = null" @changed="tick++" />
     <aside v-if="editing && selected" class="card settings">
       <div class="settings-head">
         <h2>{{ TILES[selected.type] }} tile</h2>

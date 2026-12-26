@@ -141,6 +141,8 @@ function removeControl(i: number) {
     </div>
     <p class="hint">Automatic finds streams or attributes named latitude and longitude (or lat and lon).</p>
     <label class="check"><input type="checkbox" :checked="o.trail" @change="set({ trail: flag($event) })" /> Draw where devices have been (first 10)</label>
+    <label v-if="widget.source.labels" class="check"><input type="checkbox" :checked="o.assets" @change="set({ assets: flag($event) })" /> Also show assets with these labels, such as stretches of road</label>
+    <label>Gray when older than <input size="6" placeholder="never" :value="o.staleAfter" @input="set({ staleAfter: val($event).trim() || undefined })" /></label>
   </template>
 
   <template v-if="['gauge', 'status', 'map'].includes(widget.type)">

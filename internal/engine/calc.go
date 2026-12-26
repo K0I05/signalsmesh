@@ -19,6 +19,7 @@ const (
 	CalcExpression = "expression" // values from expressions, per device or asset
 	CalcRollup     = "rollup"     // latest values of many devices combined into one
 	CalcGeofence   = "geofence"   // inside or outside named zones
+	CalcLevels     = "levels"     // how severe a value is, with a delay before it changes
 )
 
 // Limits on one calculation or automation.
@@ -201,6 +202,8 @@ type CalcSpec struct {
 
 	Position *Position `json:"position,omitempty"`
 	Zones    []Zone    `json:"zones,omitempty"`
+
+	Levels *Levels `json:"levels,omitempty"`
 }
 
 var rollupFns = []string{"avg", "min", "max", "sum", "count", "distinct", "median", "stddev"}
@@ -254,6 +257,7 @@ type calculation struct {
 	inputs  map[string]Input // declared and implied
 	when    *expr.Program
 	outputs []*expr.Program // matching spec.Outputs
+	value   *expr.Program   // of spec.Levels
 }
 
 // CompileCalc parses and validates a spec, filling defaults.
@@ -276,6 +280,9 @@ func CompileCalc(raw json.RawMessage) (*calculation, error) {
 	if c.inputs, err = checkInputs(s.Inputs); err != nil {
 		return nil, err
 	}
+	if s.Levels != nil && s.Kind != CalcLevels {
+		return nil, errors.New("levels are for calculations of that kind")
+	}
 	switch s.Kind {
 	case CalcExpression, CalcRollup:
 		if s.Position != nil || len(s.Zones) > 0 {
@@ -287,8 +294,13 @@ func CompileCalc(raw json.RawMessage) (*calculation, error) {
 			return nil, errors.New("a geofence only takes source, position and zones")
 		}
 		err = c.compileZones()
+	case CalcLevels:
+		if s.Position != nil || len(s.Zones) > 0 || len(s.Outputs) > 0 || s.When != "" || s.To != nil || s.Every != 0 {
+			return nil, errors.New("a levels calculation only takes source, inputs and levels")
+		}
+		err = c.compileLevels()
 	default:
-		err = fmt.Errorf("kind must be %s, %s or %s", CalcExpression, CalcRollup, CalcGeofence)
+		err = fmt.Errorf("kind must be %s, %s, %s or %s", CalcExpression, CalcRollup, CalcGeofence, CalcLevels)
 	}
 	return c, err
 }
@@ -368,6 +380,29 @@ func (c *calculation) compileOutputs() error {
 	}
 	if len(c.triggers("data")) == 0 && len(c.triggers("attributes")) == 0 {
 		return errors.New("nothing starts this calculation: use at least one stream or attribute of the source itself")
+	}
+	return nil
+}
+
+func (c *calculation) compileLevels() error {
+	l := c.spec.Levels
+	if l == nil {
+		return errors.New("a levels calculation needs levels")
+	}
+	if err := l.validate(); err != nil {
+		return err
+	}
+	var err error
+	if c.value, err = parseUsing(l.Value, c.inputs); err != nil {
+		return fmt.Errorf("value: %w", err)
+	}
+	for name, in := range c.inputs {
+		if in.From == nil && (in.Stream == l.Stream || in.Stream == l.Stream+levelName) {
+			return fmt.Errorf("input %q is the result itself; pick another name for the result", name)
+		}
+	}
+	if len(c.triggers("data")) == 0 {
+		return errors.New("nothing starts this calculation: use at least one stream of the source itself")
 	}
 	return nil
 }

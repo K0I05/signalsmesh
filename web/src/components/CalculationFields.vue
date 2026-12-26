@@ -15,6 +15,13 @@ function setKind(kind: CalcSpec['kind']) {
   const s = spec.value
   if (kind === 'geofence')
     spec.value = { kind, source: s.source, position: { lat: 'latitude', lon: 'longitude' }, zones: [{ name: '', shapes: [] }] }
+  else if (kind === 'levels')
+    spec.value = {
+      kind,
+      source: s.source,
+      inputs: s.inputs,
+      levels: { value: '', stream: '', clearAfter: '15m', steps: [{ name: 'advisory' }, { name: 'warning' }] },
+    }
   else
     spec.value = {
       kind,
@@ -45,11 +52,45 @@ function setZoneFrom(i: number, e: Event) {
       <option value="expression">Formula</option>
       <option value="rollup">Combine many devices</option>
       <option value="geofence">Geofence</option>
+      <option value="levels">Warning levels</option>
     </select>
   </label>
   <SourcePicker v-model="spec.source" :devices="devices" />
 
-  <template v-if="spec.kind !== 'geofence'">
+  <template v-if="spec.kind === 'levels' && spec.levels">
+    <label class="wide">Value <input v-model="spec.levels.value" class="code" required placeholder="wind_gust" /></label>
+    <label>Write to stream <input v-model.trim="spec.levels.stream" required placeholder="wind_level" /></label>
+    <label>
+      Severe when it is
+      <select :value="spec.levels.below ? 'low' : 'high'" @change="spec.levels.below = ($event.target as HTMLSelectElement).value === 'low' || undefined">
+        <option value="high">high, like wind</option>
+        <option value="low">low, like visibility</option>
+      </select>
+    </label>
+    <div class="full">
+      <div class="field">Levels, least severe first</div>
+      <div v-for="(l, i) in spec.levels.steps" :key="i" class="binding">
+        {{ i + 1 }}
+        <input v-model.trim="l.name" required size="12" placeholder="advisory" aria-label="Name" />
+        starts at
+        <input v-model.number="l.at" type="number" step="any" required style="width: 7em" aria-label="Starts at" />
+        and ends {{ spec.levels.below ? 'above' : 'below' }}
+        <input v-model.number="l.clear" type="number" step="any" style="width: 7em" :placeholder="l.at === undefined ? '' : String(l.at)" aria-label="Ends at" />
+        <button type="button" class="link" :disabled="spec.levels.steps.length === 1" @click="spec.levels.steps.splice(i, 1)">Remove</button>
+      </div>
+      <button type="button" class="secondary small" @click="spec.levels.steps.push({ name: '' })">Add a level</button>
+    </div>
+    <label>Start after <input v-model="spec.levels.raiseAfter" size="6" placeholder="at once" /></label>
+    <label>End after <input v-model="spec.levels.clearAfter" size="6" placeholder="at once" /></label>
+    <p class="hint full">
+      The stream gets 0 for no level, then 1, 2 and so on, and <code>{{ spec.levels.stream || 'stream' }}.name</code> the level's name.
+      Limits that end a level further back than they start it, and times such as 15m, keep a value near a limit from
+      switching it on and off.
+    </p>
+    <div class="full"><div class="field">Inputs</div><InputsEditor v-model="spec.inputs" /></div>
+  </template>
+
+  <template v-else-if="spec.kind !== 'geofence'">
     <div class="full">
       <div class="field">Results</div>
       <div v-for="(o, i) in spec.outputs" :key="i" class="binding">

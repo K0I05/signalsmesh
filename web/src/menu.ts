@@ -13,6 +13,7 @@ export const MENU: { title: string; pages: Page[] }[] = [
       { to: '/', name: 'Overview', icon: 'overview', also: 'home start' },
       { to: '/dashboards', name: 'Dashboards', icon: 'dashboards', also: 'charts tiles maps' },
       { to: '/devices', name: 'Devices', icon: 'devices', also: 'sensors streams attributes commands' },
+      { to: '/assets', name: 'Assets', icon: 'assets', also: 'sites roads segments buildings map position' },
       { to: '/cameras', name: 'Cameras', icon: 'cameras', also: 'pictures images photos snapshots' },
       { to: '/alarms', name: 'Alarms', icon: 'alarms', also: 'rules alerts notifications' },
       { to: '/approvals', name: 'Approvals', icon: 'approvals', also: 'approve proposals operator signs' },
@@ -23,7 +24,7 @@ export const MENU: { title: string; pages: Page[] }[] = [
     title: 'Process',
     pages: [
       { to: '/flows', name: 'Flows', icon: 'flows', also: 'aggregation averages totals map' },
-      { to: '/calculations', name: 'Calculations', icon: 'calculations', also: 'formula geofence rollup' },
+      { to: '/calculations', name: 'Calculations', icon: 'calculations', also: 'formula geofence rollup levels warning hysteresis' },
       { to: '/automations', name: 'Automations', icon: 'automations', also: 'actions webhook' },
       { to: '/reports', name: 'Reports', icon: 'reports', also: 'email pdf csv schedule' },
     ],

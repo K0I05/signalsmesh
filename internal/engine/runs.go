@@ -790,6 +790,8 @@ func (e *Engine) TryCalc(ctx context.Context, ws string, c *calculation, resourc
 		t.Members = &n
 	case CalcGeofence:
 		o, t.Inputs, err = b.geofence(ctx, c, r, t.TS, nil)
+	case CalcLevels:
+		o, t.Inputs, err = b.tryLevels(ctx, c, r, t.TS)
 	default:
 		o, t.Inputs, err = b.expressions(ctx, c, r, t.TS, nil)
 		if c.when != nil && err == nil {
