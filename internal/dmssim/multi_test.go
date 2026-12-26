@@ -30,6 +30,10 @@ func TestMarkup(t *testing.T) {
 		"[pb1]":                          synTag,
 		"[cf1]A":                         synTagValue, // an amber sign
 		"[jl9]A":                         synTagValue,
+		"[fo1,0000]A":                    synTagValue, // so did checksums in tags
+		"[f4,9][f1,12]":                  synNone,
+		"[f12]":                          synTag,
+		"[pt0o0]A":                       synNone,
 		"[fo9]A":                         synFont,
 		"[jp3":                           synTag,
 		"A\x01B":                         synChar,
@@ -108,8 +112,8 @@ func TestFlashAndPages(t *testing.T) {
 	}
 }
 
-// The examples in the markup section of version 2, which revises that of
-// version 1.
+// The examples in the markup section of version 2, which says more than that
+// of version 1.
 func TestFieldFormats(t *testing.T) {
 	at := surroundings{now: time.Date(2000, 4, 3, 9, 0, 0, 0, time.UTC), temperature: -10, speed: 114}
 	for _, c := range []struct {
@@ -118,7 +122,7 @@ func TestFieldFormats(t *testing.T) {
 	}{
 		{1, 0, " 9:00"}, {1, 5, " 9:00"}, {2, 0, "09:00"}, {3, 0, "-10"}, {3, 2, "  "}, {4, 0, "14"}, {4, 3, " 14"},
 		{5, 0, "114"}, {5, 2, "--"}, {6, 0, "71"}, {6, 3, " 71"}, {7, 0, "MON"}, {8, 0, "03"}, {9, 0, "04"}, {10, 0, "00"},
-		{11, 0, "2000"}, {12, 0, " 9:00 AM"}, {13, 0, " 9:00 am"},
+		{2, 7, "  09:00"}, {8, 4, "  03"}, {3, 5, "  -10"}, {11, 0, "2000"}, {12, 0, " 9:00 AM"}, {13, 0, " 9:00 am"},
 	} {
 		if got := fieldText(c.id, c.width, at); got != c.want {
 			t.Errorf("field %d,%d is %q, want %q", c.id, c.width, got, c.want)

@@ -341,11 +341,10 @@ color. A version 2 sign also has its state machines for fonts, graphics, message
 lamps or drums, so those tables are empty. Not covered: serial links (PMPP) and STMP, traps, pixel service, a
 message shown while the power is out, and in version 2 the auxiliary ports, which moved to NTCIP 1201.
 
-This is not a certified reference. The MIBs do not define MULTI. Its rules follow the markup section of a 2004
-draft of version 2 (02.27), which revises that of version 1, so version 1's own wording may differ in places.
-The draft is older than `tr`, `pb` and the placing of graphics; those follow the version 2 MIB and an
-independent open source implementation. Two rules of the draft are left out because its own examples or later
-practice go against them: background colors and rectangles are taken after text too.
+This is not a certified reference. The rules for MULTI follow the published standards: section 3 of version 1
+and section 6 of version 2 (02.35). Version 1 leaves several things open, such as a value that is wider than
+its field; the sign then does what version 2 says. On a sign with full color `cf` also takes the ten numbered
+colors of version 1, which the standard does not mention. Tags inside moving text are not supported.
 
 ##### Queue warnings
 

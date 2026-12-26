@@ -110,6 +110,7 @@ func (g *graphic) pixels(m *markup, foreground rgb) []pixel {
 // shape is a filled rectangle or, with pixels, a graphic.
 type shape struct {
 	box
+	pos    int // of its tag
 	fill   rgb
 	pixels []pixel
 	flash  *flashing
@@ -165,7 +166,7 @@ func (m *markup) graphic(s string, pos int) (*graphic, int, int, *syntaxError) {
 			}
 		}
 		if x-1+g.width > m.width || y-1+g.height > m.height {
-			return nil, 0, 0, &syntaxError{synTooBig, pos}
+			return nil, 0, 0, bad // it must start where it fits
 		}
 		return g, x - 1, y - 1, nil
 	}

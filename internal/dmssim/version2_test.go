@@ -47,10 +47,18 @@ func TestMarkupOfVersion2(t *testing.T) {
 			"[cr0,1,5,5,1]": synTagValue, "[cr1,1,5,5]": synTagValue, "[cr1,1,5,5,]": synTagValue,
 			"[tr1,1,30,10]A": synNone, "[tr1,1,5,10]WW": synTooBig, "[tr1,1,0,0]A": synNone, "[tr1,1,126,5]": synTagValue,
 			"[tr1,1,30,10]A[np]" + strings.Repeat("A", 20): synNone, "[tr1,20,30,8]A[nl]B": synTooBig,
-			"[g1]": synGraphic, "[g2]": synNone, "[g2,1,1]": synNone, "[g2,2]": synTagValue, "[g2,125,1]": synTooBig,
+			"[g1]": synGraphic, "[g2]": synNone, "[g2,1,1]": synNone, "[g2,2]": synTagValue, "[g2,124,1]": synNone, "[g2,125,1]": synTagValue,
 			"[g2,1,1,0000]": synGraphicID, "[g2,1,1,00]": synTagValue,
-			"[f12]": synNone, "[f13,8]": synNone, "[f14]": synTagValue, "[f12,7]": synTagValue,
-			"[fo1,0000]A": synFontID, "[ms1,1]": synTag, "[xy1,1]A": synTag,
+			"[f12]": synNone, "[f13,8]": synNone, "[f14]": synTag, "[f99]": synTag, "[f100]": synTagValue, "[f12,7]": synTagValue,
+			"[fo1,0000]A": synFontID, "[fo,0000]A": synFontID, "[fo1,00]A": synTagValue,
+			"[jl1]A": synTag, "[jp1]A": synTag, "[pt0o0]A": synTagValue, "[pt1o0]A": synNone, "[nl12]A": synNone,
+			// The background comes first on its page.
+			"A[pb0]": synConflict, "[cr1,1,5,5,1][pb0]A": synConflict, "[g2][pb0]A": synConflict, "A[np][pb0]B": synNone, "A[cb0]B": synNone, "[pb0][pb1]A": synNone,
+			// Nothing goes over what flashes or moves.
+			"[fl][g2,1,1][/fl][cr1,1,5,5,1]": synConflict, "[fl][g2,1,1][/fl][cr3,1,5,5,1]": synNone, "[flt0o5][g2,1,1][/fl][cr1,1,5,5,1]": synNone,
+			"[jp2][jl2][fl]A[/fl]B[tr1,1,9,9]C": synConflict, "[jp2][jl2]B[fl]A[/fl][tr1,1,5,9]C": synNone,
+			"[jp2][jl2][mvcl20,1,1,HI][tr1,1,9,9]C": synConflict, "[jp2][jl2][fl][g2][/fl]A": synConflict, "[jp2][jl2][g2]A": synNone,
+			"[fl][g2,1,1][/fl][np][cr1,1,5,5,1]": synNone, "[ms1,1]": synTag, "[xy1,1]A": synTag,
 		},
 		"shades": {"[cf200]A": synNone, "[cf256]A": synTagValue},
 		"ten":    {"[cf9]A": synNone, "[cf10]A": synTagValue, "[cf255,0,0]A": synTagValue, "[cr1,1,5,5,3]": synNone},
@@ -166,6 +174,10 @@ func TestFontStates(t *testing.T) {
 	r.wantNum(font(8, 1), 6)
 	r.refuses(gosnmp.BadValue, font(8, 1), 7)
 	r.refuses(gosnmp.GenErr, font(5, 1), 2)
+	// It starts without the states and can leave them only that way.
+	r.wantNum(font(8, 4), 11)
+	r.refuses(gosnmp.BadValue, font(8, 4), 8)
+	r.must(font(8, 4), 9)
 	r.wantNum(font(8, 4), 1)
 	r.refuses(gosnmp.GenErr, ".3.4.1.2.4.65", 1)
 	r.must(font(8, 4), 7)
@@ -181,6 +193,8 @@ func TestFontStates(t *testing.T) {
 	r.wantNum(font(8, 4), 5)
 	// Without the states, as in version 1.
 	r.must(".6.3.0", activation(10, 128, messageID(7, 1, 0)))
+	r.refuses(gosnmp.BadValue, font(8, 4), 10)
+	r.must(font(8, 4), 7)
 	r.must(font(8, 4), 10)
 	r.must(font(5, 4), 2)
 	r.must(".6.3.0", activation(10, 128, r.store(1, "[fo9]A", 1)))

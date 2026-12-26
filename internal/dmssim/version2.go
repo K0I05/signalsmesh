@@ -61,13 +61,15 @@ func (s *Sign) initVersion2() {
 	for n := 1; n <= 255; n++ {
 		s.blank = append(s.blank, row{priority: n, status: statusValid})
 	}
+	// Rows for more fonts start without the states, so that software for
+	// version 1 can fill them.
 	for _, f := range s.fonts {
 		if f.status = tablePermanent; f.height == 0 {
-			f.status = tableNotUsed
+			f.status = tableUnmanaged
 		}
 	}
 	if s.cfg.Kind == "char" {
-		s.fonts = append(s.fonts, &font{number: 2, status: tableNotUsed})
+		s.fonts = append(s.fonts, &font{number: 2, status: tableUnmanaged})
 	}
 	for n := 1; n <= maxGraphics && s.cfg.Kind == "full"; n++ {
 		s.graphics = append(s.graphics, newGraphic(n))
@@ -134,13 +136,14 @@ func (t *treeBuilder) tableStatus(oid, name, row string, p *int, shown, complete
 	o.row, o.state, o.order = row, true, 1
 	o.check = func(v any) gosnmp.SNMPError {
 		allowed := []int{tableNotUsedReq, tableModifyReq}
-		switch now := o.get().(int); now {
+		now := o.get().(int)
+		switch now {
 		case tableInUse, tablePermanent:
 			return gosnmp.BadValue
-		case tableModifying, tableReady, tableUnmanaged:
+		case tableModifying, tableReady:
 			allowed = append(allowed, tableReadyReq)
 		}
-		if unmanaged {
+		if unmanaged && now != tableReady {
 			allowed = append(allowed, tableUnmanagedReq)
 		}
 		if !slices.Contains(allowed, v.(int)) {

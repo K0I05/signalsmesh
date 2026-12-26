@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -78,6 +79,7 @@ type page struct {
 // or a text rectangle of version 2, with what is drawn under the text.
 type region struct {
 	box
+	pos    int // of its tag
 	shapes []shape
 	tokens []token
 	fields bool
@@ -86,6 +88,10 @@ type region struct {
 
 // box is a rectangle on the sign; the top left pixel is 0, 0.
 type box struct{ x, y, w, h int }
+
+func (b box) overlaps(o box) bool {
+	return b.x < o.x+o.w && o.x < b.x+b.w && b.y < o.y+o.h && o.y < b.y+b.h
+}
 
 // placed is a token with its position on the sign.
 type placed struct {
@@ -218,6 +224,9 @@ func (m *markup) parse(text []byte) (*message, *syntaxError) {
 			if !ok {
 				return nil, bad
 			}
+			if name[0] == 'p' && cur.started() {
+				return nil, &syntaxError{synConflict, pos}
+			}
 			cur.background = c
 		case strings.HasPrefix(name, "cf"):
 			c, ok := m.color(cut(2), d.foreground)
@@ -236,26 +245,27 @@ func (m *markup) parse(text []byte) (*message, *syntaxError) {
 				return nil, bad
 			}
 			r := here()
-			r.shapes = append(r.shapes, shape{box: b, fill: c})
+			r.shapes = append(r.shapes, shape{box: b, pos: pos, fill: c})
 		case m.version > 1 && strings.HasPrefix(name, "tr"):
 			b, ok := m.box(strings.Split(cut(2), ","))
 			w, h := max(m.charWidth, 1), max(m.charHeight, 1)
 			if !ok || b.x%w != 0 || b.w%w != 0 || b.y%h != 0 || b.h%h != 0 {
 				return nil, bad
 			}
-			cur.regions = append(cur.regions, region{box: b})
+			cur.regions = append(cur.regions, region{box: b, pos: pos})
 		case m.version > 1 && m.charHeight == 0 && len(name) > 1 && name[0] == 'g' && name[1] >= '0' && name[1] <= '9':
 			g, x, y, err := m.graphic(cut(1), pos)
 			if err != nil {
 				return nil, err
 			}
 			r := here()
-			r.shapes = append(r.shapes, shape{box: box{x, y, g.width, g.height}, pixels: g.pixels(m, st.color), flash: st.flash})
+			r.shapes = append(r.shapes, shape{box: box{x, y, g.width, g.height}, pos: pos, pixels: g.pixels(m, st.color), flash: st.flash})
 			out.graphics[g] = true
 		case strings.HasPrefix(name, "fo"):
+			// The checksum came with version 2.
 			id, version, has := strings.Cut(cut(2), ",")
 			n, ok := number(id, d.font, 1, 255)
-			if !ok || has && id == "" {
+			if !ok || has && m.version < 2 {
 				return nil, bad
 			}
 			if st.font = m.font(n); st.font == nil {
@@ -264,10 +274,7 @@ func (m *markup) parse(text []byte) (*message, *syntaxError) {
 			if v, err := strconv.ParseUint(version, 16, 16); has && (err != nil || len(version) != 4) {
 				return nil, bad
 			} else if has && int(v) != st.font.versionID() {
-				if m.version > 1 {
-					bad.code = synFontID
-				}
-				return nil, bad
+				return nil, &syntaxError{synFontID, pos}
 			}
 		case strings.HasPrefix(name, "fl"):
 			f, ok := m.flash(cut(2))
@@ -279,15 +286,21 @@ func (m *markup) parse(text []byte) (*message, *syntaxError) {
 			st.flash = nil
 		case len(name) > 1 && name[0] == 'f' && name[1] >= '0' && name[1] <= '9':
 			id, width, has := strings.Cut(cut(1), ",")
-			last := 11
+			last, least, most := 11, 1, 99
 			if m.version > 1 {
 				last = len(fieldFormats) - 1
 			}
-			n, ok := number(id, 0, 1, last)
+			n, ok := number(id, 0, 1, 99)
 			if !ok {
 				return nil, bad
 			}
-			w, ok := number(width, 0, fieldFormats[n].least, fieldFormats[n].most)
+			if n > last {
+				return nil, &syntaxError{synTag, pos}
+			}
+			if m.version > 1 {
+				least, most = fieldFormats[n].least, fieldFormats[n].most
+			}
+			w, ok := number(width, 0, least, most)
 			if !ok || has && width == "" {
 				return nil, bad
 			}
@@ -302,6 +315,9 @@ func (m *markup) parse(text []byte) (*message, *syntaxError) {
 			if st.font == nil {
 				return nil, &syntaxError{synFont, pos}
 			}
+			if w == 0 && m.version < 2 {
+				w = fieldFormats[n].usual
+			}
 			put(token{pos: pos, style: st, field: n, width: w})
 		case strings.HasPrefix(name, "hc"):
 			n, err := strconv.ParseUint(cut(2), 16, 16)
@@ -314,13 +330,13 @@ func (m *markup) parse(text []byte) (*message, *syntaxError) {
 		case strings.HasPrefix(name, "jl"):
 			n, ok := number(cut(2), d.line, 2, 5)
 			if !ok {
-				return nil, bad
+				return nil, m.badJustification(pos)
 			}
 			st.jl = n
 		case strings.HasPrefix(name, "jp"):
 			n, ok := number(cut(2), d.page, 2, 4)
 			if !ok {
-				return nil, bad
+				return nil, m.badJustification(pos)
 			}
 			st.jp = n
 		case strings.HasPrefix(name, "mv"):
@@ -330,7 +346,7 @@ func (m *markup) parse(text []byte) (*message, *syntaxError) {
 			}
 			put(token{pos: pos, style: st, move: mv})
 		case strings.HasPrefix(name, "nl"):
-			n, ok := number(cut(2), -1, 0, 9)
+			n, ok := number(cut(2), -1, 0, 99)
 			if !ok || n > 0 && m.charHeight > 0 {
 				return nil, bad
 			}
@@ -346,7 +362,7 @@ func (m *markup) parse(text []byte) (*message, *syntaxError) {
 			return nil, bad
 		case strings.HasPrefix(name, "pt"):
 			on, off, _ := strings.Cut(cut(2), "o")
-			a, ok := number(on, d.pageOn, 0, 255)
+			a, ok := number(on, d.pageOn, m.version-1, 255)
 			b, ok2 := number(off, d.pageOff, 0, 255)
 			if !ok || !ok2 {
 				return nil, bad
@@ -367,6 +383,7 @@ func (m *markup) parse(text []byte) (*message, *syntaxError) {
 		}
 	}
 	for i := range out.pages {
+		placed := make([][]placed, len(out.pages[i].regions))
 		for j := range out.pages[i].regions {
 			r := &out.pages[i].regions[j]
 			l, err := m.layout(r)
@@ -376,9 +393,70 @@ func (m *markup) parse(text []byte) (*message, *syntaxError) {
 			if !r.fields {
 				r.placed = l
 			}
+			placed[j] = l
+		}
+		if err := covered(out.pages[i].regions, placed); err != nil {
+			return nil, err
 		}
 	}
 	return out, nil
+}
+
+// badJustification is the error for one that the sign doesn't have.
+func (m *markup) badJustification(pos int) *syntaxError {
+	if m.version > 1 {
+		return &syntaxError{synTag, pos}
+	}
+	return &syntaxError{synTagValue, pos}
+}
+
+// started reports whether anything is on the page yet.
+func (p *page) started() bool {
+	for _, r := range p.regions {
+		if len(r.shapes) > 0 || slices.ContainsFunc(r.tokens, func(t token) bool { return !t.newline }) {
+			return true
+		}
+	}
+	return false
+}
+
+// covered finds what is put over something that flashes or moves, which
+// version 2 forbids. Each region has the layout of its text.
+func covered(regions []region, text [][]placed) *syntaxError {
+	var busy []box
+	over := func(b box, pos int) *syntaxError {
+		if slices.ContainsFunc(busy, b.overlaps) {
+			return &syntaxError{synConflict, pos}
+		}
+		return nil
+	}
+	for i, r := range regions {
+		if i > 0 {
+			if err := over(r.box, r.pos); err != nil {
+				return err
+			}
+		}
+		for _, s := range r.shapes {
+			if err := over(s.box, s.pos); err != nil {
+				return err
+			}
+			if s.flash.flashes() {
+				busy = append(busy, s.box)
+			}
+		}
+		var next []box
+		for _, t := range text[i] {
+			b := box{t.x, t.y, t.pixels(), t.height}
+			if err := over(b, t.pos); err != nil {
+				return err
+			}
+			if t.style.flash.flashes() || t.move != nil {
+				next = append(next, b)
+			}
+		}
+		busy = append(busy, next...)
+	}
+	return nil
 }
 
 // flash reads what follows [fl: nothing, t<on>o<off> or o<off>t<on>.
@@ -452,12 +530,13 @@ func (m *markup) moving(s string, st style, pos, room int) (*moving, *syntaxErro
 
 // fieldFormats says how wide each field may be, by its number, and what
 // fills it when the value is shorter or doesn't fit. Version 2 added the
-// last two.
+// last two. Version 1 has only the usual widths, which apply when a tag
+// gives none, and allows any other; the rest is as in version 2.
 var fieldFormats = []struct {
-	least, most    int
-	fill, overflow string
-}{{}, {5, 5, " ", ""}, {5, 5, "0", ""}, {2, 3, " ", " "}, {2, 3, " ", " "}, {2, 3, " ", "-"}, {2, 3, " ", "-"}, {3, 3, "", ""},
-	{2, 2, "0", ""}, {2, 2, "0", ""}, {2, 2, "0", ""}, {4, 4, "0", ""}, {8, 8, " ", ""}, {8, 8, " ", ""}}
+	least, most, usual int
+	fill, overflow     string
+}{{}, {5, 5, 5, " ", ""}, {5, 5, 5, "0", ""}, {2, 3, 3, " ", " "}, {2, 3, 3, " ", " "}, {2, 3, 3, " ", "-"}, {2, 3, 2, " ", "-"}, {3, 3, 3, "", ""},
+	{2, 2, 2, "0", ""}, {2, 2, 2, "0", ""}, {2, 2, 2, "0", ""}, {4, 4, 4, "0", ""}, {8, 8, 8, " ", ""}, {8, 8, 8, " ", ""}}
 
 // fieldText is what a field shows, in a number of characters or, with 0,
 // in as many as it needs.
@@ -466,10 +545,11 @@ func fieldText(id, width int, e surroundings) string {
 	if width == 0 && f.least == f.most {
 		width = f.least
 	}
-	if n := max(width, len(s)); width > 0 && n > width || n > f.most {
+	if len(s) > cmp.Or(width, f.most) {
 		return strings.Repeat(f.overflow, cmp.Or(width, f.most))
 	}
-	return strings.Repeat(f.fill, max(width-len(s), 0)) + s
+	s = strings.Repeat(f.fill, max(min(width, f.most)-len(s), 0)) + s
+	return strings.Repeat(" ", max(width-len(s), 0)) + s
 }
 
 func fieldValue(id int, e surroundings) string {
@@ -736,9 +816,12 @@ func (m *markup) draw(msg *message, since time.Duration) []rgb {
 	return pix
 }
 
+// flashes reports whether it does: a time of zero turns it off.
+func (f *flashing) flashes() bool { return f != nil && f.on > 0 && f.off > 0 }
+
 // lit reports whether something that may be flashing shows.
 func (f *flashing) lit(tenths int) bool {
-	if f == nil || f.on == 0 || f.off == 0 {
+	if !f.flashes() {
 		return true
 	}
 	t := tenths % (f.on + f.off)
