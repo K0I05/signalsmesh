@@ -302,7 +302,10 @@ func (s *Station) wetBulb() float64 {
 // wetAndFreeze works out what happens on the road.
 func (s *Station) wetAndFreeze(i int, r *roadSensor, fell, dt float64) {
 	w := s.now
-	aim := w.Temperature + s.solar()/820*18*float64(r.exposure)/100
+	aim := w.Temperature
+	if s.falls() == nothing { // the sun doesn't warm a road that is rained or snowed on
+		aim += s.solar() / 820 * 18 * float64(r.exposure) / 100
+	}
 	if w.Cloud < 3 && s.solar() == 0 {
 		aim -= 2.2 // a clear night
 	}

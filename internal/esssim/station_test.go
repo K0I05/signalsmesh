@@ -288,6 +288,25 @@ func TestRoadFreezes(t *testing.T) {
 	}
 }
 
+// So it does at any time of day, also when the sun had warmed the road.
+func TestRoadFreezesByDay(t *testing.T) {
+	r := start(t, Config{Version: 4, Weather: "clear"})
+	for range 8 {
+		r.pass(2 * time.Hour)
+		r.State()
+		r.do(Action{Do: "weather", Text: "freezing rain"})
+		r.pass(time.Hour)
+		if st := r.State(); st.Road[1].Ice <= 0.04 {
+			t.Errorf("at %s, after an hour of freezing rain: %+v", r.utc().Format("15:04"), st.Road[1])
+		}
+		r.do(Action{Do: "weather", Text: "heat"})
+		r.pass(5 * time.Hour)
+		r.State()
+		r.do(Action{Do: "weather", Text: "clear"})
+		r.pass(time.Hour)
+	}
+}
+
 func TestSprayer(t *testing.T) {
 	for version, at := range map[int][2]string{2: {"2.11.6.0", "2.11.7.0"}, 3: {"2.11.18.0", "2.11.19.0"}, 4: {"2.11.18.0", "2.11.19.0"}} {
 		r := start(t, Config{Version: version, Weather: "clear"})
