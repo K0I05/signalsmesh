@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"strings"
 	"time"
 
@@ -46,6 +47,8 @@ const (
 	memChangeable = 3
 	memCurrent    = 5
 	memBlank      = 7
+
+	modeLocal = 2 // dmsControlMode
 
 	rowNotUsed     = 1
 	rowModifying   = 2
@@ -87,8 +90,9 @@ var (
 
 // ReadSign reads what a sign is showing and how it is: message (the text;
 // empty when blank), message_multi (with its markup), minutes_left (0 when
-// it has no end), control_mode, message_source, and error with the
-// kinds in errors.
+// it has no end), control_mode, message_source, error with the kinds in
+// errors, and what readFaults adds. Every hour and after a change it also
+// lists the fonts and graphics on the sign.
 func (c *Client) ReadSign() (map[string]any, []error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -132,6 +136,27 @@ func (c *Client) ReadSign() (map[string]any, []error) {
 	}
 	if n, ok := v.num(doorOpen); ok {
 		out["door_open"] = n != 0
+	}
+	if err := c.readFaults(out); err != nil {
+		return out, []error{fmt.Errorf("could not read what is wrong with the sign: %w", err)}
+	}
+	if time.Since(c.filesAt) > recheck {
+		for _, t := range []*fileTable{&fontTable, &graphicTable} {
+			files, err := c.files(t)
+			if err != nil {
+				return out, []error{fmt.Errorf("could not list the %ss on the sign: %w", t.what, err)}
+			}
+			var list []string
+			for _, f := range files {
+				if f.used() {
+					list = append(list, f.String())
+				}
+			}
+			if len(files) > 0 {
+				out[t.what+"s"] = strings.Join(list, "\n")
+			}
+		}
+		c.filesAt = time.Now()
 	}
 	return out, nil
 }
@@ -219,7 +244,13 @@ func (c *Client) ShowMessage(m Message, slot int) error {
 	if err != nil {
 		return err
 	}
-	crc, err := c.store(m, slot)
+	stored := m
+	if m.Multi == "" {
+		// While it shows, its stored priority is what others must reach. An
+		// empty message keeps nothing off the sign.
+		stored.Priority = 1
+	}
+	crc, err := c.store(stored, slot)
 	if err != nil {
 		return err
 	}
@@ -287,8 +318,8 @@ func (c *Client) store(m Message, slot int) (uint16, error) {
 	if crc, ok, err := c.stored(row, text, beacon, m.Priority); err != nil || ok {
 		return crc, err
 	}
-	if err := c.set(msgStatus+row, rowModifyReq); err != nil {
-		return 0, fmt.Errorf("could not start writing message %d: %w", slot, err)
+	if err := c.request(row, rowModifyReq, rowModifying); err != nil {
+		return 0, fmt.Errorf("could not start writing message %d: %w", slot, c.underLocalControl(err))
 	}
 	if _, err := c.await(msgStatus+row, 10*time.Second, rowModifying); err != nil {
 		return 0, fmt.Errorf("could not start writing message %d: %w", slot, err)
@@ -309,7 +340,7 @@ func (c *Client) store(m Message, slot int) (uint16, error) {
 	if err := c.set(msgPixel+row, 0); err != nil && !refused(err) {
 		return 0, err
 	}
-	if err := c.set(msgStatus+row, rowValidateReq); err != nil {
+	if err := c.request(row, rowValidateReq, rowValidating, rowValid, rowError); err != nil {
 		return 0, c.explain("the sign did not accept the message", err)
 	}
 	state, err := c.await(msgStatus+row, 10*time.Second, rowValid, rowError)
@@ -327,6 +358,43 @@ func (c *Client) store(m Message, slot int) (uint16, error) {
 		return 0, errors.New("the sign stored something other than the message sent; not showing it")
 	}
 	return crc, nil
+}
+
+// underLocalControl explains a refusal with the sign's local control, if
+// that is on: it may then refuse any change, not only to show a message.
+func (c *Client) underLocalControl(err error) error {
+	if refused(err) {
+		if v, gerr := c.get(controlMode); gerr == nil {
+			if n, ok := v.num(controlMode); ok && n == modeLocal {
+				return errors.New(activateErrors(9))
+			}
+		}
+	}
+	return err
+}
+
+// request asks for another state of a stored message.
+func (c *Client) request(row string, state int, done ...int64) error {
+	return c.requestState(msgStatus+row, state, done...)
+}
+
+// requestState asks for another state of a message, font or graphic. A sign refuses that
+// when it is in that state already: because an earlier attempt
+// broke off, or because the answer got lost and this is the second time of
+// asking. Neither is an error.
+func (c *Client) requestState(status string, state int, done ...int64) error {
+	err := c.set(status, state)
+	if err == nil || !refused(err) {
+		return err
+	}
+	v, gerr := c.get(status)
+	if gerr != nil {
+		return errors.Join(err, gerr)
+	}
+	if n, ok := v.num(status); ok && slices.Contains(done, n) {
+		return nil
+	}
+	return err
 }
 
 // stored reports whether a slot holds exactly this message, ready to show.

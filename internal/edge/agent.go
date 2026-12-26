@@ -477,7 +477,8 @@ func (a *Agent) trim() {
 // ---- commands ----
 
 // WriteCommand is what the edge node does with commands: set a writable
-// point on a Modbus, OPC UA or BACnet source, or the message on a sign.
+// point on a Modbus, OPC UA or BACnet source, or the message, a font or a
+// graphic on a sign.
 // Params: {"stream": "setpoint", "value": 21.5}. The older name modbus_write is still taken.
 const WriteCommand = "write"
 
@@ -556,6 +557,14 @@ func writeParams(c command) (stream string, value json.RawMessage, err error) {
 	return p.Stream, p.Value, nil
 }
 
+// brief is a value for the log. Fonts and pictures are long.
+func brief(b []byte) string {
+	if len(b) > 200 {
+		return fmt.Sprintf("%s... (%d bytes)", strings.ToValidUTF8(string(b[:200]), ""), len(b))
+	}
+	return string(b)
+}
+
 func (a *Agent) execute(ps *pollState, c command) error {
 	stream, value, err := writeParams(c)
 	if err != nil {
@@ -564,7 +573,7 @@ func (a *Agent) execute(ps *pollState, c command) error {
 	if err := ps.src.Write(stream, value); err != nil {
 		return err
 	}
-	a.log.Info("wrote point", "kind", ps.src.Kind(), "device", ps.src.Name(), "stream", stream, "value", string(value))
+	a.log.Info("wrote point", "kind", ps.src.Kind(), "device", ps.src.Name(), "stream", stream, "value", brief(value))
 	return nil
 }
 
