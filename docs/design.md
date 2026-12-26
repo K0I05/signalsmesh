@@ -138,6 +138,8 @@ Summary of decisions so far (2026-12-20):
    *(13b done: queue warnings, a fixed rule in the edge node that needs no server. Every warning ends by itself
    and is renewed only while fresh readings show the queue; missing readings neither raise nor clear one; its
    priority is below that of people's messages; it can be paused from the server and run watch-only.)*
+   *(13c done: stopped vehicles and wrong-way drivers, from the outputs that detectors switch on themselves
+   (NTCIP 1209), read every second. Rules share signs, the most urgent warning first.)*
    *(Test sign done: `smsign` simulates a sign of NTCIP 1203 version 1 or 2. It shares no code with the client on
    purpose, so that a misreading of the standard in one shows up against the other. It found four faults:
    blanking a version 1 sign kept later, less important messages off it, a message row left half written blocked the
@@ -151,6 +153,6 @@ Summary of decisions so far (2026-12-20):
    sensors of each kind there are. `smess` simulates one, on the same terms as `smsign`. The versions name the state
    of a road differently, so `road_icy` and `road_ice_risk` sum it up for alarms. A sprayer runs only where the edge
    node's configuration says `writable`.)*
-   Next: stopped vehicles and wrong-way drivers in the edge node, an operator's approval
+   Next: an operator's approval
    before an automation acts, a corridor starter pack, and exchange between centers (ngTMDD). Signal timing
    stays in the signal controllers.

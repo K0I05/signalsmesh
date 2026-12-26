@@ -279,7 +279,7 @@ points, since the standards say what it holds:
 | `kind` | Standard | Streams |
 | --- | --- | --- |
 | `sign` | 1203, message signs | `message`, `message_multi` (with its markup), `minutes_left` (0 when it has no end), `control_mode`, `message_source`, `error`, `errors`, `door_open`, `faults`, `failed_pixels`, `fonts`; more on version 2 signs, see below |
-| `detector` | 1209, vehicle detection | per zone `zone1.volume` (vehicles in the sample period), `zone1.flow` (vehicles an hour), `zone1.occupancy` (%), `zone1.speed` (km/h), `zone1.status` |
+| `detector` | 1209, vehicle detection | per zone `zone1.volume` (vehicles in the sample period), `zone1.flow` (vehicles an hour), `zone1.occupancy` (%), `zone1.speed` (km/h), `zone1.status`; with `outputs: [1, 2]` also `output1` (on or off) and `output1.status` |
 | `weather` | 1204, road weather stations | `wind_speed`, `wind_direction`, `wind_gust`, `temperature`, `dewpoint`, `humidity`, `pressure`, `visibility`, `precipitation`, `precipitation_type`, `precipitation_rate`, `road_icy`, `faults`; per road sensor `pavement1.surface_temperature`, `pavement1.condition`, `pavement1.water_depth`, `pavement1.freeze_point`; and more, see below |
 
 Values the device marks as missing or in error are left out. Read a detector at least once per sample
@@ -488,8 +488,53 @@ smedge check -signs -config edge.yaml
 This has been tested against the simulator only, not on real equipment. The defaults are a starting point:
 the road's operator should set the speeds, the wording and the sign positions, and run with `watchOnly` first.
 
+##### Stopped vehicles and wrong-way drivers
+
+These two rules leave the detecting to the detector: radar, video and paired loops can switch an *output* on for a
+vehicle that stands still or drives against the traffic. Set that up on the detector, list the outputs for
+`smedge` to read, and point a rule at them:
+
+```yaml
+ntcip:
+  - {name: ramp-7-radar, kind: detector, address: 10.20.0.43, token: smd_..., outputs: [1, 2]}
+stoppedVehicles:
+  - name: ramp-7-shoulder
+    token: smd_...
+    detectors: [{name: ramp-7-radar, outputs: [1]}]
+    signs: [{name: sign-12}]        # text and beacon set what it shows
+wrongWay:
+  - name: ramp-7-wrong-way
+    token: smd_...
+    detectors: [{name: ramp-7-radar, outputs: [2]}]
+    signs: [{name: sign-12, beacon: true}]
+```
+
+- **Stopped vehicles** raise a warning once an output has been on for `raiseAfter` (10s), and end it once it has been
+  off for `clearAfter` (30s). Watch places where nobody should stand, such as a shoulder. In a traffic lane, use the
+  detector's own stopped-vehicle function: a plain presence output there is also on in a queue.
+- **Wrong-way drivers** raise a warning on the first sighting. It stays for `holdFor` (10m) after the last one, also
+  across a restart of the edge node, since the driver is soon out of the detector's view. Pausing the rule ends it for good.
+- Outputs are read every `outputsEvery` (1s). **Have the detector hold its outputs for at least 3 seconds**
+  (its output extend time), or a short pulse falls between two reads and the driver is missed.
+- Set the outputs to fail **off** (`outputFailsafeMode` 2). Detectors of version 1, and outputs tied to no zone, don't
+  say when they are broken; if such an output is set to go on with a fault, its status is `failsafe_on` and the
+  rules ignore it, since a fault would look like a driver. `forced_on`, an output switched on by hand, is ignored too.
+  `smedge check` shows each output's status.
+- An output counts only while the zone behind it works, and one that stays on for over 2 minutes is no wrong-way
+  driver but a fault. Without a reading for `staleAfter` (1m) the state is unknown.
+
+`minutes`, `priority`, `watchOnly`, `paused` and `smedge check -signs` work as for queue warnings, and so does what
+happens on a failure. Only the priority of wrong-way warnings differs: it is 200, so they **replace a message a person
+put on the sign**, which does not come back afterwards. While one is up, the sign refuses messages below 200; pause
+the rule to take it down first, or set its `priority` below 128 to let people's messages stay. The rule's device gets `stopped_vehicle` or
+`wrong_way`, `warning_state` (`clear`, `active`, `unknown`), `detected_by`, `signs_showing`, `sign_error` and
+`paused`.
+
+Rules of different kinds can share a sign. It shows the most urgent warning: a wrong-way driver, then a stopped
+vehicle, then a queue. The next one follows when that is over.
+
 Not covered yet: distances on signs ("2 KM"), different messages for near and far signs of one queue,
-stopped vehicles and wrong-way drivers, traffic signals (1202), graphics and fonts on signs, and SNMP traps.
+lights or signs aimed at the wrong-way driver, traffic signals (1202), graphics and fonts on signs, and SNMP traps.
 
 ### LoRaWAN network server
 
