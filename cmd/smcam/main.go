@@ -2,7 +2,7 @@
 // uses cameras. It speaks ONVIF and RTSP, and shows what it sees on a web
 // page, where it can also be broken.
 //
-//	smcam                    a camera with pan, tilt and zoom, ONVIF on port 8081, its page on http://localhost:8205
+//	smcam                    a camera with pan, tilt and zoom, ONVIF on port 8081, its page on http://localhost:8215
 //	smcam -type fixed        one that does not move
 //	smcam -count 20          twenty cameras on ports 8081 to 8100, video on 8554 to 8573
 package main
@@ -34,7 +34,7 @@ func run() error {
 	var c camsim.Config
 	listen := flag.String("listen", ":8081", "address of the ONVIF services and snapshots")
 	rtsp := flag.Int("rtsp-port", 8554, "port of the video")
-	web := flag.String("web", "localhost:8205", `address of the web page; "" for none. Anyone who can open it can break the camera`)
+	web := flag.String("web", "localhost:8215", `address of the web page; "" for none. Anyone who can open it can break the camera`)
 	count := flag.Int("count", 1, "how many cameras, on ports one after another")
 	kind := flag.String("type", "ptz", "ptz (pan, tilt and zoom) or fixed")
 	onvif := flag.String("onvif-profile", "S", "S, or T to also offer the newer media service")

@@ -426,7 +426,7 @@ ONVIF, streams H.264 over RTSP and serves JPEG snapshots. Like `smsign`, it shar
 
 ```sh
 go build -o smcam ./cmd/smcam
-smcam                                   # ONVIF on port 8081, RTSP on 8554, the page on http://localhost:8205
+smcam                                   # ONVIF on port 8081, RTSP on 8554, the page on http://localhost:8215
 smcam -type fixed -onvif-profile T      # a fixed camera that also offers the media service of Profile T
 smcam -count 20                         # twenty cameras, on ports 8081 to 8100 and 8554 to 8573
 ```

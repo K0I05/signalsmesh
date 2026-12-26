@@ -111,19 +111,19 @@ func TestWeb(t *testing.T) {
 	if w := do("GET", "evil.example", "/api/cameras", ""); w.Code == http.StatusOK {
 		t.Error("another site can reach the page")
 	}
-	w := do("GET", "localhost:8205", "/api/cameras/1/picture.jpg", "")
+	w := do("GET", "localhost:8215", "/api/cameras/1/picture.jpg", "")
 	if img, err := jpeg.Decode(bytes.NewReader(w.Body.Bytes())); err != nil || img.Bounds().Dx() != 1280 {
 		t.Errorf("the picture: %v", err)
 	}
-	if w := do("POST", "localhost:8205", "/api/cameras/1/actions", `{"do":"snapshots","on":false}`); w.Code >= 300 {
+	if w := do("POST", "localhost:8215", "/api/cameras/1/actions", `{"do":"snapshots","on":false}`); w.Code >= 300 {
 		t.Errorf("an action: %d %s", w.Code, w.Body)
 	}
 	var out struct{ State State }
-	json.Unmarshal(do("GET", "localhost:8205", "/api/cameras/1", "").Body.Bytes(), &out)
+	json.Unmarshal(do("GET", "localhost:8215", "/api/cameras/1", "").Body.Bytes(), &out)
 	if out.State.Snapshots || !out.State.Online {
 		t.Errorf("%+v", out.State)
 	}
-	if w := do("POST", "localhost:8205", "/api/cameras/1/actions", `{"do":"explode"}`); w.Code < 400 {
+	if w := do("POST", "localhost:8215", "/api/cameras/1/actions", `{"do":"explode"}`); w.Code < 400 {
 		t.Error("an unknown action is taken")
 	}
 }
