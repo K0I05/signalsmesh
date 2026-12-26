@@ -144,7 +144,7 @@ func (t *treeBuilder) build() {
 	c := &s.cfg
 	const pitch, border = 66, 300 // mm
 	kind := map[string]int{"char": 4, "line": 5, "full": 6}[c.Kind]
-	beacons := 4 // two, flashing together
+	beacons := 9 // four, one diagonal after the other
 	if c.NoBeacons {
 		beacons = 2
 	}
@@ -169,9 +169,9 @@ func (t *treeBuilder) build() {
 	t.fonts()
 
 	m, d := dms+".4", &s.defs
-	color := func(v any) bool { return s.marks.colors[v.(int)] }
-	t.variable(m+".1.0", "defaultBackgroundColor", &d.background, 0, 9).also(color)
-	t.variable(m+".2.0", "defaultForegroundColor", &d.foreground, 0, 9).also(color)
+	color := func(v any) bool { return v.(int) < len(s.marks.colors) && s.marks.colors[v.(int)] }
+	t.variable(m+".1.0", "defaultBackgroundColor", &d.background, 0, 255).also(color)
+	t.variable(m+".2.0", "defaultForegroundColor", &d.foreground, 0, 255).also(color)
 	t.variable(m+".3.0", "defaultFlashOn", &d.flashOn, 0, 255)
 	t.variable(m+".4.0", "defaultFlashOff", &d.flashOff, 0, 255)
 	t.variable(m+".5.0", "defaultFont", &d.font, 1, 255)
@@ -194,6 +194,7 @@ func (t *treeBuilder) build() {
 		t.code(a+".2.1.2."+n, "dmsActionMsgCode."+n, &s.plan.actions[i])
 	}
 	t.status()
+	t.auxiliary()
 }
 
 func (t *treeBuilder) system() {
@@ -522,7 +523,8 @@ func (t *treeBuilder) control() {
 	t.integer(c+".17.0", "dmsActivateMsgError", func() int { return s.activateError })
 	t.integer(c+".18.0", "dmsMultiSyntaxError", func() int { return s.syntax })
 	t.integer(c+".19.0", "dmsMultiSyntaxErrorPosition", func() int { return s.syntaxPos })
-	t.octets(c+".20.0", "dmsMultiOtherErrorDescription", func() []byte { return []byte(s.otherError) })
+	t.octets(c+".20.0", "dmsMultiOtherErrorDescription", func() []byte { return []byte(s.otherError) }).
+		sized(0, 50, func(b []byte) { s.otherError = string(b) })
 	t.variable(c+".21.0", "vmsPixelServiceDuration", &s.pixelDuration, 0, 65535)
 	t.variable(c+".22.0", "vmsPixelServiceFrequency", &s.pixelFrequency, 0, 1440)
 	t.variable(c+".23.0", "vmsPixelServiceTime", &s.pixelTime, 0, 1440)
@@ -569,6 +571,49 @@ func (t *treeBuilder) illumination() {
 	table.set = func(v any) { l.rows, _ = parseLight(v.([]byte)) }
 	t.integer(i+".8.0", "dmsIllumBrightnessValuesError", func() int { return l.err })
 	t.integer(i+".9.0", "dmsIllumLightOutputStatus", l.output)
+}
+
+// auxiliary adds the ports for other equipment, which version 1 puts under
+// NEMA's experimental node.
+func (t *treeBuilder) auxiliary() {
+	s := t.s
+	const root = "1.3.6.1.4.1.1206.2.1.1"
+	const analog, digital = 2, 3
+	const output, input = 1, 2
+	count := map[int]int{}
+	for i := range s.ports {
+		p := &s.ports[i]
+		count[p.kind]++
+		number := count[p.kind]
+		add := func(column int, name string, get func() int) *object {
+			k := fmt.Sprintf("%d.%d", p.kind, number)
+			return t.integer(fmt.Sprintf("%s.3.1.%d.%s", root, column, k), name+"."+k, get)
+		}
+		// Version 1 lets these be set, but the hardware decides them.
+		fixed := func(column int, name string, n, low, high int) {
+			add(column, name, func() int { return n }).ranged(low, high, func(int) {}).also(func(v any) bool { return v.(int) == n })
+		}
+		add(1, "auxIOPortType", func() int { return p.kind })
+		add(2, "auxIOPortNumber", func() int { return number })
+		k := fmt.Sprintf("%d.%d", p.kind, number)
+		t.octets(root+".3.1.3."+k, "auxIODescription."+k, func() []byte { return []byte(p.description) }).
+			sized(0, 50, func(b []byte) { p.description = string(b) })
+		fixed(4, "auxIOResolution", p.bits, 1, 255)
+		value := add(5, "auxIOValue", func() int {
+			if p.read != nil {
+				return p.read(s)
+			}
+			return p.value
+		}).ranged(0, 1<<p.bits-1, func(n int) { p.value = n })
+		direction := output
+		if p.read != nil {
+			direction = input
+			value.also(func(any) bool { return false })
+		}
+		fixed(6, "auxIOPortDirection", direction, 1, 3)
+	}
+	t.constant(root+".1.0", "maxAuxIODigital", count[digital])
+	t.constant(root+".2.0", "maxAuxIOAnalog", count[analog])
 }
 
 const fans = 4
@@ -619,8 +664,8 @@ func (t *treeBuilder) status() {
 		}
 	}
 	// Tests read 3 while they run and 2 otherwise.
-	test := func(oid, name string, end *time.Time, begin func()) {
-		t.integer(oid, name, func() int {
+	test := func(oid, name string, end *time.Time, begin func()) *object {
+		return t.integer(oid, name, func() int {
 			if end.IsZero() {
 				return 2
 			}
@@ -632,7 +677,16 @@ func (t *treeBuilder) status() {
 			}
 		}).also(func(v any) bool { return v.(int) != 1 })
 	}
-	test(e+".4.0", "pixelTestActivation", &s.pixelTestEnd, func() { s.pixelRows, s.stale = nil, true })
+	clearPixels := func() { s.pixelRows, s.stale = nil, true }
+	test(e+".4.0", "pixelTestActivation", &s.pixelTestEnd, clearPixels).ranged(2, 4, func(n int) {
+		switch n {
+		case 3:
+			s.pixelTestEnd = s.clock().Add(s.cfg.TestTime)
+			clearPixels()
+		case 4:
+			clearPixels()
+		}
+	})
 	// An LED sign has no lamps.
 	t.octets(e+".5.0", "lampFailureStuckOn", func() []byte { return nil })
 	t.octets(e+".6.0", "lampFailureStuckOff", func() []byte { return nil })
@@ -643,8 +697,8 @@ func (t *treeBuilder) status() {
 
 	p := d + ".8"
 	t.constant(p+".1.0", "signVolts", 1280)
-	t.variable(p+".2.0", "lowFuelThreshold", &s.lowFuel, 0, 100)
-	t.constant(p+".3.0", "fuelLevel", 0) // no generator
+	t.variable(p+".2.0", "lowFuelThreshold", &s.lowFuel, 0, 255)
+	t.constant(p+".3.0", "fuelLevel", fuelLevel)
 	t.constant(p+".4.0", "engineRPM", 0)
 	t.integer(p+".5.0", "lineVolts", func() int {
 		if s.faults.power {
@@ -666,6 +720,12 @@ func (t *treeBuilder) status() {
 	}{{"tempMinCtrlCabinet", &s.faults.cabinetTemp, 0}, {"tempMaxCtrlCabinet", &s.faults.cabinetTemp, 0},
 		{"tempMinAmbient", &s.things.temperature, 0}, {"tempMaxAmbient", &s.things.temperature, 0},
 		{"tempMinSignHousing", &s.things.temperature, 6}, {"tempMaxSignHousing", &s.things.temperature, 9}} {
-		t.integer(fmt.Sprintf("%s.%d.0", h, i+1), v.name, func() int { return *v.p + v.plus })
+		t.integer(fmt.Sprintf("%s.%d.0", h, i+1), v.name, func() int {
+			n := *v.p + v.plus
+			if v.name == "tempMaxSignHousing" {
+				n = max(n, 0) // the one of these that can't be negative
+			}
+			return n
+		})
 	}
 }

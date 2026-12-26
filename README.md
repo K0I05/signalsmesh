@@ -331,17 +331,16 @@ port controls the sign, so the page answers only on this computer unless `-web` 
 | Messages | permanent, changeable, volatile, current and scheduled ones, with the states, checks, checksums, priorities and activation errors of version 1 |
 | MULTI markup | `cb` `cf` `f1`-`f11` `fl` `fo` `hc` `jl` `jp` `mv` `nl` `np` `pt` `sc`, with version 1's error codes and positions |
 | Falling back | the messages after a power loss, a reset, lost communications and the end of a message; the schedule and the clock (NTCIP 1201) |
-| Equipment | fonts that can be read and written, brightness, beacons, pixel, fan and lamp tests, short error status, temperatures, power |
+| Equipment | fonts that can be read and written, brightness, beacons, pixel, fan and lamp tests, short error status, temperatures, power, auxiliary ports |
 | SNMP | version 1 with communities; a request that fails changes nothing. `-v2c` adds version 2c |
 
-It has nothing from later versions: no blank message type, graphics, or 24-bit color. Not covered: serial
-links (PMPP) and STMP, auxiliary I/O, traps, pixel service, and a message shown while the power is out.
+It has every object of the version 1 MIB (the edition of August 2000), mandatory and optional, and a test
+compares the two. It has nothing from later versions: no blank message type, graphics, or 24-bit color. Not
+covered: serial links (PMPP) and STMP, traps, pixel service, and a message shown while the power is out.
 
-This is not a certified reference. The object definitions come from the text of version 1 up to the
-illumination objects. The rest of that text could not be read, so the status objects and the details of MULTI
-follow the MIB that ITE publishes and an independent open source implementation, less what those mark as
-newer, and version 1's list of mandatory and optional objects was not checked. Font versions follow the
-example in later editions, since version 1 leaves their encoding open.
+This is not a certified reference. The MIB does not define MULTI, so its details follow an independent open
+source implementation and ITE's current MIB, less what those mark as newer. Font versions follow the example
+in later editions, since version 1 leaves their encoding open.
 
 ##### Queue warnings
 

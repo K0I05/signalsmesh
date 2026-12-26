@@ -70,7 +70,7 @@ func (l *lighting) encode() []byte {
 // parseLight reads a table; the code is a dmsIllumBrightnessValuesError.
 func parseLight(b []byte) ([]lightRow, int) {
 	if len(b) == 0 || len(b) != 1+int(b[0])*6 || b[0] == 0 {
-		return nil, 1
+		return nil, 6
 	}
 	if int(b[0]) > brightLevels {
 		return nil, 5
@@ -80,7 +80,7 @@ func parseLight(b []byte) ([]lightRow, int) {
 		n := func(i int) int { return int(binary.BigEndian.Uint16(b[i:])) }
 		r := lightRow{n(0), n(2), n(4)}
 		if r.up < r.down || r.up > maxPhotocell {
-			return nil, 1
+			return nil, 6
 		}
 		if len(rows) > 0 {
 			last := rows[len(rows)-1]

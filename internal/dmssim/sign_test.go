@@ -467,7 +467,7 @@ func TestIllumination(t *testing.T) {
 	if e := r.set(".7.7.0", []byte{2, 1}); e == gosnmp.NoError {
 		t.Error("a broken brightness table was taken")
 	}
-	r.wantNum(".7.8.0", 1)
+	r.wantNum(".7.8.0", 6)
 }
 
 func TestFaults(t *testing.T) {
@@ -483,6 +483,14 @@ func TestFaults(t *testing.T) {
 	}
 	r.wantNum(".9.7.1.0", 1<<2|1<<5|1<<9|1<<10)
 	r.wantNum(".9.7.2.0", 7)
+	for i := 1; i <= 7; i++ { // version 1 has only bit 0 for stuck on
+		if n := r.num(fmt.Sprintf(".9.7.3.1.5.3.%d", i)); n > 1 {
+			t.Errorf("the status of failed pixel %d is %d", i, n)
+		}
+	}
+	r.must(".9.7.4.0", 4)
+	r.wantNum(".9.7.2.0", 0)
+	r.wantNum(".9.7.4.0", 2)
 	r.do(Action{Do: "repair"})
 	r.must(".9.7.4.0", 3)
 	r.pass(2 * time.Second)
@@ -493,6 +501,52 @@ func TestFaults(t *testing.T) {
 	if err := r.Do(Action{Do: "explode"}); err == nil {
 		t.Error("an unknown action was taken")
 	}
+}
+
+func TestAuxiliaryPorts(t *testing.T) {
+	r := start(t, Config{})
+	const aux = "1.3.6.1.4.1.1206.2.1.1"
+	do := func(oid string, v any, want gosnmp.SNMPError) {
+		t.Helper()
+		p := pdu("", v)
+		p.Name = aux + oid
+		if res, err := r.snmp.Set([]gosnmp.SnmpPDU{p}); err != nil || res.Error != want {
+			t.Errorf("set %s to %v: %v %v, want %v", oid, v, res, err, want)
+		}
+	}
+	num := func(oid string) int {
+		t.Helper()
+		p, err := r.snmp.Get([]string{aux + oid})
+		if err != nil || p.Error != gosnmp.NoError {
+			t.Fatalf("get %s: %v %v", oid, p, err)
+		}
+		return int(gosnmp.ToBigInt(p.Variables[0].Value).Int64())
+	}
+	if num(".1.0") != 2 || num(".2.0") != 1 {
+		t.Error("the numbers of ports are wrong")
+	}
+	do(".3.1.5.3.2", 1, gosnmp.NoError)
+	do(".3.1.5.3.2", 2, gosnmp.BadValue)
+	do(".3.1.5.3.1", 1, gosnmp.GenErr) // an input
+	do(".3.1.6.3.1", 1, gosnmp.GenErr)
+	do(".3.1.3.3.2", "Lamp", gosnmp.NoError)
+	r.do(Action{Do: "door", On: true})
+	if num(".3.1.5.3.2") != 1 || num(".3.1.5.3.1") != 1 {
+		t.Error("the ports have the wrong values")
+	}
+}
+
+func TestLimitsOfVersion1(t *testing.T) {
+	r := start(t, Config{})
+	r.refuses(gosnmp.GenErr, ".4.2.0", 1)  // a color this sign lacks
+	r.refuses(gosnmp.GenErr, ".4.2.0", 10) // and one the standard lacks
+	r.must(".6.20.0", "a note")
+	r.wantStr(".6.20.0", "a note")
+	r.must(".9.8.2.0", 90) // more than is in the tank
+	r.wantNum(".9.7.1.0", 1<<2)
+	r.do(Action{Do: "temperature", Value: -40})
+	r.wantNum(".9.9.3.0", -40)
+	r.wantNum(".9.9.6.0", 0)
 }
 
 func TestFontUpload(t *testing.T) {

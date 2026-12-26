@@ -364,7 +364,7 @@ func (s *Sign) breakPixels(n int) {
 			continue
 		}
 		broken[p] = true
-		f := pixelFault{x: p[0], y: p[1], status: 1 << 4} // stuck off
+		f := pixelFault{x: p[0], y: p[1]} // stuck off
 		if rand.IntN(5) == 0 {
 			f.status = 1 // stuck on
 		}

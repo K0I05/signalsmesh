@@ -494,7 +494,9 @@ func (m *markup) layout(tokens []token) ([]placed, *syntaxError) {
 		for k, l := range block {
 			if k > 0 {
 				gap := l.spacing
-				if gap < 0 {
+				if m.charHeight > 0 {
+					gap = 0 // the rows of modules decide
+				} else if gap < 0 {
 					gap = spaceBetween(block[k-1].lineSpacing(), l.lineSpacing())
 				}
 				height += gap

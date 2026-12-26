@@ -187,6 +187,16 @@ type powerState struct {
 
 type pixelFault struct{ x, y, status int }
 
+// port is an auxiliary port; one that is read is an input.
+type port struct {
+	kind, bits, value int
+	description       string
+	read              func(s *Sign) int
+}
+
+// fuelLevel is how full the tank of the standby generator is, in percent.
+const fuelLevel = 80
+
 type pixelRow struct {
 	kind int
 	pixelFault
@@ -235,6 +245,7 @@ type Sign struct {
 	plan  timetable
 
 	faults        faults
+	ports         []port
 	failedPixels  []pixelFault
 	pixelRows     []pixelRow
 	pixelTestEnd  time.Time
@@ -276,12 +287,25 @@ func New(cfg Config) (*Sign, error) {
 		changeable: make([]row, cfg.Changeable), volatile: make([]row, cfg.Volatile),
 		speedLimit: 100, site: "simulator",
 		faults: faults{cabinetTemp: 21},
+		ports: []port{
+			{kind: 3, bits: 1, description: "Cabinet door", read: func(s *Sign) int {
+				if s.faults.door {
+					return 1
+				}
+				return 0
+			}},
+			{kind: 3, bits: 1, description: "Cabinet light"},
+			{kind: 2, bits: 8, description: "Cabinet temperature, C", read: func(s *Sign) int { return max(s.faults.cabinetTemp, 0) }},
+		},
 	}
 	switch cfg.Kind {
 	case "char":
 		s.fonts = []*font{builtinFont(1, "5x7", true, false, 1)}
 	case "line":
 		s.fonts = []*font{builtinFont(1, "Standard 7", false, false, 1), builtinFont(2, "Bold 7", false, true, 1), {number: 3}}
+		for _, f := range s.fonts {
+			f.lineSpacing = 0
+		}
 	default:
 		s.fonts = []*font{builtinFont(1, "Standard 7", false, false, 1), builtinFont(2, "Bold 7", false, true, 1),
 			builtinFont(3, "Large 14", false, false, 2), {number: 4}}
@@ -636,7 +660,7 @@ func (s *Sign) shortError() int {
 		on  bool
 		bit int
 	}{
-		{s.faults.power, errPower}, {s.faults.attached || s.things.speedSensor == 2, errAttached},
+		{s.faults.power || fuelLevel < s.lowFuel, errPower}, {s.faults.attached || s.things.speedSensor == 2, errAttached},
 		{len(s.pixelRows) > 0, errPixel}, {s.faults.photocell, errPhotocell},
 		{s.activateError != actNone, errMessage}, {s.faults.controller, errController},
 		{s.faults.cabinetTemp > 60, errTemperature}, {s.fanBits != 0, errFan},
