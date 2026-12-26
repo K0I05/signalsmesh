@@ -145,3 +145,46 @@ func TestOverrides(t *testing.T) {
 		}
 	}
 }
+
+// A beacon flashes for reasons, and what was sent counts for as long as its
+// own is among them.
+func TestLiveBeacons(t *testing.T) {
+	done := time.Now()
+	a := store.Approval{Command: "write", SentParams: []byte(`{"stream": "beacon", "value": {"on": true, "reason": "wind"}}`),
+		Commands: []store.ApprovalCommand{{DeviceID: "b", Status: "succeeded", DoneAt: &done}}}
+	reason, ok := beaconReason(a.Command, a.SentParams)
+	if !ok || reason != "wind" {
+		t.Fatal(reason, ok)
+	}
+	yes, no := 1.0, 0.0
+	for _, c := range []struct {
+		status, reasons string
+		flashing        *float64
+		at              time.Duration
+		stands, shows   string
+	}{
+		{"succeeded", "crew, wind", &yes, time.Second, "true", "true"},
+		{"succeeded", "wind", &no, time.Second, "true", "false"}, // the lamp failed: it can still be taken back
+		{"succeeded", "wind", nil, time.Second, "true", ""},      // it can't tell
+		{"succeeded", "crew", &yes, time.Second, "false", "false"},
+		{"succeeded", "", &no, -time.Second, "", ""}, // from before
+		{"failed", "", &no, time.Second, "false", "false"},
+		{"failed", "wind", &no, time.Second, "true", "false"}, // it took the command, but is dark
+	} {
+		a.Commands[0].Status = c.status
+		now := map[string]store.RawPoint{"reasons": {TS: done.Add(c.at), Txt: &c.reasons}}
+		if c.flashing != nil {
+			now["flashing"] = store.RawPoint{TS: done.Add(c.at), Num: c.flashing}
+		}
+		stands, shows := flashing(a, reason, map[string]map[string]store.RawPoint{"b": now})
+		say := func(m map[string]bool) string {
+			if v, ok := m["b"]; ok {
+				return map[bool]string{true: "true", false: "false"}[v]
+			}
+			return ""
+		}
+		if say(stands) != c.stands || say(shows) != c.shows {
+			t.Errorf("%+v: got %v %v", c, stands, shows)
+		}
+	}
+}

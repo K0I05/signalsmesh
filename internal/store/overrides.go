@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -14,12 +15,14 @@ import (
 const isLive = `a.status IN ('approved', 'sent') AND a.undo IS NOT NULL AND a.ended_at IS NULL
 	AND (a.lasts_until IS NULL OR a.lasts_until > $1)`
 
-// defaultMinutes is how long a message stays on a sign unless it says so.
+// defaultMinutes is how long a message stays on a sign, and a beacon flashes,
+// unless the command says so.
 const defaultMinutes = 60
 
 // undoOf works out how to take back a command, nil when it can't be, and how
 // long what it does lasts, 0 for no end. A sign message is taken back by a
-// blank one that leaves alone anything else the sign shows by then.
+// blank one that leaves alone anything else the sign shows by then, and a
+// beacon goes off for the reason that the command gave, not for others.
 func undoOf(command string, params, given json.RawMessage) (json.RawMessage, time.Duration) {
 	var p struct {
 		Stream string `json:"stream"`
@@ -30,6 +33,19 @@ func undoOf(command string, params, given json.RawMessage) (json.RawMessage, tim
 	}
 	value, _ := p.Value.(map[string]any)
 	minutes, timed := value["minutes"].(float64)
+	if on, _ := value["on"].(bool); on && p.Stream == "beacon" {
+		if !timed {
+			minutes = defaultMinutes
+		}
+		if given == nil {
+			reason, _ := value["reason"].(string)
+			if strings.TrimSpace(reason) == "" {
+				reason = "command" // as smedge calls it
+			}
+			given, _ = json.Marshal(map[string]any{"stream": "beacon", "value": map[string]any{"on": false, "reason": reason}})
+		}
+		return given, time.Duration(minutes * float64(time.Minute))
+	}
 	if p.Stream != "message" {
 		return given, time.Duration(minutes * float64(time.Minute))
 	}

@@ -255,7 +255,7 @@ with the reason shown; resuming accepts that wave and carries on.
 ### Edge node: Modbus, OPC UA and BACnet
 
 `smedge` runs next to the equipment (a Raspberry Pi is plenty). It polls Modbus TCP units, OPC UA
-servers, BACnet/IP controllers and roadside equipment (NTCIP), accepts readings from local devices on the LAN, keeps everything
+servers, BACnet/IP controllers, roadside equipment (NTCIP) and flashing beacons (HTTP), accepts readings from local devices on the LAN, keeps everything
 in a disk buffer while the link to the server is down, and sends it in order, with the original
 times, when the link is back. Each unit, server or controller maps to one SignalsMesh device by its
 token.
@@ -308,6 +308,70 @@ the last error. The buffer is capped by `maxBufferMB`; past it the oldest data g
 server refuses as invalid is dropped so it cannot block newer data; anything else (offline, 5xx,
 quota) is kept and retried. Give the edge its own `token` to get `edge.backlog_bytes`,
 `edge.dropped_samples` and `edge.poll_errors` as streams you can alarm on.
+
+#### Flashing beacons (HTTP)
+
+Roadside beacons with a network relay or controller are switched with HTTP requests, and every maker has its own. `smedge`
+sends the ones you describe, reads back whether the beacon flashes, and switches it off in time:
+
+```yaml
+beacons:
+  # A network relay with an XML state page. This is how ControlByWeb documents its relays; the pulse is the
+  # relay's own timer, so the beacon goes off even if the edge node is gone.
+  - name: curve-km-12
+    token: smd_replace_me
+    writable: true
+    username: admin                       # Basic or Digest, whichever it asks for
+    password: ${BEACON_PASSWORD}
+    switchOn: {url: "http://10.20.0.70/state.xml?pulseTime1={{seconds}}&relay1=2"}
+    switchOff: {url: "http://10.20.0.70/state.xml?relay1=0"}
+    status: {url: "http://10.20.0.70/state.xml", pattern: "<relay1>(.*?)</relay1>"}
+
+  # A controller with a JSON interface and a key.
+  - name: bridge-km-14
+    token: smd_replace_me_too
+    writable: true
+    headers: {Authorization: "Bearer ${BEACON_KEY}"}
+    switchOn: {url: "https://10.20.0.71/api/beacon", body: '{"state": "on", "seconds": {{seconds}}}'}
+    switchOff: {url: "https://10.20.0.71/api/beacon", body: '{"state": "off"}'}
+    status:
+      url: https://10.20.0.71/api/beacon
+      value: beacon.state                 # where the state is in the answer, like relays[0].on
+      flashing: [flashing]                # what it says then; 1, true, on, flashing and active unless stated
+      dark: [dark]                        # 0, false, off, dark and inactive unless stated
+      streams: {battery_voltage: power.battery}   # other values to report
+```
+
+- A request is a GET, or a POST if it has a `body`; `method` and `headers` change that. `{{seconds}}` and `{{minutes}}` in
+  `switchOn` say how long it is to flash. Use them if the beacon has a timer, because without one it **keeps flashing if the
+  edge node stops working**, until that runs again. `${NAME}` comes from the environment. `skipTLSVerify` accepts the beacon's
+  own certificate. Redirects are not followed.
+- `smedge check` reads the state once without switching anything. Without `status` nobody can tell whether the beacon
+  flashes, and the app says so. Point it at a value that says what the lamps do if the beacon has one; most relays only
+  know that they are switched on.
+
+Switch it on the **Beacon** tab of the device, from an automation, or with the `write` command:
+
+```json
+{"stream": "beacon", "value": {"on": true, "minutes": 60, "reason": "wind"}}
+{"stream": "beacon", "value": {"on": false, "reason": "wind"}}
+{"stream": "beacon", "value": false}
+```
+
+- **It always ends**, after `minutes`: 60 unless stated, at most a day. The edge node keeps the end on disk, so it also comes
+  after a restart and while the server is away. If the beacon can't be switched off then, it is tried again every 10 seconds
+  until it reports that it is dark.
+- **It flashes for reasons.** Each has its own end, and the beacon goes dark with the last one. So a wind warning that is over
+  does not switch off a beacon that a crew still needs. The same reason again moves its end. `false`, or **Switch off** in the
+  app, ends all of them.
+- **The command succeeds only once the beacon reports that it does as told**, within `confirmWithin` (5s). If it refuses or
+  can't be reached, the command fails and nothing is tried again later by itself. If it did not answer or stays dark, the command fails
+  too, but it may have heard it, so it is still switched off when the time is up.
+- **A command that comes twice is carried out once.** If a beacon loses power or is switched off at the cabinet, `smedge` does not switch it
+  on again by itself, but reports the `fault`. One that is switched on at the cabinet is left alone.
+
+Streams are `flashing` (what the beacon reports), `answering`, `wanted` (whether it was told to flash), `reasons`, `minutes_left` and
+`fault` (it stays dark, or won't go off).
 
 #### Roadside equipment (NTCIP)
 
@@ -582,6 +646,21 @@ It has only been checked against the standards' texts, MIBs and examples and aga
 equipment, and version 2 of 1207 against its text alone, since we found no MIB for it. Left out: STMP, traps,
 setting up a station's studies over SNMP, studies of single vehicles, a detector's own set-up beyond the zones it
 has, and on ramp meters the schedule, groups of lanes that depend on each other and version 2's block objects.
+
+##### A simulated flashing beacon
+
+`smbeacon` is a flashing beacon that takes HTTP requests, to test against. It shares no code with `smedge`:
+
+```sh
+go build -o smbeacon ./cmd/smbeacon
+smbeacon                                # requests on port 8231, the page on http://localhost:8230
+smbeacon -sign-in digest                # user admin, password smbeacon; also basic, or bearer with that as the token
+smbeacon -count 4                       # four of them, on ports 8231 to 8234
+```
+
+It answers in both ways of the example above: JSON at `/api/beacon`, and a relay at `/state.xml` and `/state.json`. The page shows
+the lamps and every request. It can fail the lamps or have them stuck on, cut the power for a moment, take the beacon off the network, and have it refuse
+requests, answer slowly, or say yes and do nothing. The two interfaces stand for many; it is not a model of any product.
 
 ##### A simulated camera
 
@@ -1165,6 +1244,7 @@ The highway corridor pack has the equipment of one road work together. Give ever
 | `kind` | Device |
 | --- | --- |
 | `message-sign` | message signs; `writable` in `smedge` |
+| `beacon` | flashing beacons; `writable` in `smedge` |
 | `road-weather` | weather stations; also a `segment` label with the stretch of road they stand for |
 | `road-segment` | not a device but an asset: a stretch of road, with its `segment` label and its line on the map |
 | `vehicle-detector` | detectors |
@@ -1193,6 +1273,8 @@ The highway corridor pack has the equipment of one road work together. Give ever
 - **Or it goes up by itself.** Under **Approvals**, "Ask first or automatic", choose for each weather station which of its
   messages go out without asking, for example the warnings but not the advisories. Every one asks until you do. See
   "Without asking, and overriding it" under Automations for taking one down.
+- **Beacons flash for a warning** of any kind, in the same way: "Flash the beacons" asks first until you let it go ahead. They
+  stop when `hazard_level` is back to none. A beacon that was to flash and stays dark raises an alarm.
 - **Queue, stopped vehicle and wrong-way warnings** come from the edge node and need no approval. They replace the
   weather message, which has priority 80 (advisory) or 90 (warning) against their 100 or more. Afterwards the sign is blank, and the weather message is
   proposed again if it is still needed.
@@ -1560,12 +1642,12 @@ With `end`, what a command did is taken back when it is no longer needed:
 
 ```yaml
   approval: {within: 15m}
-  end: {when: surface_level == 0}                             # a sign message needs no more
+  end: {when: surface_level == 0}                             # a sign message or a flashing beacon needs no more
   # end: {when: queue == 0, params: {stream: pattern, value: null}}   # anything else says how
 ```
 
-`when` is looked at with every new value of the source that it uses. A sign goes blank only if it still shows that message,
-which needs a `smedge` of the same version; with an older one it stays until its minutes are up. If the source goes quiet,
+`when` is looked at with every new value of the source that it uses. A sign goes blank only if it still shows that message, and a
+beacon goes dark only if it flashes for no other `reason`. The former needs a `smedge` of the same version; with an older one it stays until its minutes are up. If the source goes quiet,
 nothing is taken down early either. Without `when`, `params` only lets an operator take it back.
 
 Kafka, SQS and other brokers are reached through a webhook. Calculations and automations read devices of
@@ -1579,6 +1661,7 @@ cmd/signalsmesh        server entry point
 cmd/smctl              command-line tool (sync, ThingsBoard import, CSV import, packs, secrets)
 cmd/smload             load test tool
 cmd/smsign             simulated message sign, with a web page to watch and break it
+cmd/smbeacon           simulated flashing beacon that takes HTTP requests, with a web page to watch and break it
 cmd/smcam              simulated ONVIF camera, with a web page to watch and break it
 cmd/smtraffic          simulated vehicle detector, data collection station or ramp meter, with a web page
 cmd/smess              simulated road weather station, likewise
@@ -1602,6 +1685,7 @@ internal/bacnet      BACnet/IP client (Who-Is, ReadProperty(Multiple), WriteProp
 internal/ntcip       NTCIP client for signs, detectors, counters, ramp meters, weather stations, lighting and roadside units, and test device
 internal/onvif       ONVIF client: finding cameras, their pictures and streams, pan, tilt and zoom
 internal/video       live video on its way from edge nodes to viewers
+internal/beaconsim   the beacon that smbeacon simulates, independent of internal/edge
 internal/camsim      the camera that smcam simulates, independent of internal/onvif
 internal/dmssim      the sign that smsign simulates (NTCIP 1203 version 1 or 2), independent of internal/ntcip
 internal/trafficsim  what smtraffic simulates (NTCIP 1206, 1207 and 1209), independent of internal/ntcip

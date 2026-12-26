@@ -89,6 +89,14 @@ calculations:
       expr: "message == '' or contains(message, 'USE CAUTION') or (contains(message, 'REDUCE SPEED') and minutes_left > 0 and minutes_left <= 5) ? 1 : null"
       fn: count
     to: {label: corridor, kind: device, labels: {kind: road-weather}}
+- name: Beacons on the road
+  spec:
+    # How many flashing beacons of a corridor can be switched, kept on its weather station.
+    kind: rollup
+    source: {labels: {kind: beacon}}
+    inputs: {wanted: {stream: wanted, maxAge: 10m}}
+    outputs: [{stream: beacons, expr: "wanted == null ? null : 1", fn: count}]
+    to: {label: corridor, kind: device, labels: {kind: road-weather}}
 # Each asks a person first, until someone lets it send by itself for a corridor (Approvals,
 # Automatic). A message comes down when its level is back to none.
 automations:
@@ -211,6 +219,26 @@ automations:
       ttl: 3m
       approval: {within: 15m, note: "{{device.name}} measured gusts of 15 m/s or more, and they are not yet under 13."}
       end: {when: wind_level == 0}
+- name: Flash the beacons
+  spec:
+    # For any warning. A beacon flashes for each reason it was given, so this one ends without
+    # switching off a beacon that someone needs for something else.
+    source: {labels: {kind: road-weather}}
+    inputs:
+      hazard_level: {stream: hazard_level, maxAge: 15m}
+      beacons: {stream: beacons, maxAge: 15m, default: 0}
+    streams: [hazard_level, beacons]
+    when: hazard_level == 2 and beacons > 0
+    mode: every
+    cooldown: 55m
+    steps:
+    - type: command
+      command: write
+      params: {stream: beacon, value: {"on": true, minutes: 60, reason: "road weather at {{device.name}}"}}
+      to: {label: corridor, kind: device, labels: {kind: beacon}}
+      ttl: 3m
+      approval: {within: 15m, note: "{{device.name}} has a warning for wind, visibility or the road surface."}
+      end: {when: hazard_level == 0}
 - name: Timing plan for a queue
   spec:
     # Off until the queue warning's device has the attribute signal_plan, the number of a pattern
@@ -253,6 +281,18 @@ alarmRules:
     condition: {op: eq, value: 1}
     for: 10m
     severity: minor
+- name: Beacon stays dark
+  spec:
+    source: {labels: {kind: beacon}, stream: fault}
+    condition: {op: eq, value: 1}
+    for: 1m
+    severity: major
+- name: Beacon does not answer
+  spec:
+    source: {labels: {kind: beacon}, stream: answering}
+    condition: {op: eq, value: 0}
+    for: 10m
+    severity: minor
 dashboards:
 - name: Highway corridor
   spec:
@@ -279,3 +319,4 @@ dashboards:
     - {id: signals, type: table, title: Traffic signals, x: 6, y: 11, w: 6, h: 3, source: {labels: {kind: traffic-signal, corridor: $corridor}}, streams: [plan, control, flash]}
     - {id: speeds, type: chart, title: Speed (km/h), x: 0, y: 14, w: 6, h: 4, source: {labels: {kind: vehicle-detector, corridor: $corridor}}, streams: [zone1.speed, zone2.speed]}
     - {id: flows, type: chart, title: Vehicles per hour, x: 6, y: 14, w: 6, h: 4, source: {labels: {kind: vehicle-detector, corridor: $corridor}}, streams: [zone1.flow, zone2.flow]}
+    - {id: beacons, type: table, title: Flashing beacons, x: 0, y: 18, w: 6, h: 3, source: {labels: {kind: beacon, corridor: $corridor}}, streams: [flashing, reasons, minutes_left, answering]}
