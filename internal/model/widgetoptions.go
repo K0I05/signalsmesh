@@ -69,7 +69,9 @@ type widgetOptions struct {
 	Controls   []Control        `json:"controls"`
 	GroupBy    string           `json:"groupBy"` // table: one row per value of this label
 	Fn         string           `json:"fn"`
-	Live       bool             `json:"live"` // camera: live video rather than the newest picture
+	Assets     bool             `json:"assets"`     // map: also show assets with the labels
+	StaleAfter string           `json:"staleAfter"` // map: older readings have no color
+	Live       bool             `json:"live"`       // camera: live video rather than the newest picture
 }
 
 var (
@@ -140,6 +142,9 @@ func validateOptions(kind string, opts map[string]any) error {
 		}
 		if (o.Lat == "") != (o.Lon == "") {
 			return errors.New("give both the latitude and the longitude stream, or neither")
+		}
+		if o.StaleAfter != "" && !bucketRe.MatchString(o.StaleAfter) {
+			return errors.New("staleAfter looks like 90s, 15m or 24h")
 		}
 	case WidgetControl:
 		if len(o.Controls) == 0 || len(o.Controls) > 12 {

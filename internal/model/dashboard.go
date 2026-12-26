@@ -24,7 +24,7 @@ const (
 	WidgetDiagram = "diagram"
 	WidgetGauge   = "gauge"   // latest numbers of one device on a dial or bar
 	WidgetStatus  = "status"  // a light and a word per device, by rules
-	WidgetMap     = "map"     // devices at their coordinates, optionally with trails
+	WidgetMap     = "map"     // devices at their coordinates, optionally with trails, and assets as points or lines
 	WidgetControl = "control" // buttons, switches and setpoints for one device
 	// WidgetApprovals lists what waits for a person's approval in the
 	// dashboard's workspace. Public links do not show it.
@@ -313,6 +313,10 @@ func LabelRefs(labels map[string]string, vars []DashboardVariable) []string {
 var positionStreams = []string{"latitude", "longitude", "lat", "lon", "lng",
 	"attr:latitude", "attr:longitude", "attr:lat", "attr:lon", "attr:lng"}
 
+// PathAttribute holds the line an asset is drawn as on a map, such as a
+// stretch of road: a list of [latitude, longitude] corners.
+const PathAttribute = "path"
+
 // Readings returns the streams and attributes (as attr:<key>) the tile
 // shows of its devices. all means every stream, but no attributes.
 func (w Widget) Readings() (names []string, all bool) {
@@ -325,6 +329,9 @@ func (w Widget) Readings() (names []string, all bool) {
 		return w.Streams, len(w.Streams) == 0
 	case WidgetMap:
 		names = slices.Clone(w.Streams)
+		if on, _ := w.Options["assets"].(bool); on {
+			names = append(names, AttrPrefix+PathAttribute)
+		}
 		lat, _ := w.Options["lat"].(string)
 		lon, _ := w.Options["lon"].(string)
 		if lat != "" && lon != "" {

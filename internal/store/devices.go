@@ -93,6 +93,7 @@ func (s *Store) DeleteResource(ctx context.Context, id string) error {
 
 // DeviceFilter narrows a device listing.
 type DeviceFilter struct {
+	Kind       model.Kind        // empty means devices
 	Workspaces []string          // owner workspaces to include; nil means all
 	Labels     map[string]string // every label must match
 	IDs        []string          // extra device IDs to include (shared with the caller)
@@ -106,12 +107,15 @@ func (s *Store) ListDevices(ctx context.Context, f DeviceFilter) ([]model.Resour
 	if f.Max > 0 {
 		max = &f.Max
 	}
+	if f.Kind == "" {
+		f.Kind = model.KindDevice
+	}
 	rows, err := s.db.Query(ctx, `
 		SELECT `+resourceCols+` FROM resources
-		WHERE kind = 'device'
+		WHERE kind = $5
 		  AND ($1::uuid[] IS NULL OR owner_workspace = ANY($1::uuid[]) OR id = ANY($2::uuid[]))
 		  AND labels @> $3
-		ORDER BY name, id LIMIT $4`, uids(f.Workspaces), uids(f.IDs), labelsJSON(f.Labels), max)
+		ORDER BY name, id LIMIT $4`, uids(f.Workspaces), uids(f.IDs), labelsJSON(f.Labels), max, string(f.Kind))
 	if err != nil {
 		return nil, err
 	}

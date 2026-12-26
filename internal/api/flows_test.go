@@ -142,6 +142,13 @@ func TestAlarmsBelow(t *testing.T) {
 	if s := seen["shared probe"]; s == nil || s["lastSeen"] != nil || s["openAlarms"] != nil {
 		t.Fatalf("shared device: %v", s)
 	}
+	// One device at a time says the same.
+	if p := viewer.must(200, "GET", "/api/v1/devices/"+seen["owner probe"]["id"].(string), nil); p["lastSeen"] == nil || p["openAlarms"] != 1.0 {
+		t.Fatalf("one owned device: %v", p)
+	}
+	if s := viewer.must(200, "GET", "/api/v1/devices/"+seen["shared probe"]["id"].(string), nil); s["access"] != "shared" || s["lastSeen"] != nil {
+		t.Fatalf("one shared device: %v", s)
+	}
 }
 
 // TestFlowOverSharedDevices: a client workspace averages devices an

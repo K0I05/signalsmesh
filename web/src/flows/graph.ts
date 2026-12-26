@@ -87,7 +87,8 @@ export function overlap(a: Who, b: Who, labelsOf: MapInput['labelsOf']): boolean
   if (a.id || b.id) {
     const [one, many] = a.id ? [a, b] : [b, a]
     const l = labelsOf.get(one.id!)
-    return !!l && many.kind !== 'asset' && fits(l, many.labels!)
+    if (many.kind === 'asset') return !l && !one.id!.startsWith('new:') // only the labels of devices are known here
+    return !!l && fits(l, many.labels!)
   }
   if ((a.kind ?? 'device') !== (b.kind ?? 'device')) return false
   // Two sets of labels can pick the same device unless a label differs.
@@ -97,6 +98,8 @@ export function overlap(a: Who, b: Who, labelsOf: MapInput['labelsOf']): boolean
 const ofSource = (s: Source): Who => (s.deviceId ? { id: s.deviceId } : { labels: s.labels ?? {}, shared: s.shared || undefined })
 export const ofSelector = (s: ResourceSelector): Who => (s.resourceId ? { id: s.resourceId } : { labels: s.labels ?? {}, kind: s.kind })
 const ofTarget = (t: Target | undefined, self: Who): Who => (!t ? self : t.resourceId ? { id: t.resourceId } : {})
+// Results kept elsewhere go to assets unless the target says otherwise.
+const ofResults = (t: Target | undefined, self: Who): Who => (t && !t.resourceId ? { labels: t.labels ?? {}, kind: t.kind ?? 'asset' } : ofTarget(t, self))
 
 // Stream names in an expression: words that are not text, calls or inputs.
 const WORDS = new Set(['true', 'false', 'null', 'and', 'or', 'not', 'in', 'if', 'else', 'pi', 'e', 'now', 'ts', 'value', 'values'])
@@ -137,7 +140,7 @@ export function buildMap(o: MapInput): FlowMap {
     const self = ofSelector(c.spec.source)
     const inputs = c.spec.inputs ?? {}
     const outs = c.spec.outputs ?? []
-    const words = [c.spec.when, c.spec.position?.lat, c.spec.position?.lon, ...outs.map((x) => x.expr)].flatMap((x) => wordsOf(x, inputs))
+    const words = [c.spec.when, c.spec.position?.lat, c.spec.position?.lon, c.spec.levels?.value, ...outs.map((x) => x.expr)].flatMap((x) => wordsOf(x, inputs))
     add({
       key: `calculation:${c.id}`, kind: 'calculation', id: c.id, title: c.name || 'New calculation', detail: c.spec.kind, off: !c.enabled, error: c.lastError, draft: false,
       reads: [
@@ -145,8 +148,9 @@ export function buildMap(o: MapInput): FlowMap {
         ...[...new Set(words)].map((stream) => ({ who: self, stream })),
       ],
       writes: [
-        ...outs.filter((x) => x.stream).map((x) => ({ who: ofTarget(c.spec.to, self), stream: x.stream! })),
+        ...outs.filter((x) => x.stream).map((x) => ({ who: ofResults(c.spec.to, self), stream: x.stream! })),
         ...(c.spec.zones ?? []).filter((z) => z.name).flatMap((z) => ['.inside', '.event'].map((e) => ({ who: self, stream: z.name + e }))),
+        ...(c.spec.levels?.stream ? ['', '.name'].map((e) => ({ who: self, stream: c.spec.levels!.stream + e })) : []),
       ],
     })
   }
@@ -161,7 +165,7 @@ export function buildMap(o: MapInput): FlowMap {
         ...Object.values(inputs).filter((i) => i.stream).map((i) => ({ who: ofTarget(i.from, self), stream: i.stream! })),
         ...(a.spec.on === 'alarm' ? [{ who: self, stream: ALARM }] : [...new Set(names)].map((stream) => ({ who: self, stream }))),
       ],
-      writes: stepWrites(a.spec.steps).map((x) => ({ who: ofTarget(x.to, self), stream: x.stream! })),
+      writes: stepWrites(a.spec.steps).map((x) => ({ who: ofResults(x.to, self), stream: x.stream! })),
     })
   }
   const OPS: Record<string, string> = { gt: '>', gte: '≥', lt: '<', lte: '≤', eq: '=', ne: '≠' }

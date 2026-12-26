@@ -877,7 +877,7 @@ token or a sign-in session).
 | GET, POST | `/api/v1/auth/invites/{token}` | Read or accept an invitation (no sign-in) |
 | GET, POST | `/api/v1/workspaces/{id}/groups` | Smart groups (saved label selectors) |
 | GET | `/api/v1/groups/{id}/devices` | Devices a smart group matches now |
-| GET | `/api/v1/latest` | Latest values of many devices (`?label=`, `?device=`, `?stream=`, attributes as `stream=attr:<key>`), grant-filtered |
+| GET | `/api/v1/latest` | Latest values of many devices (`?label=`, `?device=`, `?stream=`, attributes as `stream=attr:<key>`, `?assets=true` for assets with the labels too), grant-filtered |
 | GET | `/api/v1/map` | Where the web app gets map tiles, and their credit |
 | GET, POST | `/api/v1/dashboards` | List owned and shared dashboards, create one |
 | GET, PUT, DELETE | `/api/v1/dashboards/{id}` | Read, save (`ifUpdatedAt` refuses stale saves), delete |
@@ -886,14 +886,14 @@ token or a sign-in session).
 | GET | `/api/v1/workspaces/{id}/export` | Device types, flows, calculations, automations, alarm rules and dashboards as YAML (`?format=json`) |
 | POST | `/api/v1/workspaces/{id}/apply` | Create or update them from YAML or JSON by name (`?dryRun=true` previews) |
 | GET, POST | `/api/v1/devices` | List owned and shared devices (`?label=site=hangar-7`; `?activity=true` adds the last data time and open alarms of owned devices), create a device |
-| GET, PATCH, DELETE | `/api/v1/devices/{id}` | Read, rename or relabel, delete |
+| GET, PATCH, DELETE | `/api/v1/devices/{id}` | Read, rename or relabel, delete; also an asset |
 | POST | `/api/v1/devices/{id}/move` | Give a device and its history to another workspace (`{"workspaceId"}`; admins of both) |
 | POST | `/api/v1/devices/{id}/token` | Rotate the device access token |
 | GET | `/api/v1/devices/{id}/latest` | Latest value of each stream you may read |
 | GET | `/api/v1/devices/{id}/streams/{stream}` | History (`from`, `to`, `limit`; `bucket=5m&fn=avg` downsamples, `tz=America/Halifax` starts days at local midnight), clamped to your grant |
 | GET, POST | `/api/v1/workspaces/{id}/device-types` | Device types (streams, units, strict mode), including inherited ones |
 | GET, PUT, DELETE | `/api/v1/device-types/{id}` | Read, change, delete a device type |
-| POST | `/api/v1/assets` | Create an asset (for example to hold group results) |
+| GET, POST | `/api/v1/assets` | List your workspaces' assets (`?label=`, `?workspace=`), create one (for example to hold group results) |
 | GET, POST | `/api/v1/workspaces/{id}/flows` | Flows: windowed aggregation per device or across a group |
 | POST | `/api/v1/workspaces/{id}/flows/preview` | What an unsaved `spec` would write for recent samples; writes nothing |
 | GET, PUT, DELETE | `/api/v1/flows/{id}` | Read, change, pause (`enabled`), delete a flow |
@@ -1044,12 +1044,16 @@ scale, fix the scale's ends, and draw the period before (or the same time a day,
 earlier) as a dashed line. A device that went silent leaves a gap. Click a name in the legend to hide it.
 
 **Gauges** (`gauge`) show numbers on a dial or a bar. **Status** tiles (`status`) show a light and a
-word for one device or every device with labels. Both, and map markers, are coloured by rules where
+word for one device or every device with labels. Both, and what is on a map, are coloured by rules where
 the first match wins: `> 80 red "Too hot", > 60 orange "Warm", default green "Fine"`.
 
 **Maps** (`map`) place devices by streams or attributes named `latitude`/`longitude` (or `lat`/`lon`,
-or names you give) and can draw where the first ten have been in the chosen range. Click a marker, a
-light or a table row to pick that device. Map backgrounds come from OpenStreetMap, straight to the
+or names you give) and can draw where the first ten have been in the chosen range. With `assets` they
+also show the assets that match the labels: at a point, or as a line when the asset has the server
+attribute `path`, a list of `[latitude, longitude]` corners. The first stream of the tile gives the
+colour, rules with a label make the legend, and `staleAfter: 15m` turns what has not reported for that
+long gray. Click a marker, a line, a light or a table row to pick that device, or, on a map where nothing
+follows the pick, to open the device or asset itself. Map backgrounds come from OpenStreetMap, straight to the
 viewer's browser, unless `SIGNALSMESH_MAP_TILES` says otherwise.
 
 **Cameras** (`camera`) show the newest picture of one device, or of every device with labels, or live video of one device. Click a
@@ -1058,6 +1062,9 @@ picture to open it and step back through the older ones.
 **Controls** (`control`) are buttons, switches and number fields. Each sends a command or sets a shared
 attribute of the device, shows the present state from a stream or attribute, can ask first, and reports
 the device's answer. The usual `command` and `write_attributes` permissions apply.
+
+**Assets** are things that are not devices: a site, a building, a stretch of road. The Assets page adds
+them, draws their point or line on a map, and shows what calculations keep on them.
 
 Tiles that show latest values can show attributes too: write `attr:site` where a stream goes. If a key
 exists in more than one scope, client wins over shared, and shared over server.
@@ -1154,16 +1161,32 @@ The highway corridor pack has the equipment of one road work together. Give ever
 | `kind` | Device |
 | --- | --- |
 | `message-sign` | message signs; `writable` in `smedge` |
-| `road-weather` | weather stations |
+| `road-weather` | weather stations; also a `segment` label with the stretch of road they stand for |
+| `road-segment` | not a device but an asset: a stretch of road, with its `segment` label and its line on the map |
 | `vehicle-detector` | detectors |
 | `traffic-warning` | the devices of the edge node's queue, stopped vehicle and wrong-way rules |
 | `traffic-signal` | signal controllers; `writable` to run timing plans |
 | `camera` | cameras |
 
-- **Ice, fog (under 200 m) and gusts (from 25 m/s)** propose a message for the corridor's signs, for an operator to
-  approve. It is proposed only while a sign is blank, or shows such a message with 5 minutes or less to go.
+- **Each weather station has levels**, none, advisory or warning, for wind, visibility and the road surface, and
+  `hazard_level` is the worst of them:
+
+  | | Advisory | Warning |
+  | --- | --- | --- |
+  | Gusts | from 15 m/s, until under 13 | from 25 m/s, until under 21 |
+  | Visibility | 500 m or less for 5 minutes, until over 600 | 200 m or less for 5 minutes, until over 300 |
+  | Road surface | ice is possible | ice |
+
+  A level ends only after 15 minutes on the far side of its limit. Change the numbers under Calculations.
+- **Road segments** on the map take the worst level of the stations with the same `segment` label. Add them on the
+  Assets page with the labels `kind=road-segment`, `corridor` and `segment`, and draw their line. Gray means no station
+  reported in the last 15 minutes.
+- **Each level proposes a message** for the corridor's signs, for an operator to approve: an advisory such as "STRONG
+  WINDS / TALL VEHICLES / USE CAUTION", or a warning such as "STRONG WINDS / REDUCE SPEED". It is proposed only while a
+  sign is blank, or shows such a message with 5 minutes or less to go. A warning may also replace an advisory. A message
+  stays up for its 60 minutes, also when the level ends sooner.
 - **Queue, stopped vehicle and wrong-way warnings** come from the edge node and need no approval. They replace the
-  weather message, which has priority 90 against their 100 or more. Afterwards the sign is blank, and the weather message is
+  weather message, which has priority 80 (advisory) or 90 (warning) against their 100 or more. Afterwards the sign is blank, and the weather message is
   proposed again if it is still needed.
 - **A timing plan for queues** is proposed for the signals, for 30 minutes, once the queue warning's device has the server
   attribute `signal_plan` with the number of a pattern that the controllers hold.
@@ -1171,7 +1194,8 @@ The highway corridor pack has the equipment of one road work together. Give ever
   traffic. The map places devices by their attributes `latitude` and `longitude`.
 
 With several weather stations on a corridor, each proposes for all of its signs; use a `corridor` label per stretch to
-keep them apart. The road's operator should review the limits and wording first. It has been tried with
+keep them apart. Installing the pack again over an earlier version updates it, and its three weather automations become the
+warnings. The road's operator should review the limits and wording first. It has been tried with
 simulators only. To try it that way, make the devices, put their tokens in
 [`deploy/edge/corridor.example.yaml`](deploy/edge/corridor.example.yaml), which names the simulators to start, and run
 `smedge` with it. A simulated queue is `traffic: queue` on the detector's page.
@@ -1416,6 +1440,25 @@ outputs:
 - **`kind: geofence`** compares a position with `zones` (circles and polygons, given in the
   calculation or read from an attribute, so each site can hold its own) and writes `<zone>.inside`
   (1 or 0) and `<zone>.event` (`entered` or `left`).
+- **`kind: levels`** turns a value into a level of warning, such as none, advisory and warning.
+
+```yaml
+# levels: advisory, then warning, without switching back and forth near a limit
+kind: levels
+source: {labels: {kind: road-weather}}
+levels:
+  value: wind_gust          # a stream or an expression
+  stream: wind_level        # gets 0, 1 or 2, and wind_level.name none, advisory or warning
+  clearAfter: 15m           # a level ends only after this long on the far side of clear
+  steps:                    # least severe first
+    - {name: advisory, at: 15, clear: 13}
+    - {name: warning, at: 25, clear: 21}
+```
+
+A level starts when the value reaches `at`, or has done so for `raiseAfter`, and ends when the value has been
+under `clear` for `clearAfter`. With `below: true` low values are the severe ones, as for visibility. Levels
+move only when readings arrive, so a station that goes quiet keeps its last level: give what reads the level a
+`maxAge`, and a map `staleAfter`. A reading older than the last one is left out, and levels have no backfill.
 
 Expressions have `+ - * / %`, comparisons, `and or not`, `a ? b : c`, and functions for numbers
 (`round`, `abs`, `sqrt`, `ln`, `clamp`, `distance`, ...), lists (`avg`, `median`, `stddev`, `first`,

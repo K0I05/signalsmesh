@@ -70,7 +70,8 @@ func (s *Store) UpdateProcessor(ctx context.Context, k ProcessorKind, p Processo
 		}
 		forget := `DELETE FROM automation_state WHERE automation_id::text = $1`
 		if k == Calculations {
-			forget = `DELETE FROM rollup_state WHERE calculation_id::text = $1`
+			forget = `WITH l AS (DELETE FROM level_state WHERE calculation_id::text = $1)
+				DELETE FROM rollup_state WHERE calculation_id::text = $1`
 		}
 		if _, err = tx.Exec(ctx, forget, p.ID); err != nil || k == Calculations {
 			return err
@@ -365,6 +366,36 @@ func (s *Store) TakeRollups(ctx context.Context, now time.Time, limit int) ([]Ro
 		var x Rollup
 		return x, r.Scan(&x.CalculationID, &x.TargetID, &x.Trail)
 	})
+}
+
+// ---- Levels ----
+
+// LevelState reads what a levels calculation remembers of a resource into
+// state, which stays as it is when there is nothing yet.
+func (s *Store) LevelState(ctx context.Context, calcID, resourceID string, state any) error {
+	var raw []byte
+	err := s.db.QueryRow(ctx, `SELECT state FROM level_state WHERE calculation_id = $1::uuid AND resource_id = $2::uuid`, calcID, resourceID).Scan(&raw)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	return json.Unmarshal(raw, state)
+}
+
+// SetLevelState remembers it. A resource or calculation deleted meanwhile is
+// no problem.
+func (s *Store) SetLevelState(ctx context.Context, calcID, resourceID string, state any) error {
+	raw, err := json.Marshal(state)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(ctx, `INSERT INTO level_state (calculation_id, resource_id, state) VALUES ($1, $2, $3)
+		ON CONFLICT (calculation_id, resource_id) DO UPDATE SET state = EXCLUDED.state`, calcID, resourceID, raw)
+	if err = mapErr(err); errors.Is(err, ErrNotFound) {
+		return nil
+	}
+	return err
 }
 
 // ---- Automation runs ----

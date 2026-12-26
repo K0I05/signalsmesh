@@ -37,6 +37,7 @@ type linkBoard struct {
 
 type boardDevice struct {
 	ID     string            `json:"id"`
+	Kind   model.Kind        `json:"kind,omitempty"` // only set for assets
 	Name   string            `json:"name"`
 	Labels map[string]string `json:"labels"`
 }
@@ -77,7 +78,7 @@ func (s *Server) linkBoard(ctx context.Context, g access.Grant, d model.Dashboar
 	// picks. Only the dashboard's own workspace counts: devices other
 	// workspaces share with it are not its to publish.
 	values := map[string]map[string]bool{} // variable -> label values it offers
-	matching := func(labels map[string]string) ([]model.Resource, error) {
+	matching := func(kind model.Kind, labels map[string]string) ([]model.Resource, error) {
 		refs := model.LabelRefs(labels, d.Spec.Variables)
 		fixed, open := map[string]string{}, map[string]string{}
 		for k, v := range labels {
@@ -88,7 +89,7 @@ func (s *Server) linkBoard(ctx context.Context, g access.Grant, d model.Dashboar
 				fixed[k] = v
 			}
 		}
-		list, err := s.db.ListDevices(ctx, store.DeviceFilter{Workspaces: []string{d.OwnerWorkspace}, Labels: fixed, Max: maxListed})
+		list, err := s.db.ListDevices(ctx, store.DeviceFilter{Kind: kind, Workspaces: []string{d.OwnerWorkspace}, Labels: fixed, Max: maxListed})
 		return slices.DeleteFunc(list, func(r model.Resource) bool {
 			for k, name := range open {
 				if v := r.Labels[k]; v == "" || !values[name][v] {
@@ -100,7 +101,7 @@ func (s *Server) linkBoard(ctx context.Context, g access.Grant, d model.Dashboar
 	}
 	picked := map[string][]model.Resource{}
 	for _, v := range d.Spec.Variables {
-		list, err := matching(v.Labels)
+		list, err := matching(model.KindDevice, v.Labels)
 		if err != nil {
 			return nil, err
 		}
@@ -134,7 +135,12 @@ func (s *Server) linkBoard(ctx context.Context, g access.Grant, d model.Dashboar
 		case w.Source.Variable != "":
 			list = picked[w.Source.Variable]
 		case len(w.Source.Labels) > 0:
-			list, err = matching(w.Source.Labels)
+			list, err = matching(model.KindDevice, w.Source.Labels)
+			if on, _ := w.Options["assets"].(bool); err == nil && on && w.Type == model.WidgetMap {
+				var assets []model.Resource
+				assets, err = matching(model.KindAsset, w.Source.Labels)
+				list = append(list, assets...)
+			}
 		}
 		if err != nil {
 			return nil, err
@@ -165,7 +171,11 @@ func (s *Server) linkBoard(ctx context.Context, g access.Grant, d model.Dashboar
 		order = order[:maxBoardDevices]
 	}
 	for _, x := range order {
-		b.devices = append(b.devices, boardDevice{ID: x.device.ID, Name: x.device.Name, Labels: b.labels(x.device)})
+		bd := boardDevice{ID: x.device.ID, Name: x.device.Name, Labels: b.labels(x.device)}
+		if x.device.Kind == model.KindAsset {
+			bd.Kind = model.KindAsset
+		}
+		b.devices = append(b.devices, bd)
 		dg := access.Grant{ID: g.ID, OwnerWorkspace: d.OwnerWorkspace, ResourceID: x.device.ID, GranteeKind: access.GranteePublic,
 			Permissions: []access.Permission{access.PermView}, DataFrom: g.DataFrom, ExpiresAt: g.ExpiresAt, RevokedAt: g.RevokedAt}
 		if x.all {

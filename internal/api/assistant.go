@@ -197,7 +197,7 @@ var assistantTools = []assistantTool{
 	},
 	{
 		name:        "list_flows_and_rules",
-		description: "Flows (aggregations, with anomaly detection settings), calculations (formulas, rollups and geofences), automations and alarm rules of the current workspace, to explain where derived streams, alarms and actions come from.",
+		description: "Flows (aggregations, with anomaly detection settings), calculations (formulas, rollups, geofences and warning levels), automations and alarm rules of the current workspace, to explain where derived streams, alarms and actions come from.",
 		props:       map[string]any{},
 		run: func(ctx context.Context, x *toolCtx, in map[string]any) (any, error) {
 			out := map[string]any{}

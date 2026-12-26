@@ -17,7 +17,7 @@ export interface Device {
   access?: 'owner' | 'shared'
   grantId?: string
   deviceTypeId?: string
-  // Asked for with activity, and only on owned devices.
+  // Only on owned devices, and in lists only when asked for with activity.
   lastSeen?: string
   openAlarms?: number
 }
@@ -163,7 +163,7 @@ export interface Zone {
   from?: Target
 }
 export interface CalcSpec {
-  kind: 'expression' | 'rollup' | 'geofence'
+  kind: 'expression' | 'rollup' | 'geofence' | 'levels'
   source: ResourceSelector
   inputs?: Record<string, CalcInput>
   when?: string
@@ -172,6 +172,16 @@ export interface CalcSpec {
   every?: string
   position?: { lat: string; lon: string }
   zones?: Zone[]
+  levels?: LevelsSpec
+}
+// Turns a value into 0, 1, 2, ... with separate limits to start and to end.
+export interface LevelsSpec {
+  value: string
+  stream: string
+  steps: { name: string; at?: number; clear?: number }[]
+  below?: boolean
+  raiseAfter?: string
+  clearAfter?: string
 }
 export type StepType = 'set' | 'if' | 'ai' | 'wait' | 'write' | 'command' | 'webhook' | 'email'
 export interface Step {
@@ -324,6 +334,8 @@ export interface WidgetOptions {
   lat?: string
   lon?: string
   trail?: boolean
+  assets?: boolean // map: assets with the labels too
+  staleAfter?: string // map: older readings are drawn gray
   controls?: Control[]
   groupBy?: string
   live?: boolean
@@ -441,7 +453,7 @@ export interface SharedLink {
   items: { id: string; name: string; streams: Record<string, Point> }[]
   // Set instead of items when the link shows a dashboard.
   dashboard?: { name: string; spec: DashboardSpec }
-  devices?: { id: string; name: string; labels: Record<string, string> }[]
+  devices?: { id: string; kind?: 'asset'; name: string; labels: Record<string, string> }[]
   map?: { tiles: string; attribution: string }
 }
 
@@ -920,6 +932,8 @@ export const api = {
   createGrant: (g: Partial<Grant>) => post<Grant>('/api/v1/grants', g),
   revokeGrant: (id: string) => post<Grant>(`/api/v1/grants/${id}/revoke`),
 
+  assets: (labels: Record<string, string> = {}) =>
+    items<Device>(`/api/v1/assets?${new URLSearchParams(Object.entries(labels).map(([k, v]) => ['label', `${k}=${v}`]))}`),
   createAsset: (a: { workspaceId: string; name: string; labels?: Record<string, string> }) => post<Device>('/api/v1/assets', a),
 
   deviceTypes: (ws: string) => items<DeviceType>(`/api/v1/workspaces/${ws}/device-types`),
@@ -1024,11 +1038,12 @@ export const api = {
     ),
 
   // base is /api/v1, or a public link's address.
-  latestMany: (q: { labels?: Record<string, string>; devices?: string[]; streams?: string[] }, base = '/api/v1') => {
+  latestMany: (q: { labels?: Record<string, string>; devices?: string[]; streams?: string[]; assets?: boolean }, base = '/api/v1') => {
     const p = new URLSearchParams()
     for (const [k, v] of Object.entries(q.labels ?? {})) p.append('label', `${k}=${v}`)
     for (const d of q.devices ?? []) p.append('device', d)
     for (const s of q.streams ?? []) p.append('stream', s)
+    if (q.assets) p.set('assets', 'true')
     return items<LatestRow>(`${base}/latest?${p}`)
   },
   mapSettings: () => request<{ tiles: string; attribution: string }>('/api/v1/map'),
