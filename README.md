@@ -94,7 +94,8 @@ Unix milliseconds or RFC 3339.
 ### Cameras
 
 Any device can send pictures as well as readings. Pictures are JPEG or PNG, up to 10 MiB and
-25 megapixels each. This is for still pictures; live video is not supported.
+25 megapixels each. Network cameras that speak ONVIF, fixed or pan-tilt-zoom, can also be watched live and
+moved; see [below](#live-video-and-pan-tilt-zoom-onvif).
 
 ```sh
 # HTTP; ?ts= gives the time it was taken, otherwise it is now
@@ -124,6 +125,40 @@ that stops sending shows up as quiet on the Overview page after an hour, but ala
 cannot raise an alarm for silence. Shares treat pictures like that stream: a share without a list of
 streams includes them, a share with one includes them only if it lists `image`, and its start date applies.
 Pictures are stored as sent, including any location the camera wrote into the file.
+
+#### Live video and pan-tilt-zoom (ONVIF)
+
+The [edge node](#edge-node-modbus-opc-ua-and-bacnet) reaches cameras on its network over ONVIF (Profile S, and
+the media service of Profile T), so the server needs no way in to them:
+
+```yaml
+cameras:
+  - name: gate-camera
+    onvif: 192.168.1.60            # smedge discover onvif lists the cameras on a network
+    username: viewer
+    password: ${GATE_CAMERA_PASSWORD}
+    token: smd_...
+```
+
+On the camera's Pictures tab you can then:
+
+- **set how often it takes a picture**, from every second to every 7 days, or only when asked. This is the shared
+  attribute `snapshot_every` (`"30s"` or `"off"`) and goes before `every` in the file;
+- **watch it live**, which starts in a second or two and needs the same permission as the pictures;
+- **move it** while you hold a button, go to its presets, and store or delete them. This needs the permission to send
+  commands. A move ends by itself after 5 seconds unless it is renewed, so a lost connection does not leave a camera turning.
+
+A `camera` tile for one device can show live video too. Public links only show pictures.
+
+Other programs move a camera with the command `ptz`: `{"pan": 0.5, "tilt": 0, "zoom": 0, "seconds": 5}` with speeds from
+-1 to 1, `{"stop": true}`, `{"preset": "Depot"}`, `{"home": true}`, `{"savePreset": "Yard"}` or `{"deletePreset": "Yard"}`.
+
+Video leaves the camera's network only while someone watches, once however many do, and is not recorded. It is sent on
+as the camera encodes it, without sound. Every current browser plays H.264. Whether H.265 plays depends on the browser
+and the computer, so `smedge` picks an H.264 stream of at most 1280 pixels wide unless `liveProfile` names another. A page
+shows at most four cameras live. Live video goes through one server's memory: with several servers, have the load balancer
+send `/api/v1/device/events`, `/api/v1/device/video` and `/api/v1/devices/{id}/video` to the same one. A proxy in front
+must not buffer these answers or cut them off when they go on for long.
 
 ### Integrations (TTN, ChirpStack, any webhook)
 
@@ -254,9 +289,12 @@ Controllers behind a BACnet router, such as MS/TP field devices, also need `netw
 true/false. Points are read with ReadPropertyMultiple, many at a time, and long answers arrive in
 segments; controllers without it are read one property at a time, which smedge works out by itself.
 
-**Cameras** give the `url` of their still picture, `every` how often to take one (5 minutes unless
-stated), and `username` and `password` if they ask for a sign-in (Basic or Digest). `skipTLSVerify`
-accepts a camera's own certificate. A `snapshot` command, or **Take a picture** in the app, takes one
+**Cameras** give their address as `onvif`, or the `url` of their still picture if they don't speak ONVIF.
+`every` is how often to take a picture (5 minutes unless stated or set in the app), `snapshots: false` takes them only
+when asked, and `username` and `password` sign in to the camera. With `onvif`, `profile` and `liveProfile` name the
+camera's profiles for pictures and for live video, `live: false` and `ptz: false` leave out live video and movement, and
+`url` helps with a camera that does not say where its pictures are. `smedge check` prints what a camera offers. `skipTLSVerify`
+accepts a camera's own certificate. The password only goes to the address you gave. A `snapshot` command, or **Take a picture** in the app, takes one
 right away. Pictures wait on disk while the link is down, up to `maxImageBufferMB` (512).
 
 Points marked `writable` can be set from the server with a `write` command:
@@ -379,6 +417,24 @@ This is not a certified reference. The rules for MULTI follow the published stan
 and section 6 of version 2 (02.35). Version 1 leaves several things open, such as a value that is wider than
 its field; the sign then does what version 2 says. On a sign with full color `cf` also takes the ten numbered
 colors of version 1, which the standard does not mention. Tags inside moving text are not supported.
+
+##### A simulated camera
+
+`smcam` is a network camera to test against: a road with traffic, seen by a fixed or a pan-tilt-zoom camera that speaks
+ONVIF, streams H.264 over RTSP and serves JPEG snapshots. Like `smsign`, it shares no protocol code with the client that
+`smedge` uses. Other ONVIF software can use it too.
+
+```sh
+go build -o smcam ./cmd/smcam
+smcam                                   # ONVIF on port 8081, RTSP on 8554, the page on http://localhost:8205
+smcam -type fixed -onvif-profile T      # a fixed camera that also offers the media service of Profile T
+smcam -count 20                         # twenty cameras, on ports 8081 to 8100 and 8554 to 8573
+```
+
+Sign in to it as `admin` with the password `smcam`. The page shows the picture and every request, and can take the
+camera off the network, black out its picture, refuse snapshots, block the motor, set its clock wrong and have it give out an
+address that leads nowhere, as cameras behind a router do. Not covered: H.265, sound, events, analytics and recordings,
+more than one user, and HTTPS.
 
 ##### Queue warnings
 
@@ -570,7 +626,10 @@ token or a sign-in session).
 | POST | `/api/v1/devices/import?workspace=` | Create devices from CSV (`name`, `type`, `label:<key>`); returns tokens once |
 | POST | `/api/v1/ingest` | Device data (`Authorization: Device <device-token>`); one sample or a JSON array of up to 10000 |
 | POST | `/api/v1/device/images` | For devices: one JPEG or PNG as the body or a form file (`?ts=`) |
-| GET | `/api/v1/cameras` | Devices that send pictures, with their newest one (`?device=`) |
+| GET | `/api/v1/cameras` | Cameras, with their newest picture (`?device=`) |
+| GET | `/api/v1/devices/{id}/video` | A camera's live video, for as long as the request is open (fragmented MP4) |
+| GET | `/api/v1/device/events` | For devices: Server-Sent Events `commands`, `attributes` and `video` when there is something to fetch or send |
+| POST | `/api/v1/device/video` | For `smedge`: live video while someone watches |
 | GET, POST | `/api/v1/devices/{id}/images` | Pictures, newest first (`from`, `to`, `limit`, `kept=true`, `order=oldest`, `after=<next>`); add one |
 | GET | `/api/v1/devices/{id}/images/{image}/file`, `.../thumb` | The picture, or a small preview |
 | PATCH | `/api/v1/devices/{id}/images/{image}` | Set `kept` and `note` |
@@ -695,7 +754,7 @@ or names you give) and can draw where the first ten have been in the chosen rang
 light or a table row to pick that device. Map backgrounds come from OpenStreetMap, straight to the
 viewer's browser, unless `SIGNALSMESH_MAP_TILES` says otherwise.
 
-**Cameras** (`camera`) show the newest picture of one device, or of every device with labels. Click a
+**Cameras** (`camera`) show the newest picture of one device, or of every device with labels, or live video of one device. Click a
 picture to open it and step back through the older ones.
 
 **Controls** (`control`) are buttons, switches and number fields. Each sends a command or sets a shared
@@ -1090,6 +1149,7 @@ cmd/signalsmesh        server entry point
 cmd/smctl              command-line tool (sync, ThingsBoard import, CSV import, packs, secrets)
 cmd/smload             load test tool
 cmd/smsign             simulated message sign, with a web page to watch and break it
+cmd/smcam              simulated ONVIF camera, with a web page to watch and break it
 cmd/smedge             edge node: Modbus TCP, OPC UA, BACnet and NTCIP polling, cameras, disk buffer, local ingest
 internal/auth        passwords (Argon2id), TOTP two-factor codes, secret sealing (AES-GCM)
 internal/convert     declarative converters for integrations (TTN, ChirpStack, generic JSON)
@@ -1106,6 +1166,9 @@ internal/images      camera picture checks and previews
 internal/modbus      Modbus TCP client and in-memory server
 internal/bacnet      BACnet/IP client (Who-Is, ReadProperty(Multiple), WriteProperty, segmentation) and test device
 internal/ntcip       NTCIP client for signs, detectors and weather stations over SNMP, and test device
+internal/onvif       ONVIF client: finding cameras, their pictures and streams, pan, tilt and zoom
+internal/video       live video on its way from edge nodes to viewers
+internal/camsim      the camera that smcam simulates, independent of internal/onvif
 internal/dmssim      the sign that smsign simulates (NTCIP 1203 version 1 or 2), independent of internal/ntcip
 internal/lorawan     LoRaWAN 1.0.x network server, payload formats, and a simulated gateway and device
 internal/lns         connects the LoRaWAN server to devices, keys, streams and downlink commands

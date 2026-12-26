@@ -18,6 +18,7 @@ import (
 	"github.com/K0I05/signalsmesh/internal/model"
 	"github.com/K0I05/signalsmesh/internal/secrets"
 	"github.com/K0I05/signalsmesh/internal/store"
+	"github.com/K0I05/signalsmesh/internal/video"
 )
 
 // Version is set at build time.
@@ -34,6 +35,7 @@ type Server struct {
 	// handler is the whole API, so the assistant's tools can call it as
 	// the person asking.
 	handler http.Handler
+	video   *video.Hub
 }
 
 // Options are optional server settings.
@@ -73,7 +75,7 @@ func New(db *store.Store, eng *engine.Engine, web fs.FS) http.Handler {
 
 // NewWithOptions is New with optional settings.
 func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options) http.Handler {
-	s := &Server{db: db, eng: eng, now: time.Now, opts: opts, sso: newSSORegistry(opts.SSO)}
+	s := &Server{db: db, eng: eng, now: time.Now, opts: opts, sso: newSSORegistry(opts.SSO), video: video.NewHub()}
 	s.vault = &secrets.Vault{DB: db, Sealer: opts.Sealer}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.health)
@@ -100,6 +102,8 @@ func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options
 	mux.HandleFunc("POST /api/v1/device/attributes", s.withDevice(s.deviceReportAttributes))
 	mux.HandleFunc("POST /api/v1/device/images", s.withCamera(s.deviceImage))
 	mux.HandleFunc("PUT /api/v1/device/images", s.withCamera(s.deviceImage))
+	mux.HandleFunc("GET /api/v1/device/events", s.withDevice(s.deviceEvents))
+	mux.HandleFunc("POST /api/v1/device/video", s.withDevice(s.deviceVideo))
 
 	mux.HandleFunc("GET /api/v1/auth/invites/{token}", s.showInvite)
 	mux.HandleFunc("POST /api/v1/auth/invites/{token}", s.acceptInvite)
@@ -198,6 +202,7 @@ func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options
 	auth("GET /api/v1/devices/{id}/images/settings", s.imageSettings)
 	auth("PUT /api/v1/devices/{id}/images/settings", s.putImageSettings)
 	auth("PATCH /api/v1/devices/{id}/images/{image}", s.updateImage)
+	auth("GET /api/v1/devices/{id}/video", s.watchVideo)
 	auth("GET /api/v1/devices/{id}/images/{image}/file", s.imageFile)
 	auth("GET /api/v1/devices/{id}/images/{image}/thumb", s.imageThumb)
 
@@ -295,7 +300,7 @@ func (s *Server) withCaller(h func(http.ResponseWriter, *http.Request, *caller))
 			return
 		}
 		ctx := r.Context()
-		u, err := s.db.UserByToken(ctx, token)
+		c, err := s.callerOf(ctx, token)
 		if errors.Is(err, store.ErrNotFound) {
 			writeError(w, http.StatusUnauthorized, "invalid or revoked token")
 			return
@@ -303,25 +308,31 @@ func (s *Server) withCaller(h func(http.ResponseWriter, *http.Request, *caller))
 			s.fail(w, r, err)
 			return
 		}
-		c := &caller{user: u, token: token, roles: map[string]string{}}
-		ms, err := s.db.Memberships(ctx, u.ID)
-		if err != nil {
-			s.fail(w, r, err)
-			return
-		}
-		for _, m := range ms {
-			c.roles[m.WorkspaceID] = m.Role
-		}
-		if c.parents, err = s.db.WorkspaceParents(ctx); err != nil {
-			s.fail(w, r, err)
-			return
-		}
-		if c.teams, err = s.db.TeamIDs(ctx, u.ID); err != nil {
-			s.fail(w, r, err)
-			return
-		}
 		h(w, r.WithContext(context.WithValue(ctx, ctxKey{}, c)), c)
 	}
+}
+
+// callerOf finds who a token belongs to and what they are part of.
+func (s *Server) callerOf(ctx context.Context, token string) (*caller, error) {
+	u, err := s.db.UserByToken(ctx, token)
+	if err != nil {
+		return nil, err
+	}
+	c := &caller{user: u, token: token, roles: map[string]string{}}
+	ms, err := s.db.Memberships(ctx, u.ID)
+	if err != nil {
+		return nil, err
+	}
+	for _, m := range ms {
+		c.roles[m.WorkspaceID] = m.Role
+	}
+	if c.parents, err = s.db.WorkspaceParents(ctx); err != nil {
+		return nil, err
+	}
+	if c.teams, err = s.db.TeamIDs(ctx, u.ID); err != nil {
+		return nil, err
+	}
+	return c, nil
 }
 
 func (c *caller) parent(id string) (string, bool) { p, ok := c.parents[id]; return p, ok }

@@ -3,12 +3,13 @@ import { computed, ref, watch } from 'vue'
 import type { Camera } from '../api'
 import { useReader } from '../reader'
 import CameraPicture from '../components/CameraPicture.vue'
+import LiveVideo from '../components/LiveVideo.vue'
 import PictureViewer from '../components/PictureViewer.vue'
 import { ago } from './format'
 
 // The newest picture of one camera, or of several side by side. Clicking one
 // opens it, with the older ones behind it.
-const props = defineProps<{ deviceIds: string[]; names: Record<string, string>; timezone: string; tick: number; editing: boolean; many: boolean }>()
+const props = defineProps<{ deviceIds: string[]; names: Record<string, string>; timezone: string; tick: number; editing: boolean; many: boolean; live?: boolean }>()
 const MOST = 24
 const reader = useReader()
 const cams = ref<Record<string, Camera>>({})
@@ -33,12 +34,19 @@ watch(() => [props.deviceIds.join(), props.tick], load, { immediate: true })
 const all = computed(() => (props.many ? props.deviceIds.filter((id) => cams.value[id]?.latest) : props.deviceIds.slice(0, 1)))
 const nameOf = (id: string) => props.names[id] ?? cams.value[id]?.device.name ?? ''
 const open = ref('')
+// Public links show pictures only.
+const showLive = computed(() => props.live && !props.many && !props.editing && !reader.visitor && props.deviceIds.length > 0)
 </script>
 
 <template>
   <div class="w-cameras" :class="{ many }">
     <p v-if="error" class="muted">{{ error }}</p>
     <p v-else-if="!deviceIds.length" class="muted">{{ many ? 'No devices match.' : 'Pick a device above.' }}</p>
+    <button v-else-if="showLive" type="button" class="w-camera" :disabled="!cams[deviceIds[0]!]?.latest" :title="`Open the pictures of ${nameOf(deviceIds[0]!)}`" @click="open = deviceIds[0]!">
+      <LiveVideo :key="deviceIds[0]" :device="deviceIds[0]!" :name="nameOf(deviceIds[0]!)">
+        <CameraPicture :device="deviceIds[0]!" :image="cams[deviceIds[0]!]?.latest?.id" full :alt="nameOf(deviceIds[0]!)" />
+      </LiveVideo>
+    </button>
     <p v-else-if="loaded && !all.length" class="muted">None of these devices has sent a picture.</p>
     <template v-else-if="loaded">
       <button v-for="id in all.slice(0, MOST)" :key="id" type="button" class="w-camera" :disabled="editing || !cams[id]?.latest" :title="`Open ${nameOf(id)}`" @click="open = id">

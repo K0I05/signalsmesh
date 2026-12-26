@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"time"
@@ -61,6 +62,9 @@ func (s *Store) SetAttributes(ctx context.Context, deviceID, scope string, value
 		return nil
 	}
 	defer s.touch(ChangeAttributes, deviceID)
+	// A device that describes itself as a camera is listed with the cameras
+	// before its first picture.
+	isCamera := scope == ScopeClient && bytes.HasPrefix(bytes.TrimSpace(values["camera"]), []byte("{"))
 	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		// Lock the device row so concurrent writers count consistently.
 		var n int
@@ -82,6 +86,11 @@ func (s *Store) SetAttributes(ctx context.Context, deviceID, scope string, value
 		}
 		if n+added > MaxAttributes {
 			return &InvalidError{Msg: "a device holds at most 500 attributes"}
+		}
+		if isCamera {
+			if _, err := tx.Exec(ctx, `INSERT INTO cameras (resource_id) VALUES ($1::uuid) ON CONFLICT DO NOTHING`, deviceID); err != nil {
+				return mapErr(err)
+			}
 		}
 		trail := trailOf(ctx)
 		if _, err := tx.Exec(ctx, `INSERT INTO data_queue (resource_id, kind, ts, vals, trail, backfill)

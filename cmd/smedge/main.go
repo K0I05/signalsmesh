@@ -5,6 +5,7 @@
 //	smedge run -config edge.yaml       run the edge node
 //	smedge check -config edge.yaml     read every point once and print it
 //	smedge discover bacnet             list BACnet devices on the network
+//	smedge discover onvif              list the ONVIF cameras on the network
 //	smedge sign -config edge.yaml NAME list the fonts and graphics on a sign, or store one
 //	smedge simulate                    simulated equipment with changing values, for trying things out
 package main
@@ -27,6 +28,7 @@ import (
 	"github.com/K0I05/signalsmesh/internal/edge"
 	"github.com/K0I05/signalsmesh/internal/modbus"
 	"github.com/K0I05/signalsmesh/internal/ntcip"
+	"github.com/K0I05/signalsmesh/internal/onvif"
 )
 
 const usage = `smedge, the SignalsMesh edge node
@@ -36,6 +38,7 @@ const usage = `smedge, the SignalsMesh edge node
                [-signs]              also have signs check their queue warnings, without showing them
   smedge discover bacnet [-target 192.168.1.255] [-local :47808]
                                      list BACnet devices that answer Who-Is
+  smedge discover onvif [-wait 4s]   list the ONVIF cameras on this network
   smedge sign -config edge.yaml [-number 3] [-name arrow] SIGN [FILE]
                                      store a graphic (a PNG, GIF or JPEG file) or a font (a BDF file) on
                                      a sign; without a file, list those it has
@@ -148,13 +151,14 @@ func check(args []string) error {
 	for i := range cfg.Cameras {
 		c := &cfg.Cameras[i]
 		fmt.Printf("%s (camera)\n", c.Name)
-		data, err := c.Snapshot(context.Background())
+		lines, err := edge.CheckCamera(context.Background(), c)
+		for _, l := range lines {
+			fmt.Println(" ", l)
+		}
 		if err != nil {
 			failed = true
 			fmt.Printf("  error: %v\n", err)
-			continue
 		}
-		fmt.Printf("  %-24s %d KB\n", "picture", len(data)/1000)
 	}
 	if *signs {
 		edge.CheckSigns(cfg, func(rule, sign string, err error) {
@@ -343,8 +347,11 @@ func simulateRoad(s *ntcip.Server, at time.Duration) {
 }
 
 func discover(args []string) error {
+	if len(args) > 0 && args[0] == "onvif" {
+		return discoverCameras(args[1:])
+	}
 	if len(args) == 0 || args[0] != "bacnet" {
-		return fmt.Errorf("usage: smedge discover bacnet [-target 255.255.255.255] [-local :47808] [-wait 3s]")
+		return fmt.Errorf("usage: smedge discover onvif [-wait 4s], or\n       smedge discover bacnet [-target 255.255.255.255] [-local :47808] [-wait 3s]")
 	}
 	fs := flag.NewFlagSet("discover", flag.ExitOnError)
 	target := fs.String("target", "255.255.255.255", "where to send Who-Is: a broadcast address, or one device")
@@ -369,6 +376,25 @@ func discover(args []string) error {
 			net, mac = fmt.Sprint(d.Network), d.MAC
 		}
 		fmt.Printf("%-10d %-22s %-8s %-6s %d\n", d.Device, d.Address, net, mac, d.VendorID)
+	}
+	return nil
+}
+
+func discoverCameras(args []string) error {
+	fs := flag.NewFlagSet("discover onvif", flag.ExitOnError)
+	wait := fs.Duration("wait", 4*time.Second, "how long to collect answers")
+	fs.Parse(args)
+	found, err := onvif.Discover(context.Background(), *wait)
+	if err != nil {
+		return err
+	}
+	if len(found) == 0 {
+		fmt.Println("no ONVIF cameras answered; some have to be told to, in their own settings")
+		return nil
+	}
+	fmt.Printf("%-24s %-24s %s\n", "NAME", "MODEL", "ONVIF ADDRESS")
+	for _, f := range found {
+		fmt.Printf("%-24s %-24s %s\n", f.Name, f.Model, f.Address)
 	}
 	return nil
 }

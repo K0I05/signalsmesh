@@ -204,3 +204,7 @@ func builtinFont(number int, name string, fixed, bold bool, scale int) *font {
 	}
 	return f
 }
+
+// Letters returns the characters the simulators draw with, 5 pixels wide
+// and 7 high: seven rows each, the leftmost pixel worth 16.
+func Letters() map[rune][7]int { return glyphRows() }

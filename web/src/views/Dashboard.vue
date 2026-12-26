@@ -704,7 +704,7 @@ async function cancel() {
           <MapWidget v-else-if="w.type === 'map'" :ref="keep(w.id)" :widget="shownTiles[w.id]!" :device-id="single(w)" :window="timeWindow" :timezone="zone" :tick="tick" @pick="(id) => go(w.open, id)" />
           <p v-else-if="w.type === 'control' && shared" class="muted">Controls are only for people who sign in.</p>
           <ControlWidget v-else-if="w.type === 'control'" :widget="w" :device-id="single(w)" :tick="tick" :editing="editing" />
-          <CameraWidget v-else-if="w.type === 'camera'" :device-ids="devicesOf(w)" :names="names" :many="!!w.source.labels" :timezone="zone" :tick="tick" :editing="editing" />
+          <CameraWidget v-else-if="w.type === 'camera'" :device-ids="devicesOf(w)" :names="names" :many="!!w.source.labels" :live="!!w.options?.live" :timezone="zone" :tick="tick" :editing="editing" />
           <TableWidget v-else-if="w.type === 'table'" :ref="keep(w.id)" :widget="shownTiles[w.id]!" :timezone="zone" :tick="tick" @pick="(id) => go(w.open, id)" @group="(label, value) => goGroup(w, label, value)" />
           <AlarmsWidget v-else-if="w.type === 'alarms'" :ref="keep(w.id)" :workspace="dash.ownerWorkspace" :timezone="zone" :tick="tick" />
           <DiagramWidget

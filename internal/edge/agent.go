@@ -191,12 +191,15 @@ func (a *Agent) Run(ctx context.Context) error {
 		a.Forward(ctx)
 	})
 	for _, c := range a.cameras {
-		every(c.dev.Every.or(5*time.Minute), func(ctx context.Context) { a.capture(ctx, c) })
+		wg.Add(3)
+		go func() { defer wg.Done(); a.captureEvery(ctx, c) }()
+		go func() { defer wg.Done(); a.tend(ctx, c) }()
+		go func() { defer wg.Done(); a.follow(ctx, c) }()
 	}
 	if len(a.cameras) > 0 {
 		every(a.cfg.ForwardEvery.or(5*time.Second), func(ctx context.Context) { a.ForwardImages(ctx) })
 	}
-	if len(a.polls)+len(a.cameras) > 0 {
+	if len(a.polls) > 0 {
 		every(a.cfg.CommandsEvery.or(5*time.Second), func(ctx context.Context) { a.Commands(ctx) })
 	}
 	if a.cfg.Token != "" {
@@ -559,54 +562,60 @@ type command struct {
 
 // Commands fetches and carries out pending commands for every source.
 func (a *Agent) Commands(ctx context.Context) {
-	type target struct {
-		name, token string
-		execute     func(command) error
-	}
 	var targets []target
 	for _, ps := range a.polls {
 		targets = append(targets, target{ps.src.Name(), ps.src.Token(), func(c command) error { return a.execute(ps, c) }})
-	}
-	for _, cam := range a.cameras {
-		targets = append(targets, target{cam.dev.Name, cam.dev.Token, func(c command) error {
-			if c.Name != SnapshotCommand {
-				return fmt.Errorf("a camera only handles %s", SnapshotCommand)
-			}
-			return a.capture(ctx, cam)
-		}})
 	}
 	for _, r := range a.rules {
 		targets = append(targets, target{r.cfg.Name, r.cfg.Token, r.execute})
 	}
 	for _, tg := range targets {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.cfg.Server+"/api/v1/device/commands", nil)
-		if err != nil {
-			return
-		}
-		req.Header.Set("Authorization", "Device "+tg.token)
-		res, err := a.http.Do(req)
-		if err != nil {
+		if !a.commandsFor(ctx, tg) {
 			return // offline; try again next round
 		}
-		var out struct {
-			Items []command `json:"items"`
+	}
+	for _, c := range a.cameras {
+		a.cameraCommands(ctx, c)
+	}
+}
+
+// target is a device whose commands this node carries out.
+type target struct {
+	name, token string
+	execute     func(command) error
+}
+
+// commandsFor carries out what waits for one device. It is false when the
+// server can't be reached.
+func (a *Agent) commandsFor(ctx context.Context, tg target) bool {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.cfg.Server+"/api/v1/device/commands", nil)
+	if err != nil {
+		return false
+	}
+	req.Header.Set("Authorization", "Device "+tg.token)
+	res, err := a.http.Do(req)
+	if err != nil {
+		return false
+	}
+	var out struct {
+		Items []command `json:"items"`
+	}
+	err = json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&out)
+	res.Body.Close()
+	if err != nil || res.StatusCode != http.StatusOK {
+		return true
+	}
+	for _, c := range out.Items {
+		result := map[string]any{"ok": true}
+		if err := tg.execute(c); err != nil {
+			result = map[string]any{"ok": false, "error": err.Error()}
 		}
-		err = json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&out)
-		res.Body.Close()
-		if err != nil || res.StatusCode != http.StatusOK {
-			continue
-		}
-		for _, c := range out.Items {
-			result := map[string]any{"ok": true}
-			if err := tg.execute(c); err != nil {
-				result = map[string]any{"ok": false, "error": err.Error()}
-			}
-			b, _ := json.Marshal(result)
-			if _, msg, err := a.post(ctx, "/api/v1/device/commands/"+c.ID, tg.token, b); err != nil {
-				a.log.Warn("could not report a command result", "device", tg.name, "err", err, "msg", msg)
-			}
+		b, _ := json.Marshal(result)
+		if _, msg, err := a.post(ctx, "/api/v1/device/commands/"+c.ID, tg.token, b); err != nil {
+			a.log.Warn("could not report a command result", "device", tg.name, "err", err, "msg", msg)
 		}
 	}
+	return true
 }
 
 // writeParams reads what a write command sets.

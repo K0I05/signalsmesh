@@ -91,6 +91,11 @@ func (s *Server) sendCommand(w http.ResponseWriter, r *http.Request, c *caller) 
 		s.fail(w, r, err)
 		return
 	}
+	if s.opts.Live != nil {
+		// A device that listens here gets it now rather than with the next
+		// round of notices: a camera should stop when its button is let go.
+		s.opts.Live.Publish(store.Change{Kind: store.ChangeCommand, ID: d.ID})
+	}
 	s.audit(r, c, d.OwnerWorkspace, "command.send", "device:"+d.ID, nil, map[string]any{"command": in.Name, "id": cmd.ID})
 	writeJSON(w, http.StatusCreated, cmd)
 }

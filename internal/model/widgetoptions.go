@@ -69,6 +69,7 @@ type widgetOptions struct {
 	Controls   []Control        `json:"controls"`
 	GroupBy    string           `json:"groupBy"` // table: one row per value of this label
 	Fn         string           `json:"fn"`
+	Live       bool             `json:"live"` // camera: live video rather than the newest picture
 }
 
 var (
@@ -80,7 +81,7 @@ var (
 // structured ones. Unknown options are kept as they are.
 func validateOptions(kind string, opts map[string]any) error {
 	switch kind {
-	case WidgetChart, WidgetGauge, WidgetStatus, WidgetMap, WidgetControl, WidgetTable:
+	case WidgetChart, WidgetGauge, WidgetStatus, WidgetMap, WidgetControl, WidgetTable, WidgetCamera:
 	default:
 		return nil
 	}

@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -25,7 +26,7 @@ func shot() []byte {
 func digestCamera(w http.ResponseWriter, r *http.Request) {
 	h := func(s string) string { return fmt.Sprintf("%x", md5.Sum([]byte(s))) }
 	f := map[string]string{}
-	for _, m := range digestField.FindAllStringSubmatch(r.Header.Get("Authorization"), -1) {
+	for _, m := range regexp.MustCompile(`(\w+)=(?:"([^"]*)"|([^\s,"]+))`).FindAllStringSubmatch(r.Header.Get("Authorization"), -1) {
 		f[m[1]] = m[2] + m[3]
 	}
 	want := h(h("viewer:cam:pa:ss") + ":n1:" + f["nc"] + ":" + f["cnonce"] + ":auth:" + h("GET:"+r.URL.RequestURI()))

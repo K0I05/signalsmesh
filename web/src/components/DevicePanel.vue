@@ -10,6 +10,7 @@ import { ago, fmt, toNumber } from '../widgets/format'
 import { browserZone, resolveRange } from '../widgets/timerange'
 import ChartWidget from '../widgets/ChartWidget.vue'
 import AttributesPanel from './AttributesPanel.vue'
+import CameraPanel from './CameraPanel.vue'
 import LoRaWANPanel from './LoRaWANPanel.vue'
 import PicturesPanel from './PicturesPanel.vue'
 import SignPanel from './SignPanel.vue'
@@ -181,7 +182,10 @@ async function remove() {
       </table>
     </template>
 
-    <PicturesPanel v-else-if="tab === 'pictures'" :device="device.id" :name="device.name" :can-edit="canEdit" :bump="pictures" @commanded="refreshCommands" />
+    <template v-else-if="tab === 'pictures'">
+      <CameraPanel :device="device.id" :name="device.name" :can-edit="canEdit" :shared="!owned" :commands="commands" :bump="attrBump" @commanded="refreshCommands" />
+      <PicturesPanel :device="device.id" :name="device.name" :can-edit="canEdit" :bump="pictures" @commanded="refreshCommands" />
+    </template>
     <AttributesPanel v-else-if="tab === 'attributes'" :bump="attrBump" :resource-id="device.id" :is-device="true" :can-server="owned" :can-shared="true" />
     <LoRaWANPanel v-else-if="tab === 'lorawan'" :device-id="device.id" :can-manage="owned" @sent="refreshCommands" />
 

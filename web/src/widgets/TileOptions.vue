@@ -152,6 +152,10 @@ function removeControl(i: number) {
     <p v-else class="hint">The first rule that fits wins. Words in quotes are optional.</p>
   </template>
 
+  <label v-if="widget.type === 'camera' && !widget.source.labels" class="check">
+    <input type="checkbox" :checked="!!o.live" @change="set({ live: flag($event) })" /> Show live video, for cameras that an edge node reaches over ONVIF
+  </label>
+
   <template v-if="widget.type === 'control'">
     <div v-for="(c, i) in controls" :key="i" class="control-form">
       <div class="binding">

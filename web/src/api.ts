@@ -325,6 +325,7 @@ export interface WidgetOptions {
   trail?: boolean
   controls?: Control[]
   groupBy?: string
+  live?: boolean
 }
 // Opens a page; set picks label values by variable name.
 export interface PageLink {
