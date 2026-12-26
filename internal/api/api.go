@@ -502,13 +502,13 @@ func (s *Server) manifest(w http.ResponseWriter, r *http.Request) {
 	}
 	color := b.PrimaryColor
 	if color == "" {
-		color = "#102a43"
+		color = "#0a1118"
 	}
 	w.Header().Set("Content-Type", "application/manifest+json")
 	w.Header().Set("Cache-Control", "no-cache")
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"name": name, "short_name": name, "start_url": "/", "scope": "/", "display": "standalone",
-		"background_color": "#f5f7fa", "theme_color": color,
+		"background_color": "#0d151d", "theme_color": color,
 		"icons": []map[string]string{
 			{"src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png"},
 			{"src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png"},

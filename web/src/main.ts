@@ -27,6 +27,7 @@ import Assistant from './views/Assistant.vue'
 import SharedLink from './views/SharedLink.vue'
 import AcceptInvite from './views/AcceptInvite.vue'
 import { auth } from './api'
+import './theme'
 import './style.css'
 
 const router = createRouter({

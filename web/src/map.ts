@@ -27,6 +27,7 @@ export async function startMap(el: () => HTMLElement | null, settings: Promise<{
   const map = lib.map(box, { zoomSnap: 0.5, worldCopyJump: true }).setView([20, 0], 1.5)
   map.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>')
   // The credit may hold a link: it comes from the server's own settings.
+  if (set.tiles.includes('openstreetmap.org')) box.classList.add('streets')
   if (set.tiles) lib.tileLayer(set.tiles, { maxZoom: 19, attribution: set.attribution }).addTo(map)
   const watcher = new ResizeObserver(() => map.invalidateSize())
   watcher.observe(box)

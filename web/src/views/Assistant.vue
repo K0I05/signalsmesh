@@ -106,14 +106,14 @@ async function scroll() {
 .chat { display: flex; flex-direction: column; height: calc(100vh - 260px); min-height: 360px; }
 .chat-log { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
 .chat-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
-.chat .chip { background: #e6f0fa; color: #0b4f8a; }
+.chat .chip { background: var(--info-bg); color: var(--info-text); }
 .bubble { max-width: 80%; padding: 10px 14px; border-radius: 12px; white-space: pre-wrap; line-height: 1.45; }
 .bubble.user { align-self: flex-end; background: var(--accent); color: #fff; }
-.bubble.assistant { align-self: flex-start; background: #f0f4f8; }
+.bubble.assistant { align-self: flex-start; background: var(--soft); }
 .bubble.failed { opacity: 0.6; }
 .bubble .hint { margin-top: 4px; font-size: 12px; }
-.chat-input { display: flex; gap: 8px; padding: 12px; border-top: 1px solid #e4e7eb; }
-.chat-input textarea { flex: 1; resize: none; padding: 8px; border: 1px solid #bcccdc; border-radius: 6px; font: inherit; }
+.chat-input { display: flex; gap: 8px; padding: 12px; border-top: 1px solid var(--line-soft); }
+.chat-input textarea { flex: 1; resize: none; padding: 8px; border: 1px solid var(--line-strong); border-radius: 6px; font: inherit; }
 .chat-foot { padding: 0 12px 10px; display: flex; gap: 12px; }
 @media (max-width: 760px) { .chat { height: calc(100vh - 220px); } .bubble { max-width: 92%; } }
 </style>
