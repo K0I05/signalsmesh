@@ -142,8 +142,20 @@ wrongWay:
     # priority: 200               # replaces people's messages, which have 128
 
 cameras:
-  - name: gate-camera
-    url: http://192.168.1.60/snapshot.jpg    # where the camera serves a still picture
+  - name: ramp-camera             # over ONVIF: pictures, live video, and pan, tilt and zoom
+    onvif: 192.168.1.61           # "smedge discover onvif" finds cameras
+    username: smedge
+    password: ${CAMERA_PASSWORD}
+    token: smd_replace_me_ramp
+    every: 5m                     # how often to take a picture; the app can change it
+    # snapshots: false            # take pictures only when asked
+    # profile: mainStream         # the camera's profile for pictures, and for live video
+    # liveProfile: subStream      # (default: H.264 of at most 1280 pixels wide)
+    # live: false                 # no live video
+    # ptz: false                  # no pan, tilt and zoom
+
+  - name: gate-camera             # any camera that serves a still picture at an address
+    url: http://192.168.1.60/snapshot.jpg
     token: smd_replace_me
     every: 5m                     # a "snapshot" command takes one right away
     # username: smedge            # Basic or Digest, whichever the camera asks for

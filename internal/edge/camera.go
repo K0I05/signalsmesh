@@ -1,48 +1,64 @@
 package edge
 
 import (
+	"cmp"
 	"context"
-	"crypto/md5"
-	"crypto/rand"
-	"crypto/sha256"
 	"crypto/tls"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"hash"
 	"io"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/K0I05/signalsmesh/internal/httpauth"
 	"github.com/K0I05/signalsmesh/internal/images"
+	"github.com/K0I05/signalsmesh/internal/onvif"
 )
 
 // SnapshotCommand has a camera take a picture now.
 const SnapshotCommand = "snapshot"
 
-// Camera is a network camera that serves its picture at an address, mapped
-// to one SignalsMesh device.
+// Camera is a network camera, reached over ONVIF or by the address of its
+// picture, mapped to one SignalsMesh device.
 type Camera struct {
 	Name string `json:"name"`
+	// ONVIF is the camera's address on the network, like 192.168.1.60, with
+	// a port or as the address of its device service if those are unusual.
+	ONVIF string `json:"onvif"`
 	// URL is where the camera serves a still picture (JPEG or PNG), like
-	// http://192.168.1.60/snapshot.jpg.
-	URL   string   `json:"url"`
-	Token string   `json:"token"`
-	Every Duration `json:"every"` // default 5m
+	// http://192.168.1.60/snapshot.jpg. With ONVIF it is only needed when the
+	// camera does not say where its pictures are.
+	URL   string `json:"url"`
+	Token string `json:"token"`
+	// Every is how often to take a picture (default 5m). The shared attribute
+	// snapshot_every of the device, set in the app, goes before it.
+	Every Duration `json:"every"`
+	// Snapshots false takes pictures only when asked, unless the app says how often.
+	Snapshots *bool `json:"snapshots"`
+	// Profile names the ONVIF profile to take pictures with (default the
+	// first), and LiveProfile the one to stream live (default an H.264 one of
+	// at most 1280 pixels wide).
+	Profile     string `json:"profile"`
+	LiveProfile string `json:"liveProfile"`
+	// Live and PTZ false leave out live video, and pan, tilt and zoom.
+	Live *bool `json:"live"`
+	PTZ  *bool `json:"ptz"`
 	// Username and Password sign in to the camera, by Basic or Digest,
 	// whichever it asks for. Password may be written as ${ENV_NAME}.
 	Username string `json:"username"`
 	Password string `json:"password"`
 	// SkipTLSVerify accepts the self-signed certificate of an https camera.
 	SkipTLSVerify bool `json:"skipTLSVerify"`
+
+	link *onvifCamera // with ONVIF
 }
 
 func (c *Config) checkCameras(names map[string]bool) error {
@@ -53,20 +69,40 @@ func (c *Config) checkCameras(names map[string]bool) error {
 			return fmt.Errorf("%s: each camera needs a unique name", where)
 		}
 		names[d.Name] = true
-		u, err := url.Parse(d.URL)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || d.Token == "" {
-			return fmt.Errorf("%s: url (http or https) and token are required", where)
+		if (d.URL == "" && d.ONVIF == "") || d.Token == "" {
+			return fmt.Errorf("%s: onvif (or url) and token are required", where)
 		}
-		if u.User != nil { // out of the address, so it does not end up in messages
-			if d.Username == "" {
+		signIn := func(u *url.URL) { // out of the address, so it does not end up in messages
+			if u.User != nil && d.Username == "" {
 				d.Username = u.User.Username()
 				d.Password, _ = u.User.Password()
 			}
 			u.User = nil
+		}
+		if d.URL != "" {
+			u, err := url.Parse(d.URL)
+			if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+				return fmt.Errorf("%s: url must be an http or https address", where)
+			}
+			signIn(u)
 			d.URL = u.String()
+		}
+		var address *url.URL
+		if d.ONVIF != "" {
+			var err error
+			if address, err = onvif.ParseAddress(d.ONVIF); err != nil {
+				return fmt.Errorf("%s: onvif must be the camera's address, like 192.168.1.60", where)
+			}
+			signIn(address)
+			d.ONVIF = address.String()
+		} else if d.Profile != "" || d.LiveProfile != "" || d.Live != nil || d.PTZ != nil {
+			return fmt.Errorf("%s: profile, liveProfile, live and ptz are for cameras with onvif", where)
 		}
 		if m := envRef.FindStringSubmatch(d.Password); m != nil {
 			d.Password = os.Getenv(m[1])
+		}
+		if address != nil {
+			d.link = &onvifCamera{cfg: d, client: onvif.New(address, d.Username, d.Password, d.SkipTLSVerify)}
 		}
 		if d.Every > 0 && time.Duration(d.Every) < time.Second {
 			return fmt.Errorf("%s: every is at least 1s", where)
@@ -77,12 +113,20 @@ func (c *Config) checkCameras(names map[string]bool) error {
 
 // Snapshot fetches one picture from the camera.
 func (d *Camera) Snapshot(ctx context.Context) ([]byte, error) {
+	if d.URL == "" && d.link != nil {
+		return d.link.snapshot(ctx)
+	}
+	return d.fetch(ctx, d.URL)
+}
+
+// fetch gets the picture at an address.
+func (d *Camera) fetch(ctx context.Context, address string) ([]byte, error) {
 	tr := &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: d.SkipTLSVerify}, DisableKeepAlives: true}
 	client := &http.Client{Timeout: 20 * time.Second, Transport: tr,
 		// Following a redirect could hand the password to another host.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	get := func(authorization string) (*http.Response, error) {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, d.URL, nil)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 		if err != nil {
 			return nil, errors.New("bad url")
 		}
@@ -102,7 +146,7 @@ func (d *Camera) Snapshot(ctx context.Context) ([]byte, error) {
 	}
 	if res.StatusCode == http.StatusUnauthorized && d.Username != "" {
 		res.Body.Close()
-		authorization, err := d.answer(res.Header.Values("WWW-Authenticate"))
+		authorization, err := httpauth.Answer(res.Header.Values("WWW-Authenticate"), http.MethodGet, res.Request.URL.RequestURI(), d.Username, d.Password)
 		if err != nil {
 			return nil, err
 		}
@@ -130,89 +174,21 @@ func (d *Camera) Snapshot(ctx context.Context) ([]byte, error) {
 	return data, nil
 }
 
-var digestField = regexp.MustCompile(`([a-zA-Z]+)=(?:"([^"]*)"|([^\s,"]+))`)
-
-// answer makes the Authorization header for a camera's challenges,
-// preferring Digest to Basic, which sends the password as it is.
-func (d *Camera) answer(challenges []string) (string, error) {
-	basic := false
-	for _, ch := range challenges {
-		scheme, rest, _ := strings.Cut(ch, " ")
-		switch strings.ToLower(scheme) {
-		case "basic":
-			basic = true
-		case "digest":
-			f := map[string]string{}
-			for _, m := range digestField.FindAllStringSubmatch(rest, -1) {
-				f[strings.ToLower(m[1])] = m[2] + m[3]
-			}
-			if a := d.digest(f); a != "" {
-				return a, nil
-			}
-		}
-	}
-	if !basic {
-		return "", errors.New("the camera asks for a kind of sign-in that is not supported")
-	}
-	req := http.Request{Header: http.Header{}}
-	req.SetBasicAuth(d.Username, d.Password)
-	return req.Header.Get("Authorization"), nil
-}
-
-// digest answers a Digest challenge (RFC 7616), or "" if it cannot.
-func (d *Camera) digest(f map[string]string) string {
-	var newHash func() hash.Hash
-	switch strings.ToUpper(f["algorithm"]) {
-	case "", "MD5":
-		newHash = md5.New
-	case "SHA-256":
-		newHash = sha256.New
-	default:
-		return ""
-	}
-	h := func(parts ...string) string {
-		x := newHash()
-		io.WriteString(x, strings.Join(parts, ":"))
-		return hex.EncodeToString(x.Sum(nil))
-	}
-	u, err := url.Parse(d.URL)
-	if err != nil {
-		return ""
-	}
-	uri := u.RequestURI()
-	ha1, ha2 := h(d.Username, f["realm"], d.Password), h(http.MethodGet, uri)
-	out := fmt.Sprintf(`Digest username="%s", realm="%s", nonce="%s", uri="%s"`, d.Username, f["realm"], f["nonce"], uri)
-	if f["qop"] == "" {
-		out += fmt.Sprintf(`, response="%s"`, h(ha1, f["nonce"], ha2))
-	} else {
-		var auth bool
-		for q := range strings.SplitSeq(f["qop"], ",") {
-			auth = auth || strings.TrimSpace(q) == "auth"
-		}
-		if !auth {
-			return ""
-		}
-		b := make([]byte, 8)
-		rand.Read(b)
-		cnonce := hex.EncodeToString(b)
-		out += fmt.Sprintf(`, qop=auth, nc=00000001, cnonce="%s", response="%s"`, cnonce, h(ha1, f["nonce"], "00000001", cnonce, "auth", ha2))
-	}
-	if f["algorithm"] != "" {
-		out += ", algorithm=" + f["algorithm"]
-	}
-	if f["opaque"] != "" {
-		out += fmt.Sprintf(`, opaque="%s"`, f["opaque"])
-	}
-	return out
-}
-
 // cameraState is a camera and the pictures of it that wait on disk, one
 // file each, named by when it was taken.
 type cameraState struct {
 	dev *Camera
 	dir string
 
+	wake    chan struct{} // the server has commands or settings; see follow
+	changed chan struct{} // the time between pictures changed
+	acting  sync.Mutex    // held while carrying out commands, to keep their order
+	live    atomic.Bool   // sending live video
+	asked   atomic.Bool   // the server wants video and does not have it yet
+
 	mu          sync.Mutex
+	set         *time.Duration // time between pictures set in the app, 0 for none
+	told        []byte         // what the server was last told about the camera
 	lastPoll    time.Time
 	lastErr     string
 	errors      int64
@@ -224,7 +200,7 @@ type cameraState struct {
 }
 
 func openCamera(cfg *Config, d *Camera) (*cameraState, error) {
-	c := &cameraState{dev: d, dir: filepath.Join(cfg.DataDir, "images", filepath.Base(QueueDir("", d.Token)))}
+	c := &cameraState{dev: d, wake: make(chan struct{}, 1), changed: make(chan struct{}, 1), dir: filepath.Join(cfg.DataDir, "images", filepath.Base(QueueDir("", d.Token)))}
 	return c, os.MkdirAll(c.dir, 0o700)
 }
 
@@ -372,7 +348,7 @@ func (c *cameraState) status() (BufferStatus, PollStatus) {
 		backlog += w.size
 	}
 	address := ""
-	if u, err := url.Parse(c.dev.URL); err == nil {
+	if u, err := url.Parse(cmp.Or(c.dev.ONVIF, c.dev.URL)); err == nil {
 		address = u.Host
 	}
 	c.mu.Lock()

@@ -55,7 +55,7 @@ const host = location.hostname
 </script>
 
 <template>
-  <PageHead title="Cameras">The newest picture of every camera. Open one to look back, keep or delete pictures.</PageHead>
+  <PageHead title="Cameras">The newest picture of every camera. Open one to watch it live, look back, keep or delete pictures.</PageHead>
   <p v-if="error" class="error">{{ error }}</p>
   <p v-if="loading" class="empty">Loading…</p>
   <template v-else-if="cameras.length">
@@ -79,13 +79,20 @@ const host = location.hostname
     <p>A camera is a device like any other. <RouterLink to="/devices">Add a device</RouterLink> for it, copy its token, then pick what fits the camera:</p>
     <ul>
       <li>
-        <strong>It has a web address for its picture</strong> (most network cameras). Run the edge node, <code>smedge</code>, on the same network
-        and list the camera there. It takes pictures on a schedule and when you ask for one.
+        <strong>It speaks ONVIF</strong> (most network cameras, fixed or pan-tilt-zoom). Run the edge node, <code>smedge</code>, on the same
+        network and list the camera there. You can watch it live, move it if it can, and set here how often it takes a picture.
+        <code>smedge discover onvif</code> finds the cameras on a network.
         <pre class="token">cameras:
   - name: gate-camera
-    url: http://192.168.1.60/snapshot.jpg
-    token: smd_...
-    every: 5m</pre>
+    onvif: 192.168.1.60
+    username: viewer
+    password: ${GATE_CAMERA_PASSWORD}
+    token: smd_...</pre>
+      </li>
+      <li>
+        <strong>It only has a web address for its picture.</strong> List it in <code>smedge</code> with <code>url</code> instead of <code>onvif</code>. It takes pictures
+        on a schedule and when you ask for one.
+        <pre class="token">    url: http://192.168.1.60/snapshot.jpg</pre>
       </li>
       <li>
         <strong>It can upload pictures itself.</strong> Have it send them to this address, with the token as its password.

@@ -127,8 +127,14 @@ Summary of decisions so far (2026-12-20):
    their details, so one backup covers everything and nothing new has to be run; the store is behind a few
    functions, so object storage can replace it for large fleets. Each picture writes its size to the stream
    `image`, which lets shares, flows, limits on it and "last seen" work without a second set of rules. Retention per
-   camera with pictures kept by hand, a quota in megabytes, a camera tile, public links.)* Left out: live video,
-   object storage, pictures attached to alarms, camera movement (PTZ).
+   camera with pictures kept by hand, a quota in megabytes, a camera tile, public links.)* *(ONVIF done: `smedge`
+   finds cameras, reads their profiles, takes snapshots at an interval set in the app, streams live and moves them
+   with presets. The camera is only reached from the edge node, which passes H.264 or H.265 on in quarter-second
+   fragments (MP4) while someone watches, over the same HTTPS as everything else. That is a fraction of a second behind and
+   needs no open ports, media server or TURN relay, unlike WebRTC. An event stream to the edge node makes commands
+   immediate; polling stays as the fallback. `smcam` simulates a camera and shares no code with the client. For fixed and
+   PTZ cameras this takes the place of NTCIP 1205 and 1208.)* Left out: recording, sound, object storage, pictures
+   attached to alarms, live video on public links and between several servers.
 13. Traffic management. *(13a done: `smedge` reads message signs (NTCIP 1203), vehicle detectors (1209) and
    road weather stations (1204) over SNMP 1, 2c and 3 with the BSD-licensed gosnmp, and puts messages on signs.
    Object numbers come from the MIBs that ITE publishes; the older objects are used where a device lacks the

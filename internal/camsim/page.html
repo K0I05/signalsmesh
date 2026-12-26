@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simulated camera</title>
+<style>
+:root { color-scheme: light dark;
+  --bg: light-dark(#eef1f4, #14181d); --panel: light-dark(#fff, #1c2228); --line: light-dark(#d5dbe1, #303841);
+  --text: light-dark(#1b232b, #e4e9ee); --dim: light-dark(#5a6774, #97a4b1); --accent: light-dark(#0b6bcb, #6bb1f5);
+  --bad: light-dark(#b3261e, #ff8f85); --good: light-dark(#19703d, #6fd195); }
+* { box-sizing: border-box }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, sans-serif }
+header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 12px 20px; border-bottom: 1px solid var(--line); background: var(--panel) }
+h1 { font-size: 16px; margin: 0 } h2 { font-size: 13px; margin: 0 0 10px } header .dim { flex: 1; overflow-wrap: anywhere }
+.dim { color: var(--dim) }
+main { max-width: 1240px; margin: 0 auto; padding: 20px; display: grid; gap: 16px }
+.top { display: grid; gap: 16px; grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); align-items: start }
+.side { display: grid; gap: 16px }
+#picture { display: block; width: 100%; aspect-ratio: 16 / 9; background: #0b0c0d; border-radius: 10px }
+section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; min-width: 0 }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0 } dt { color: var(--dim) } dd { margin: 0; overflow-wrap: anywhere }
+.log { font: 12.5px/1.5 ui-monospace, monospace; max-height: 380px; overflow: auto; border-top: 1px solid var(--line) }
+.log > div { display: grid; grid-template-columns: 70px 210px minmax(0, 1fr) minmax(0, 200px); gap: 10px; padding: 5px 0; border-bottom: 1px solid var(--line) }
+.log span { overflow-wrap: anywhere; min-width: 0 }
+.bad { color: var(--bad) } .good { color: var(--good) }
+.row { display: flex; align-items: center; gap: 8px; min-height: 32px; justify-content: space-between } .row > span:last-child { display: flex; gap: 6px; align-items: center }
+button, select, input[type=number] { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; min-height: 30px }
+button { cursor: pointer } button:hover { border-color: var(--accent) } :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px }
+input[type=number] { width: 90px } input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent) }
+label { display: inline-flex; gap: 6px; align-items: center }
+#problem { position: fixed; inset: auto 20px 20px; margin: auto; max-width: 520px; background: #7c1d17; color: #fff; padding: 10px 14px; border-radius: 8px }
+[hidden] { display: none !important }
+@media (max-width: 860px) { .top { grid-template-columns: minmax(0, 1fr) } .log > div { grid-template-columns: 70px 1fr } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Simulated camera</h1>
+  <span class="dim" id="address"></span>
+  <label id="chooser" hidden>Camera <select id="camera"></select></label>
+</header>
+<main>
+  <div class="top">
+    <img id="picture" alt="What the camera sees">
+    <div class="side">
+      <section><h2>Now</h2><dl id="now"></dl></section>
+      <section><h2>Break it</h2><div id="faults"></div></section>
+    </div>
+  </div>
+  <section><div class="row"><h2>Requests</h2><span><label>Hide searches and reports <input type="checkbox" id="only" checked></label><button id="clear" type="button">Clear</button></span></div>
+    <div class="log" id="log"></div></section>
+</main>
+<div id="problem" role="alert" hidden></div>
+<script>
+'use strict'
+const $ = id => document.getElementById(id)
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e }
+let state, number = 1, log = [], seq = 0
+
+async function act(action) {
+  $('problem').hidden = true
+  try {
+    const r = await fetch(`api/cameras/${number}/actions`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(action) })
+    if (!r.ok) throw new Error((await r.text()).trim())
+    state = (await r.json()).state; show()
+  } catch (e) { complain(e.message) }
+}
+function complain(text) { $('problem').textContent = text; $('problem').hidden = false }
+
+const updates = []
+const row = (label, control) => $('faults').append(el('div', { className: 'row' }, el('span', { textContent: label }), el('span', {}, control)))
+function toggle(label, key) {
+  const box = el('input', { type: 'checkbox', ariaLabel: label, onchange: () => act({ do: key, on: box.checked }) })
+  updates.push(() => { box.checked = state[key] }); row(label, box)
+}
+toggle('Answers the network', 'online')
+toggle('Has a picture', 'video')
+toggle('Takes snapshots', 'snapshots')
+toggle('Motor works', 'motor')
+toggle('Gives its real address', 'goodAddress')
+const clock = el('input', { type: 'number', ariaLabel: 'Seconds the clock is off', onchange: () => act({ do: 'clockOffset', value: +clock.value }) })
+updates.push(() => { if (document.activeElement !== clock) clock.value = state.clockOffset })
+row('Clock is off by (s)', clock)
+
+function show() {
+  updates.forEach(f => f())
+  const watching = Object.entries(state.viewers).map(([k, v]) => `${k}: ${v}`).join(', ')
+  const facts = [['Kind', state.fixed ? 'fixed' : 'pan, tilt and zoom']]
+  if (!state.fixed) facts.push(['Points', `${state.pan}° pan, ${state.tilt}° tilt, ${state.zoom}x`], ['Motor', state.moving ? 'moving' : 'still'], ['Presets', state.presets.join(', ') || 'none'])
+  facts.push(['Watching', watching], ['Sign-in', state.signIn || 'none needed'], ['Clock', state.clock])
+  $('now').replaceChildren(...facts.flatMap(([k, v]) => [el('dt', { textContent: k }), el('dd', { textContent: v })]))
+}
+function showLog() {
+  const quiet = $('only').checked
+  const shown = log.filter(e => !quiet || !/Probe|GET_PARAMETER|OPTIONS/.test(e.what)).slice(-100).reverse()
+  $('log').replaceChildren(...shown.map(e => el('div', {}, el('span', { className: 'dim', title: 'from ' + e.from, textContent: new Date(e.time).toLocaleTimeString([], { hour12: false }) }),
+    el('span', { textContent: e.what }), el('span', { className: 'dim', textContent: e.detail || '' }), el('span', { className: /^(ok|200 OK|\d+ kB)$/.test(e.result) ? 'good' : 'bad', textContent: e.result }))))
+  if (!shown.length) $('log').append(el('p', { className: 'dim', textContent: 'Nothing yet.' }))
+}
+$('only').onchange = showLog
+$('clear').onclick = () => { log = []; showLog() }
+
+let turn = 0
+async function follow() {
+  const mine = ++turn
+  while (mine === turn) {
+    try {
+      const m = await (await fetch(`api/cameras/${number}?after=${seq}`)).json()
+      if (mine !== turn) return
+      state = m.state; show()
+      if (m.log.length) { log = log.concat(m.log).slice(-400); seq = m.log.at(-1).seq; showLog() }
+      if ($('problem').dataset.lost) { delete $('problem').dataset.lost; $('problem').hidden = true }
+      const img = new Image()
+      img.src = `api/cameras/${number}/picture.jpg?${Date.now()}`
+      await img.decode()
+      if (mine === turn) $('picture').src = img.src
+    } catch { complain('Lost the connection to smcam.'); $('problem').dataset.lost = 1 }
+    await new Promise(r => setTimeout(r, document.hidden ? 5000 : 500))
+  }
+}
+async function start() {
+  const cameras = await (await fetch('api/cameras')).json()
+  $('camera').append(...cameras.map((c, i) => el('option', { value: i + 1, textContent: c.name })))
+  $('chooser').hidden = cameras.length < 2
+  const choose = () => { number = +$('camera').value; const c = cameras[number - 1]; $('address').textContent = `ONVIF on ${c.onvif}, video on ${c.rtsp}`; log = []; seq = 0; showLog(); follow() }
+  $('camera').onchange = choose; choose()
+}
+start().catch(e => complain(e.message))
+</script>
+</body>
+</html>
