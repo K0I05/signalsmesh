@@ -294,7 +294,7 @@ export interface ImageQuery {
   limit?: number
 }
 
-export type WidgetType = 'value' | 'chart' | 'table' | 'alarms' | 'text' | 'diagram' | 'gauge' | 'status' | 'map' | 'control' | 'camera' | 'approvals'
+export type WidgetType = 'value' | 'chart' | 'table' | 'alarms' | 'text' | 'diagram' | 'gauge' | 'status' | 'map' | 'control' | 'camera' | 'approvals' | 'incidents'
 export interface Threshold {
   value: number
   label?: string
@@ -336,6 +336,7 @@ export interface WidgetOptions {
   lon?: string
   trail?: boolean
   assets?: boolean // map: assets with the labels too
+  incidents?: boolean // map: also show open incidents
   staleAfter?: string // map: older readings are drawn gray
   controls?: Control[]
   groupBy?: string
@@ -624,7 +625,135 @@ export interface Hold {
   reason?: string
   setBy: string
   setAt: string
+  incident?: { id?: string; number: number } // it uses the device; no ID when that is another workspace's
 }
+
+// One event that people respond to.
+export type IncidentSeverity = 'minor' | 'intermediate' | 'major'
+export type IncidentTime = 'confirmed' | 'responded' | 'lanesOpen' | 'cleared'
+export interface Incident {
+  id: string
+  workspaceId: string
+  number: number
+  title: string
+  kind: string
+  severity: IncidentSeverity
+  location: string
+  lanes: string
+  labels: Record<string, string>
+  lat?: number
+  lon?: number
+  resourceId?: string
+  resourceName?: string
+  alarmId?: string
+  createdAt: string
+  createdBy: string
+  startedAt: string
+  confirmedAt?: string
+  respondedAt?: string
+  lanesOpenAt?: string
+  clearedAt?: string
+  closedAt?: string
+  closedBy?: string
+  outcome?: 'resolved' | 'false-alarm' | 'duplicate'
+  active: number // devices that do something for it now
+}
+export interface IncidentInput {
+  title?: string
+  kind?: string
+  severity?: IncidentSeverity
+  location?: string
+  lanes?: string
+  labels?: Record<string, string>
+  position?: number[]
+  startedAt?: string
+  resourceId?: string
+  alarmId?: string
+  times?: Partial<Record<IncidentTime, string | null>>
+}
+export interface IncidentAction {
+  id: string
+  planName?: string
+  title: string
+  deviceId?: string
+  deviceName: string
+  command: string
+  params: Record<string, unknown>
+  undo?: Record<string, unknown>
+  createdAt: string
+  createdBy: string
+  sentAt: string
+  renewals: number
+  lastsUntil?: string
+  endedAt?: string
+  endedBy?: string // missing when no person did it
+  endReason?: string
+  sent?: ApprovalCommand
+  end?: ApprovalCommand
+  active: boolean
+  showing?: boolean
+}
+export interface PlanContact {
+  name: string
+  role?: string
+  phone?: string
+  email?: string
+}
+export interface IncidentTask {
+  id: string
+  planName?: string
+  title: string
+  contact?: PlanContact
+  doneAt?: string
+  doneBy?: string
+  result?: string
+}
+export interface IncidentDetail extends Incident {
+  canEdit: boolean
+  actions: IncidentAction[]
+  tasks: IncidentTask[]
+  log: { id: number; at: string; by?: string; kind: 'note' | 'status' | 'change' | 'action' | 'task'; text: string }[]
+  plans: { id: string; name: string; about?: string; suggested: boolean }[]
+  alarm?: Alarm
+}
+export interface PlanAction {
+  title: string
+  to?: Target
+  command: string
+  params?: Record<string, unknown>
+  undo?: Record<string, unknown>
+  ttl?: string
+}
+export interface PlanSpec {
+  about?: string
+  kinds?: string[]
+  from?: IncidentSeverity
+  actions?: PlanAction[]
+  tasks?: string[]
+  contacts?: PlanContact[]
+}
+export interface ResponsePlan {
+  id: string
+  workspaceId: string
+  name: string
+  spec: PlanSpec
+  enabled: boolean
+  updatedAt: string
+}
+// What a plan would send to one device.
+export interface ProposedAction {
+  title: string
+  command: string
+  params?: Record<string, unknown>
+  undo?: Record<string, unknown>
+  ttl?: string
+  deviceId?: string
+  deviceName?: string
+  problem?: string
+  inUse?: { id?: string; number: number }
+  shows?: string
+}
+export type SendAction = Pick<ProposedAction, 'title' | 'command' | 'params' | 'undo' | 'ttl' | 'deviceId'>
 // Whether an automation asks first, for one of the devices it runs on.
 export interface Automatic {
   automationId: string
@@ -1021,6 +1150,24 @@ export const api = {
   override: (id: string, o: { for: string; reason?: string; params?: Record<string, unknown> }) => post<Approval>(`/api/v1/approvals/${id}/override`, o),
   automatic: (ws: string) => items<Automatic>(`/api/v1/workspaces/${ws}/automatic?below=true`),
   setAutomatic: (automation: string, resourceIds: string[], automatic: boolean) => put<void>(`/api/v1/automations/${automation}/automatic`, { resourceIds, automatic }),
+  incidents: (ws: string, closed = false, limit = 200) => items<Incident>(`/api/v1/workspaces/${ws}/incidents?below=true&closed=${closed}&limit=${limit}`),
+  incident: (id: string) => request<IncidentDetail>(`/api/v1/incidents/${id}`),
+  openIncident: (ws: string, i: IncidentInput) => post<Incident>(`/api/v1/workspaces/${ws}/incidents`, i),
+  updateIncident: (id: string, i: IncidentInput) => request<Incident>(`/api/v1/incidents/${id}`, { method: 'PATCH', body: JSON.stringify(i) }),
+  addIncidentNote: (id: string, text: string) => post<void>(`/api/v1/incidents/${id}/notes`, { text }),
+  addIncidentTask: (id: string, t: { title?: string; contact?: PlanContact }) => post<void>(`/api/v1/incidents/${id}/tasks`, t),
+  finishIncidentTask: (id: string, task: string, done: boolean, result = '') => put<void>(`/api/v1/incidents/${id}/tasks/${task}`, { done, result }),
+  proposeResponse: (id: string, plan: string) =>
+    request<{ plan: string; about?: string; actions: ProposedAction[]; tasks: string[]; contacts: PlanContact[] }>(`/api/v1/incidents/${id}/plans/${plan}`),
+  respond: (id: string, planId: string | undefined, actions: SendAction[]) => post<void>(`/api/v1/incidents/${id}/actions`, { planId, actions }),
+  endResponse: (id: string, ids?: string[], reason = '') => post<{ ended: number }>(`/api/v1/incidents/${id}/actions/end`, { ids, reason }),
+  closeIncident: (id: string, outcome: string, note: string) => post<Incident>(`/api/v1/incidents/${id}/close`, { outcome, note }),
+  reopenIncident: (id: string) => post<Incident>(`/api/v1/incidents/${id}/reopen`),
+  responsePlans: (ws: string) => items<ResponsePlan>(`/api/v1/workspaces/${ws}/response-plans`),
+  savePlan: (ws: string, p: Pick<ResponsePlan, 'name' | 'spec' | 'enabled'> & { id?: string }) =>
+    p.id ? put<ResponsePlan>(`/api/v1/response-plans/${p.id}`, { name: p.name, spec: p.spec, enabled: p.enabled })
+      : post<ResponsePlan>(`/api/v1/workspaces/${ws}/response-plans`, { name: p.name, spec: p.spec, enabled: p.enabled }),
+  deletePlan: (id: string) => del(`/api/v1/response-plans/${id}`),
   holds: (ws: string) => items<Hold>(`/api/v1/workspaces/${ws}/holds?below=true`),
   hold: (device: string) => request<{ hold: Hold | null }>(`/api/v1/devices/${device}/hold`).then((r) => r.hold),
   setHold: (device: string, o: { for: string; reason?: string }) => put<{ hold: Hold }>(`/api/v1/devices/${device}/hold`, o),

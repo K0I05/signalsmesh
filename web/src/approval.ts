@@ -27,6 +27,7 @@ export function says(command: string, params: Params): string {
     return text ? `Show “${text}”` : 'Clear the sign'
   }
   if (written(command, params, 'pattern')) return patternCommand(params!.value)
+  if (command === 'ptz' && typeof params?.preset === 'string') return `Turn to ${params.preset}`
   return params && Object.keys(params).length ? `${command} ${JSON.stringify(params)}` : command
 }
 
