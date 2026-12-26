@@ -149,6 +149,10 @@ Summary of decisions so far (2026-12-20):
    Sign tab of a device, a `write` command or `smedge sign`.)*
    *(Message form done: the Sign tab writes messages, with a preview drawn from the sign's own fonts and graphics.
    `smedge` reports those as attributes; it sends only what changed, and keeps no backlog of them.)*
+   *(Road weather done: `smedge` reads road weather stations of NTCIP 1204 versions 1 to 4, by asking first how many
+   sensors of each kind there are. `smess` simulates one, on the same terms as `smsign`. The versions name the state
+   of a road differently, so `road_icy` and `road_ice_risk` sum it up for alarms. A sprayer runs only where the edge
+   node's configuration says `writable`.)*
    Next: an operator's approval
    before an automation acts, a corridor starter pack, and exchange between centers (ngTMDD). Signal timing
    stays in the signal controllers.
