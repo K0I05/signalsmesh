@@ -151,7 +151,10 @@ type Client struct {
 	zonesAt time.Time
 	seen    map[int]string // last sample reported per zone
 
-	filesAt time.Time // when a sign's fonts and graphics were last listed
+	filesAt   time.Time                 // when a sign's fonts and graphics were last listed
+	lists     map[*fileTable][]SignFile // what was found then
+	described bool                      // SignAttributes gave all of it
+	pictures  map[string]SignFile       // those it gave
 }
 
 // recheck is how long an object the device lacks is left alone.

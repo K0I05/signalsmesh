@@ -2,15 +2,18 @@ package edge
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -53,6 +56,9 @@ type pollState struct {
 	lastPoll time.Time
 	lastErr  string
 	errors   int64
+
+	attrs map[string][]byte // to report to the server
+	told  map[string][]byte // what it has
 }
 
 // New prepares an agent; Run starts it.
@@ -180,7 +186,10 @@ func (a *Agent) Run(ctx context.Context) error {
 	for _, r := range a.rules {
 		r.run(ctx, &wg)
 	}
-	every(a.cfg.ForwardEvery.or(5*time.Second), func(ctx context.Context) { a.Forward(ctx) })
+	every(a.cfg.ForwardEvery.or(5*time.Second), func(ctx context.Context) {
+		a.ForwardAttributes(ctx)
+		a.Forward(ctx)
+	})
 	for _, c := range a.cameras {
 		every(c.dev.Every.or(5*time.Minute), func(ctx context.Context) { a.capture(ctx, c) })
 	}
@@ -326,7 +335,65 @@ func Read(c *modbus.Client, d *ModbusDevice) (map[string]any, []error) {
 func (a *Agent) Poll(ps *pollState) {
 	ts := a.now()
 	values, errs := ps.src.Read()
+	if d, ok := ps.src.(Describer); ok && len(errs) == 0 {
+		attrs, err := d.Describe()
+		if err != nil {
+			errs = append(errs, err)
+		}
+		a.describe(ps, attrs)
+	}
 	a.record(ps, ts, values, errs)
+}
+
+// describe keeps attributes until they are sent. Only the latest matter,
+// so they don't go through the buffer.
+func (a *Agent) describe(ps *pollState, attrs map[string]any) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for k, v := range attrs {
+		b, err := json.Marshal(v)
+		if err != nil {
+			continue
+		}
+		if ps.attrs == nil {
+			ps.attrs, ps.told = map[string][]byte{}, map[string][]byte{}
+		}
+		if delete(ps.attrs, k); !bytes.Equal(b, ps.told[k]) {
+			ps.attrs[k] = b
+		}
+	}
+}
+
+// ForwardAttributes sends what sources say about themselves, one attribute
+// at a time and the longest names first: the parts before the whole that
+// names them.
+func (a *Agent) ForwardAttributes(ctx context.Context) {
+	for _, ps := range a.polls {
+		a.mu.Lock()
+		pending := maps.Clone(ps.attrs)
+		a.mu.Unlock()
+		keys := slices.SortedFunc(maps.Keys(pending), func(x, y string) int { return cmp.Or(len(y)-len(x), strings.Compare(x, y)) })
+		for _, k := range keys {
+			body, _ := json.Marshal(map[string]json.RawMessage{k: pending[k]})
+			status, msg, err := a.post(ctx, "/api/v1/device/attributes", ps.src.Token(), body)
+			if err != nil {
+				return // offline; try again next round
+			}
+			if status != http.StatusNoContent && status != http.StatusBadRequest {
+				a.log.Warn("could not report attributes", "device", ps.src.Name(), "status", status, "err", msg)
+				break
+			}
+			if status == http.StatusBadRequest { // it never will be taken
+				a.log.Warn("server refused an attribute", "device", ps.src.Name(), "attribute", k, "err", msg)
+			}
+			a.mu.Lock()
+			ps.told[k] = pending[k]
+			if bytes.Equal(ps.attrs[k], pending[k]) {
+				delete(ps.attrs, k)
+			}
+			a.mu.Unlock()
+		}
+	}
 }
 
 // record buffers a reading (from a poll or a subscription) and notes errors.
@@ -574,6 +641,10 @@ func (a *Agent) execute(ps *pollState, c command) error {
 		return err
 	}
 	a.log.Info("wrote point", "kind", ps.src.Kind(), "device", ps.src.Name(), "stream", stream, "value", brief(value))
+	if _, ok := ps.src.(Describer); ok {
+		// Show what came of it without waiting for the next reading.
+		a.Poll(ps)
+	}
 	return nil
 }
 

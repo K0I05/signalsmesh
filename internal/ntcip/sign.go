@@ -141,11 +141,13 @@ func (c *Client) ReadSign() (map[string]any, []error) {
 		return out, []error{fmt.Errorf("could not read what is wrong with the sign: %w", err)}
 	}
 	if time.Since(c.filesAt) > recheck {
+		lists := map[*fileTable][]SignFile{}
 		for _, t := range []*fileTable{&fontTable, &graphicTable} {
 			files, err := c.files(t)
 			if err != nil {
 				return out, []error{fmt.Errorf("could not list the %ss on the sign: %w", t.what, err)}
 			}
+			lists[t] = files
 			var list []string
 			for _, f := range files {
 				if f.used() {
@@ -156,7 +158,7 @@ func (c *Client) ReadSign() (map[string]any, []error) {
 				out[t.what+"s"] = strings.Join(list, "\n")
 			}
 		}
-		c.filesAt = time.Now()
+		c.filesAt, c.lists, c.described = time.Now(), lists, false
 	}
 	return out, nil
 }
