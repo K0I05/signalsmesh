@@ -287,7 +287,10 @@ period (`every`): each sample is reported once, so volumes can be added up, but 
 Weather stations work with the Weather station starter pack once the device has the label
 `kind=weather-station`.
 
-**Signs** take messages only with `writable: true`. Send the `write` command with the stream `message`:
+**Signs** take messages only with `writable: true`. Write them on the **Sign** tab of the device: type the lines,
+choose a font, a graphic and how long it stays, and see a preview before you send it. The tab offers only what the
+sign has, and says when the text won't fit. To send one from elsewhere, use the `write` command with the stream
+`message`:
 
 ```json
 {"stream": "message", "value": {"text": "QUEUE AHEAD\nSLOW DOWN", "minutes": 30, "priority": 128, "beacon": true}}
@@ -299,6 +302,10 @@ it is replaced). It does not replace one with a higher `priority`. The sign chec
 command succeeds only once the sign says it shows it; otherwise the result says why not. Messages are
 stored in the sign's last changeable slot, unless something else is already there; set `slot` to choose
 the slot, which is then overwritten.
+
+The form works from the device's attributes, which `smedge` reports at the start and after a change: `sign` (its
+size, fonts, graphics, beacons and whether it is writable), `sign.font.<number>` (the characters) and
+`sign.graphic.<number>` (a picture). A font or graphic that takes more than 16 KiB has no preview.
 
 `faults` has a line for each fault, such as `Fan 2: failed`. On signs that follow version 2 of NTCIP 1203 it
 comes from the tables of power supplies, climate units, lamps, drums and sensors; `failed_power_supplies` and

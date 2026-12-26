@@ -129,6 +129,22 @@ func (s *ntcipSource) Read() (map[string]any, []error) {
 	return s.client.ReadWeather()
 }
 
+// Describe says what a sign can show, for the form that messages are
+// written in.
+func (s *ntcipSource) Describe() (map[string]any, error) {
+	if s.dev.Kind != "sign" {
+		return nil, nil
+	}
+	out, err := s.client.SignAttributes()
+	if info, ok := out["sign"].(ntcip.SignInfo); ok {
+		out["sign"] = struct {
+			ntcip.SignInfo
+			Writable bool `json:"writable"`
+		}{info, s.dev.Writable}
+	}
+	return out, err
+}
+
 // Write puts a message on a sign, and returns once the sign says it shows
 // it. It also stores fonts and graphics there.
 func (s *ntcipSource) Write(stream string, value json.RawMessage) error {

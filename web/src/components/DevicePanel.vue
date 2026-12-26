@@ -185,7 +185,7 @@ async function remove() {
     <AttributesPanel v-else-if="tab === 'attributes'" :bump="attrBump" :resource-id="device.id" :is-device="true" :can-server="owned" :can-shared="true" />
     <LoRaWANPanel v-else-if="tab === 'lorawan'" :device-id="device.id" :can-manage="owned" @sent="refreshCommands" />
 
-    <SignPanel v-else-if="tab === 'sign'" :device="device.id" :latest="latest" :commands="commands" @sent="refreshCommands" />
+    <SignPanel v-else-if="tab === 'sign'" :device="device.id" :latest="latest" :commands="commands" :bump="attrBump" @sent="refreshCommands" />
 
     <template v-else-if="tab === 'commands'">
       <form class="form" @submit.prevent="sendCommand">

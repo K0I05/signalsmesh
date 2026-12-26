@@ -43,6 +43,13 @@ type Watcher interface {
 	Watch(ctx context.Context, report func(values map[string]any, errs []error))
 }
 
+// Describer is a Source that also says what it is, in attributes that
+// change seldom. Describe returns those that may have changed since the
+// last time, each a value for JSON.
+type Describer interface {
+	Describe() (map[string]any, error)
+}
+
 // OpenSources makes a Source for every device in the config. Nothing is
 // dialled until the first Read.
 func OpenSources(cfg *Config) []Source {

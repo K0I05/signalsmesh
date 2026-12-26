@@ -585,3 +585,7 @@ html:has(dialog[open]) { overflow: hidden; }
   div.grid .tile:has(.w-cameras) { height: 280px; }
   .pictures-bar .actions { margin-left: 0; }
 }
+.sign-now { white-space: pre-line; margin: 0 0 12px; }
+.sign-preview { display: flex; flex-direction: column; gap: 8px; }
+.sign-preview p { margin: 0; }
+.sign-face { display: block; width: 100%; height: auto; border-radius: 6px; }

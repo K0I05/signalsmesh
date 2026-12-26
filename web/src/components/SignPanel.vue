@@ -1,13 +1,30 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { api, type Command, type Point } from '../api'
+import { computed, ref, watch } from 'vue'
+import { api, type Attribute, type Command, type Point } from '../api'
 import { confirm, say } from '../dialogs'
-import { ago } from '../widgets/format'
+import type { Glyphs, Picture, SignInfo } from '../sign'
+import SentList from './SentList.vue'
+import SignMessage from './SignMessage.vue'
 
-// A message sign: what is wrong with it, and the fonts and graphics it
-// holds. smedge reads and stores them.
-const props = defineProps<{ device: string; latest: Record<string, Point>; commands: Command[] }>()
+// A message sign: what it shows, what is wrong with it, and the fonts and
+// graphics it holds. smedge reads and stores them.
+const props = defineProps<{ device: string; latest: Record<string, Point>; commands: Command[]; bump?: number }>()
 const emit = defineEmits<{ sent: [] }>()
+
+// What the sign can show, which smedge keeps in attributes.
+const attrs = ref<Record<string, unknown>>({})
+const loaded = ref(false)
+watch(() => [props.device, props.bump], async () => {
+  const list = await api.attributes(props.device).catch((): Attribute[] => [])
+  attrs.value = Object.fromEntries(list.filter((a) => a.scope === 'client' && /^sign(\.|$)/.test(a.key)).map((a) => [a.key, a.value]))
+  loaded.value = true
+}, { immediate: true })
+const info = computed(() => attrs.value.sign as SignInfo | undefined)
+const readOnly = computed(() => info.value?.writable === false)
+const numbered = <T,>(kind: string) =>
+  Object.fromEntries(Object.entries(attrs.value).flatMap(([k, v]) => (k.startsWith(`sign.${kind}.`) ? [[k.split('.')[2], v as T]] : []))) as Record<number, T>
+const glyphs = computed(() => numbered<Glyphs>('font'))
+const pictures = computed(() => numbered<Picture>('graphic'))
 
 const lines = (stream: string) => String(props.latest[stream]?.value ?? '').split('\n').filter(Boolean)
 const faults = computed(() => lines('faults'))
@@ -77,21 +94,15 @@ async function remove(kind: Kind, line: string) {
   await write(kind, { number: parseInt(line), delete: true }, 'Asked the sign to delete it')
 }
 
-// How the last few went.
-const sent = computed(() =>
-  props.commands
-    .flatMap((c) => {
-      const p = c.params as { stream?: string; value?: { number?: number; delete?: boolean } } | undefined
-      if (c.name !== 'write' || !KINDS.includes(p?.stream as Kind)) return []
-      const result = c.result as { ok?: boolean; error?: string } | undefined
-      const problem = c.error || result?.error
-      return [{ id: c.id, what: `${p!.value?.delete ? 'Delete' : 'Store'} ${p!.stream} ${p!.value?.number ?? ''}`, status: c.status, problem, at: c.createdAt }]
-    })
-    .slice(0, 5),
-)
+const what = (stream: string, value: unknown) => {
+  const v = value as { number?: number; delete?: boolean } | null
+  return KINDS.includes(stream as Kind) ? `${v?.delete ? 'Delete' : 'Store'} ${stream} ${v?.number ?? ''}` : undefined
+}
 </script>
 
 <template>
+  <SignMessage v-if="info" :device="device" :info="info" :glyphs="glyphs" :pictures="pictures" :latest="latest" :commands="commands" @sent="emit('sent')" />
+  <p v-else-if="loaded" class="hint">To write messages here, update smedge on the edge node. It then says what this sign can show.</p>
   <p v-if="error" class="error" role="alert">{{ error }}</p>
   <template v-if="latest.faults">
     <h3>Faults</h3>
@@ -106,35 +117,29 @@ const sent = computed(() =>
         <tr v-for="l in g.list" :key="l">
           <td>{{ l }}</td>
           <td class="code">[{{ g.kind === 'font' ? 'fo' : 'g' }}{{ parseInt(l) }}]</td>
-          <td class="actions"><button v-if="!l.endsWith(', built in)')" type="button" class="small" :disabled="busy" @click="remove(g.kind, l)">Delete</button></td>
+          <td class="actions"><button v-if="!readOnly && !l.endsWith(', built in)')" type="button" class="small" :disabled="busy" @click="remove(g.kind, l)">Delete</button></td>
         </tr>
       </tbody>
     </table>
     <p v-else class="hint">The sign has none.</p>
   </template>
 
-  <h3>Store a graphic or font</h3>
-  <p class="hint">
-    A graphic is a PNG, GIF or JPEG picture with one pixel for each pixel of the sign. A font is a BDF file. Show them in a message with the codes above, such as
-    <code>{"stream": "message", "value": {"multi": "[g1]"}}</code> in a write command.
-  </p>
-  <form class="form" @submit.prevent="send">
-    <label class="wide">File <input ref="picker" type="file" required accept="image/png,image/gif,image/jpeg,.bdf" @change="pick" /></label>
-    <label>Number <input v-model.number="form.number" type="number" min="1" max="255" required /></label>
-    <label class="wide">Name <input v-model="form.name" maxlength="64" /></label>
-    <template v-if="!isFont">
-      <label class="check wide"><input v-model="form.oneColor" type="checkbox" /> In the color of the text</label>
-      <label class="check wide"><input v-model="form.invert" type="checkbox" /> Light the dark pixels</label>
-    </template>
-    <button type="submit" :disabled="busy || !file">Send to the sign</button>
-  </form>
-  <table v-if="sent.length">
-    <tbody>
-      <tr v-for="s in sent" :key="s.id">
-        <td>{{ s.what }}<div v-if="s.problem" class="error">{{ s.problem }}</div></td>
-        <td><span :class="['pill', s.status]">{{ s.status }}</span></td>
-        <td>{{ ago(s.at) }}</td>
-      </tr>
-    </tbody>
-  </table>
+  <template v-if="!readOnly">
+    <h3>Store a graphic or font</h3>
+    <p class="hint">
+      A graphic is a PNG, GIF or JPEG picture with one pixel for each pixel of the sign, and needs a sign that follows version 2 of NTCIP 1203. A font is a BDF file.
+      Once stored, choose them in the message above, or use their codes in MULTI markup.
+    </p>
+    <form class="form" @submit.prevent="send">
+      <label class="wide">File <input ref="picker" type="file" required accept="image/png,image/gif,image/jpeg,.bdf" @change="pick" /></label>
+      <label>Number <input v-model.number="form.number" type="number" min="1" max="255" required /></label>
+      <label class="wide">Name <input v-model="form.name" maxlength="64" /></label>
+      <template v-if="!isFont">
+        <label class="check wide"><input v-model="form.oneColor" type="checkbox" /> In the color of the text</label>
+        <label class="check wide"><input v-model="form.invert" type="checkbox" /> Light the dark pixels</label>
+      </template>
+      <button type="submit" :disabled="busy || !file">Send to the sign</button>
+    </form>
+  </template>
+  <SentList :commands="commands" :what="what" />
 </template>
