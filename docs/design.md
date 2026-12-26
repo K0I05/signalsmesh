@@ -153,6 +153,10 @@ Summary of decisions so far (2026-12-20):
    sensors of each kind there are. `smess` simulates one, on the same terms as `smsign`. The versions name the state
    of a road differently, so `road_icy` and `road_ice_risk` sum it up for alarms. A sprayer runs only where the edge
    node's configuration says `writable`.)*
+   *(Lighting and roadside units done: `smedge` reads street lighting (NTCIP 1213 versions 2 and 3) and roadside
+   units (1218 versions 1 and 1A), and commands them where the edge node's configuration allows it. A light
+   switched by hand goes back to its schedule at the next event unless told otherwise. Roadside units are managed,
+   not spoken through: no V2X messages. `smlight` and `smrsu` simulate them.)*
    Next: an operator's approval
    before an automation acts, a corridor starter pack, and exchange between centers (ngTMDD). Signal timing
    stays in the signal controllers.

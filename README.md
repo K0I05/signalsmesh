@@ -281,6 +281,8 @@ points, since the standards say what it holds:
 | `sign` | 1203, message signs | `message`, `message_multi` (with its markup), `minutes_left` (0 when it has no end), `control_mode`, `message_source`, `error`, `errors`, `door_open`, `faults`, `failed_pixels`, `fonts`; more on version 2 signs, see below |
 | `detector` | 1209, vehicle detection | per zone `zone1.volume` (vehicles in the sample period), `zone1.flow` (vehicles an hour), `zone1.occupancy` (%), `zone1.speed` (km/h), `zone1.status`; with `outputs: [1, 2]` also `output1` (on or off) and `output1.status` |
 | `weather` | 1204, road weather stations | `wind_speed`, `wind_direction`, `wind_gust`, `temperature`, `dewpoint`, `humidity`, `pressure`, `visibility`, `precipitation`, `precipitation_type`, `precipitation_rate`, `road_icy`, `faults`; per road sensor `pavement1.surface_temperature`, `pavement1.condition`, `pavement1.water_depth`, `pavement1.freeze_point`; and more, see below |
+| `lighting` | 1213, street lighting | `luminaires`, `luminaires_on`, `luminaire_faults`, `error`, `faults`, `photocell`, `light_level`; per light `light1.on`, `.level` (%), `.status`, `.temperature`, `.voltage`, `.current`, `.energy` (kWh), `.burn_hours`; `circuit1.status`, `.on`, `.power` (kW), `.energy`, `.voltage_an`, `.current`, `.leakage` (mA), the same for `service1`; `zone1.switch_mode`, `zone1.level` |
+| `rsu` | 1218, roadside units | `mode`, `status`, `uptime` (hours), `temperature`, `satellites`, `clock_source`, `latitude`, `longitude`, `elevation`, `position_deviation` (m), `radio1.enabled`, `.channel`, `.power` (dBm), `pc5_status`, `stored_messages`, `stored_messages_on`, `certificates_valid`, `certificate_hours`, `enrollment`, `enrollment_days`, `error`, `faults`; messages by kind, such as `sent_spat_map` and `received_bsm`, and `sent_spat_map_rate` (per second) |
 
 Values the device marks as missing or in error are left out. Read a detector at least once per sample
 period (`every`): each sample is reported once, so volumes can be added up, but a skipped one is lost.
@@ -365,6 +367,43 @@ with a `write` command. Spraying puts de-icing chemical on the road at once:
 Not read: the compressed block objects, the station's snapshot pictures (they need FTP) and `essSolarRadiation`,
 which can't hold the radiation of a sunny day.
 
+**Lighting** is switched and dimmed only with `writable: true`, on the **Lighting** tab of the device or with the
+`write` command. Name one `zone`, `light`, `circuit` or `service`:
+
+```json
+{"stream": "lights", "value": {"zone": 1, "switch": "on", "level": 80, "minutes": 120}}
+```
+
+`switch` is `on`, `off`, `schedule` (follow it again) or `none` (follow no schedule). On and off last until the
+next event in the controller's schedule, unless `minutes` limits them or `"hold": true` keeps them. `level` can
+also go alone. For a dashboard control, streams such as `zone1.on` and `light4.level` take a plain value. The
+command succeeds once the controller says it has taken it. A light without power, or that otherwise stays dark
+though switched on, has the status `dark`. `luminaires: [1, 2]` gives only those lights streams of their own, for
+large controllers; the counts and `faults` stay about all.
+
+Versions 2 (02.20) and 3 (03.37) of NTCIP 1213 number these objects alike. The MIB file `1213v0219`, a draft from
+before version 2, has most of them one column further. `smedge` sees which one a controller follows.
+SignalsMesh does not change the controller's own schedule.
+
+**Roadside units** must use SNMP version 3, signed and encrypted, by the standard. `writable: true` allows, from the
+**Roadside unit** tab or with the `write` command, the streams `mode` (`operate` or `standby`, in which it sends
+nothing), `radio1.enabled` (`true` or `false`) and `reboot` (`true`). This manages and watches the unit: SignalsMesh
+does not write the messages that go to vehicles, or read those that come from them. Versions 1 (01.38) and 1A
+(01A.46) of NTCIP 1218 are covered; `pc5_status` is only on 1A.
+
+```yaml
+  - name: main-1st-rsu
+    kind: rsu
+    address: 10.20.0.90
+    token: smd_replace_me
+    version: "3"
+    username: smedge
+    authProtocol: SHA256          # MD5, SHA (default), SHA256 or SHA512
+    authPassword: ${RSU_AUTH}
+    privProtocol: AES256          # DES, AES (default) or AES256
+    privPassword: ${RSU_PRIV}
+```
+
 SNMP version 1 is the default; `version` can be `2c` or `3`. Versions 1 and 2c send everything, the
 community included, unencrypted, so keep them on a private network or VPN, and use version 3 with
 `username`, `authPassword` and `privPassword` where the equipment has it. Try it without equipment:
@@ -436,6 +475,31 @@ deprecated are there only with `-older`, except visibility, which version 4 depr
 was at hand only as drafts, which number two subsurface objects differently from the other versions. Not covered: the
 compressed block objects, traps, STMP, serial links, and the picture files of the snapshot cameras. It is not a
 certified reference, and neither it nor the client has been tried against a real station.
+
+##### Simulated street lighting and roadside unit
+
+`smlight` is a lighting controller with its lights, circuits and zones, and `smrsu` the management of a roadside
+unit. Like `smsign` they share no code with `smedge`'s client, show every request on a web page, and can be broken
+there:
+
+```sh
+go build -o smlight ./cmd/smlight && go build -o smrsu ./cmd/smrsu
+smlight                                 # 24 lights, SNMP on UDP port 1261, the page on http://localhost:8205
+smlight -ntcip-version 2 -lamp hps      # version 2, with sodium lamps that must warm up; also 3 and draft
+smrsu                                   # SNMP version 3 on UDP port 1271, the page on http://localhost:8206
+smrsu -ntcip-version 1                  # version 1 instead of 1A
+```
+
+`smrsu` answers only the user `rsu`, with the password `simulated-rsu` for signing (SHA256) and encrypting
+(AES256); flags change them.
+
+| | Covered | Left out |
+| --- | --- | --- |
+| `smlight` | luminaires, circuits, services, zones, schedule and clock (NTCIP 1201), light sensor, astronomical clock, overrides and their ends; failed lamps, drivers and starters, tilted poles, lost links, tripped breakers, leakage | power quality sensors, vehicle chargers, demand response, power outage messages, adaptive control, logs, traps |
+| `smrsu` | radios, satellites and position, stored messages (change and delete), message counters, certificates, services, modes, clock source, reboot | making new table rows, message forwarding, interface logs, service announcements, software installs, traps, DTLS. It has no radio |
+
+Neither is a certified reference, and neither they nor the client have met real equipment. Where the texts leave
+something open or contradict themselves, such as the number of `rsuPc5Status`, they follow the object definitions.
 
 ##### Queue warnings
 
@@ -1193,6 +1257,8 @@ cmd/smctl              command-line tool (sync, ThingsBoard import, CSV import, 
 cmd/smload             load test tool
 cmd/smsign             simulated message sign, with a web page to watch and break it
 cmd/smess              simulated road weather station, likewise
+cmd/smlight            simulated street lighting controller, with a web page like that of smsign
+cmd/smrsu              simulated roadside unit, with a web page too
 cmd/smedge             edge node: Modbus TCP, OPC UA, BACnet and NTCIP polling, cameras, disk buffer, local ingest
 internal/auth        passwords (Argon2id), TOTP two-factor codes, secret sealing (AES-GCM)
 internal/convert     declarative converters for integrations (TTN, ChirpStack, generic JSON)
@@ -1208,9 +1274,12 @@ internal/edge        edge node agent (buffer, pollers, forwarding)
 internal/images      camera picture checks and previews
 internal/modbus      Modbus TCP client and in-memory server
 internal/bacnet      BACnet/IP client (Who-Is, ReadProperty(Multiple), WriteProperty, segmentation) and test device
-internal/ntcip       NTCIP client for signs, detectors and weather stations over SNMP, and test device
+internal/ntcip       NTCIP client for signs, detectors, weather stations, lighting and roadside units over SNMP, and test device
 internal/dmssim      the sign that smsign simulates (NTCIP 1203 version 1 or 2), independent of internal/ntcip
 internal/esssim      the station that smess simulates (NTCIP 1204 version 1 to 4), independent of internal/ntcip
+internal/simagent    SNMP agent (versions 1, 2c and 3) and web page that simulated devices share
+internal/elmssim     the lighting controller that smlight simulates (NTCIP 1213 version 2 or 3)
+internal/rsusim      the roadside unit that smrsu simulates (NTCIP 1218 version 1 or 1A)
 internal/lorawan     LoRaWAN 1.0.x network server, payload formats, and a simulated gateway and device
 internal/lns         connects the LoRaWAN server to devices, keys, streams and downlink commands
 internal/api         REST handlers and web app serving

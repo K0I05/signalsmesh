@@ -48,7 +48,7 @@ bacnet:
 
 ntcip:
   - name: sign-12
-    kind: sign                    # sign, detector or weather
+    kind: sign                    # sign, detector, weather, lighting or rsu
     address: 10.20.0.12           # port 161 unless given
     token: smd_replace_me
     writable: true                # let the server put messages on it
@@ -71,6 +71,22 @@ ntcip:
     # username: smedge
     # authPassword: ${STATION_AUTH}
     # privPassword: ${STATION_PRIV}
+  - name: main-street-lights
+    kind: lighting
+    address: 10.20.0.80
+    token: smd_replace_me
+    # writable: true              # let the server switch and dim them
+    # luminaires: [1, 2, 3]       # lights with streams of their own; default all
+  # - name: main-1st-rsu
+  #   kind: rsu                     # roadside unit; these need SNMP version 3
+  #   address: 10.20.0.90
+  #   token: smd_replace_me
+  #   version: "3"
+  #   username: smedge
+  #   authProtocol: SHA256
+  #   authPassword: ${RSU_AUTH}
+  #   privProtocol: AES256
+  #   privPassword: ${RSU_PRIV}
 
 # Rules the edge node runs by itself, also while the server can't be reached.
 queueWarnings:
