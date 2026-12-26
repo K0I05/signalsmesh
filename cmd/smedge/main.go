@@ -5,10 +5,12 @@
 //	smedge run -config edge.yaml       run the edge node
 //	smedge check -config edge.yaml     read every point once and print it
 //	smedge discover bacnet             list BACnet devices on the network
+//	smedge sign -config edge.yaml NAME list the fonts and graphics on a sign, or store one
 //	smedge simulate                    simulated equipment with changing values, for trying things out
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"flag"
@@ -34,6 +36,12 @@ const usage = `smedge, the SignalsMesh edge node
                [-signs]              also have signs check the rules' warnings, without showing them
   smedge discover bacnet [-target 192.168.1.255] [-local :47808]
                                      list BACnet devices that answer Who-Is
+  smedge sign -config edge.yaml [-number 3] [-name arrow] SIGN [FILE]
+                                     store a graphic (a PNG, GIF or JPEG file) or a font (a BDF file) on
+                                     a sign; without a file, list those it has
+              [-one-color]           the graphic takes the color of the text
+              [-invert]              light its dark pixels
+              [-delete font|graphic] delete the one with that number
   smedge simulate [-listen :5020] [-bacnet :47808] [-bacnet-device 1001] [-ntcip :1161]
                                      simulated equipment (see below)
 
@@ -72,6 +80,8 @@ func main() {
 		err = check(os.Args[2:])
 	case "discover":
 		err = discover(os.Args[2:])
+	case "sign":
+		err = sign(os.Args[2:])
 	case "simulate":
 		err = simulate(os.Args[2:])
 	case "-h", "--help", "help":
@@ -160,6 +170,67 @@ func check(args []string) error {
 	}
 	if failed {
 		return fmt.Errorf("some checks failed")
+	}
+	return nil
+}
+
+// sign lists, stores or deletes the fonts and graphics on a sign.
+func sign(args []string) error {
+	fs := flag.NewFlagSet("sign", flag.ExitOnError)
+	path := fs.String("config", "edge.yaml", "config file")
+	number := fs.Int("number", 0, "number of the font or graphic, 1 to 255")
+	name := fs.String("name", "", "name to give it")
+	oneColor := fs.Bool("one-color", false, "store only which pixels of the graphic are lit; they take the color of the text")
+	invert := fs.Bool("invert", false, "light the dark pixels of the graphic, for black drawings on white")
+	del := fs.String("delete", "", "font or graphic: delete the one with the number")
+	fs.Parse(args)
+	if fs.NArg() < 1 || fs.NArg() > 2 {
+		return fmt.Errorf("name the sign as in the config file, and perhaps a file (options go first)")
+	}
+	cfg, err := edge.LoadConfig(*path)
+	if err != nil {
+		return err
+	}
+	c, err := edge.OpenSign(cfg, fs.Arg(0))
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	done := func(what string, err error) error {
+		if err == nil {
+			fmt.Println(what, *number)
+		}
+		return err
+	}
+	switch file := fs.Arg(1); {
+	case *del == "font":
+		return done("deleted font", c.UploadFont(ntcip.Font{Number: *number, Delete: true}))
+	case *del == "graphic":
+		return done("deleted graphic", c.UploadGraphic(ntcip.Graphic{Number: *number, Delete: true}))
+	case *del != "":
+		return fmt.Errorf("-delete takes font or graphic")
+	case file != "":
+		b, err := os.ReadFile(file)
+		if err != nil {
+			return err
+		}
+		if bytes.HasPrefix(b, []byte("STARTFONT")) {
+			return done("the sign now has font", c.UploadFont(ntcip.Font{Number: *number, Name: *name, BDF: string(b)}))
+		}
+		return done("the sign now has graphic", c.UploadGraphic(ntcip.Graphic{Number: *number, Name: *name, Image: b, OneColor: *oneColor, Invert: *invert}))
+	}
+	for _, l := range []struct {
+		what string
+		read func() ([]ntcip.SignFile, error)
+	}{{"fonts", c.Fonts}, {"graphics", c.Graphics}} {
+		files, err := l.read()
+		if err != nil {
+			return err
+		}
+		fmt.Printf("%s: %d\n", l.what, len(files))
+		for _, f := range files {
+			fmt.Printf("  %s\n", f)
+		}
 	}
 	return nil
 }

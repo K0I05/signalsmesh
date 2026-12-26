@@ -12,6 +12,7 @@ import ChartWidget from '../widgets/ChartWidget.vue'
 import AttributesPanel from './AttributesPanel.vue'
 import LoRaWANPanel from './LoRaWANPanel.vue'
 import PicturesPanel from './PicturesPanel.vue'
+import SignPanel from './SignPanel.vue'
 import Modal from './Modal.vue'
 
 // Everything about one device, beside the list it was opened from.
@@ -21,10 +22,10 @@ const owned = computed(() => props.device.access === 'owner')
 const canEdit = computed(() => owned.value && hasRole(props.device.ownerWorkspace, 'editor'))
 const error = ref('')
 const loading = ref(true)
-const TABS = { readings: 'Readings', pictures: 'Pictures', attributes: 'Attributes', commands: 'Commands', lorawan: 'LoRaWAN', settings: 'Settings' }
+const TABS = { readings: 'Readings', pictures: 'Pictures', attributes: 'Attributes', commands: 'Commands', sign: 'Sign', lorawan: 'LoRaWAN', settings: 'Settings' }
 type Tab = keyof typeof TABS
 const tab = ref<Tab>(props.start ?? 'readings')
-const tabs = computed(() => (Object.keys(TABS) as Tab[]).filter((t) => t !== 'settings' || canEdit.value))
+const tabs = computed(() => (Object.keys(TABS) as Tab[]).filter((t) => (t !== 'settings' || canEdit.value) && (t !== 'sign' || !!latest.value.message_multi)))
 
 async function run(fn: () => Promise<unknown>, done = '') {
   error.value = ''
@@ -183,6 +184,8 @@ async function remove() {
     <PicturesPanel v-else-if="tab === 'pictures'" :device="device.id" :name="device.name" :can-edit="canEdit" :bump="pictures" @commanded="refreshCommands" />
     <AttributesPanel v-else-if="tab === 'attributes'" :bump="attrBump" :resource-id="device.id" :is-device="true" :can-server="owned" :can-shared="true" />
     <LoRaWANPanel v-else-if="tab === 'lorawan'" :device-id="device.id" :can-manage="owned" @sent="refreshCommands" />
+
+    <SignPanel v-else-if="tab === 'sign'" :device="device.id" :latest="latest" :commands="commands" :bump="attrBump" @sent="refreshCommands" />
 
     <template v-else-if="tab === 'commands'">
       <form class="form" @submit.prevent="sendCommand">

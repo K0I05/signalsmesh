@@ -146,10 +146,13 @@ func (s *Server) SetOutput(n, zone int, on bool) {
 	defer s.mu.Unlock()
 	s.put(outputZone+"."+strconv.Itoa(n), zone)
 	group := fmt.Sprintf("%s.%d", outputState, (n-1)/8+1)
-	bits, _ := s.objects[group].(int)
-	bit := 1 << ((n - 1) % 8)
-	if bits &^= bit; on {
-		bits |= bit
+	bits := make([]byte, 1) // BITMAP8, an octet string
+	if b, ok := s.objects[group].([]byte); ok {
+		bits[0] = b[0]
+	}
+	bit := byte(1) << ((n - 1) % 8)
+	if bits[0] &^= bit; on {
+		bits[0] |= bit
 	}
 	s.put(group, bits)
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"slices"
 	"time"
 
 	"github.com/K0I05/signalsmesh/internal/ntcip"
@@ -42,7 +43,8 @@ type NTCIPDevice struct {
 	Outputs      []int    `json:"outputs"`
 	OutputsEvery Duration `json:"outputsEvery"`
 	// Writable lets the server put messages on a sign, with a write command
-	// on the stream message.
+	// on the stream message, and fonts and graphics, with one on font or
+	// graphic.
 	Writable bool `json:"writable"`
 	// Slot is the changeable message number on the sign that messages are
 	// stored in; what is there is overwritten. Default the sign's last one,
@@ -115,6 +117,16 @@ type ntcipSource struct {
 	client *ntcip.Client
 }
 
+// OpenSign connects to a sign by its name in the config file.
+func OpenSign(cfg *Config, name string) (*ntcip.Client, error) {
+	for i := range cfg.NTCIP {
+		if d := &cfg.NTCIP[i]; d.Name == name && d.Kind == "sign" {
+			return ntcip.NewClient(d.options()), nil
+		}
+	}
+	return nil, fmt.Errorf("the config file has no sign named %q", name)
+}
+
 func (s *ntcipSource) Kind() string         { return "ntcip " + s.dev.Kind }
 func (s *ntcipSource) Name() string         { return s.dev.Name }
 func (s *ntcipSource) Address() string      { return ntcip.WithPort(s.dev.Address) }
@@ -153,13 +165,44 @@ func (s *ntcipSource) ReadOutputs() (map[string]any, []error) {
 	return s.client.ReadOutputs(s.dev.Outputs)
 }
 
-// Write puts a message on a sign. It returns once the sign says it shows it.
+// Describe says what a sign can show, for the form that messages are
+// written in.
+func (s *ntcipSource) Describe() (map[string]any, error) {
+	if s.dev.Kind != "sign" {
+		return nil, nil
+	}
+	out, err := s.client.SignAttributes()
+	if info, ok := out["sign"].(ntcip.SignInfo); ok {
+		out["sign"] = struct {
+			ntcip.SignInfo
+			Writable bool `json:"writable"`
+		}{info, s.dev.Writable}
+	}
+	return out, err
+}
+
+// Write puts a message on a sign, and returns once the sign says it shows
+// it. It also stores fonts and graphics there.
 func (s *ntcipSource) Write(stream string, value json.RawMessage) error {
-	if s.dev.Kind != "sign" || stream != "message" {
+	if s.dev.Kind != "sign" || !slices.Contains([]string{"message", "font", "graphic"}, stream) {
 		return fmt.Errorf("%q is not writable on %s", stream, s.dev.Name)
 	}
 	if !s.dev.Writable {
 		return errors.New("this sign is read-only: set writable in the edge node's configuration to allow messages")
+	}
+	switch stream {
+	case "font":
+		f, err := ntcip.ParseFont(value)
+		if err != nil {
+			return err
+		}
+		return s.client.UploadFont(f)
+	case "graphic":
+		g, err := ntcip.ParseGraphic(value)
+		if err != nil {
+			return err
+		}
+		return s.client.UploadGraphic(g)
 	}
 	m, err := ntcip.ParseMessage(value)
 	if err != nil {

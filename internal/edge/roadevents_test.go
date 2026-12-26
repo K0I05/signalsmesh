@@ -2,9 +2,12 @@ package edge
 
 import (
 	"encoding/json"
+	"net"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/K0I05/signalsmesh/internal/dmssim"
 )
 
 // step lets a second go by and reads the detector's outputs: 1 for a
@@ -212,5 +215,48 @@ func TestWrongWayReplacesPeoplesMessages(t *testing.T) {
 	c.expectRule("ramp", "clear", "")
 	if err := send(`"ROAD WORK"`); err != nil {
 		t.Errorf("a message after it: %v", err)
+	}
+}
+
+// The rules against a sign that follows the standard strictly and shares no
+// code with ours.
+func TestRulesOnStrictSign(t *testing.T) {
+	for _, version := range []int{1, 2} {
+		c := newCorridor(t, stoppedRule+wrongWayRule)
+		s, err := dmssim.New(dmssim.Config{Version: version})
+		if err != nil {
+			t.Fatal(err)
+		}
+		conn, err := net.ListenPacket("udp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		go s.Serve(t.Context(), conn)
+		c.agent.Close()
+		c.cfg.NTCIP[0].Address = conn.LocalAddr().String()
+		c.start()
+		expect := func(when, multi string) {
+			t.Helper()
+			if got := s.State().Multi; got != multi {
+				t.Errorf("version %d, %s: the sign shows %q, want %q", version, when, got, multi)
+			}
+		}
+		send := func(v string) error { return c.agent.polls["sign"].src.Write("message", json.RawMessage(v)) }
+		c.step(12, true, false)
+		expect("stopped vehicle", "VEHICLE")
+		if err := send(`"ROAD WORK"`); err != nil {
+			t.Fatal(err)
+		}
+		c.step(30, true, false)
+		expect("a person's message", "ROAD WORK")
+		c.step(1, true, true)
+		expect("wrong-way driver", "WRONG WAY")
+		c.step(5*60+5, true, false)
+		expect("the driver is gone", "VEHICLE")
+		c.step(40, false, false)
+		expect("the vehicle is gone", "")
+		if err := send(`"ROAD WORK"`); err != nil {
+			t.Errorf("version %d, a message afterwards: %v", version, err)
+		}
 	}
 }

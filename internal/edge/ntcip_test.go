@@ -3,10 +3,14 @@ package edge
 import (
 	"encoding/json"
 	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/K0I05/signalsmesh/internal/dmssim"
 	"github.com/K0I05/signalsmesh/internal/ntcip"
 )
 
@@ -70,6 +74,117 @@ ntcip:
 	if multi, _ := dev.Showing(); multi != "" {
 		t.Errorf("not blank: %q", multi)
 	}
+}
+
+func TestSignFiles(t *testing.T) {
+	s, err := dmssim.New(dmssim.Config{Version: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go s.Serve(t.Context(), conn)
+	cfg, err := ParseConfig([]byte(fmt.Sprintf(`
+server: http://localhost:8080
+ntcip:
+  - {name: sign, kind: sign, address: "%[1]s", token: a, writable: true}
+  - {name: locked, kind: sign, address: "%[1]s", token: d}
+`, conn.LocalAddr())))
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := OpenSources(cfg)
+	defer src[0].Close()
+	defer src[1].Close()
+	// A GIF of one white pixel.
+	dot := json.RawMessage(`{"number": 4, "name": "dot", "image": "R0lGODdhAQABAIAAAP///////ywAAAAAAQABAAACAkQBADs="}`)
+	if err := src[1].Write("graphic", dot); err == nil || !strings.Contains(err.Error(), "read-only") {
+		t.Errorf("a sign that is not writable: %v", err)
+	}
+	if v, _ := src[0].Read(); v["graphics"] != "" {
+		t.Errorf("the sign starts with %v", v["graphics"])
+	}
+	if err := src[0].Write("graphic", dot); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := src[0].Read(); v["graphics"] != "4 dot (1 x 1)" {
+		t.Errorf("the sign has %v", v["graphics"])
+	}
+	if err := src[0].Write("font", json.RawMessage(`{"number": 4, "bdf": "no"}`)); err == nil || !strings.Contains(err.Error(), "BDF") {
+		t.Errorf("a font that is none: %v", err)
+	}
+	if _, err := OpenSign(cfg, "other"); err == nil {
+		t.Error("opened a sign that is not there")
+	}
+}
+
+// What a sign can show goes to the server once, and again after a change
+// or when the server did not take it.
+func TestSignAttributes(t *testing.T) {
+	s, err := dmssim.New(dmssim.Config{Version: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go s.Serve(t.Context(), conn)
+	var got []string
+	down := true
+	command := ""
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/api/v1/device/attributes" && down:
+			w.WriteHeader(http.StatusServiceUnavailable)
+		case r.URL.Path == "/api/v1/device/attributes":
+			var m map[string]json.RawMessage
+			json.NewDecoder(r.Body).Decode(&m)
+			for k, v := range m {
+				if got = append(got, k); k == "sign" && !strings.Contains(string(v), `"writable":true`) {
+					t.Errorf("sign is %s", v)
+				}
+			}
+			w.WriteHeader(http.StatusNoContent)
+		case r.URL.Path == "/api/v1/device/commands":
+			fmt.Fprintf(w, `{"items": [%s]}`, command)
+		}
+	}))
+	defer srv.Close()
+	cfg, err := ParseConfig([]byte(fmt.Sprintf(`
+server: %s
+dataDir: %s
+ntcip:
+  - {name: sign, kind: sign, address: "%s", token: a, writable: true}
+`, srv.URL, t.TempDir(), conn.LocalAddr())))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := New(cfg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	expect := func(want string) {
+		t.Helper()
+		a.ForwardAttributes(t.Context())
+		if s := strings.Join(got, " "); s != want {
+			t.Errorf("sent %q, want %q", s, want)
+		}
+		got = nil
+	}
+	a.PollAll()
+	expect("")
+	down = false
+	expect("sign.font.1 sign.font.2 sign.font.3 sign")
+	a.PollAll()
+	expect("")
+	// A write is followed by a reading at once.
+	command = `{"id": "x", "name": "write", "params": {"stream": "graphic", "value": {"number": 4, "image": "R0lGODdhAQABAIAAAP///////ywAAAAAAQABAAACAkQBADs="}}}`
+	a.Commands(t.Context())
+	expect("sign.graphic.4 sign")
 }
 
 func TestNTCIPConfigErrors(t *testing.T) {

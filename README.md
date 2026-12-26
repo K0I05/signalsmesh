@@ -278,7 +278,7 @@ points, since the standards say what it holds:
 
 | `kind` | Standard | Streams |
 | --- | --- | --- |
-| `sign` | 1203, message signs | `message`, `message_multi` (with its markup), `minutes_left` (0 when it has no end), `control_mode`, `message_source`, `error`, `errors`, `door_open` |
+| `sign` | 1203, message signs | `message`, `message_multi` (with its markup), `minutes_left` (0 when it has no end), `control_mode`, `message_source`, `error`, `errors`, `door_open`, `faults`, `failed_pixels`, `fonts`; more on version 2 signs, see below |
 | `detector` | 1209, vehicle detection | per zone `zone1.volume` (vehicles in the sample period), `zone1.flow` (vehicles an hour), `zone1.occupancy` (%), `zone1.speed` (km/h), `zone1.status`; with `outputs: [1, 2]` also `output1` (on or off) and `output1.status` |
 | `weather` | 1204, road weather stations | `wind_speed`, `wind_direction`, `wind_gust`, `temperature`, `dewpoint`, `humidity`, `pressure`, `visibility`, `precipitation`, `precipitation_type`, `precipitation_rate`; per road sensor `pavement1.surface_temperature`, `pavement1.condition`, `pavement1.water_depth`, `pavement1.freeze_point`, `pavement1.friction` |
 
@@ -287,7 +287,10 @@ period (`every`): each sample is reported once, so volumes can be added up, but 
 Weather stations work with the Weather station starter pack once the device has the label
 `kind=weather-station`.
 
-**Signs** take messages only with `writable: true`. Send the `write` command with the stream `message`:
+**Signs** take messages only with `writable: true`. Write them on the **Sign** tab of the device: type the lines,
+choose a font, a graphic and how long it stays, and see a preview before you send it. The tab offers only what the
+sign has, and says when the text won't fit. To send one from elsewhere, use the `write` command with the stream
+`message`:
 
 ```json
 {"stream": "message", "value": {"text": "QUEUE AHEAD\nSLOW DOWN", "minutes": 30, "priority": 128, "beacon": true}}
@@ -300,6 +303,37 @@ command succeeds only once the sign says it shows it; otherwise the result says 
 stored in the sign's last changeable slot, unless something else is already there; set `slot` to choose
 the slot, which is then overwritten.
 
+The form works from the device's attributes, which `smedge` reports at the start and after a change: `sign` (its
+size, fonts, graphics, beacons and whether it is writable), `sign.font.<number>` (the characters) and
+`sign.graphic.<number>` (a picture). A font or graphic that takes more than 16 KiB has no preview.
+
+`faults` has a line for each fault, such as `Fan 2: failed`. On signs that follow version 2 of NTCIP 1203 it
+comes from the tables of power supplies, climate units, lamps, drums and sensors; `failed_power_supplies` and
+the like count them, and `temperature1`, `humidity1` and `voltage1` are the readings of the sign's own sensors.
+A version 1 sign only says how many pixels failed and how its controller is.
+
+**Fonts and graphics** go to a writable sign from the **Sign** tab of its device, with a `write` command, or on
+the edge node. `fonts` and `graphics` list what the sign has.
+
+```sh
+smedge sign -config edge.yaml my-sign                                   # list them
+smedge sign -config edge.yaml -number 3 -name arrow my-sign arrow.png   # then show it with [g3]
+smedge sign -config edge.yaml -number 5 my-sign 7x13.bdf                # then write in it with [fo5]
+smedge sign -config edge.yaml -number 3 -delete graphic my-sign
+```
+
+```json
+{"stream": "graphic", "value": {"number": 3, "name": "arrow", "image": "<PNG, GIF or JPEG file in base64>"}}
+{"stream": "font", "value": {"number": 5, "bdf": "STARTFONT 2.1\n...", "charSpacing": 2, "lineSpacing": 3}}
+{"stream": "message", "value": {"multi": "[g3][tr30,1,0,0]ROAD[nl]WORK"}}
+```
+
+A graphic needs a version 2 sign and an image with one pixel for each pixel of the sign; it is not scaled. It
+takes the nearest colors the sign has, and transparent parts let through what is behind. With `oneColor` only
+the lit pixels are stored and take the color of the text; `invert` lights the dark ones, for black drawings on
+white. A font works on either version; its printable Latin-1 characters are used. A font or graphic with the
+same number is replaced, except one that is built in or in use by the message on the sign.
+
 SNMP version 1 is the default; `version` can be `2c` or `3`. Versions 1 and 2c send everything, the
 community included, unencrypted, so keep them on a private network or VPN, and use version 3 with
 `username`, `authPassword` and `privPassword` where the equipment has it. Try it without equipment:
@@ -307,6 +341,44 @@ community included, unencrypted, so keep them on a private network or VPN, and u
 ```sh
 smedge simulate -ntcip :1161      # a sign, two detection zones with a queue now and then, a weather station
 ```
+
+##### A simulated message sign
+
+`smsign` is a message sign to test against that is stricter than `smedge simulate`. It follows version 1
+of NTCIP 1203, as older signs do, or version 2. It shares no code with the client that `smedge` uses, and shows
+its face on a web page where you can also break it:
+
+```sh
+go build -o smsign ./cmd/smsign
+smsign                                  # SNMP on UDP port 1161, the page on http://localhost:8203
+smsign -ntcip-version 2 -colors full    # a version 2 sign with 24-bit color, on the same ports
+smsign -type char -no-beacons           # another kind of sign; smsign -h lists the options
+smsign -count 1000 -web ""              # a thousand signs, on ports 1161 to 2160
+```
+
+The page shows every SNMP request with object names, and can cut the power or the network, lose or delay
+requests, fail pixels, a fan or the light sensor, open the door, switch the sign to local control and move
+its clock on, so that you need not wait for a message to end. Anyone who can open the page or reach the SNMP
+port controls the sign, so the page answers only on this computer unless `-web` says otherwise.
+
+| Covered | |
+| --- | --- |
+| Messages | permanent, changeable, volatile, current and scheduled ones, with the states, checks, checksums, priorities and activation errors of the version |
+| MULTI markup | `cb` `cf` `f1`-`f11` `fl` `fo` `hc` `jl` `jp` `mv` `nl` `np` `pt` `sc`, with error codes and positions. In version 2 also `cr` `f12` `f13` `g` `pb` `tr` and red, green and blue |
+| Falling back | the messages after a power loss, a reset, lost communications and the end of a message; the schedule and the clock (NTCIP 1201) |
+| Equipment | fonts that can be read and written, brightness, beacons, pixel, fan and lamp tests, short error status, temperatures, power. In version 1 auxiliary ports; in version 2 graphics that can be read and written, and tables of pixels, power supplies, fans and sensors |
+| SNMP | version 1 with communities; a request that fails changes nothing. `-v2c` adds version 2c |
+
+In either version it has every object of that version's MIB (1: the edition of August 2000, 2: 02.35), and a
+test compares the two. A version 1 sign has nothing of version 2: no blank message type, graphics or 24-bit
+color. A version 2 sign also has its state machines for fonts, graphics, messages and local control; it has no
+lamps or drums, so those tables are empty. Not covered: serial links (PMPP) and STMP, traps, pixel service, a
+message shown while the power is out, and in version 2 the auxiliary ports, which moved to NTCIP 1201.
+
+This is not a certified reference. The rules for MULTI follow the published standards: section 3 of version 1
+and section 6 of version 2 (02.35). Version 1 leaves several things open, such as a value that is wider than
+its field; the sign then does what version 2 says. On a sign with full color `cf` also takes the ten numbered
+colors of version 1, which the standard does not mention. Tags inside moving text are not supported.
 
 ##### Queue warnings
 
@@ -1058,6 +1130,7 @@ or asset read with `from` is used the next time the source itself changes.
 cmd/signalsmesh        server entry point
 cmd/smctl              command-line tool (sync, ThingsBoard import, CSV import, packs, secrets)
 cmd/smload             load test tool
+cmd/smsign             simulated message sign, with a web page to watch and break it
 cmd/smedge             edge node: Modbus TCP, OPC UA, BACnet and NTCIP polling, cameras, disk buffer, local ingest
 internal/auth        passwords (Argon2id), TOTP two-factor codes, secret sealing (AES-GCM)
 internal/convert     declarative converters for integrations (TTN, ChirpStack, generic JSON)
@@ -1074,6 +1147,7 @@ internal/images      camera picture checks and previews
 internal/modbus      Modbus TCP client and in-memory server
 internal/bacnet      BACnet/IP client (Who-Is, ReadProperty(Multiple), WriteProperty, segmentation) and test device
 internal/ntcip       NTCIP client for signs, detectors and weather stations over SNMP, and test device
+internal/dmssim      the sign that smsign simulates (NTCIP 1203 version 1 or 2), independent of internal/ntcip
 internal/lorawan     LoRaWAN 1.0.x network server, payload formats, and a simulated gateway and device
 internal/lns         connects the LoRaWAN server to devices, keys, streams and downlink commands
 internal/api         REST handlers and web app serving

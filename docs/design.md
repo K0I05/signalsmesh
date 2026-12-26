@@ -140,6 +140,15 @@ Summary of decisions so far (2026-12-20):
    priority is below that of people's messages; it can be paused from the server and run watch-only.)*
    *(13c done: stopped vehicles and wrong-way drivers, from the outputs that detectors switch on themselves
    (NTCIP 1209), read every second. Rules share signs, the most urgent warning first.)*
+   *(Test sign done: `smsign` simulates a sign of NTCIP 1203 version 1 or 2. It shares no code with the client on
+   purpose, so that a misreading of the standard in one shows up against the other. It found four faults:
+   blanking a version 1 sign kept later, less important messages off it, a message row left half written blocked the
+   next message, a version 2 sign under local control gave an error that did not say so, and text in version 2's
+   rectangles was read as one word.)*
+   *(Sign files done: `smedge` stores fonts and graphics on signs and reads the fault tables of version 2, from the
+   Sign tab of a device, a `write` command or `smedge sign`.)*
+   *(Message form done: the Sign tab writes messages, with a preview drawn from the sign's own fonts and graphics.
+   `smedge` reports those as attributes; it sends only what changed, and keeps no backlog of them.)*
    Next: an operator's approval
    before an automation acts, a corridor starter pack, and exchange between centers (ngTMDD). Signal timing
    stays in the signal controllers.

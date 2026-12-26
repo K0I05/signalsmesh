@@ -125,7 +125,13 @@ func (c *Client) ReadOutputs(outputs []int) (map[string]any, []error) {
 	out := map[string]any{}
 	var errs []error
 	for _, n := range outputs {
-		bits, ok := v.num(fmt.Sprintf("%s.%d", outputState, (n-1)/8+1))
+		// Eight outputs share an octet string of one byte (BITMAP8). Some
+		// equipment may give a number instead.
+		group := fmt.Sprintf("%s.%d", outputState, (n-1)/8+1)
+		bits, ok := v.num(group)
+		if b, is := v.bytes(group); is && len(b) == 1 {
+			bits, ok = int64(b[0]), true
+		}
 		if !ok {
 			errs = append(errs, fmt.Errorf("the detector has no output %d", n))
 			continue

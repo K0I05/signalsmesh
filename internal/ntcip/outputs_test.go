@@ -2,8 +2,11 @@ package ntcip
 
 import (
 	"maps"
+	"net"
 	"testing"
 	"time"
+
+	"github.com/K0I05/signalsmesh/internal/dmssim"
 )
 
 func TestReadOutputs(t *testing.T) {
@@ -33,7 +36,48 @@ func TestReadOutputs(t *testing.T) {
 		if got, errs = c.ReadOutputs([]int{1, 20}); len(errs) != 1 || got["output1"] != true {
 			t.Errorf("version %s, an output it lacks: %v %v", version, got, errs)
 		}
+		// The standard has a byte; some equipment may have a number.
+		if b, ok := dev.Get(outputState + ".1").(string); !ok || len(b) != 1 {
+			t.Errorf("the device holds %v, not one byte", b)
+		}
+		dev.Set(outputState+".1", 0x81)
+		if got, _ = c.ReadOutputs([]int{1, 8}); got["output1"] != true || got["output8"] != true {
+			t.Errorf("version %s, as a number: %v", version, got)
+		}
 		c.Close()
 		dev.Close()
+	}
+}
+
+// Reading the pictures of fonts can take long. A warning can't wait for it.
+func TestMessagesGoBeforePictures(t *testing.T) {
+	s, err := dmssim.New(dmssim.Config{Version: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go s.Serve(t.Context(), conn)
+	c := NewClient(Options{Address: conn.LocalAddr().String()})
+	defer c.Close()
+	pictures := func() int {
+		if _, errs := c.ReadSign(); len(errs) > 0 {
+			t.Fatal(errs)
+		}
+		out, err := c.SignAttributes()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return max(len(out)-1, 0)
+	}
+	c.urgent.Add(1)
+	if n := pictures(); n != 0 {
+		t.Errorf("read %d pictures while a message waits", n)
+	}
+	c.urgent.Add(-1)
+	if n := pictures(); n == 0 {
+		t.Error("read no pictures afterwards")
 	}
 }

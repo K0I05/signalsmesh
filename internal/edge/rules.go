@@ -437,7 +437,7 @@ func (a *Agent) tend(b *board) {
 		}
 	}
 	if !same {
-		a.Poll(b.ps) // tell the server what the sign shows now
+		a.shown(b) // tells the server what the sign shows now
 	}
 }
 

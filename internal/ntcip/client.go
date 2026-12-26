@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gosnmp/gosnmp"
@@ -153,6 +154,12 @@ type Client struct {
 
 	outputZones map[int]int64 // the zone behind each output
 	outputsAt   time.Time
+
+	urgent    atomic.Int32              // messages waiting to be shown; reading pictures makes way
+	filesAt   time.Time                 // when a sign's fonts and graphics were last listed
+	lists     map[*fileTable][]SignFile // what was found then
+	described bool                      // SignAttributes gave all of it
+	pictures  map[string]SignFile       // those it gave
 }
 
 // recheck is how long an object the device lacks is left alone.
@@ -333,21 +340,33 @@ func refused(err error) bool {
 	return errors.As(err, &e)
 }
 
-// set writes one object: an int or []byte.
-func (c *Client) set(oid string, v any) error {
+// object is a value to write: an int or []byte.
+type object struct {
+	oid   string
+	value any
+}
+
+func (c *Client) set(oid string, v any) error { return c.setAll(object{oid, v}) }
+
+// setAll writes objects in one request. The device takes all or none.
+func (c *Client) setAll(objects ...object) error {
 	if err := c.connect(); err != nil {
 		return err
 	}
-	pdu := gosnmp.SnmpPDU{Name: oid, Value: v, Type: gosnmp.Integer}
-	if _, ok := v.([]byte); ok {
-		pdu.Type = gosnmp.OctetString
+	var pdus []gosnmp.SnmpPDU
+	for _, o := range objects {
+		pdu := gosnmp.SnmpPDU{Name: o.oid, Value: o.value, Type: gosnmp.Integer}
+		if _, ok := o.value.([]byte); ok {
+			pdu.Type = gosnmp.OctetString
+		}
+		pdus = append(pdus, pdu)
 	}
 	if c.opts.WriteCommunity != "" {
 		read := c.snmp.Community
 		c.snmp.Community = c.opts.WriteCommunity
 		defer func(g *gosnmp.GoSNMP) { g.Community = read }(c.snmp)
 	}
-	res, err := c.snmp.Set([]gosnmp.SnmpPDU{pdu})
+	res, err := c.snmp.Set(pdus)
 	if err != nil {
 		c.drop()
 		if c.opts.Version != "3" {
