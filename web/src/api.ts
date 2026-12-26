@@ -192,6 +192,7 @@ export interface Step {
   command?: string
   params?: Record<string, unknown>
   ttl?: string
+  approval?: { within?: string; note?: string } // a person decides before the command is sent
   url?: string
   method?: 'POST' | 'PUT'
   headers?: Record<string, string>
@@ -282,7 +283,7 @@ export interface ImageQuery {
   limit?: number
 }
 
-export type WidgetType = 'value' | 'chart' | 'table' | 'alarms' | 'text' | 'diagram' | 'gauge' | 'status' | 'map' | 'control' | 'camera'
+export type WidgetType = 'value' | 'chart' | 'table' | 'alarms' | 'text' | 'diagram' | 'gauge' | 'status' | 'map' | 'control' | 'camera' | 'approvals'
 export interface Threshold {
   value: number
   label?: string
@@ -563,6 +564,29 @@ export interface Command {
   expiresAt: string
   result?: unknown
   error?: string
+}
+// A command that an automation proposes, and what became of it.
+export interface Approval {
+  id: string
+  workspaceId: string
+  automationId?: string
+  automationName: string
+  resourceId?: string
+  resourceName: string
+  note: string
+  values: Record<string, unknown>
+  command: string
+  params: Record<string, unknown> | null
+  targets: { id: string; name: string }[]
+  status: 'pending' | 'approved' | 'rejected' | 'withdrawn' | 'expired'
+  createdAt: string
+  expiresAt: string
+  decidedAt?: string
+  decidedBy?: string
+  reason?: string
+  sentParams?: Record<string, unknown> | null
+  commands: { id: string; deviceId: string; status: Command['status']; error?: string; result?: unknown }[]
+  canDecide: boolean
 }
 export interface Firmware {
   id: string
@@ -933,6 +957,11 @@ export const api = {
   alarms: (ws: string, q: { open?: boolean; below?: boolean; limit?: number } = {}) =>
     items<Alarm>(`/api/v1/workspaces/${ws}/alarms?` + new URLSearchParams({ open: String(!!q.open), below: String(!!q.below), limit: String(q.limit ?? 200) })),
   ackAlarm: (id: string) => post<Alarm>(`/api/v1/alarms/${id}/ack`),
+
+  approvals: (ws: string, q: { pending?: boolean; below?: boolean; limit?: number } = {}) =>
+    items<Approval>(`/api/v1/workspaces/${ws}/approvals?` + new URLSearchParams({ pending: String(!!q.pending), below: String(!!q.below), limit: String(q.limit ?? 100) })),
+  approve: (id: string, params?: Record<string, unknown>) => post<Approval>(`/api/v1/approvals/${id}/approve`, { params }),
+  reject: (id: string, reason: string) => post<Approval>(`/api/v1/approvals/${id}/reject`, { reason }),
 
   exportWorkspace: (ws: string) => requestText(`/api/v1/workspaces/${ws}/export`),
   applyBundle: (ws: string, yaml: string, dryRun: boolean) =>

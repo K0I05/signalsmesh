@@ -1,0 +1,47 @@
+// Words for commands that wait for approval, and for how they ended.
+import type { Approval } from './api'
+import { patternCommand } from './signal'
+import { summary } from './sign'
+
+export interface SignValue {
+  text?: string
+  multi?: string
+  minutes?: number
+  [k: string]: unknown
+}
+type Params = Record<string, unknown> | null | undefined
+const written = (command: string, params: Params, stream: string) => command === 'write' && params?.stream === stream
+
+// signValue is the message in a command for a sign, undefined for others.
+export function signValue(command: string, params: Params): SignValue | undefined {
+  if (!written(command, params, 'message')) return
+  const v = params!.value
+  return typeof v === 'string' ? { text: v } : v && typeof v === 'object' ? (v as SignValue) : {}
+}
+
+// says is a command in a few words.
+export function says(command: string, params: Params): string {
+  const sign = signValue(command, params)
+  if (sign) {
+    const text = sign.text?.replace(/\s*\n\s*/g, ' ') || (sign.multi && summary(sign.multi))
+    return text ? `Show “${text}”` : 'Clear the sign'
+  }
+  if (written(command, params, 'pattern')) return patternCommand(params!.value)
+  return params && Object.keys(params).length ? `${command} ${JSON.stringify(params)}` : command
+}
+
+export const STATUS: Record<Approval['status'], string> = {
+  pending: 'waiting', approved: 'approved', rejected: 'turned down', withdrawn: 'no longer needed', expired: 'not answered in time',
+}
+
+// timeLeft says how long there is to answer.
+export function timeLeft(a: Pick<Approval, 'expiresAt'>, now: number) {
+  const s = Math.max(0, Math.round((new Date(a.expiresAt).getTime() - now) / 1000))
+  return s >= 90 ? `${Math.round(s / 60)} min left` : s ? `${s} s left` : 'time is up'
+}
+
+// readings writes the values that led to it, as "temperature -4.2".
+export const readings = (values: Approval['values']) =>
+  Object.entries(values ?? {})
+    .filter(([, v]) => v !== null && typeof v !== 'object')
+    .map(([k, v]) => `${k.replace(/_/g, ' ')} ${typeof v === 'number' ? Math.round(v * 100) / 100 : typeof v === 'boolean' ? (v ? 'yes' : 'no') : v}`)

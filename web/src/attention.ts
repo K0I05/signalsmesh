@@ -9,6 +9,14 @@ export async function countAlarms() {
   const n = ws ? await api.alarms(ws, { open: true, below: true, limit: 1000 }).then((l) => l.length).catch(() => 0) : 0
   if (ws === current.value) openAlarms.value = n
 }
+
+// Commands that wait for a person's approval there.
+export const waitingApprovals = ref(0)
+export async function countApprovals() {
+  const ws = current.value
+  const n = ws ? await api.approvals(ws, { pending: true, below: true, limit: 500 }).then((l) => l.length).catch(() => 0) : 0
+  if (ws === current.value) waitingApprovals.value = n
+}
 export const badge = (n: number) => (n >= 1000 ? '999+' : String(n))
 
 // A device is quiet when it has not sent anything for this long.

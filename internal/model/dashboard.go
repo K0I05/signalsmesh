@@ -26,11 +26,14 @@ const (
 	WidgetStatus  = "status"  // a light and a word per device, by rules
 	WidgetMap     = "map"     // devices at their coordinates, optionally with trails
 	WidgetControl = "control" // buttons, switches and setpoints for one device
-	WidgetCamera  = "camera"  // newest picture of one camera or of several
+	// WidgetApprovals lists what waits for a person's approval in the
+	// dashboard's workspace. Public links do not show it.
+	WidgetApprovals = "approvals"
+	WidgetCamera    = "camera" // newest picture of one camera or of several
 )
 
 var widgetTypes = []string{WidgetValue, WidgetChart, WidgetTable, WidgetAlarms, WidgetText, WidgetDiagram,
-	WidgetGauge, WidgetStatus, WidgetMap, WidgetControl, WidgetCamera}
+	WidgetGauge, WidgetStatus, WidgetMap, WidgetControl, WidgetCamera, WidgetApprovals}
 
 // AttrPrefix marks an attribute where a tile lists streams: "attr:site"
 // is the attribute "site".
@@ -252,7 +255,7 @@ func (s *DashboardSpec) Validate() error {
 			if err := validateDiagram(w.Options, checkLink); err != nil {
 				return fmt.Errorf("widget %s: %w", w.ID, err)
 			}
-		case WidgetAlarms, WidgetText:
+		case WidgetAlarms, WidgetApprovals, WidgetText:
 			if set != 0 {
 				return fmt.Errorf("widget %s: this widget has no data source", w.ID)
 			}

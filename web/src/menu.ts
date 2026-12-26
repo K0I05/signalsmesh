@@ -15,6 +15,7 @@ export const MENU: { title: string; pages: Page[] }[] = [
       { to: '/devices', name: 'Devices', icon: 'devices', also: 'sensors streams attributes commands' },
       { to: '/cameras', name: 'Cameras', icon: 'cameras', also: 'pictures images photos snapshots' },
       { to: '/alarms', name: 'Alarms', icon: 'alarms', also: 'rules alerts notifications' },
+      { to: '/approvals', name: 'Approvals', icon: 'approvals', also: 'approve proposals operator signs' },
       { to: '/assistant', name: 'Ask', icon: 'ask', also: 'assistant ai chat' },
     ],
   },

@@ -256,6 +256,10 @@ func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options
 	auth("POST /api/v1/calculations/{id}/backfill", s.backfillCalculation)
 	auth("GET /api/v1/automations/{id}/runs", s.listRuns)
 	auth("GET /api/v1/workspaces/{id}/processing", s.processingStatus)
+	auth("GET /api/v1/workspaces/{id}/approvals", s.listApprovals)
+	auth("GET /api/v1/approvals/{id}", s.getApproval)
+	auth("POST /api/v1/approvals/{id}/approve", s.decideApproval(true))
+	auth("POST /api/v1/approvals/{id}/reject", s.decideApproval(false))
 
 	auth("GET /api/v1/workspaces/{id}/alarm-rules", s.listAlarmRules)
 	auth("POST /api/v1/workspaces/{id}/alarm-rules", s.createAlarmRule)

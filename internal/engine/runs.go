@@ -73,7 +73,7 @@ func (b *batch) consider(ctx context.Context, a *automation, r *model.Resource, 
 		}
 		if !expr.Truthy(v) {
 			if active {
-				return b.e.db.SetAutomationActive(ctx, a.ID, r.ID, false)
+				return b.e.db.EndCondition(ctx, a.ID, r.ID, b.now)
 			}
 			return nil
 		}
@@ -245,7 +245,7 @@ func (e *Engine) run(ctx context.Context, r store.Run) {
 	case errors.Is(err, errWaiting):
 		// saved by the wait step
 		return
-	case err == nil:
+	case err == nil, errors.Is(err, errEnded):
 		r.Status, r.Error, r.FinishedAt = "done", "", &now
 	default:
 		x.log = append(x.log, logEntry{At: now, Step: x.last, Error: trimDetail(err.Error())})
@@ -376,6 +376,12 @@ func (x *executor) steps(ctx context.Context, steps []Step) error {
 			continue
 		}
 		x.last = s.Type
+		if s.Approval != nil && !x.dry {
+			if err := x.approval(ctx, n, s); err != nil {
+				return err
+			}
+			continue
+		}
 		detail, err := x.step(ctx, s)
 		waiting := errors.Is(err, errWaiting)
 		if err != nil && !waiting {
@@ -556,41 +562,53 @@ func (x *executor) write(ctx context.Context, s Step) (string, error) {
 	return detail, err
 }
 
-func (x *executor) command(ctx context.Context, s Step) (string, error) {
+// prepare fills in a command and finds the devices it goes to.
+func (x *executor) prepare(ctx context.Context, s Step) (json.RawMessage, []model.Resource, error) {
 	params := any(map[string]any{})
 	if s.Params != nil {
 		var err error
 		if params, err = x.fill(s.Params); err != nil {
-			return "", err
+			return nil, nil, err
 		}
 	}
 	raw, err := json.Marshal(params)
 	if err != nil {
-		return "", Permanent(err)
+		return nil, nil, Permanent(err)
 	}
 	if len(raw) > 64<<10 {
-		return "", Permanent(errors.New("params are larger than 64 KiB"))
+		return nil, nil, Permanent(errors.New("params are larger than 64 KiB"))
 	}
 	rs, err := x.targets(ctx, s.To)
 	if err != nil {
-		return "", err
+		return nil, nil, err
 	}
 	for _, r := range rs {
 		if r.Kind != model.KindDevice {
-			return "", Permanent(fmt.Errorf("%s is not a device", r.Name))
+			return nil, nil, Permanent(fmt.Errorf("%s is not a device", r.Name))
 		}
 		if r.DeviceTypeID == nil {
 			continue
 		}
 		t, err := x.e.db.GetDeviceType(ctx, *r.DeviceTypeID)
 		if err != nil {
-			return "", err
+			return nil, nil, err
 		}
 		if len(t.Spec.Commands) > 0 && !slices.ContainsFunc(t.Spec.Commands, func(c model.CommandSpec) bool { return c.Name == s.Command }) {
-			return "", Permanent(fmt.Errorf("device type %s does not declare the command %s", t.Name, s.Command))
+			return nil, nil, Permanent(fmt.Errorf("device type %s does not declare the command %s", t.Name, s.Command))
 		}
 	}
+	return raw, rs, nil
+}
+
+func (x *executor) command(ctx context.Context, s Step) (string, error) {
+	raw, rs, err := x.prepare(ctx, s)
+	if err != nil {
+		return "", err
+	}
 	detail := fmt.Sprintf("%s %s to %s", s.Command, raw, names(rs))
+	if x.dry && s.Approval != nil {
+		return "would ask for approval to send " + detail, nil
+	}
 	if x.dry {
 		return "would send " + detail, nil
 	}

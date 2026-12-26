@@ -619,3 +619,21 @@ html:has(dialog[open]) { overflow: hidden; }
 .signal-phase.yellow, .signal-phase.flash { background: #fff3c4; border-color: #d9a514; }
 .signal-phase.unknown { background: #f0f2f5; border-color: #cbd2d9; color: #52606d; }
 .signal-plans { overflow-x: auto; }
+
+/* Approvals */
+.approvals { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 16px; align-items: start; }
+.approval { padding: 16px; }
+.approval header { display: flex; gap: 12px; justify-content: space-between; align-items: baseline; }
+.approval h2 { margin: 0; font-size: 17px; }
+.approval p { margin: 8px 0; }
+.approval .readings { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; padding: 0; list-style: none; }
+.approval .readings li { padding: 2px 8px; border-radius: 6px; background: #f0f4f8; font-size: 13px; }
+.approval-what { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+.approval-signs { display: grid; gap: 12px; margin: 12px 0; }
+.approval-signs figure { margin: 0; display: grid; gap: 6px; }
+.sign-text { padding: 14px; border-radius: 6px; background: #0b0f14; color: #ffb000; text-align: center; white-space: pre-line; font: 600 18px/1.4 ui-monospace, monospace; }
+.approval-answer { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.modal .approval { border: 0; padding: 0; box-shadow: none; }
+.notice { padding: 12px 16px; margin: 0 0 16px; border-left: 4px solid #d9a514; }
+.approval .form { padding: 0; margin: 12px 0; border: 0; box-shadow: none; background: none; }
+.approval-answer button { margin: 0; }

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { api, type Alarm, type Dashboard, type Device } from '../api'
-import { PULSE, countAlarms, pulseOf, starred } from '../attention'
+import { PULSE, countAlarms, waitingApprovals, pulseOf, starred } from '../attention'
 import { useWorkspace, when } from '../composables'
 import { SEVERITIES } from '../flows/alarm'
 import { hasChildren, hasRole, pick, scope, tree } from '../workspace'
@@ -88,6 +88,10 @@ const parts = computed(() => (['live', 'quiet', 'never'] as const).filter((k) =>
   </section>
 
   <template v-else-if="ready && mine.length">
+    <p v-if="waitingApprovals" class="card notice">
+      <strong>{{ waitingApprovals === 1 ? 'One action waits' : `${waitingApprovals} actions wait` }} for approval.</strong>
+      <RouterLink to="/approvals">Review {{ waitingApprovals === 1 ? 'it' : 'them' }}</RouterLink>
+    </p>
     <div class="stats">
       <RouterLink to="/devices" class="card stat">
         <span>Devices</span><b>{{ mine.length.toLocaleString() }}</b>
