@@ -395,3 +395,30 @@ func TestMeterCommandErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestStrictDetectorOutputs(t *testing.T) {
+	eachVersion(t, func(t *testing.T, version int) {
+		d, err := trafficsim.NewDetector(trafficsim.Config{Version: version, Lanes: 2, Seed: 7})
+		c, _ := connect(t, d, err)
+		do(t, d, trafficsim.Action{Do: "traffic", Text: "none"})
+		read := func() map[string]any {
+			t.Helper()
+			v, errs := c.ReadOutputs([]int{1, 2, 3, 4})
+			if len(errs) > 0 {
+				t.Fatal(errs)
+			}
+			return v
+		}
+		if v := read(); v["output3"] != false || v["output4"] != false {
+			t.Errorf("without incidents: %v", v)
+		}
+		do(t, d, trafficsim.Action{Do: "event", N: 2, On: true}, trafficsim.Action{Do: "zone", N: 1, Text: "sensor failure"})
+		v := read()
+		if v["output1"] != false || v["output3"] != false || v["output4"] != true {
+			t.Errorf("a wrong-way driver, and a broken zone: %v", v)
+		}
+		if want := []any{nil, nil, "sensor_failure"}[version]; v["output1.status"] != want {
+			t.Errorf("the status of a broken zone's output: %v, not %v", v["output1.status"], want)
+		}
+	})
+}

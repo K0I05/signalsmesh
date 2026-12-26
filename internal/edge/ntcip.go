@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"os"
 	"slices"
@@ -40,6 +41,10 @@ type NTCIPDevice struct {
 	PrivPassword   string `json:"privPassword"`
 	// Zones limits a detector to these detection zones. Default all.
 	Zones []int `json:"zones"`
+	// Outputs are the detector's outputs to read, every OutputsEvery (1s).
+	// An output must stay on for longer than that to be seen.
+	Outputs      []int    `json:"outputs"`
+	OutputsEvery Duration `json:"outputsEvery"`
 	// Writable lets the server put messages on a sign, with a write command
 	// on the stream message, and fonts and graphics, with one on font or
 	// graphic. On a ramp meter it allows commands on the stream meter.
@@ -66,6 +71,8 @@ func (d *NTCIPDevice) options() ntcip.Options {
 		Username: d.Username, AuthProtocol: d.AuthProtocol, AuthPassword: d.AuthPassword,
 		PrivProtocol: d.PrivProtocol, PrivPassword: d.PrivPassword, Timeout: time.Duration(d.Timeout)}
 }
+
+func (d *NTCIPDevice) outputsEvery() time.Duration { return d.OutputsEvery.or(time.Second) }
 
 func (c *Config) checkNTCIP(names map[string]bool) error {
 	for i := range c.NTCIP {
@@ -110,6 +117,14 @@ func (c *Config) checkNTCIP(names map[string]bool) error {
 		}
 		if d.Kind != "detector" && len(d.Zones) > 0 {
 			return fmt.Errorf("%s: zones are for detectors", where)
+		}
+		if d.Kind != "detector" && len(d.Outputs) > 0 {
+			return fmt.Errorf("%s: outputs are for detectors", where)
+		}
+		for _, n := range d.Outputs {
+			if n < 1 || n > 255 {
+				return fmt.Errorf("%s: outputs are numbered 1 to 255", where)
+			}
 		}
 		for _, z := range d.Zones {
 			if z < 1 || z > 255 {
@@ -182,7 +197,17 @@ func (s *ntcipSource) Read() (map[string]any, []error) {
 	case "sign":
 		return s.client.ReadSign()
 	case "detector":
-		return s.client.ReadDetector(s.dev.Zones)
+		values, errs := s.client.ReadDetector(s.dev.Zones)
+		if len(s.dev.Outputs) > 0 {
+			outputs, oerrs := s.client.ReadOutputs(s.dev.Outputs)
+			if values == nil {
+				values = outputs
+			} else {
+				maps.Copy(values, outputs)
+			}
+			errs = append(errs, oerrs...)
+		}
+		return values, errs
 	case "counter":
 		return s.client.ReadStation()
 	case "ramp":
@@ -190,6 +215,17 @@ func (s *ntcipSource) Read() (map[string]any, []error) {
 		return values, append(errs, s.meters.report(values)...)
 	}
 	return s.client.ReadWeather()
+}
+
+func (s *ntcipSource) OutputsEvery() time.Duration {
+	if len(s.dev.Outputs) == 0 {
+		return 0
+	}
+	return s.dev.outputsEvery()
+}
+
+func (s *ntcipSource) ReadOutputs() (map[string]any, []error) {
+	return s.client.ReadOutputs(s.dev.Outputs)
 }
 
 // Describe says what a sign can show, for the form that messages are

@@ -231,7 +231,9 @@ func (c *Client) ShowMessage(m Message, slot int) error {
 	if err := m.check(); err != nil {
 		return err
 	}
+	c.urgent.Add(1)
 	c.mu.Lock()
+	c.urgent.Add(-1)
 	defer c.mu.Unlock()
 	if m.Multi == "" {
 		// The sign's own blank message. Number 1 has the lowest priority,

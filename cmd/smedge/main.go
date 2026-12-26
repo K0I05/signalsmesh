@@ -33,7 +33,7 @@ const usage = `smedge, the SignalsMesh edge node
 
   smedge run -config edge.yaml       run the edge node
   smedge check -config edge.yaml     read every point once and print it
-               [-signs]              also have signs check their queue warnings, without showing them
+               [-signs]              also have signs check the rules' warnings, without showing them
   smedge discover bacnet [-target 192.168.1.255] [-local :47808]
                                      list BACnet devices that answer Who-Is
   smedge sign -config edge.yaml [-number 3] [-name arrow] SIGN [FILE]
@@ -62,6 +62,8 @@ With -bacnet it is also a BACnet device holding:
 With -ntcip it is also roadside equipment, all at that one address:
   sign                   3 lines of 18 characters, 20 stored messages (write community "public")
   detector               zones 1 and 2, a sample every 20 seconds; a queue builds up and clears every 10 minutes
+  detector outputs       1: a vehicle stopped on the shoulder, for 90 seconds from the first of every 10 minutes
+                         2: a wrong-way driver, for 3 seconds, 4 minutes into them
   weather                a road weather station with one pavement sensor, around freezing
 `
 
@@ -113,14 +115,14 @@ func run(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	slog.Info("smedge started", "server", cfg.Server, "modbus", len(cfg.Modbus), "opcua", len(cfg.OPCUA),
-		"bacnet", len(cfg.BACnet), "ntcip", len(cfg.NTCIP), "cameras", len(cfg.Cameras), "queueWarnings", len(cfg.QueueWarnings), "buffer", cfg.DataDir)
+		"bacnet", len(cfg.BACnet), "ntcip", len(cfg.NTCIP), "cameras", len(cfg.Cameras), "rules", len(cfg.QueueWarnings)+len(cfg.StoppedVehicles)+len(cfg.WrongWay), "buffer", cfg.DataDir)
 	return a.Run(ctx)
 }
 
 func check(args []string) error {
 	fs := flag.NewFlagSet("check", flag.ExitOnError)
 	path := fs.String("config", "edge.yaml", "config file")
-	signs := fs.Bool("signs", false, "store the queue warnings on their signs and have the signs check them, without showing them")
+	signs := fs.Bool("signs", false, "store the rules' warnings on their signs and have the signs check them, without showing them")
 	fs.Parse(args)
 	cfg, err := edge.LoadConfig(*path)
 	if err != nil {
@@ -316,6 +318,11 @@ func simulate(args []string) error {
 				t -= 1
 			}
 			bac.Set(zone, "", math.Round(t*10)/10)
+		}
+		if roadside != nil {
+			m := math.Mod(el, 600)
+			roadside.SetOutput(1, 1, m >= 60 && m < 150)
+			roadside.SetOutput(2, 2, m >= 240 && m < 243)
 		}
 		if roadside != nil && time.Since(start) >= nextRoad {
 			simulateRoad(roadside, nextRoad)
