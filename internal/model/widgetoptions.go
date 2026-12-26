@@ -70,6 +70,7 @@ type widgetOptions struct {
 	GroupBy    string           `json:"groupBy"` // table: one row per value of this label
 	Fn         string           `json:"fn"`
 	Assets     bool             `json:"assets"`     // map: also show assets with the labels
+	Incidents  bool             `json:"incidents"`  // map: also show open incidents
 	StaleAfter string           `json:"staleAfter"` // map: older readings have no color
 	Live       bool             `json:"live"`       // camera: live video rather than the newest picture
 }

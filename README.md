@@ -963,7 +963,7 @@ token or a sign-in session).
 | GET, PUT, DELETE | `/api/v1/dashboards/{id}` | Read, save (`ifUpdatedAt` refuses stale saves), delete |
 | GET | `/api/v1/workspaces/{id}/grants` | Shares this workspace has given |
 | GET | `/api/v1/workspaces/{id}/audit` | Audit log |
-| GET | `/api/v1/workspaces/{id}/export` | Device types, flows, calculations, automations, alarm rules and dashboards as YAML (`?format=json`) |
+| GET | `/api/v1/workspaces/{id}/export` | Device types, flows, calculations, automations, alarm rules, response plans and dashboards as YAML (`?format=json`) |
 | POST | `/api/v1/workspaces/{id}/apply` | Create or update them from YAML or JSON by name (`?dryRun=true` previews) |
 | GET, POST | `/api/v1/devices` | List owned and shared devices (`?label=site=hangar-7`; `?activity=true` adds the last data time and open alarms of owned devices), create a device |
 | GET, PATCH, DELETE | `/api/v1/devices/{id}` | Read, rename or relabel, delete; also an asset |
@@ -996,6 +996,13 @@ token or a sign-in session).
 | GET, PUT, DELETE | `/api/v1/alarm-rules/{id}` | Read, change, delete an alarm rule |
 | GET | `/api/v1/workspaces/{id}/alarms` | Alarms, newest first (`?open=true` for open ones, `&below=true` to include the workspaces inside) |
 | POST | `/api/v1/alarms/{id}/ack` | Acknowledge an alarm |
+| GET, POST | `/api/v1/workspaces/{id}/incidents` | Open incidents (`?closed=true` for closed ones, `?below=true`, `limit`); open one, also with an `alarmId` |
+| GET, PATCH | `/api/v1/incidents/{id}` | One with its actions, tasks and log; correct its details, `position` (`[lat, lon]`) and `times` (`confirmed`, `responded`, `lanesOpen`, `cleared`; null takes one back) |
+| POST | `/api/v1/incidents/{id}/notes`, `.../tasks`, `.../close`, `.../reopen` | Write in the log, add a task, close, open again; `PUT .../tasks/{task}` ticks one off |
+| GET | `/api/v1/incidents/{id}/plans/{plan}` | What a response plan would send for this incident; nothing is sent |
+| POST | `/api/v1/incidents/{id}/actions`, `.../actions/end` | Send commands for the incident; take them back |
+| GET, POST | `/api/v1/workspaces/{id}/response-plans` | Response plans (`?above=true` with those of the workspaces above) |
+| GET, PUT, DELETE | `/api/v1/response-plans/{id}` | Read, change, delete one |
 | POST | `/api/v1/grants` | Share a device or a label selector; pass on a received share with `parentGrantId` |
 | GET | `/api/v1/grants/received` | Shares you have received |
 | POST | `/api/v1/grants/{id}/revoke` | End a share now |
@@ -1097,7 +1104,7 @@ Put an alarm rule on either. Scoring starts once five earlier windows exist.
 ## Dashboards
 
 A dashboard is a set of tiles on a 12-column grid: latest values, charts, gauges, status lights, maps,
-controls, a table of every device matching labels, open alarms, what waits for approval, diagrams and notes. Instead of copying a dashboard per device, add a
+controls, a table of every device matching labels, open alarms, open incidents, what waits for approval, diagrams and notes. Instead of copying a dashboard per device, add a
 device picker (a variable with labels): viewers choose the device, and the choice is kept in the URL
 so links point at one device. Dashboards are shared with grants like devices (selector kind
 `dashboard`); each tile still reads data through the viewer's own device grants, so sharing a
@@ -1137,7 +1144,8 @@ attribute `path`, a list of `[latitude, longitude]` corners. The first stream of
 colour, rules with a label make the legend, and `staleAfter: 15m` turns what has not reported for that
 long gray. Click a marker, a line, a light or a table row to pick that device, or, on a map where nothing
 follows the pick, to open the device or asset itself. Map backgrounds come from OpenStreetMap, straight to the
-viewer's browser, unless `SIGNALSMESH_MAP_TILES` says otherwise.
+viewer's browser, unless `SIGNALSMESH_MAP_TILES` says otherwise. With `incidents` a map also marks the open
+incidents, for people who may see them.
 
 **Cameras** (`camera`) show the newest picture of one device, or of every device with labels, or live video of one device. Click a
 picture to open it and step back through the older ones.
@@ -1249,8 +1257,8 @@ The highway corridor pack has the equipment of one road work together. Give ever
 | `road-segment` | not a device but an asset: a stretch of road, with its `segment` label and its line on the map |
 | `vehicle-detector` | detectors |
 | `traffic-warning` | the devices of the edge node's queue, stopped vehicle and wrong-way rules |
-| `traffic-signal` | signal controllers; `writable` to run timing plans |
-| `camera` | cameras |
+| `traffic-signal` | signal controllers; `writable` to run timing plans; the server attribute `incident_pattern` is the number of the pattern to run during an incident |
+| `camera` | cameras; the server attribute `incident_preset` is the name of the saved position to turn to |
 
 - **Each weather station has levels**, none, advisory or warning, for wind, visibility and the road surface, and
   `hazard_level` is the worst of them:
@@ -1280,7 +1288,10 @@ The highway corridor pack has the equipment of one road work together. Give ever
   proposed again if it is still needed.
 - **A timing plan for queues** is proposed for the signals, for 30 minutes, once the queue warning's device has the server
   attribute `signal_plan` with the number of a pattern that the controllers hold. While it runs, an operator can give control back early.
-- **The dashboard** has a corridor picker, what waits for approval and what is live, alarms, a map, cameras, signs, weather, signals and
+- **Four response plans** for [incidents](#incidents): crash, stopped vehicle or debris, wrong-way driver and road closed. Signals
+  and cameras without the attributes above are listed with what is missing, and get nothing. Put the phone numbers of
+  the police and the tow operator in plans of your own, with other names: installing the pack again puts its own plans back.
+- **The dashboard** has a corridor picker, what waits for approval and what is live, alarms, open incidents, a map, cameras, signs, weather, signals and
   traffic. The map places devices by their attributes `latitude` and `longitude`.
 
 With several weather stations on a corridor, each proposes for all of its signs; use a `corridor` label per stretch to
@@ -1292,7 +1303,7 @@ simulators only. To try it that way, make the devices, put their tokens in
 
 ## Templates as YAML
 
-A workspace's device types, flows, calculations, automations, alarm rules and dashboards can be exported as one YAML file and
+A workspace's device types, flows, calculations, automations, alarm rules, response plans and dashboards can be exported as one YAML file and
 applied to any workspace, which is how templates work: build a site once, then apply it to the next
 fifty. Items are matched by name and created or updated; nothing is deleted. Devices and assets are
 written as `@name`, so `deviceId: '@boiler'` points at the boiler of whichever workspace the file is
@@ -1500,6 +1511,8 @@ covering a device, its open alarm clears.
 
 Point a rule at a flow's output stream to alarm on aggregates, such as an hourly average.
 
+When an alarm needs more than one person's look, **Open incident** beside it starts an [incident](#incidents).
+
 ## Calculations
 
 A calculation works out new values the moment data arrives, for one device (`resourceId`) or every
@@ -1653,6 +1666,53 @@ nothing is taken down early either. Without `when`, `params` only lets an operat
 Kafka, SQS and other brokers are reached through a webhook. Calculations and automations read devices of
 their own workspace and its children; use a flow for devices shared by others. A change on another device
 or asset read with `from` is used the next time the source itself changes.
+
+## Incidents
+
+An incident is one record of something that happened, such as a crash: what and where, what was sent to signs, signals
+and cameras for it, who was called, and when. Open one on the **Incidents** page or from an alarm, which fills in what
+the alarm knows. An alarm has at most one open incident. Viewers can read incidents; opening and working on them takes an editor.
+
+- **The log** holds every step with its time and person, and your notes. Nothing in it can be changed or removed.
+- **Times** are when it was first known and confirmed, when responders arrived, when all lanes were open and when the scene was
+  cleared. Fill them in as they happen or afterwards; corrections are in the log too.
+- **Tasks and calls** come from the plan, or you add them. Tick one off with what came of it.
+
+**Response plans** say what usually has to be done. Choosing one shows every command it would send, with a preview of
+each sign and what it shows now. Change the text or leave devices out, then send. Nothing goes out before that.
+
+```yaml
+responsePlans:
+- name: Crash
+  spec:
+    kinds: [crash, fire, spill]     # suggested for these; `from: major` suggests it only from that severity
+    actions:
+    - title: Warn drivers
+      command: write
+      to: {label: corridor, kind: device, labels: {kind: message-sign}}
+      params: {stream: message, value: {text: "CRASH AHEAD\n{{upper(incident.lanes)}}", minutes: 60}}
+    - title: Turn the camera
+      command: ptz
+      to: {label: corridor, kind: device, labels: {kind: camera}}
+      params: {preset: "{{attributes.incident_preset}}"}
+    tasks: [Ask the police whether anyone is hurt]
+    contacts:
+    - {name: Police dispatch, role: Highway patrol, phone: "555 0100"}
+```
+
+- `to` finds devices with the same value of `label` as the incident, which takes its labels from its device. Texts can use
+  `incident.*`, `labels.*`, `device.*` and `attributes.*`; the last two are of the device that the command goes to. If a value is
+  missing, that device is shown with the reason and gets nothing.
+- A plan reaches devices of the incident's workspace and those inside it, and devices shared with it. You also
+  need permission to command each one. If one of them may not be sent to, nothing is.
+- **What was sent stays while the incident is open.** Sign messages and timing patterns are sent again before their minutes
+  run out, for up to 12 hours after someone last worked on the incident. After that they end by themselves.
+- **Automations ask first** on devices in use for an incident. Edge node rules (queue, stopped vehicle, wrong way) go on as always.
+- **Closing takes everything back**: signs that still show the message go blank and signals return to their schedule. Cameras stay
+  where they are. One device can also be taken back earlier. If another incident takes a sign over, both logs say so.
+
+Contacts are shown for people to call; SignalsMesh does not call, text or email them. Plans have been tried with
+simulated signs, signals and cameras only.
 
 ## Layout
 

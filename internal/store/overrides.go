@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -255,6 +256,26 @@ type Hold struct {
 	Reason      string    `json:"reason,omitempty"`
 	SetBy       string    `json:"setBy"`
 	SetAt       time.Time `json:"setAt"`
+	// Incident is set when an incident uses the device, and nobody put it on
+	// hold as well. It ends when the incident gives the device back.
+	Incident *HoldIncident `json:"incident,omitempty"`
+}
+
+// HoldIncident is the incident that uses a device.
+type HoldIncident struct {
+	ID          string `json:"id,omitempty"`
+	WorkspaceID string `json:"-"`
+	Number      int    `json:"number"`
+}
+
+const incidentHoldCols = `h.resource_id::text, r.name, h.until, h.created_by_name, h.created_at, h.incident_id::text, h.workspace_id::text, h.number
+	FROM incident_holds h JOIN resources r ON r.id = h.resource_id`
+
+func scanIncidentHold(r pgx.CollectableRow) (Hold, error) {
+	h := Hold{Incident: &HoldIncident{}}
+	err := r.Scan(&h.DeviceID, &h.DeviceName, &h.Until, &h.SetBy, &h.SetAt, &h.Incident.ID, &h.Incident.WorkspaceID, &h.Incident.Number)
+	h.Reason = fmt.Sprintf("it is used for incident %d", h.Incident.Number)
+	return h, err
 }
 
 const holdCols = `h.resource_id::text, r.name, h.until, h.automation_ids::text[], h.reason, h.set_by_name, h.set_at
@@ -273,8 +294,15 @@ func (s *Store) Holds(ctx context.Context, ids []string, now time.Time) (map[str
 		return nil, err
 	}
 	list, err := pgx.CollectRows(rows, scanHold)
-	out := make(map[string]Hold, len(list))
-	for _, h := range list {
+	if err != nil {
+		return nil, err
+	}
+	if rows, err = s.db.Query(ctx, `SELECT `+incidentHoldCols+` WHERE h.resource_id = ANY($1::uuid[]) AND h.until > $2`, uids(ids), now); err != nil {
+		return nil, err
+	}
+	used, err := pgx.CollectRows(rows, scanIncidentHold)
+	out := make(map[string]Hold, len(list)+len(used))
+	for _, h := range append(used, list...) {
 		out[h.DeviceID] = h
 	}
 	return out, err
@@ -287,7 +315,17 @@ func (s *Store) HoldsIn(ctx context.Context, workspaces []string, now time.Time)
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, scanHold)
+	list, err := pgx.CollectRows(rows, scanHold)
+	if err != nil {
+		return nil, err
+	}
+	if rows, err = s.db.Query(ctx, `SELECT `+incidentHoldCols+` WHERE r.owner_workspace = ANY($1::uuid[]) AND h.until > $2
+		AND NOT EXISTS (SELECT 1 FROM device_holds d WHERE d.resource_id = h.resource_id AND d.until > $2) ORDER BY h.number, r.name LIMIT 500`,
+		uids(workspaces), now); err != nil {
+		return nil, err
+	}
+	used, err := pgx.CollectRows(rows, scanIncidentHold)
+	return append(list, used...), err
 }
 
 // hold puts a device on hold. What was taken back during one that is still
@@ -379,8 +417,9 @@ func (s *Store) retryAt(ctx context.Context, list []Approval, at time.Time) erro
 // RetryAfterHolds has an automation fire again for a source as soon as the
 // first hold on one of the devices is over, without waiting for its cooldown.
 func (s *Store) RetryAfterHolds(ctx context.Context, automationID, resourceID string, held []string, now time.Time) error {
-	_, err := s.db.Exec(ctx, `UPDATE automation_state SET retry_at = COALESCE((SELECT min(until) FROM device_holds
-			WHERE resource_id = ANY($3::uuid[]) AND until > $4), $4) WHERE automation_id = $1::uuid AND resource_id = $2::uuid`,
+	_, err := s.db.Exec(ctx, `UPDATE automation_state SET retry_at = COALESCE((SELECT min(until) FROM
+			(SELECT resource_id, until FROM device_holds UNION ALL SELECT resource_id, until FROM incident_holds) h
+			WHERE h.resource_id = ANY($3::uuid[]) AND h.until > $4), $4) WHERE automation_id = $1::uuid AND resource_id = $2::uuid`,
 		automationID, resourceID, uids(held), now)
 	return err
 }

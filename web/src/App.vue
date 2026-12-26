@@ -2,7 +2,7 @@
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api, auth } from './api'
-import { badge, countAlarms, countApprovals, openAlarms, waitingApprovals } from './attention'
+import { badge, countAlarms, countApprovals, countIncidents, openAlarms, openIncidents, waitingApprovals } from './attention'
 import { brand, loadBrand, logo } from './brand'
 import { MENU } from './menu'
 import { current, forgetWorkspaces, loadWorkspaces, pick, tree, workspaces } from './workspace'
@@ -76,16 +76,18 @@ function shortcut(e: KeyboardEvent) {
 }
 const mac = /Mac|iPhone|iPad/.test(navigator.platform)
 
-// ---- open alarms and waiting approvals next to their menu entries ----
+// ---- open alarms, incidents and waiting approvals next to their menu entries ----
 const COUNTS: Record<string, { n: typeof openAlarms; what: string }> = {
   '/alarms': { n: openAlarms, what: 'open' },
+  '/incidents': { n: openIncidents, what: 'open' },
   '/approvals': { n: waitingApprovals, what: 'waiting for an answer' },
 }
 const countOf = (to: string) => COUNTS[to]?.n.value ?? 0
-watch(current, () => (countAlarms(), countApprovals()))
-watch(() => route.path, () => !route.meta.public && (countAlarms(), countApprovals()))
+const countAll = () => (countAlarms(), countApprovals(), countIncidents())
+watch(current, () => countAll())
+watch(() => route.path, () => !route.meta.public && countAll())
 const timers = [
-  setInterval(() => !route.meta.public && !document.hidden && countAlarms(), 60000),
+  setInterval(() => !route.meta.public && !document.hidden && (countAlarms(), countIncidents()), 60000),
   // These run out within minutes, so look more often.
   setInterval(() => !route.meta.public && !document.hidden && countApprovals(), 20000),
 ]

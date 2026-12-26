@@ -732,3 +732,55 @@ html:has(dialog[open]) { overflow: hidden; }
 .leaflet-container.leaflet-container .leaflet-tooltip-bottom::before { border-bottom-color: var(--surface); }
 .leaflet-container.leaflet-container .leaflet-tooltip-left::before { border-left-color: var(--surface); }
 .leaflet-container.leaflet-container .leaflet-tooltip-right::before { border-right-color: var(--surface); }
+
+/* Incidents */
+.incident-facts { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin: 8px 0 0; }
+.incident-facts .pill { margin: 0; }
+.incident { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; align-items: start; }
+.incident > div { display: grid; gap: 16px; }
+.incident-part { padding: 16px; min-width: 0; }
+.incident-part h2 { margin: 0 0 10px; font-size: 18px; }
+.incident-part h2 small { font-size: 14px; font-weight: 400; margin-left: 6px; }
+.incident-part ul, .incident-part ol { list-style: none; margin: 0; padding: 0; }
+.incident-part > p { margin: 10px 0 0; }
+.incident-part summary { cursor: pointer; margin-top: 12px; font-size: 14px; color: var(--muted); }
+.incident-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.incident-plans { display: flex; flex-wrap: wrap; gap: 8px; }
+.incident-group { border-top: 1px solid var(--line-soft); margin-top: 12px; padding-top: 12px; display: grid; gap: 8px; }
+.incident-group li { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; padding: 3px 0; }
+.incident-group .pill { margin: 0; }
+.incident-do { margin-left: auto; display: inline-flex; gap: 12px; align-items: center; }
+.incident-do .link { font-size: 14px; }
+.incident-earlier li { padding: 8px 0 0; font-size: 14px; }
+.incident-tasks li { padding: 5px 0; display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.incident-tasks label { display: inline-flex; gap: 8px; }
+.incident-tasks .hint { flex-basis: 100%; padding-left: 24px; }
+.incident-add { display: flex; gap: 8px; margin-top: 10px; align-items: flex-start; }
+.incident-add :is(input, textarea) { flex: 1; min-width: 0; font: inherit; }
+.incident-log { margin-top: 12px !important; }
+.incident-log li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; padding: 6px 0; border-top: 1px solid var(--line-soft); font-size: 14px; }
+.incident-log time { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.incident-said { white-space: pre-wrap; overflow-wrap: anywhere; }
+.incident-log .note .incident-said { font-weight: 600; }
+.incident-times li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 7px 0 7px 18px; border-left: 2px solid var(--line-strong); position: relative; min-height: 28px; }
+.incident-times li::before { content: ''; position: absolute; left: -7px; width: 8px; height: 8px; border-radius: 50%; border: 2px solid var(--line-strong); background: var(--surface); }
+.incident-times li.on::before { background: var(--good-mark); border-color: var(--good-mark); }
+.incident-map { height: 280px; border-radius: 6px; background: var(--track); z-index: 0; margin-top: 4px; }
+.placing > .incident-map { cursor: crosshair; outline: 2px solid var(--accent); }
+.incident-pin b { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: #c52707; color: #fff; border: 2px solid #fff; font: 700 16px/1 system-ui, sans-serif; }
+.incident-labels { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+.incident-cameras { height: 240px; overflow: auto; }
+.incident-watch { margin-right: 12px; }
+.respond > p { margin: 0 0 12px; }
+.respond-group { display: block; margin-bottom: 14px; padding: 10px 14px; }
+.respond-group legend { font-size: 15px; font-weight: 600; padding: 0 6px; }
+.respond-group .field { display: grid; gap: 4px; }
+.respond-looks { display: grid; gap: 8px; margin: 8px 0; max-width: 460px; }
+.respond-devices { list-style: none; margin: 0; padding: 0; }
+.respond-devices li { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; padding: 4px 0; }
+.respond-devices .check { display: inline-flex; gap: 8px; }
+.respond-devices .check input { width: auto; }
+.respond-devices .pill { margin: 0; }
+.plan-contact { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) auto; gap: 8px; align-items: center; }
+@media (max-width: 960px) { .incident { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 760px) { .plan-contact { grid-template-columns: 1fr 1fr; } }

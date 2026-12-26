@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { api, parseLabels, formatLabels, type Alarm, type AlarmRule, type AlarmSpec } from '../api'
+import { api, parseLabels, formatLabels, type Alarm, type AlarmRule, type AlarmSpec, type Incident } from '../api'
 import { countAlarms } from '../attention'
 import { useWorkspace, when } from '../composables'
 import { confirm, say } from '../dialogs'
@@ -18,9 +18,11 @@ const rules = ref<AlarmRule[]>([])
 const alarms = ref<Alarm[]>([])
 const view = ref<'open' | 'all' | 'rules'>('open')
 const devices = ref<string[]>([])
+const incidents = ref<Record<string, Incident>>({}) // the open ones, by their alarm
 const list = (ws: string) => api.alarms(ws, { open: view.value !== 'all', below: true, limit: LIMIT })
 const { current, error, ready, canEdit, attempt, reload } = useWorkspace(async (ws) => {
   ;[rules.value, alarms.value] = await Promise.all([api.alarmRules(ws), list(ws)])
+  incidents.value = Object.fromEntries((await api.incidents(ws, false, 1000).catch(() => [])).filter((i) => i.alarmId).map((i) => [i.alarmId, i]))
   devices.value = (await api.listDevices().catch(() => [])).filter((d) => scope.value.has(d.ownerWorkspace)).map((d) => d.id)
 })
 watch(view, reload)
@@ -123,6 +125,8 @@ async function remove(r: AlarmRule) {
           <td class="actions">
             <span v-if="a.ackedAt" class="muted" :title="when(a.ackedAt)">acknowledged</span>
             <button v-else-if="hasRole(a.workspaceId, 'editor')" class="small" @click="ack(a)">Acknowledge</button>
+            <RouterLink v-if="incidents[a.id]" class="button small" :to="`/incidents/${incidents[a.id]!.id}`">Incident {{ incidents[a.id]!.number }}</RouterLink>
+            <RouterLink v-else-if="!a.clearedAt && hasRole(a.workspaceId, 'editor')" class="button small" :to="{ path: '/incidents', query: { alarm: a.id } }">Open incident</RouterLink>
           </td>
         </tr>
         <tr v-if="!found.length">

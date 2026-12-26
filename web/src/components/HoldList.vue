@@ -23,9 +23,15 @@ async function release(h: Hold) {
     <tbody>
       <tr v-for="h in holds" :key="h.deviceId">
         <td><RouterLink :to="{ path: '/devices', query: { device: h.deviceId } }">{{ h.deviceName }}</RouterLink></td>
-        <td class="nowrap">{{ clock(h.until) }}</td>
-        <td>{{ h.setBy }}<div v-if="h.reason" class="hint">{{ h.reason }}</div></td>
-        <td class="actions"><button v-if="canEdit" type="button" class="small" @click="release(h)">End now</button></td>
+        <td class="nowrap">{{ h.incident ? 'the incident ends' : clock(h.until) }}</td>
+        <td>
+          {{ h.setBy }}
+          <div v-if="h.incident" class="hint">
+            For <RouterLink v-if="h.incident.id" :to="`/incidents/${h.incident.id}`">incident {{ h.incident.number }}</RouterLink><template v-else>an incident of another workspace</template>
+          </div>
+          <div v-else-if="h.reason" class="hint">{{ h.reason }}</div>
+        </td>
+        <td class="actions"><button v-if="canEdit && !h.incident" type="button" class="small" @click="release(h)">End now</button></td>
       </tr>
     </tbody>
   </table>

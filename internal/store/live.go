@@ -19,6 +19,7 @@ const (
 	ChangeAttributes = "attributes" // attributes were set or removed
 	ChangeCommand    = "command"    // a command was queued, sent, answered or expired
 	ChangeApproval   = "approval"   // a command was proposed, or a proposal was answered or closed
+	ChangeIncident   = "incident"   // an incident changed; the ID is the incident's
 )
 
 // LiveFlushEvery is how often pending change notices are sent. Changes to

@@ -1,7 +1,7 @@
 import { onUnmounted, watch, type Ref } from 'vue'
 import { auth } from './api'
 
-export type ChangeKind = 'data' | 'alarm' | 'attributes' | 'command' | 'approval'
+export type ChangeKind = 'data' | 'alarm' | 'attributes' | 'command' | 'approval' | 'incident'
 export interface Change {
   k: ChangeKind
   id: string

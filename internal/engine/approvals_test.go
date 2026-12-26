@@ -9,6 +9,7 @@ import (
 
 	"sigs.k8s.io/yaml"
 
+	"github.com/K0I05/signalsmesh/internal/model"
 	"github.com/K0I05/signalsmesh/internal/packs"
 	"github.com/K0I05/signalsmesh/internal/store"
 )
@@ -259,7 +260,7 @@ func TestCorridorPack(t *testing.T) {
 		t.Fatal(err)
 	}
 	var b struct {
-		Calculations, Automations []struct {
+		Calculations, Automations, ResponsePlans []struct {
 			Name string         `json:"name"`
 			Spec map[string]any `json:"spec"`
 		}
@@ -277,6 +278,41 @@ func TestCorridorPack(t *testing.T) {
 	}
 	on := func(name, kind string) string {
 		return f.device(name, map[string]string{"kind": kind, "corridor": "102"})
+	}
+	plan := func(name string, i store.Incident) string {
+		t.Helper()
+		for _, p := range b.ResponsePlans {
+			spec, err := DecodePlan(json.RawMessage(spec(p.Spec)))
+			if err != nil {
+				t.Fatal(p.Name, err)
+			}
+			if p.Name != name {
+				continue
+			}
+			i.Labels = map[string]string{"corridor": "102"}
+			sign := model.Resource{ID: "s", Labels: map[string]string{"kind": "message-sign", "corridor": "102"}}
+			list, err := spec.Propose(f.ctx, i, nearby{devices: []model.Resource{sign}})
+			if err != nil || !spec.Fits(i) {
+				t.Fatal(name, spec, err)
+			}
+			return string(list[0].Params)
+		}
+		t.Fatal("no plan", name)
+		return ""
+	}
+	for _, c := range []struct {
+		plan, want string
+		i          store.Incident
+	}{
+		{"Crash", `"CRASH AHEAD\nUSE CAUTION"`, store.Incident{Kind: "crash", Severity: "minor"}},
+		{"Crash", `"CRASH AHEAD\nLEFT LANE CLOSED"`, store.Incident{Kind: "crash", Severity: "minor", Lanes: "Left lane closed"}},
+		{"Stopped vehicle or debris", `"DEBRIS ON ROAD\nUSE CAUTION"`, store.Incident{Kind: "debris", Severity: "minor"}},
+		{"Road closed", `"ROAD CLOSED\nUSE OTHER ROUTE"`, store.Incident{Kind: "crash", Severity: "major"}},
+		{"Wrong-way driver", "", store.Incident{Kind: "wrong-way", Severity: "minor"}},
+	} {
+		if got := plan(c.plan, c.i); !strings.Contains(got, c.want) {
+			t.Errorf("%s: want %s, got %s", c.plan, c.want, got)
+		}
 	}
 	near, far := on("near", "message-sign"), on("far", "message-sign")
 	warning, signal := on("queue", "traffic-warning"), on("signal", "traffic-signal")

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import type * as Leaflet from 'leaflet'
-import { type LatestRow, type Widget } from '../api'
+import { useRouter } from 'vue-router'
+import { api, type Incident, type LatestRow, type Widget } from '../api'
 import { match, parseRules, type Rule } from './diagram'
 import { ago, colorOf, fmt, readingName, toNumber } from './format'
 import { reading, timeCells, timeHead, type Csv } from './csv'
@@ -10,7 +11,8 @@ import { bucketSeconds, type TimeWindow } from './timerange'
 import { PATH, onEarth, parsePath, startMap, type LatLon } from '../map'
 
 const reader = useReader()
-const props = defineProps<{ widget: Widget; deviceId: string; window: TimeWindow; timezone: string; tick: number }>()
+const router = useRouter()
+const props = defineProps<{ workspace?: string; widget: Widget; deviceId: string; window: TimeWindow; timezone: string; tick: number }>()
 const emit = defineEmits<{ pick: [resource: LatestRow['device']] }>()
 const el = ref<HTMLElement | null>(null)
 const error = ref('')
@@ -94,6 +96,7 @@ async function load() {
     const lines = all.filter((x): x is typeof x & { path: LatLon[] } => !!x.path)
     const placed = all.filter((x): x is typeof x & { at: NonNullable<ReturnType<typeof place>> } => !!x.at && !x.path)
     const trails = props.widget.options?.trail ? await Promise.all(placed.slice(0, 10).map((p) => trail(p.r.device.id, p.at.by).catch(() => []))) : []
+    const incidents = props.widget.options?.incidents && props.workspace && !reader.visitor ? await api.incidents(props.workspace).catch(() => []) : []
     if (mine !== run || !map || !layer) return
     error.value = ''
     located.value = all
@@ -125,6 +128,7 @@ async function load() {
       m.addTo(layer!)
       bounds.extend([at.lat, at.lon])
     })
+    for (const i of incidents) if (onEarth(i.lat, i.lon)) incident(i)
     // Fit the view when the set of devices changes, not on every reading,
     // so a viewer who moved the map keeps their place.
     const key = JSON.stringify([[...lines, ...placed].map((p) => p.r.device.id), props.widget.options?.trail && props.window.key])
@@ -136,6 +140,15 @@ async function load() {
   } catch (e) {
     if (mine === run) error.value = (e as Error).message
   }
+}
+// Open incidents of the workspace lie on top, and a click opens them.
+function incident(i: Incident) {
+  const m = L.value!.marker([i.lat!, i.lon!], { title: i.title, icon: L.value!.divIcon({ className: 'incident-pin', html: '<b>!</b>', iconSize: [28, 28] }) })
+  const box = document.createElement('div')
+  box.textContent = `Incident ${i.number}: ${i.title}`
+  m.bindTooltip(box, { direction: 'top', offset: [0, -14] })
+  m.on('click', () => router.push(`/incidents/${i.id}`))
+  m.addTo(layer!)
 }
 // Built as elements, never as HTML text: names come from other people.
 function tip(r: LatestRow, hit?: Pick<Rule, 'label'>) {
