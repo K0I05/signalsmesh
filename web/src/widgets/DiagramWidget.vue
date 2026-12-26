@@ -157,6 +157,7 @@ defineExpose({
 <style>
 .w-diagram { position: relative; width: 100%; height: 100%; }
 .w-diagram-box { width: 100%; height: 100%; }
+:root[data-theme=dark] .w-diagram-box:has(svg) { background: var(--paper); border-radius: 6px; }
 .w-diagram-box svg { display: block; }
 .w-diagram .sm-click { cursor: pointer; }
 .w-diagram .sm-click:hover { opacity: 0.8; }
@@ -165,5 +166,5 @@ defineExpose({
 @keyframes sm-flow { to { stroke-dashoffset: -24; } }
 @media (prefers-reduced-motion: reduce) { .w-diagram .sm-spin, .w-diagram .sm-flow { animation-duration: 6s; } }
 @keyframes sm-spin { to { transform: rotate(360deg); } }
-.w-diagram-note { position: absolute; bottom: 4px; right: 8px; font-size: 12px; background: #102a43; color: #fff; padding: 2px 8px; border-radius: 8px; }
+.w-diagram-note { position: absolute; bottom: 4px; right: 8px; font-size: 12px; background: var(--toast); color: #fff; padding: 2px 8px; border-radius: 8px; }
 </style>

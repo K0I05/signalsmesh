@@ -20,9 +20,10 @@ export const ago = (ts?: string) => {
   return new Date(ts).toLocaleDateString()
 }
 
-// Series colours, checked in this order for colour-blind readers. After
+// Series colours, checked in this order for colour-blind readers and to stand
+// out on both the light and the dark theme. After
 // eight, colours repeat with a dashed line, so two series never look alike.
-export const PALETTE = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647']
+export const PALETTE = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#7a5cf0', '#ec4647']
 export const colorOf = (i: number) => PALETTE[i % PALETTE.length]!
 export const dashOf = (i: number) => (i < PALETTE.length ? undefined : i < 2 * PALETTE.length ? '7 3' : '2 3')
 

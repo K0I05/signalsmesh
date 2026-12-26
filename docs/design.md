@@ -32,6 +32,9 @@ Summary of decisions so far (2026-12-20):
    secrets with `${secret:NAME}`, inbound integrations with declarative converters and TTN/ChirpStack
    presets, scheduled email reports run by the engine leader, white-label branding per host, three
    starter packs)*. (PDF reports and integration downlinks came in 6c.)
+   The web app is dark by default; each person can pick light or match-device under Your account, kept in
+   that browser. Colours are `light-dark()` pairs at the top of `web/src/style.css`: use those names, never
+   a fixed colour, in new pages.
 4. Field: edge node, OTA rollouts, gateway (Modbus, OPC UA, BACnet), LoRaWAN, SCADA editor,
    analytics, AI assistant, mobile app. *(4a done: device commands over MQTT and HTTP polling with
    expiry, redelivery and results; firmware images; staged rollouts in waves that pause on a failure

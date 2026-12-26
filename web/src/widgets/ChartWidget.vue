@@ -366,7 +366,7 @@ defineExpose({ csv, everything })
           <template v-if="reading && !drag">
             <line class="cursor" :x1="x(reading.at)" :x2="x(reading.at)" :y1="pad.t" :y2="pad.t + plot.h" />
             <template v-if="style !== 'bar'">
-              <circle v-for="r in reading.rows" :key="r.key" :cx="r.cx" :cy="r.cy" r="4" :fill="colorOf(r.index)" stroke="#fff" stroke-width="2" />
+              <circle v-for="r in reading.rows" :key="r.key" :cx="r.cx" :cy="r.cy" r="4" :fill="colorOf(r.index)" stroke="var(--surface)" stroke-width="2" />
             </template>
           </template>
           <rect v-if="drag" class="zoom" :x="Math.min(drag.a, drag.b)" :width="Math.abs(drag.a - drag.b)" :y="pad.t" :height="plot.h" />

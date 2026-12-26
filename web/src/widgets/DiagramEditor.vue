@@ -348,9 +348,9 @@ const setSize = (k: 2 | 3, e: Event) => {
         @dblclick="piping && endPipe()"
       >
         <defs>
-          <pattern id="board-dots" :width="GRID * 2" :height="GRID * 2" patternUnits="userSpaceOnUse"><circle :cx="GRID" :cy="GRID" :r="unit" fill="#d9e2ec" /></pattern>
+          <pattern id="board-dots" :width="GRID * 2" :height="GRID * 2" patternUnits="userSpaceOnUse"><circle :cx="GRID" :cy="GRID" :r="unit" fill="#bcccdc" /></pattern>
         </defs>
-        <rect :x="view[0]" :y="view[1]" :width="view[2]" :height="view[3]" fill="#fff" pointer-events="none" />
+        <rect :x="view[0]" :y="view[1]" :width="view[2]" :height="view[3]" fill="var(--paper)" pointer-events="none" />
         <rect :x="view[0]" :y="view[1]" :width="view[2]" :height="view[3]" fill="url(#board-dots)" pointer-events="none" />
         <g ref="under" pointer-events="none"></g>
         <!-- drawItem escapes what people type. -->
@@ -423,19 +423,19 @@ const setSize = (k: 2 | 3, e: Event) => {
 </template>
 
 <style>
-.board { position: fixed; inset: 0; z-index: 50; background: #f5f7fa; display: grid; grid-template: auto 1fr / 210px 1fr 270px; outline: none; }
-.board-head { grid-column: 1 / -1; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 10px 16px; background: #fff; border-bottom: 1px solid #d9e2ec; }
+.board { position: fixed; inset: 0; z-index: 50; background: var(--page); display: grid; grid-template: auto 1fr / 210px 1fr 270px; outline: none; }
+.board-head { grid-column: 1 / -1; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 10px 16px; background: var(--surface); border-bottom: 1px solid var(--line); }
 .board-head .inline { margin: 0; font-size: 13px; }
 .board-head .error { width: auto; }
 .board-head [aria-pressed='true'] { background: var(--accent); color: #fff; }
 .board-end { margin-left: auto; display: flex; gap: 12px; align-items: center; }
-.board-side { overflow: auto; padding: 12px; background: #fff; border-right: 1px solid #d9e2ec; min-height: 0; }
+.board-side { overflow: auto; padding: 12px; background: var(--surface); border-right: 1px solid var(--line); min-height: 0; }
 .board-side > input { width: 100%; box-sizing: border-box; }
-.board-side h3 { font-size: 13px; margin: 14px 0 6px; color: #486581; }
+.board-side h3 { font-size: 13px; margin: 14px 0 6px; color: var(--text-3); }
 .board-lib { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-.board-lib button { background: #fff; color: inherit; border: 1px solid #d9e2ec; padding: 8px 4px 6px; font-size: 12px; display: flex; flex-direction: column; align-items: center; gap: 4px; cursor: grab; }
+.board-lib button { background: var(--surface); color: inherit; border: 1px solid var(--line); padding: 8px 4px 6px; font-size: 12px; display: flex; flex-direction: column; align-items: center; gap: 4px; cursor: grab; }
 .board-lib button:hover { border-color: var(--accent); }
-.board-lib svg { width: 100%; height: 48px; pointer-events: none; }
+.board-lib svg { width: 100%; height: 48px; pointer-events: none; background: var(--paper); border-radius: 4px; }
 .board-paper { padding: 16px; min-width: 0; min-height: 0; display: flex; }
 .board-paper svg { width: 100%; height: 100%; touch-action: none; user-select: none; }
 .board-paper svg.piping, .board-paper svg.piping .board-item { cursor: crosshair; }
@@ -443,12 +443,12 @@ const setSize = (k: 2 | 3, e: Event) => {
 .board-frame rect { fill: none; stroke: var(--accent); }
 .board-frame .grip { fill: #fff; stroke: var(--accent); cursor: nwse-resize; vector-effect: non-scaling-stroke; stroke-width: 2; }
 .board-frame circle.grip { cursor: move; }
-.board-props { border-left: 1px solid #d9e2ec; border-right: 0; display: flex; flex-direction: column; gap: 10px; }
+.board-props { border-left: 1px solid var(--line); border-right: 0; display: flex; flex-direction: column; gap: 10px; }
 .board-props > * { flex: none; }
 .board-props h2, .board-props h3 { margin: 0; }
 .board-props label:not(.check) { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
 .board-props input:not([type='checkbox']):not(.num) { width: 100%; box-sizing: border-box; }
-.board-part { border-top: 1px solid #e4e7eb; padding-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+.board-part { border-top: 1px solid var(--line-soft); padding-top: 8px; display: flex; flex-direction: column; gap: 6px; }
 @media (max-width: 760px) {
   .board { grid-template: auto minmax(220px, 45vh) auto auto / 1fr; overflow: auto; }
   .board-paper { order: 1; }

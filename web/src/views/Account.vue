@@ -3,6 +3,7 @@ import { onMounted, ref } from 'vue'
 import QRCode from 'qrcode'
 import { api } from '../api'
 import PageHead from '../components/PageHead.vue'
+import { theme, THEMES } from '../theme'
 
 const acct = ref<{ hasPassword: boolean; twoFactor: boolean; recoveryCodesLeft: number } | null>(null)
 const error = ref('')
@@ -74,6 +75,14 @@ onMounted(() => attempt(load))
   <PageHead title="Your account" />
   <p v-if="error" class="error">{{ error }}</p>
   <p v-if="done" class="ok">{{ done }}</p>
+
+  <h2>Appearance</h2>
+  <div class="card detail">
+    <div class="segmented" role="group" aria-label="Theme">
+      <button v-for="t in THEMES" :key="t.id" type="button" :aria-pressed="theme === t.id" @click="theme = t.id">{{ t.name }}</button>
+    </div>
+    <p class="hint">Saved in this browser only.</p>
+  </div>
 
   <h2>Password</h2>
   <form class="card form" @submit.prevent="changePassword">
