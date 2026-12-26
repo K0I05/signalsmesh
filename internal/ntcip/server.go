@@ -157,6 +157,18 @@ func (s *Server) SetOutput(n, zone int, on bool) {
 	s.put(group, bits)
 }
 
+// SetOutputMode sets how an output fails: on with a fault, or forced on.
+func (s *Server) SetOutputMode(n int, failsafeOn, forcedOn bool) {
+	var b byte
+	if failsafeOn {
+		b |= 1 << 7
+	}
+	if forcedOn {
+		b |= 1 << 6
+	}
+	s.Set(outputMode+"."+strconv.Itoa(n), string([]byte{b}))
+}
+
 // SetZoneStatus sets a zone's state, as numbered in the standard (2 is OK).
 func (s *Server) SetZoneStatus(n, status int) {
 	s.Set(zoneStatus+"."+strconv.Itoa(n), status)

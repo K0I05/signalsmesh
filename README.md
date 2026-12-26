@@ -459,6 +459,10 @@ wrongWay:
   across a restart of the edge node, since the driver is soon out of the detector's view. Pausing the rule ends it for good.
 - Outputs are read every `outputsEvery` (1s). **Have the detector hold its outputs for at least 3 seconds**
   (its output extend time), or a short pulse falls between two reads and the driver is missed.
+- Set the outputs to fail **off** (`outputFailsafeMode` 2). Detectors of version 1, and outputs tied to no zone, don't
+  say when they are broken; if such an output is set to go on with a fault, its status is `failsafe_on` and the
+  rules ignore it, since a fault would look like a driver. `forced_on`, an output switched on by hand, is ignored too.
+  `smedge check` shows each output's status.
 - An output counts only while the zone behind it works, and one that stays on for over 2 minutes is no wrong-way
   driver but a fault. Without a reading for `staleAfter` (1m) the state is unknown.
 

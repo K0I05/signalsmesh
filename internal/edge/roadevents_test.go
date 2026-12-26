@@ -260,3 +260,17 @@ func TestRulesOnStrictSign(t *testing.T) {
 		}
 	}
 }
+
+// Where a detector can't tell that it is broken, an output that goes on with
+// a fault is no evidence of a driver.
+func TestWrongWayFailsafeOn(t *testing.T) {
+	c := newCorridor(t, wrongWayRule)
+	c.dev.Remove("1.3.6.1.4.1.1206.4.2.4.1.5.1.14") // zone states, which version 1 lacks
+	c.dev.SetOutputMode(2, true, false)
+	c.step(5, false, true)
+	c.expectRule("ramp", "unknown", "")
+	c.dev.SetOutputMode(2, false, false)
+	c.step(1, false, false)
+	c.step(1, false, true)
+	c.expectRule("ramp", "active", "WRONG WAY")
+}

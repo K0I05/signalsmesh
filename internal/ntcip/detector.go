@@ -22,6 +22,7 @@ const (
 	sampleSequence = tssSamples + ".8"
 	outputZone     = tss + ".2.2.1.2" // outputConfigurationEntry: output
 	outputState    = tss + ".2.4.1.2" // outputGroupEntry: group of eight outputs
+	outputMode     = tss + ".2.2.1.4" // outputConfigurationEntry: output
 	// The last finished sample period, all vehicle classes together.
 	lastSample = ".2.1"
 
@@ -89,6 +90,10 @@ func (c *Client) ReadDetector(zones []int) (map[string]any, []error) {
 // output<n>.status, the state of the zone that drives it. What makes an
 // output switch on, such as a vehicle against the traffic, is set up on the
 // device.
+//
+// An output can also be on without a detection. Its status is forced_on when
+// someone switched it on for good, and failsafe_on when it goes on with a
+// fault while the device does not say whether there is one.
 func (c *Client) ReadOutputs(outputs []int) (map[string]any, []error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -113,7 +118,7 @@ func (c *Client) ReadOutputs(outputs []int) (map[string]any, []error) {
 		if z, ok := v.num(fmt.Sprintf("%s.%d", outputZone, n)); ok {
 			c.outputZones[n] = z
 		}
-		ask = append(ask, fmt.Sprintf("%s.%d", outputState, (n-1)/8+1))
+		ask = append(ask, fmt.Sprintf("%s.%d", outputState, (n-1)/8+1), fmt.Sprintf("%s.%d", outputMode, n))
 		if z := c.outputZones[n]; z > 0 {
 			ask = append(ask, fmt.Sprintf("%s.%d", zoneStatus, z))
 		}
@@ -125,13 +130,7 @@ func (c *Client) ReadOutputs(outputs []int) (map[string]any, []error) {
 	out := map[string]any{}
 	var errs []error
 	for _, n := range outputs {
-		// Eight outputs share an octet string of one byte (BITMAP8). Some
-		// equipment may give a number instead.
-		group := fmt.Sprintf("%s.%d", outputState, (n-1)/8+1)
-		bits, ok := v.num(group)
-		if b, is := v.bytes(group); is && len(b) == 1 {
-			bits, ok = int64(b[0]), true
-		}
+		bits, ok := v.bitmap(fmt.Sprintf("%s.%d", outputState, (n-1)/8+1)) // eight outputs share one
 		if !ok {
 			errs = append(errs, fmt.Errorf("the detector has no output %d", n))
 			continue
@@ -141,8 +140,27 @@ func (c *Client) ReadOutputs(outputs []int) (map[string]any, []error) {
 		if s, ok := v.num(fmt.Sprintf("%s.%d", zoneStatus, c.outputZones[n])); ok {
 			out[name+".status"] = zoneStates(s)
 		}
+		mode, _ := v.bitmap(fmt.Sprintf("%s.%d", outputMode, n))
+		switch _, known := out[name+".status"]; {
+		case mode&(1<<6) != 0:
+			out[name+".status"] = "forced_on"
+		case mode&(1<<7) != 0 && !known:
+			out[name+".status"] = "failsafe_on"
+		}
 	}
 	return out, errs
+}
+
+// bitmap reads a BITMAP8, an octet string of one byte. Some equipment may
+// give a number instead.
+func (v values) bitmap(oid string) (int64, bool) {
+	if b, ok := v.bytes(oid); ok {
+		if len(b) != 1 {
+			return 0, false
+		}
+		return int64(b[0]), true
+	}
+	return v.num(oid)
 }
 
 func (c *Client) findZones() error {

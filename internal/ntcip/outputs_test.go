@@ -81,3 +81,29 @@ func TestMessagesGoBeforePictures(t *testing.T) {
 		t.Error("read no pictures afterwards")
 	}
 }
+
+// An output that can be on without a detection has to say so.
+func TestOutputsOnWithoutDetection(t *testing.T) {
+	var dev Server
+	dev.AddZone(1, 20*time.Second)
+	dev.SetOutput(1, 1, true)
+	dev.SetOutput(2, 0, true) // tied to no zone, so nothing tells of its faults
+	dev.SetOutput(3, 0, true)
+	dev.SetOutput(4, 1, true)
+	dev.SetOutputMode(1, true, false)
+	dev.SetOutputMode(2, true, false)
+	dev.SetOutputMode(3, false, false)
+	dev.SetOutputMode(4, false, true)
+	if err := dev.Listen("127.0.0.1:0"); err != nil {
+		t.Fatal(err)
+	}
+	defer dev.Close()
+	c := NewClient(Options{Address: dev.Addr()})
+	defer c.Close()
+	got, errs := c.ReadOutputs([]int{1, 2, 3, 4})
+	for n, want := range map[string]any{"output1": "ok", "output2": "failsafe_on", "output3": nil, "output4": "forced_on"} {
+		if got[n] != true || got[n+".status"] != want {
+			t.Errorf("%s: %v %v, want %v (%v)", n, got[n], got[n+".status"], want, errs)
+		}
+	}
+}
