@@ -10,8 +10,10 @@ import { ago, fmt, toNumber } from '../widgets/format'
 import { browserZone, resolveRange } from '../widgets/timerange'
 import ChartWidget from '../widgets/ChartWidget.vue'
 import AttributesPanel from './AttributesPanel.vue'
+import LightingPanel from './LightingPanel.vue'
 import LoRaWANPanel from './LoRaWANPanel.vue'
 import PicturesPanel from './PicturesPanel.vue'
+import RoadsidePanel from './RoadsidePanel.vue'
 import SignPanel from './SignPanel.vue'
 import Modal from './Modal.vue'
 
@@ -22,10 +24,12 @@ const owned = computed(() => props.device.access === 'owner')
 const canEdit = computed(() => owned.value && hasRole(props.device.ownerWorkspace, 'editor'))
 const error = ref('')
 const loading = ref(true)
-const TABS = { readings: 'Readings', pictures: 'Pictures', attributes: 'Attributes', commands: 'Commands', sign: 'Sign', lorawan: 'LoRaWAN', settings: 'Settings' }
+const TABS = { readings: 'Readings', pictures: 'Pictures', attributes: 'Attributes', commands: 'Commands', sign: 'Sign', lighting: 'Lighting', roadside: 'Roadside unit', lorawan: 'LoRaWAN', settings: 'Settings' }
 type Tab = keyof typeof TABS
 const tab = ref<Tab>(props.start ?? 'readings')
-const tabs = computed(() => (Object.keys(TABS) as Tab[]).filter((t) => (t !== 'settings' || canEdit.value) && (t !== 'sign' || !!latest.value.message_multi)))
+// Some tabs are for one kind of equipment, which a stream only it has gives away.
+const ONLY: Partial<Record<Tab, string>> = { sign: 'message_multi', lighting: 'luminaires', roadside: 'stored_messages' }
+const tabs = computed(() => (Object.keys(TABS) as Tab[]).filter((t) => (t !== 'settings' || canEdit.value) && (!ONLY[t] || !!latest.value[ONLY[t]!])))
 
 async function run(fn: () => Promise<unknown>, done = '') {
   error.value = ''
@@ -186,6 +190,8 @@ async function remove() {
     <LoRaWANPanel v-else-if="tab === 'lorawan'" :device-id="device.id" :can-manage="owned" @sent="refreshCommands" />
 
     <SignPanel v-else-if="tab === 'sign'" :device="device.id" :latest="latest" :commands="commands" :bump="attrBump" @sent="refreshCommands" />
+    <LightingPanel v-else-if="tab === 'lighting'" :device="device.id" :latest="latest" :commands="commands" :bump="attrBump" @sent="refreshCommands" />
+    <RoadsidePanel v-else-if="tab === 'roadside'" :device="device.id" :latest="latest" :commands="commands" :bump="attrBump" @sent="refreshCommands" />
 
     <template v-else-if="tab === 'commands'">
       <form class="form" @submit.prevent="sendCommand">

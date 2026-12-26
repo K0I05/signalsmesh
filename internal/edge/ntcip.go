@@ -16,10 +16,10 @@ import (
 // are no points to list: kind decides which streams it reports.
 type NTCIPDevice struct {
 	Name    string `json:"name"`
-	Kind    string `json:"kind"`    // sign (NTCIP 1203), detector (1209) or weather (1204)
+	Kind    string `json:"kind"`    // sign (NTCIP 1203), detector (1209), weather (1204), lighting (1213) or rsu (1218)
 	Address string `json:"address"` // host or host:port (default 161)
 	Token   string `json:"token"`
-	// Every is how often it is read. Default 30s. Read detectors at least
+	// Every is how often it is read. Default 30s, for lighting 60s. Read detectors at least
 	// once per sample period, or samples are missed.
 	Every   Duration `json:"every"`
 	Timeout Duration `json:"timeout"` // per request, default 3s
@@ -37,9 +37,14 @@ type NTCIPDevice struct {
 	PrivPassword   string `json:"privPassword"`
 	// Zones limits a detector to these detection zones. Default all.
 	Zones []int `json:"zones"`
+	// Luminaires limits a lighting controller's streams to these lights.
+	// Default all. Counts and faults are always about all of them.
+	Luminaires []int `json:"luminaires"`
 	// Writable lets the server put messages on a sign, with a write command
 	// on the stream message, and fonts and graphics, with one on font or
-	// graphic.
+	// graphic; switch and dim lights, with one on lights or a stream such as
+	// zone1.on; and command a roadside unit, with one on mode, reboot or a
+	// stream such as radio1.enabled.
 	Writable bool `json:"writable"`
 	// Slot is the changeable message number on the sign that messages are
 	// stored in; what is there is overwritten. Default the sign's last one,
@@ -65,9 +70,9 @@ func (c *Config) checkNTCIP(names map[string]bool) error {
 			return fmt.Errorf("%s: address and token are required", where)
 		}
 		switch d.Kind {
-		case "sign", "detector", "weather":
+		case "sign", "detector", "weather", "lighting", "rsu":
 		default:
-			return fmt.Errorf("%s: kind must be sign, detector or weather", where)
+			return fmt.Errorf("%s: kind must be sign, detector, weather, lighting or rsu", where)
 		}
 		for _, s := range []*string{&d.Community, &d.WriteCommunity, &d.AuthPassword, &d.PrivPassword} {
 			if m := envRef.FindStringSubmatch(*s); m != nil {
@@ -79,8 +84,11 @@ func (c *Config) checkNTCIP(names map[string]bool) error {
 		if err := d.options().Check(); err != nil {
 			return fmt.Errorf("%s: %v", where, err)
 		}
-		if d.Kind != "sign" && (d.Writable || d.Slot != 0) {
-			return fmt.Errorf("%s: writable and slot are for signs", where)
+		if d.Writable && !slices.Contains([]string{"sign", "lighting", "rsu"}, d.Kind) {
+			return fmt.Errorf("%s: writable is for signs, lighting and roadside units", where)
+		}
+		if d.Kind != "sign" && d.Slot != 0 {
+			return fmt.Errorf("%s: slot is for signs", where)
 		}
 		if d.Slot < 0 || d.Slot > 65535 {
 			return fmt.Errorf("%s: slot must be 1 to 65535", where)
@@ -91,6 +99,14 @@ func (c *Config) checkNTCIP(names map[string]bool) error {
 		for _, z := range d.Zones {
 			if z < 1 || z > 255 {
 				return fmt.Errorf("%s: zones are numbered 1 to 255", where)
+			}
+		}
+		if d.Kind != "lighting" && len(d.Luminaires) > 0 {
+			return fmt.Errorf("%s: luminaires are for lighting", where)
+		}
+		for _, n := range d.Luminaires {
+			if n < 1 || n > 65535 {
+				return fmt.Errorf("%s: luminaires are numbered 1 to 65535", where)
 			}
 		}
 	}
@@ -112,12 +128,18 @@ func OpenSign(cfg *Config, name string) (*ntcip.Client, error) {
 	return nil, fmt.Errorf("the config file has no sign named %q", name)
 }
 
-func (s *ntcipSource) Kind() string         { return "ntcip " + s.dev.Kind }
-func (s *ntcipSource) Name() string         { return s.dev.Name }
-func (s *ntcipSource) Address() string      { return ntcip.WithPort(s.dev.Address) }
-func (s *ntcipSource) Token() string        { return s.dev.Token }
-func (s *ntcipSource) Every() time.Duration { return s.dev.Every.or(30 * time.Second) }
-func (s *ntcipSource) Close()               { s.client.Close() }
+func (s *ntcipSource) Kind() string    { return "ntcip " + s.dev.Kind }
+func (s *ntcipSource) Name() string    { return s.dev.Name }
+func (s *ntcipSource) Address() string { return ntcip.WithPort(s.dev.Address) }
+func (s *ntcipSource) Token() string   { return s.dev.Token }
+func (s *ntcipSource) Close()          { s.client.Close() }
+
+func (s *ntcipSource) Every() time.Duration {
+	if s.dev.Kind == "lighting" {
+		return s.dev.Every.or(time.Minute)
+	}
+	return s.dev.Every.or(30 * time.Second)
+}
 
 func (s *ntcipSource) Read() (map[string]any, []error) {
 	switch s.dev.Kind {
@@ -125,14 +147,39 @@ func (s *ntcipSource) Read() (map[string]any, []error) {
 		return s.client.ReadSign()
 	case "detector":
 		return s.client.ReadDetector(s.dev.Zones)
+	case "lighting":
+		return s.client.ReadLights(s.dev.Luminaires)
+	case "rsu":
+		return s.client.ReadRoadside()
 	}
 	return s.client.ReadWeather()
 }
 
 // Describe says what a sign can show, for the form that messages are
-// written in.
+// written in, what a lighting controller switches, and what a roadside unit
+// is.
 func (s *ntcipSource) Describe() (map[string]any, error) {
-	if s.dev.Kind != "sign" {
+	switch s.dev.Kind {
+	case "sign":
+	case "lighting":
+		out, err := s.client.LightingAttributes()
+		if info, ok := out["lighting"].(ntcip.LightingInfo); ok {
+			out["lighting"] = struct {
+				ntcip.LightingInfo
+				Writable bool `json:"writable"`
+			}{info, s.dev.Writable}
+		}
+		return out, err
+	case "rsu":
+		out, err := s.client.RoadsideAttributes()
+		if info, ok := out["rsu"].(ntcip.RoadsideInfo); ok {
+			out["rsu"] = struct {
+				ntcip.RoadsideInfo
+				Writable bool `json:"writable"`
+			}{info, s.dev.Writable}
+		}
+		return out, err
+	default:
 		return nil, nil
 	}
 	out, err := s.client.SignAttributes()
@@ -146,8 +193,30 @@ func (s *ntcipSource) Describe() (map[string]any, error) {
 }
 
 // Write puts a message on a sign, and returns once the sign says it shows
-// it. It also stores fonts and graphics there.
+// it. It also stores fonts and graphics there, switches lights and commands
+// roadside units.
 func (s *ntcipSource) Write(stream string, value json.RawMessage) error {
+	readOnly := errors.New("this device is read-only: set writable in the edge node's configuration to allow commands")
+	switch s.dev.Kind {
+	case "lighting":
+		o, err := ntcip.ParseLights(stream, value)
+		if err != nil {
+			return err
+		}
+		if !s.dev.Writable {
+			return readOnly
+		}
+		return s.client.SetLights(o)
+	case "rsu":
+		o, err := ntcip.ParseRoadside(stream, value)
+		if err != nil {
+			return err
+		}
+		if !s.dev.Writable {
+			return readOnly
+		}
+		return s.client.CommandRoadside(o)
+	}
 	if s.dev.Kind != "sign" || !slices.Contains([]string{"message", "font", "graphic"}, stream) {
 		return fmt.Errorf("%q is not writable on %s", stream, s.dev.Name)
 	}

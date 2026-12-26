@@ -147,6 +147,10 @@ Summary of decisions so far (2026-12-20):
    Sign tab of a device, a `write` command or `smedge sign`.)*
    *(Message form done: the Sign tab writes messages, with a preview drawn from the sign's own fonts and graphics.
    `smedge` reports those as attributes; it sends only what changed, and keeps no backlog of them.)*
+   *(Lighting and roadside units done: `smedge` reads street lighting (NTCIP 1213 versions 2 and 3) and roadside
+   units (1218 versions 1 and 1A), and commands them where the edge node's configuration allows it. A light
+   switched by hand goes back to its schedule at the next event unless told otherwise. Roadside units are managed,
+   not spoken through: no V2X messages. `smlight` and `smrsu` simulate them.)*
    Next: stopped vehicles and wrong-way drivers in the edge node, an operator's approval
    before an automation acts, a corridor starter pack, and exchange between centers (ngTMDD). Signal timing
    stays in the signal controllers.
