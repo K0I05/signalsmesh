@@ -38,7 +38,8 @@ type Agent struct {
 	polls  map[string]*pollState  // by source name
 
 	cameras []*cameraState // fixed after New
-	rules   []*queueRule   // fixed after New
+	rules   []*rule        // fixed after New, like the next
+	boards  []*board
 }
 
 type queueState struct {
@@ -56,6 +57,10 @@ type pollState struct {
 	lastPoll time.Time
 	lastErr  string
 	errors   int64
+
+	// Of the outputs, kept by the one that reads them.
+	outputs   string
+	outputsAt time.Time
 
 	attrs map[string][]byte // to report to the server
 	told  map[string][]byte // what it has
@@ -81,12 +86,8 @@ func New(cfg *Config, log *slog.Logger) (*Agent, error) {
 		}
 		a.cameras = append(a.cameras, c)
 	}
-	for i := range cfg.QueueWarnings {
-		r, err := a.openQueueRule(&cfg.QueueWarnings[i])
-		if err != nil {
-			return nil, err
-		}
-		a.rules = append(a.rules, r)
+	if err := a.openRules(); err != nil {
+		return nil, err
 	}
 	if cfg.Token != "" {
 		if _, err := a.queue(cfg.Token, "edge"); err != nil {
@@ -182,10 +183,11 @@ func (a *Agent) Run(ctx context.Context) error {
 			continue
 		}
 		every(ps.src.Every(), func(context.Context) { a.Poll(ps) })
+		if o, ok := ps.src.(outputReader); ok && o.OutputsEvery() > 0 {
+			every(o.OutputsEvery(), func(context.Context) { a.PollOutputs(ps) })
+		}
 	}
-	for _, r := range a.rules {
-		r.run(ctx, &wg)
-	}
+	a.runRules(ctx, &wg)
 	every(a.cfg.ForwardEvery.or(5*time.Second), func(ctx context.Context) {
 		a.ForwardAttributes(ctx)
 		a.Forward(ctx)
@@ -193,7 +195,7 @@ func (a *Agent) Run(ctx context.Context) error {
 	for _, c := range a.cameras {
 		wg.Add(3)
 		go func() { defer wg.Done(); a.captureEvery(ctx, c) }()
-		go func() { defer wg.Done(); a.tend(ctx, c) }()
+		go func() { defer wg.Done(); a.tendCamera(ctx, c) }()
 		go func() { defer wg.Done(); a.follow(ctx, c) }()
 	}
 	if len(a.cameras) > 0 {
@@ -348,6 +350,34 @@ func (a *Agent) Poll(ps *pollState) {
 	a.record(ps, ts, values, errs)
 }
 
+// outputReader is a Source with states that change too fast for its usual
+// interval: the outputs of a vehicle detector.
+type outputReader interface {
+	OutputsEvery() time.Duration // 0 for none
+	ReadOutputs() (map[string]any, []error)
+}
+
+// PollOutputs reads a detector's outputs for the rules. The server gets
+// changes, and otherwise the state once a minute.
+func (a *Agent) PollOutputs(ps *pollState) {
+	ts := a.now()
+	values, errs := ps.src.(outputReader).ReadOutputs()
+	b, _ := json.Marshal(values)
+	if now := fmt.Sprint(string(b), errs); now != ps.outputs || ts.Sub(ps.outputsAt) >= time.Minute {
+		ps.outputs, ps.outputsAt = now, ts
+		a.record(ps, ts, values, errs)
+		return
+	}
+	a.observe(ps, ts, values)
+}
+
+// observe shows a reading to the rules.
+func (a *Agent) observe(ps *pollState, ts time.Time, values map[string]any) {
+	for _, r := range a.rules {
+		r.observe(ps.src.Name(), ts, values)
+	}
+}
+
 // describe keeps attributes until they are sent. Only the latest matter,
 // so they don't go through the buffer.
 func (a *Agent) describe(ps *pollState, attrs map[string]any) {
@@ -416,9 +446,7 @@ func (a *Agent) record(ps *pollState, ts time.Time, values map[string]any, errs 
 		return
 	}
 	// Before buffering, so that a full disk does not stop the rules.
-	for _, r := range a.rules {
-		r.observe(ps.src.Name(), ts, values)
-	}
+	a.observe(ps, ts, values)
 	qs, err := a.queue(ps.src.Token(), ps.src.Name())
 	if err == nil {
 		err = qs.q.Append(line(ts, values))
@@ -752,9 +780,7 @@ func timePtr(t time.Time) *time.Time {
 func (a *Agent) Status() Status {
 	var s Status
 	for _, r := range a.rules {
-		r.mu.Lock()
 		s.Rules = append(s.Rules, r.status(a.now()))
-		r.mu.Unlock()
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()

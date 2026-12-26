@@ -451,10 +451,10 @@ func (a *Agent) report(ctx context.Context, c *cameraState) {
 	c.mu.Unlock()
 }
 
-// tend looks after one camera: it carries out commands and keeps settings
+// tendCamera looks after one camera: it carries out commands and keeps settings
 // in step, at once when the server says there is something (see follow) and
 // otherwise every so often.
-func (a *Agent) tend(ctx context.Context, c *cameraState) {
+func (a *Agent) tendCamera(ctx context.Context, c *cameraState) {
 	poll := time.NewTicker(a.cfg.CommandsEvery.or(5 * time.Second))
 	defer poll.Stop()
 	const settle = time.Minute

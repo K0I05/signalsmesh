@@ -140,6 +140,40 @@ func (s *Server) AddZone(n int, period time.Duration) {
 	s.put(sampleSequence+row+lastSample, 0)
 }
 
+// SetOutput switches an output of the detector, driven by a zone, on or off.
+func (s *Server) SetOutput(n, zone int, on bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.put(outputZone+"."+strconv.Itoa(n), zone)
+	group := fmt.Sprintf("%s.%d", outputState, (n-1)/8+1)
+	bits := make([]byte, 1) // BITMAP8, an octet string
+	if b, ok := s.objects[group].([]byte); ok {
+		bits[0] = b[0]
+	}
+	bit := byte(1) << ((n - 1) % 8)
+	if bits[0] &^= bit; on {
+		bits[0] |= bit
+	}
+	s.put(group, bits)
+}
+
+// SetOutputMode sets how an output fails: on with a fault, or forced on.
+func (s *Server) SetOutputMode(n int, failsafeOn, forcedOn bool) {
+	var b byte
+	if failsafeOn {
+		b |= 1 << 7
+	}
+	if forcedOn {
+		b |= 1 << 6
+	}
+	s.Set(outputMode+"."+strconv.Itoa(n), string([]byte{b}))
+}
+
+// SetZoneStatus sets a zone's state, as numbered in the standard (2 is OK).
+func (s *Server) SetZoneStatus(n, status int) {
+	s.Set(zoneStatus+"."+strconv.Itoa(n), status)
+}
+
 // Sample finishes a sample period of a zone: vehicles counted, the percent
 // of time covered and the mean speed in km/h.
 func (s *Server) Sample(n, volume int, occupancy, speed float64) {
@@ -194,7 +228,8 @@ func (s *Server) SetWeather(w Station) {
 		essVis + ".1.0": ten(w.Visibility), essPrecipRow + ".11.1": raining, essPrecipRow + ".14.1": w.Precipitation,
 		essPrecipRow + ".12.1": int(w.PrecipitationRate/0.36 + 0.5),
 		essStation + ".1.0":    0, essStation + ".2.0": 100,
-		ess + ".2.9.1.0": 1, ess + ".2.9.3.0": 0,
+		ess + ".2.1.1.0": 2, ess + ".2.9.1.0": 1, ess + ".2.9.3.0": 0,
+		ess + ".2.4.7.0": 1, essTemp + ".1.0": 1, essPrecip + ".15.0": 1, essPrecip + ".13.0": 1, ess + ".2.16.1.0": 1,
 		essPavement + ".8.1": ten(w.SurfaceTemperature), essPavement + ".13.1": ten(w.FreezePoint),
 		essPavement + ".16.1": ten(w.WaterDepth), pavementNew + ".1": w.Condition,
 	} {

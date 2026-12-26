@@ -30,6 +30,8 @@ func newCorridor(t *testing.T, rule string) *corridor {
 	c.dev.SetClock(c.now)
 	c.dev.AddZone(1, 20*time.Second)
 	c.dev.AddZone(2, 20*time.Second)
+	c.dev.SetOutput(1, 1, false)
+	c.dev.SetOutput(2, 2, false)
 	if err := c.dev.Listen("127.0.0.1:0"); err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +41,7 @@ server: http://127.0.0.1:1
 dataDir: %q
 ntcip:
   - {name: sign, kind: sign, address: "%[2]s", token: a, writable: true}
-  - {name: loops, kind: detector, address: "%[2]s", token: b, every: 20s}
+  - {name: loops, kind: detector, address: "%[2]s", token: b, every: 20s, outputs: [1, 2]}
 queueWarnings:
   - name: km-41
     token: c
@@ -85,10 +87,8 @@ func (c *corridor) pass(speeds ...float64) {
 }
 
 func (c *corridor) tend() {
-	for _, r := range c.agent.rules {
-		for _, s := range r.signs {
-			r.tend(s)
-		}
+	for _, b := range c.agent.boards {
+		c.agent.tend(b)
 	}
 }
 
@@ -328,7 +328,7 @@ func TestCheckSigns(t *testing.T) {
 		t.Error(err)
 	}
 	c.cfg.QueueWarnings[0].Signs[0].Stopped = "THIS LINE IS FAR TOO LONG"
-	if err := check(); err == nil || !strings.Contains(err.Error(), "stopped message") || !strings.Contains(err.Error(), "does not fit") {
+	if err := check(); err == nil || !strings.Contains(err.Error(), "THIS LINE") || !strings.Contains(err.Error(), "does not fit") {
 		t.Errorf("a message that does not fit: %v", err)
 	}
 	c.expect("unknown", "")
