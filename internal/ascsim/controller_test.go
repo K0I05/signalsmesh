@@ -18,7 +18,7 @@ type bench struct {
 
 func newBench(t *testing.T, cfg Config, at time.Time) *bench {
 	b := &bench{t: t, at: at}
-	cfg.now = func() time.Time { return b.at }
+	cfg.Now = func() time.Time { return b.at }
 	if cfg.Seed == 0 {
 		cfg.Seed = 7
 	}

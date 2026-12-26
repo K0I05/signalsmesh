@@ -30,7 +30,7 @@ type Config struct {
 	Traffic        int    // percent of ordinary traffic; 0 means 100, negative none
 	Seed           uint64 // of the traffic; 0 for a different one each time
 
-	now func() time.Time
+	Now func() time.Time // for tests
 }
 
 // Controller is a simulated signal controller.
@@ -145,13 +145,13 @@ func New(cfg Config) (*Controller, error) {
 	if cfg.WriteCommunity == "" {
 		cfg.WriteCommunity = cfg.Community
 	}
-	if cfg.now == nil {
-		cfg.now = time.Now
+	if cfg.Now == nil {
+		cfg.Now = time.Now
 	}
 	if cfg.Seed == 0 {
 		cfg.Seed = rand.Uint64()
 	}
-	c := &Controller{cfg: cfg, started: cfg.now(), rand: rand.New(rand.NewPCG(cfg.Seed, 1202))}
+	c := &Controller{cfg: cfg, started: cfg.Now(), rand: rand.New(rand.NewPCG(cfg.Seed, 1202))}
 	_, zone := c.started.Zone()
 	c.db = defaults(zone)
 	c.agent = &snmpsim.Agent[*Controller]{Device: c, Tree: treeFor(cfg.Version, !cfg.NoPriority), Lock: &c.mu,
@@ -164,7 +164,7 @@ func New(cfg Config) (*Controller, error) {
 
 // boot starts the controller, as when power returns. Its parameters stay.
 func (c *Controller) boot() {
-	c.booted, c.restarted, c.powerOff = c.cfg.now(), true, false
+	c.booted, c.restarted, c.powerOff = c.cfg.Now(), true, false
 	c.control, c.plan, c.pre, c.prio, c.tx = controls{}, plan{source: byTimebase, freeWhy: freeOther}, preemptor{}, priority{reservice: maxReserviceTime * 10}, transaction{state: txNormal}
 	c.volume = volumes{}
 	for p := range c.phases {
@@ -203,7 +203,7 @@ func (c *Controller) now() time.Time {
 
 // advance carries out everything up to the present.
 func (c *Controller) advance() {
-	due := int(c.cfg.now().Sub(c.started) / (100 * time.Millisecond))
+	due := int(c.cfg.Now().Sub(c.started) / (100 * time.Millisecond))
 	if due-c.ticks > 36000 { // the computer slept; don't live through it
 		c.ticks = due - 600
 	}

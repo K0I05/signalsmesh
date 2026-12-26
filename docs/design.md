@@ -147,6 +147,11 @@ Summary of decisions so far (2026-12-20):
    Sign tab of a device, a `write` command or `smedge sign`.)*
    *(Message form done: the Sign tab writes messages, with a preview drawn from the sign's own fonts and graphics.
    `smedge` reports those as attributes; it sends only what changed, and keeps no backlog of them.)*
+   *(Traffic signals done: `smedge` reads signal controllers (NTCIP 1202) every second, and `smsignal` simulates
+   one, with its rings, coordination, preemption and signal priority (1211). By default it only reads. Where
+   writing is allowed it can choose a timing plan for a limited time and ask for priority, never set a phase,
+   a preempt or a timing. The command is renewed within the controller's own backup time, so when the edge node
+   stops the controller goes back to its schedule by itself.)*
    Next: stopped vehicles and wrong-way drivers in the edge node, an operator's approval
    before an automation acts, a corridor starter pack, and exchange between centers (ngTMDD). Signal timing
    stays in the signal controllers.

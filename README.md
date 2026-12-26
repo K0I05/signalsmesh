@@ -281,6 +281,7 @@ points, since the standards say what it holds:
 | `sign` | 1203, message signs | `message`, `message_multi` (with its markup), `minutes_left` (0 when it has no end), `control_mode`, `message_source`, `error`, `errors`, `door_open`, `faults`, `failed_pixels`, `fonts`; more on version 2 signs, see below |
 | `detector` | 1209, vehicle detection | per zone `zone1.volume` (vehicles in the sample period), `zone1.flow` (vehicles an hour), `zone1.occupancy` (%), `zone1.speed` (km/h), `zone1.status` |
 | `weather` | 1204, road weather stations | `wind_speed`, `wind_direction`, `wind_gust`, `temperature`, `dewpoint`, `humidity`, `pressure`, `visibility`, `precipitation`, `precipitation_type`, `precipitation_rate`; per road sensor `pavement1.surface_temperature`, `pavement1.condition`, `pavement1.water_depth`, `pavement1.freeze_point`, `pavement1.friction` |
+| `signal` | 1202, traffic signal controllers | `phases_green`, `phases_yellow`, `phases_walk`, `vehicle_calls` and the like (phase numbers, such as `2, 6`), `phase2.green` (seconds its last green took), `pattern`, `plan`, `control`, `flash`, `preempt`, `alarms`, `detector1.volume`, `detector1.flow`, `detector1.occupancy`; see below |
 
 Values the device marks as missing or in error are left out. Read a detector at least once per sample
 period (`every`): each sample is reported once, so volumes can be added up, but a skipped one is lost.
@@ -334,6 +335,38 @@ the lit pixels are stored and take the color of the text; `invert` lights the da
 white. A font works on either version; its printable Latin-1 characters are used. A font or graphic with the
 same number is replaced, except one that is built in or in use by the message on the sign.
 
+**Signals** are read every second, and only what changed is reported, with everything once a minute. The
+**Signal** tab of the device shows the phases by ring, the plan, alarms and the patterns that are programmed.
+Further streams are `phases_ped_clear`, `ped_calls`, `overlaps_green`, `free_reason`, `preempt_state`,
+`failed_detectors`, `clock_error` (seconds that the controller's clock is ahead), `priority_requests` and, on
+controllers of version 2 on, `phase2.ended_by` (`gap_out`, `max_out` or `force_off`). Reading the alarms clears "power
+restart" on the controller, as the standard has it, so another system would not see that one.
+
+A signal is read-only unless its configuration has `writable: true`. Then a timing plan can be chosen for a while,
+on the **Signal** tab or with the `write` command:
+
+```json
+{"stream": "pattern", "value": {"pattern": 3, "minutes": 30}}
+{"stream": "pattern", "value": null}
+```
+
+`pattern` is a number, `"free"`, or `"flash"` if the configuration has `allowFlash: true` too. `null` hands control
+back at once. The command ends after `minutes` (60 unless stated, 1440 at most). `smedge` repeats it within the
+controller's own backup time (`unitBackupTime`), so when the edge node or its link stops, the controller goes back
+to its schedule by itself. `smedge` refuses when the controller has no backup time, the pattern isn't
+programmed, someone set a plan by hand, or another system commands the controller. When another system takes over
+later, it lets go. After a restart it does not go on with an earlier command, and takes a new one once the
+controller has dropped the old one, at most `unitBackupTime` later.
+
+Where the controller has signal priority (NTCIP 1211), a bus can ask for a green. The controller decides what
+comes of it:
+
+```json
+{"stream": "priority", "value": {"strategy": 4, "arrive": 30, "depart": 40, "vehicle": "BUS-12"}}
+```
+
+Single phases, preempts, holds and timings can't be written.
+
 SNMP version 1 is the default; `version` can be `2c` or `3`. Versions 1 and 2c send everything, the
 community included, unencrypted, so keep them on a private network or VPN, and use version 3 with
 `username`, `authPassword` and `privPassword` where the equipment has it. Try it without equipment:
@@ -379,6 +412,35 @@ This is not a certified reference. The rules for MULTI follow the published stan
 and section 6 of version 2 (02.35). Version 1 leaves several things open, such as a value that is wider than
 its field; the sign then does what version 2 says. On a sign with full color `cf` also takes the ten numbered
 colors of version 1, which the standard does not mention. Tags inside moving text are not supported.
+
+##### A simulated signal controller
+
+`smsignal` is a signal controller to test against, with an intersection of eight phases in two rings and
+traffic that uses it. It shares no code with the client that `smedge` uses:
+
+```sh
+go build -o smsignal ./cmd/smsignal
+smsignal                         # SNMP on UDP port 1165, the page on http://localhost:8205
+smsignal -ntcip-version 1        # only what version 1 of NTCIP 1202 has
+smsignal -count 200 -web ""      # two hundred of them, on ports 1165 to 1364
+```
+
+The page shows the intersection, its rings and every SNMP request, and can call preempts and buses, fail
+detectors, put the cabinet in flash, cut the power or the network and set a pattern by hand. Anyone who can open
+the page or reach the SNMP port controls it, so the page answers only on this computer unless `-web` says
+otherwise.
+
+| Covered | |
+| --- | --- |
+| Phases | minimum, extension, maximum, yellow, red, walk and pedestrian clearance, recalls, two rings with barriers, overlaps, detectors with faults, volume and occupancy |
+| Coordination | patterns, splits, offsets with correction, sequences, free and flash, the schedule and clock (NTCIP 1201), backup time and who is in control |
+| Preemption and priority | preempts with track clearance, dwell and exit; NTCIP 1211 requests, updates, cancels and their states |
+| SNMP | version 1 with communities, and `-v2c`. Changes to phases, rings and the like take a database transaction, which checks them |
+
+It follows version 1 (1202:1996) or version 2 (1202 v02), the default, and a test compares its objects with those
+MIBs. Not covered: objects that are new in version 3, STMP, traps, PMPP, the block objects, the event log,
+the service request object of 1211, and some options of phases and preempts. It is not a certified reference and
+was not compared with a real controller.
 
 ##### Queue warnings
 
@@ -432,7 +494,7 @@ This has been tested against the simulator only, not on real equipment. The defa
 the road's operator should set the speeds, the wording and the sign positions, and run with `watchOnly` first.
 
 Not covered yet: distances on signs ("2 KM"), different messages for near and far signs of one queue,
-stopped vehicles and wrong-way drivers, traffic signals (1202), graphics and fonts on signs, and SNMP traps.
+stopped vehicles and wrong-way drivers, field masters for signals (1210), and SNMP traps.
 
 ### LoRaWAN network server
 

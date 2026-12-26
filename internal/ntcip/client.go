@@ -1,8 +1,9 @@
 // Package ntcip reads roadside traffic equipment over NTCIP, the North
 // American standards for ITS field devices: dynamic message signs (NTCIP
-// 1203), environmental sensor stations (1204) and transportation sensor
-// systems, that is vehicle detectors (1209). All of them are SNMP agents
-// with standard objects. Server stands in for a device in tests and in
+// 1203), environmental sensor stations (1204), transportation sensor
+// systems, that is vehicle detectors (1209), and traffic signal controllers
+// (1202, and 1211 for signal priority). All of them are SNMP agents with
+// standard objects. Server stands in for a device in tests and in
 // smedge's simulator.
 package ntcip
 
@@ -27,6 +28,9 @@ const (
 	dms     = devices + ".3"
 	tss     = devices + ".4"
 	ess     = devices + ".5"
+	asc     = devices + ".1"
+	global  = devices + ".6"
+	scp     = devices + ".11"
 )
 
 // Options says how to reach a device.
@@ -155,6 +159,9 @@ type Client struct {
 	lists     map[*fileTable][]SignFile // what was found then
 	described bool                      // SignAttributes gave all of it
 	pictures  map[string]SignFile       // those it gave
+
+	signal signalMemory
+	now    func() time.Time // for signals; tests change it
 }
 
 // recheck is how long an object the device lacks is left alone.
@@ -165,7 +172,7 @@ const getSize = 16
 
 // NewClient makes a client. Nothing is sent until the first request.
 func NewClient(o Options) *Client {
-	return &Client{opts: o, missing: map[string]time.Time{}, seen: map[int]string{}}
+	return &Client{opts: o, missing: map[string]time.Time{}, seen: map[int]string{}, now: time.Now}
 }
 
 // Close drops the connection; the next request opens a new one.
@@ -328,6 +335,10 @@ func (e *setError) Error() string {
 	}
 	return fmt.Sprintf("the device refused it (%s)", e.code)
 }
+
+// full tells whether it is the answer of a priority request server without
+// room, which NTCIP 1211 has say noSuchName.
+func (e *setError) full() bool { return e.code == gosnmp.NoSuchName || e.code == gosnmp.NotWritable }
 
 func refused(err error) bool {
 	var e *setError

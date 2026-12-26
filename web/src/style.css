@@ -589,3 +589,15 @@ html:has(dialog[open]) { overflow: hidden; }
 .sign-preview { display: flex; flex-direction: column; gap: 8px; }
 .sign-preview p { margin: 0; }
 .sign-face { display: block; width: 100%; height: auto; border-radius: 6px; }
+
+/* Traffic signals */
+.signal-rings { overflow-x: auto; }
+.signal-ring { display: flex; gap: 6px; align-items: stretch; margin-bottom: 8px; }
+.signal-ring > .hint { width: 46px; flex: none; align-self: center; }
+.signal-phase { flex: 1 1 0; min-width: 58px; min-height: 58px; padding: 6px; border-radius: 6px; border: 1px solid #e4b4b4; background: #fff0f0; font-size: 13px; }
+.signal-phase strong { font-size: 16px; }
+.signal-phase small { display: block; color: #52606d; }
+.signal-phase.green { background: #c6f7e2; border-color: #3ebd93; }
+.signal-phase.yellow, .signal-phase.flash { background: #fff3c4; border-color: #d9a514; }
+.signal-phase.unknown { background: #f0f2f5; border-color: #cbd2d9; color: #52606d; }
+.signal-plans { overflow-x: auto; }

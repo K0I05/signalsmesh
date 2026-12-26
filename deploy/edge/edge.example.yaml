@@ -48,7 +48,7 @@ bacnet:
 
 ntcip:
   - name: sign-12
-    kind: sign                    # sign, detector or weather
+    kind: sign                    # sign, detector, weather or signal
     address: 10.20.0.12           # port 161 unless given
     token: smd_replace_me
     writable: true                # let the server put messages on it
@@ -69,6 +69,12 @@ ntcip:
     # username: smedge
     # authPassword: ${STATION_AUTH}
     # privPassword: ${STATION_PRIV}
+  - name: main-and-first
+    kind: signal                  # a traffic signal controller, read every second
+    address: 10.20.0.31
+    token: smd_replace_me
+    # writable: true              # let the server choose timing plans and ask for priority
+    # allowFlash: true            # and put it in flash
 
 # Rules the edge node runs by itself, also while the server can't be reached.
 queueWarnings:
