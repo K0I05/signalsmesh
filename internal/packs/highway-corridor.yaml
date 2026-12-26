@@ -1,0 +1,130 @@
+apiVersion: signalsmesh/v1
+# A stretch of road whose devices work together. They share one label, such as
+# corridor=highway-102, and kind says what each one is.
+calculations:
+- name: Free message signs
+  spec:
+    # How many signs of a corridor a weather message may go to: those that are blank, and those
+    # that show one with a few minutes left. Kept on the corridor's weather station.
+    kind: rollup
+    source: {labels: {kind: message-sign}}
+    inputs:
+      message: {stream: message, maxAge: 10m, default: "?"}
+      minutes_left: {stream: minutes_left, default: 0}
+    when: message == '' or (contains(message, 'REDUCE SPEED') and minutes_left > 0 and minutes_left <= 5)
+    outputs: [{stream: free_signs, expr: "1", fn: count}]
+    to: {label: corridor, kind: device, labels: {kind: road-weather}}
+automations:
+- name: Ice on the road
+  spec:
+    source: {labels: {kind: road-weather}}
+    inputs:
+      road_icy: {stream: road_icy, maxAge: 10m}
+      road_surface_min: {stream: road_surface_min, maxAge: 10m}
+      temperature: {stream: temperature, maxAge: 10m}
+      free_signs: {stream: free_signs, maxAge: 15m, default: 0}
+    # The other streams have it look again while the road stays icy.
+    streams: [road_icy, free_signs, road_surface_min, temperature]
+    when: road_icy and free_signs > 0
+    mode: every
+    cooldown: 55m
+    steps:
+    - type: command
+      command: write
+      # Below the 100 of queue warnings, so that one replaces it.
+      params: {stream: message, value: {text: "ICE ON ROAD\nREDUCE SPEED", minutes: 60, priority: 90}}
+      to: {label: corridor, kind: device, labels: {kind: message-sign}}
+      ttl: 3m
+      approval: {within: 15m, note: "{{device.name}} sees ice or snow on the road."}
+- name: Fog
+  spec:
+    source: {labels: {kind: road-weather}}
+    inputs:
+      visibility: {stream: visibility, maxAge: 10m}
+      recent: {stream: visibility, window: 5m}
+      free_signs: {stream: free_signs, maxAge: 15m, default: 0}
+    streams: [visibility, free_signs]
+    when: visibility < 200 and avg(recent) < 200 and free_signs > 0
+    mode: every
+    cooldown: 55m
+    steps:
+    - type: command
+      command: write
+      params: {stream: message, value: {text: "FOG AHEAD\nREDUCE SPEED", minutes: 60, priority: 90}}
+      to: {label: corridor, kind: device, labels: {kind: message-sign}}
+      ttl: 3m
+      approval: {within: 15m, note: "{{device.name}} sees less than 200 m."}
+- name: Strong gusts
+  spec:
+    source: {labels: {kind: road-weather}}
+    inputs:
+      wind_gust: {stream: wind_gust, maxAge: 10m}
+      free_signs: {stream: free_signs, maxAge: 15m, default: 0}
+    streams: [wind_gust, free_signs]
+    when: wind_gust >= 25 and free_signs > 0
+    mode: every
+    cooldown: 55m
+    steps:
+    - type: command
+      command: write
+      params: {stream: message, value: {text: "STRONG WINDS\nREDUCE SPEED", minutes: 60, priority: 90}}
+      to: {label: corridor, kind: device, labels: {kind: message-sign}}
+      ttl: 3m
+      approval: {within: 15m, note: "{{device.name}} measures gusts of 25 m/s or more."}
+- name: Timing plan for a queue
+  spec:
+    # Off until the queue warning's device has the attribute signal_plan, the number of a pattern
+    # that the corridor's signals hold for this. They go back to their schedule by themselves.
+    source: {labels: {kind: traffic-warning}}
+    inputs:
+      queue: {stream: queue}
+      signal_plan: {attribute: signal_plan, default: 0}
+    streams: [queue]
+    when: queue and signal_plan > 0
+    steps:
+    - type: command
+      command: write
+      params: {stream: pattern, value: {pattern: "{{signal_plan}}", minutes: 30}}
+      to: {label: corridor, kind: device, labels: {kind: traffic-signal}}
+      ttl: 3m
+      approval: {within: 15m, note: "{{device.name}} sees a queue."}
+alarmRules:
+- name: Wrong-way driver
+  spec:
+    source: {labels: {kind: traffic-warning}, stream: wrong_way}
+    condition: {op: eq, value: 1}
+    severity: critical
+- name: Stopped vehicle
+  spec:
+    source: {labels: {kind: traffic-warning}, stream: stopped_vehicle}
+    condition: {op: eq, value: 1}
+    severity: major
+- name: Queue on the road
+  spec:
+    source: {labels: {kind: traffic-warning}, stream: queue}
+    condition: {op: eq, value: 1}
+    for: 1m
+    severity: warning
+- name: Message sign fault
+  spec:
+    source: {labels: {kind: message-sign}, stream: error}
+    condition: {op: eq, value: 1}
+    for: 10m
+    severity: minor
+dashboards:
+- name: Highway corridor
+  spec:
+    range: 6h
+    variables:
+    - {name: corridor, title: Corridor, labels: {kind: message-sign}, by: corridor}
+    widgets:
+    - {id: approvals, type: approvals, title: Waiting for approval, x: 0, y: 0, w: 6, h: 3, source: {}}
+    - {id: alarms, type: alarms, title: Open alarms, x: 6, y: 0, w: 6, h: 3, source: {}}
+    - {id: map, type: map, title: Corridor, x: 0, y: 3, w: 6, h: 5, source: {labels: {corridor: $corridor}}}
+    - {id: cameras, type: camera, title: Cameras, x: 6, y: 3, w: 6, h: 5, source: {labels: {kind: camera, corridor: $corridor}}}
+    - {id: signs, type: table, title: Message signs, x: 0, y: 8, w: 6, h: 3, source: {labels: {kind: message-sign, corridor: $corridor}}, streams: [message, minutes_left, errors]}
+    - {id: warnings, type: table, title: Traffic warnings, x: 6, y: 8, w: 6, h: 3, source: {labels: {kind: traffic-warning, corridor: $corridor}}, streams: [queue_state, warning_state, signs_showing]}
+    - {id: weather, type: table, title: Road weather, x: 0, y: 11, w: 6, h: 3, source: {labels: {kind: road-weather, corridor: $corridor}}, streams: [road_icy, road_surface_min, temperature, visibility, wind_gust]}
+    - {id: signals, type: table, title: Traffic signals, x: 6, y: 11, w: 6, h: 3, source: {labels: {kind: traffic-signal, corridor: $corridor}}, streams: [plan, control, flash]}
+    - {id: speeds, type: chart, title: Speed (km/h), x: 0, y: 14, w: 6, h: 4, source: {labels: {kind: vehicle-detector, corridor: $corridor}}, streams: [zone1.speed, zone2.speed]}
+    - {id: flows, type: chart, title: Vehicles per hour, x: 6, y: 14, w: 6, h: 4, source: {labels: {kind: vehicle-detector, corridor: $corridor}}, streams: [zone1.flow, zone2.flow]}

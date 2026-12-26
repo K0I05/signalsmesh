@@ -43,6 +43,10 @@ const (
 	maxStepDepth = 5
 	maxWait      = 24 * time.Hour
 	maxPrompt    = 20000
+
+	defaultAnswerTime = 15 * time.Minute
+	maxAnswerTime     = 24 * time.Hour
+	maxNote           = 500
 )
 
 // AIField is one value the AI step must return.
@@ -51,6 +55,16 @@ type AIField struct {
 	Type        string   `json:"type,omitempty"` // text (default), number or bool
 	Choices     []string `json:"choices,omitempty"`
 	Description string   `json:"description,omitempty"`
+}
+
+// Approval has a person decide on a command before it is sent. They see
+// the command as it will be sent and may change it. The question is taken
+// back when the automation's condition ends.
+type Approval struct {
+	// Within is how long there is to answer (15m). If the condition still
+	// holds after that, the question is asked anew with the latest values.
+	Within Duration `json:"within,omitempty"`
+	Note   string   `json:"note,omitempty"` // why; may contain {{ expression }}
 }
 
 // Step is one thing an automation does. Text fields of actions may contain
@@ -79,6 +93,9 @@ type Step struct {
 	Command string         `json:"command,omitempty"` // command
 	Params  map[string]any `json:"params,omitempty"`
 	TTL     Duration       `json:"ttl,omitempty"`
+	// Approval makes the command wait for a person. Later steps run only if
+	// it was approved.
+	Approval *Approval `json:"approval,omitempty"`
 
 	URL     string            `json:"url,omitempty"`     // webhook; may use ${secret:NAME}
 	Method  string            `json:"method,omitempty"`  // POST (default) or PUT
@@ -272,6 +289,9 @@ func (a *automation) checkStep(s *Step, known *[]string) error {
 	if s.Type != StepIf && (len(s.Then) > 0 || len(s.Else) > 0) {
 		return errors.New("then and else belong to if steps")
 	}
+	if s.Approval != nil && s.Type != StepCommand {
+		return errors.New("only commands can wait for approval")
+	}
 	switch s.Type {
 	case StepSet:
 		if err := use(s.Expr); err != nil {
@@ -350,6 +370,20 @@ func (a *automation) checkStep(s *Step, known *[]string) error {
 		}
 		if s.To == nil && a.spec.Source.Kind == "asset" {
 			return errors.New("assets take no commands: give to")
+		}
+		if ap := s.Approval; ap != nil {
+			if ap.Within == 0 {
+				ap.Within = Duration(defaultAnswerTime)
+			}
+			if ap.Within.D() < time.Minute || ap.Within.D() > maxAnswerTime {
+				return errors.New("approval.within must be between 1m and 24h")
+			}
+			if len(ap.Note) > maxNote {
+				return fmt.Errorf("approval.note is at most %d characters", maxNote)
+			}
+			if err := templates(ap.Note); err != nil {
+				return err
+			}
 		}
 		return templates(s.Params)
 	case StepWebhook:

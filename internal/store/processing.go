@@ -60,7 +60,8 @@ func (s *Store) CreateProcessor(ctx context.Context, k ProcessorKind, p Processo
 // remembered for the old spec is forgotten, so the new one starts fresh.
 func (s *Store) UpdateProcessor(ctx context.Context, k ProcessorKind, p Processor) (Processor, error) {
 	var out Processor
-	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+	err := s.InTx(ctx, func(st *Store) error {
+		tx := st.db
 		var err error
 		out, err = scanProcessor(tx.QueryRow(ctx, `UPDATE `+string(k)+` SET name = $2, spec = $3, enabled = $4,
 			last_error = '', updated_at = now() WHERE id::text = $1 RETURNING `+processorCols, p.ID, p.Name, p.Spec, p.Enabled))
@@ -71,7 +72,10 @@ func (s *Store) UpdateProcessor(ctx context.Context, k ProcessorKind, p Processo
 		if k == Calculations {
 			forget = `DELETE FROM rollup_state WHERE calculation_id::text = $1`
 		}
-		_, err = tx.Exec(ctx, forget, p.ID)
+		if _, err = tx.Exec(ctx, forget, p.ID); err != nil || k == Calculations {
+			return err
+		}
+		_, err = st.WithdrawApprovals(ctx, p.ID, "", "the automation was changed", time.Now())
 		return err
 	})
 	return out, err
@@ -85,11 +89,18 @@ func (s *Store) GetProcessor(ctx context.Context, k ProcessorKind, id string) (P
 // DeleteProcessor removes a calculation (its results stay) or an
 // automation (with its run log).
 func (s *Store) DeleteProcessor(ctx context.Context, k ProcessorKind, id string) error {
-	tag, err := s.db.Exec(ctx, `DELETE FROM `+string(k)+` WHERE id::text = $1`, id)
-	if err == nil && tag.RowsAffected() == 0 {
-		return ErrNotFound
-	}
-	return err
+	return s.InTx(ctx, func(tx *Store) error {
+		if k == Automations {
+			if _, err := tx.WithdrawApprovals(ctx, id, "", "the automation was deleted", time.Now()); err != nil {
+				return err
+			}
+		}
+		tag, err := tx.db.Exec(ctx, `DELETE FROM `+string(k)+` WHERE id::text = $1`, id)
+		if err == nil && tag.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		return err
+	})
 }
 
 // Processors lists a workspace's calculations or automations.

@@ -18,6 +18,7 @@ const (
 	ChangeAlarm      = "alarm"      // an alarm was raised, cleared or acknowledged
 	ChangeAttributes = "attributes" // attributes were set or removed
 	ChangeCommand    = "command"    // a command was queued, sent, answered or expired
+	ChangeApproval   = "approval"   // a command was proposed, or a proposal was answered or closed
 )
 
 // LiveFlushEvery is how often pending change notices are sent. Changes to

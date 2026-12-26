@@ -1,0 +1,46 @@
+<script setup lang="ts">
+import { computed, onUnmounted, ref, watch } from 'vue'
+import { api, type Approval } from '../api'
+import { says, timeLeft } from '../approval'
+import ApprovalCard from '../components/ApprovalCard.vue'
+import Modal from '../components/Modal.vue'
+
+// What waits for approval in the dashboard's workspace, to answer from here.
+const props = defineProps<{ workspace: string; tick: number }>()
+const list = ref<Approval[]>([])
+const error = ref('')
+const openId = ref('')
+const open = computed(() => list.value.find((a) => a.id === openId.value))
+async function load() {
+  try {
+    list.value = await api.approvals(props.workspace, { pending: true, below: true })
+    error.value = ''
+  } catch {
+    error.value = 'Approvals of this workspace are not visible to you.'
+  }
+}
+watch(() => [props.workspace, props.tick], load, { immediate: true })
+const now = ref(Date.now())
+const timer = setInterval(() => {
+  now.value = Date.now()
+  if (list.value.some((a) => new Date(a.expiresAt).getTime() < now.value)) load()
+}, 10000)
+onUnmounted(() => clearInterval(timer))
+</script>
+
+<template>
+  <div class="w-table">
+    <p v-if="error" class="muted">{{ error }}</p>
+    <table v-else>
+      <tbody>
+        <tr v-for="a in list" :key="a.id">
+          <td>{{ says(a.command, a.params) }}<div class="hint">{{ a.note || a.automationName }}</div></td>
+          <td class="hint nowrap">{{ timeLeft(a, now) }}</td>
+          <td class="actions"><button type="button" class="small" @click="openId = a.id">{{ a.canDecide ? 'Review' : 'View' }}</button></td>
+        </tr>
+        <tr v-if="!list.length"><td class="empty">Nothing waits for approval.</td></tr>
+      </tbody>
+    </table>
+    <Modal v-if="open" title="Waiting for approval" wide @close="openId = ''"><ApprovalCard :approval="open" @done="((openId = ''), load())" /></Modal>
+  </div>
+</template>

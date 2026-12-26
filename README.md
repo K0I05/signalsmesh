@@ -905,6 +905,9 @@ token or a sign-in session).
 | POST | `/api/v1/calculations/{id}/backfill` | Work out results for stored data from `{"from": time}` |
 | GET | `/api/v1/automations/{id}/runs` | Latest runs with what each step did |
 | GET | `/api/v1/workspaces/{id}/processing` | Changes waiting for calculations and automations |
+| GET | `/api/v1/workspaces/{id}/approvals` | Commands that automations proposed (`?pending=true`, `?below=true` for the workspaces inside, `limit`) |
+| GET | `/api/v1/approvals/{id}` | One of them |
+| POST | `/api/v1/approvals/{id}/approve`, `.../reject` | Answer: `params` sends something else than proposed, `reason` is kept |
 | GET, POST | `/api/v1/workspaces/{id}/alarm-rules` | Alarm rules on raw or aggregated streams |
 | POST | `/api/v1/workspaces/{id}/alarm-rules/preview` | When an unsaved `spec` would have raised alarms over the last `hours`; writes nothing |
 | GET, PUT, DELETE | `/api/v1/alarm-rules/{id}` | Read, change, delete an alarm rule |
@@ -1011,7 +1014,7 @@ Put an alarm rule on either. Scoring starts once five earlier windows exist.
 ## Dashboards
 
 A dashboard is a set of tiles on a 12-column grid: latest values, charts, gauges, status lights, maps,
-controls, a table of every device matching labels, open alarms, diagrams and notes. Instead of copying a dashboard per device, add a
+controls, a table of every device matching labels, open alarms, what waits for approval, diagrams and notes. Instead of copying a dashboard per device, add a
 device picker (a variable with labels): viewers choose the device, and the choice is kept in the URL
 so links point at one device. Dashboards are shared with grants like devices (selector kind
 `dashboard`); each tile still reads data through the viewer's own device grants, so sharing a
@@ -1134,7 +1137,7 @@ SignalsMesh mark; the logo files (app tile, mark, favicon, maskable icon) are in
 ## Starter packs
 
 Ready-made device types, flows, alarm rules and dashboards: **environment monitoring**
-(`kind=environment`), **weather station** (`kind=weather-station`), **road weather** (`kind=road-weather`), **energy metering** (`kind=energy-meter`) and **cold chain**
+(`kind=environment`), **weather station** (`kind=weather-station`), **road weather** (`kind=road-weather`), **highway corridor** (`corridor=...`, see below), **energy metering** (`kind=energy-meter`) and **cold chain**
 (`kind=cold-storage`). A pack works on every device in the workspace with its label. Install from the
 web app or `smctl packs install cold-chain my-site`.
 
@@ -1142,6 +1145,36 @@ In the cold chain pack, also give freezers the label `storage=freezer`: the Froz
 skips them, and Freezer too warm (above -15 °C for 30 minutes) watches them. Units without it count as
 fridges. Installing a pack again updates it, and puts back the pack's own limits and notification
 settings on items that still have their original names.
+
+### A highway corridor
+
+The highway corridor pack has the equipment of one road work together. Give every device of the road the same
+`corridor` label, and a `kind`:
+
+| `kind` | Device |
+| --- | --- |
+| `message-sign` | message signs; `writable` in `smedge` |
+| `road-weather` | weather stations |
+| `vehicle-detector` | detectors |
+| `traffic-warning` | the devices of the edge node's queue, stopped vehicle and wrong-way rules |
+| `traffic-signal` | signal controllers; `writable` to run timing plans |
+| `camera` | cameras |
+
+- **Ice, fog (under 200 m) and gusts (from 25 m/s)** propose a message for the corridor's signs, for an operator to
+  approve. It is proposed only while a sign is blank, or shows such a message with 5 minutes or less to go.
+- **Queue, stopped vehicle and wrong-way warnings** come from the edge node and need no approval. They replace the
+  weather message, which has priority 90 against their 100 or more. Afterwards the sign is blank, and the weather message is
+  proposed again if it is still needed.
+- **A timing plan for queues** is proposed for the signals, for 30 minutes, once the queue warning's device has the server
+  attribute `signal_plan` with the number of a pattern that the controllers hold.
+- **The dashboard** has a corridor picker, what waits for approval, alarms, a map, cameras, signs, weather, signals and
+  traffic. The map places devices by their attributes `latitude` and `longitude`.
+
+With several weather stations on a corridor, each proposes for all of its signs; use a `corridor` label per stretch to
+keep them apart. The road's operator should review the limits and wording first. It has been tried with
+simulators only. To try it that way, make the devices, put their tokens in
+[`deploy/edge/corridor.example.yaml`](deploy/edge/corridor.example.yaml), which names the simulators to start, and run
+`smedge` with it. A simulated queue is `traffic: queue` on the detector's page.
 
 ## Templates as YAML
 
@@ -1432,6 +1465,28 @@ can hold `{{ expression }}`; a value that is only `{{ ... }}` keeps its type.
   model declines a request, Anthropic may answer it with a fallback model.
 - `${secret:NAME}` works in a webhook's address and headers, for workspace admins. It is not expanded
   in bodies.
+
+**Asking a person first.** With `approval` a `command` step only proposes: nothing is sent until someone
+approves it on the **Approvals** page or on a dashboard's approvals tile.
+
+```yaml
+- type: command
+  command: write
+  params: {stream: message, value: {text: "ICE ON ROAD\nREDUCE SPEED", minutes: 60, priority: 90}}
+  to: {label: corridor, kind: device, labels: {kind: message-sign}}
+  approval: {within: 15m, note: "{{device.name}} sees ice."}
+```
+
+- The page shows the reason, the readings and, for message signs, a preview on each sign and what it shows now.
+  Whoever may send commands to every device it goes to can approve it, change it first or turn it down. The command
+  is sent in that person's name, exactly as they saw it, and both the proposal and what was sent are kept.
+- It goes away by itself when the condition ends, or when the automation is changed, paused or deleted. If nobody
+  answers `within` that time (1m to 24h, default 15m) nothing is sent; while the condition still holds it is asked
+  anew with the values of then, for up to 24 hours.
+- Later steps run only after a yes. After a no the `cooldown` counts as usual. Otherwise it is asked again as soon as
+  the condition ends and comes back.
+- **The condition is only checked when the source sends something.** An automation with approval should set `maxAge`
+  on its inputs, so that old readings do not ask for anything.
 
 Kafka, SQS and other brokers are reached through a webhook. Calculations and automations read devices of
 their own workspace and its children; use a flow for devices shared by others. A change on another device

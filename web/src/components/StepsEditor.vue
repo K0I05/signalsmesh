@@ -86,6 +86,12 @@ function setField(s: Step, e: Event) {
           <label>Command <input v-model="s.command" required placeholder="set_speed" /></label>
           <label>To <TargetPicker v-model="s.to" self="the device itself" kind="device" /></label>
           <label class="full">Parameters (JSON) <JsonInput v-model="s.params" :rows="1" placeholder='{"speed": "{{level}}"}' /></label>
+          <label class="check full"><input type="checkbox" :checked="!!s.approval" @change="s.approval = ($event.target as HTMLInputElement).checked ? { within: '15m' } : undefined" /> Send it only after someone approves it</label>
+          <template v-if="s.approval">
+            <label>Wait for an answer <input v-model.trim="s.approval.within" size="6" placeholder="15m" /></label>
+            <label class="wide">Reason to show <input v-model="s.approval.note" maxlength="500" placeholder="{{device.name}} reports ice" /></label>
+            <span class="hint full">It appears on the Approvals page, and goes away by itself when the condition ends.</span>
+          </template>
         </template>
         <template v-else-if="s.type === 'write'">
           <label>

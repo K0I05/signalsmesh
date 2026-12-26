@@ -9,6 +9,7 @@ import ValueWidget from '../widgets/ValueWidget.vue'
 import ChartWidget from '../widgets/ChartWidget.vue'
 import TableWidget from '../widgets/TableWidget.vue'
 import AlarmsWidget from '../widgets/AlarmsWidget.vue'
+import ApprovalsWidget from '../widgets/ApprovalsWidget.vue'
 import DiagramWidget from '../widgets/DiagramWidget.vue'
 import { parseRules, type Binding, type Click } from '../widgets/diagram'
 import { SAMPLE_BINDINGS, SAMPLE_CLICKS, SAMPLE_SVG } from '../widgets/sampleDiagram'
@@ -283,7 +284,7 @@ const followed = computed(() => {
   if (props.shared) return [] // visitors are not sent live changes; the timer above reloads
   const ws = tiles.value
   const ids = new Set(ws.flatMap(devicesOf))
-  if (ws.some((w) => w.type === 'alarms')) for (const d of allDevices.value) ids.add(d.id)
+  if (ws.some((w) => w.type === 'alarms' || w.type === 'approvals')) for (const d of allDevices.value) ids.add(d.id)
   return [...ids]
 })
 useLive(followed, refresh, refresh)
@@ -348,6 +349,7 @@ const DEFAULTS: Record<WidgetType, Partial<Widget>> = {
   chart: { w: 6, h: 4, streams: [] },
   table: { w: 12, h: 4, source: { labels: {} } },
   alarms: { w: 6, h: 3 },
+  approvals: { w: 6, h: 3 },
   text: { w: 4, h: 2, options: { text: 'Notes' } },
   diagram: { w: 6, h: 5, streams: [], options: { bindings: [], clicks: [] } },
   gauge: { w: 3, h: 3, streams: [] },
@@ -361,7 +363,7 @@ const BY_LABELS: WidgetType[] = ['chart', 'status', 'map', 'camera'] // may also
 const WITH_STREAMS: WidgetType[] = ['value', 'chart', 'table', 'gauge', 'status', 'map']
 const TILES: Record<WidgetType, string> = {
   value: 'Values', chart: 'Chart', gauge: 'Gauge', status: 'Status', table: 'Table', map: 'Map',
-  camera: 'Camera', control: 'Controls', alarms: 'Alarms', diagram: 'Diagram', text: 'Text',
+  camera: 'Camera', control: 'Controls', alarms: 'Alarms', approvals: 'Approvals', diagram: 'Diagram', text: 'Text',
 }
 function heading(w: Widget) {
   if (w.title) return w.title
@@ -707,6 +709,8 @@ async function cancel() {
           <CameraWidget v-else-if="w.type === 'camera'" :device-ids="devicesOf(w)" :names="names" :many="!!w.source.labels" :live="!!w.options?.live" :timezone="zone" :tick="tick" :editing="editing" />
           <TableWidget v-else-if="w.type === 'table'" :ref="keep(w.id)" :widget="shownTiles[w.id]!" :timezone="zone" :tick="tick" @pick="(id) => go(w.open, id)" @group="(label, value) => goGroup(w, label, value)" />
           <AlarmsWidget v-else-if="w.type === 'alarms'" :ref="keep(w.id)" :workspace="dash.ownerWorkspace" :timezone="zone" :tick="tick" />
+          <p v-else-if="w.type === 'approvals' && shared" class="muted">Approvals are only for people who sign in.</p>
+          <ApprovalsWidget v-else-if="w.type === 'approvals'" :workspace="dash.ownerWorkspace" :tick="tick" />
           <DiagramWidget
             v-else-if="w.type === 'diagram'"
             :ref="keep(w.id)"

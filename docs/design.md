@@ -175,6 +175,10 @@ Summary of decisions so far (2026-12-20):
    units (1218 versions 1 and 1A), and commands them where the edge node's configuration allows it. A light
    switched by hand goes back to its schedule at the next event unless told otherwise. Roadside units are managed,
    not spoken through: no V2X messages. `smlight` and `smrsu` simulate them.)*
-   Next: an operator's approval
-   before an automation acts, a corridor starter pack, and exchange between centers (ngTMDD). Signal timing
+   *(Operator approval and the corridor done: `approval` on an automation's command step stores the filled-in
+   command and has the run wait. The answer sends it, in the person's name and in the same transaction, so nothing
+   but what a person saw can go out. A proposal is withdrawn when its condition ends. Rules on the edge node stay
+   without approval, since they must work when the link is down. The highway corridor pack ties the devices of a
+   road together with a `corridor` label.)*
+   Next: exchange between centers (ngTMDD). Signal timing
    stays in the signal controllers.

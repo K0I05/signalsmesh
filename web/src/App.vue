@@ -2,7 +2,7 @@
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api, auth } from './api'
-import { badge, countAlarms, openAlarms } from './attention'
+import { badge, countAlarms, countApprovals, openAlarms, waitingApprovals } from './attention'
 import { brand, loadBrand, logo } from './brand'
 import { MENU } from './menu'
 import { current, forgetWorkspaces, loadWorkspaces, pick, tree, workspaces } from './workspace'
@@ -76,17 +76,26 @@ function shortcut(e: KeyboardEvent) {
 }
 const mac = /Mac|iPhone|iPad/.test(navigator.platform)
 
-// ---- open alarms next to the menu entry ----
-watch(current, countAlarms)
-watch(() => route.path, () => !route.meta.public && countAlarms())
-const timer = setInterval(() => !route.meta.public && !document.hidden && countAlarms(), 60000)
+// ---- open alarms and waiting approvals next to their menu entries ----
+const COUNTS: Record<string, { n: typeof openAlarms; what: string }> = {
+  '/alarms': { n: openAlarms, what: 'open' },
+  '/approvals': { n: waitingApprovals, what: 'waiting for an answer' },
+}
+const countOf = (to: string) => COUNTS[to]?.n.value ?? 0
+watch(current, () => (countAlarms(), countApprovals()))
+watch(() => route.path, () => !route.meta.public && (countAlarms(), countApprovals()))
+const timers = [
+  setInterval(() => !route.meta.public && !document.hidden && countAlarms(), 60000),
+  // These run out within minutes, so look more often.
+  setInterval(() => !route.meta.public && !document.hidden && countApprovals(), 20000),
+]
 
 onMounted(() => {
   window.addEventListener('keydown', shortcut)
   window.addEventListener('signed-out', expired)
 })
 onUnmounted(() => {
-  clearInterval(timer)
+  timers.forEach(clearInterval)
   window.removeEventListener('keydown', shortcut)
   window.removeEventListener('signed-out', expired)
 })
@@ -117,7 +126,7 @@ onUnmounted(() => {
         <template v-for="p in g.pages" :key="p.to">
           <RouterLink v-if="!p.admin || isAdmin" :to="p.to" :class="{ here: p.to !== '/' && route.path.startsWith(p.to + '/') }">
             <Icon :name="p.icon" /> {{ p.name }}
-            <span v-if="p.to === '/alarms' && openAlarms" class="nav-count" :title="`${badge(openAlarms)} open`">{{ badge(openAlarms) }}</span>
+            <span v-if="countOf(p.to)" class="nav-count" :title="`${badge(countOf(p.to))} ${COUNTS[p.to]!.what}`">{{ badge(countOf(p.to)) }}</span>
           </RouterLink>
         </template>
       </nav>

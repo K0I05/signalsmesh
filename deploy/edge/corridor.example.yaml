@@ -1,0 +1,43 @@
+# A highway corridor for the Highway corridor starter pack, with simulators in
+# place of the equipment (see "A highway corridor" in the README). For real
+# devices change the addresses, and start the warnings with watchOnly: true.
+# Run: smedge run -config corridor.yaml
+server: http://localhost:8080
+dataDir: ./corridor-data
+forwardEvery: 2s
+commandsEvery: 2s
+
+# Every device has the label corridor=highway-102 in SignalsMesh. The comments
+# say which kind label each needs as well. Put their tokens in place of smd_….
+ntcip:
+  # kind=message-sign: smsign -ntcip-version 2 -count 2
+  - {name: sign-km-38, kind: sign, address: "127.0.0.1:1161", token: smd_sign_38, every: 10s, writable: true}
+  - {name: sign-km-40, kind: sign, address: "127.0.0.1:1162", token: smd_sign_40, every: 10s, writable: true}
+  # kind=vehicle-detector: smtraffic -ntcip-version 2 -period 20s (outputs 5 and 6 are its incidents)
+  - {name: detector-km-41, kind: detector, address: "127.0.0.1:1171", token: smd_detector_41, every: 10s, outputs: [5, 6]}
+  # kind=road-weather: smess -weather "freezing rain" -latitude 44.868 -longitude -63.596
+  - {name: weather-km-39, kind: weather, address: "127.0.0.1:11204", token: smd_weather_39, every: 30s}
+  # kind=traffic-signal: smsignal
+  - {name: signal-exit-12, kind: signal, address: "127.0.0.1:1165", token: smd_signal_12, writable: true}
+
+# These three need devices of their own, with kind=traffic-warning. They work
+# without the server, and nobody has to approve them.
+queueWarnings:
+  - name: queue-km-41
+    token: smd_queue_41
+    detectors: [{name: detector-km-41, zones: [1, 2]}]
+    signs: [{name: sign-km-38}, {name: sign-km-40}]
+stoppedVehicles:
+  - name: shoulder-km-41
+    token: smd_shoulder_41
+    detectors: [{name: detector-km-41, outputs: [5]}]
+    signs: [{name: sign-km-40}]
+wrongWay:
+  - name: wrong-way-km-41
+    token: smd_wrong_way_41
+    detectors: [{name: detector-km-41, outputs: [6]}]
+    signs: [{name: sign-km-38, beacon: true}, {name: sign-km-40, beacon: true}]
+
+cameras:
+  # kind=camera: smcam
+  - {name: camera-km-41, onvif: "127.0.0.1:8081", username: admin, password: smcam, token: smd_camera_41, every: 1m}

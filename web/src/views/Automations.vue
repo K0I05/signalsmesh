@@ -28,7 +28,7 @@ async function showRuns(p: Processor<AutomationSpec>) {
 watch(current, () => (shown.value = null))
 
 const NAMES: Record<string, string> = { ai: 'ask Claude', if: 'branch', write: 'write a value', set: 'set a variable' }
-const stepNames = (steps: Step[]) => steps.map((s) => NAMES[s.type] ?? s.type).join(', then ')
+const stepNames = (steps: Step[]) => steps.map((s) => (s.approval ? 'command after approval' : (NAMES[s.type] ?? s.type))).join(', then ')
 const from = (s: AutomationSpec) =>
   s.source.resourceId ? (deviceName.value.get(s.source.resourceId) ?? 'one resource') : formatLabels(s.source.labels)
 const trigger = (s: AutomationSpec) =>

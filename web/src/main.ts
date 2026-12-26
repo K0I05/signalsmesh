@@ -12,6 +12,7 @@ import Calculations from './views/Calculations.vue'
 import Automations from './views/Automations.vue'
 import Cameras from './views/Cameras.vue'
 import Alarms from './views/Alarms.vue'
+import Approvals from './views/Approvals.vue'
 import Dashboards from './views/Dashboards.vue'
 import DashboardView from './views/Dashboard.vue'
 import Account from './views/Account.vue'
@@ -43,6 +44,7 @@ const router = createRouter({
     { path: '/calculations', component: Calculations },
     { path: '/automations', component: Automations },
     { path: '/alarms', component: Alarms },
+    { path: '/approvals', component: Approvals },
     { path: '/dashboards', component: Dashboards },
     { path: '/dashboards/:id', component: DashboardView },
     { path: '/account', component: Account },
