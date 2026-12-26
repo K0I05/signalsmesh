@@ -165,7 +165,7 @@ func New(cfg Config) (*Controller, error) {
 // boot starts the controller, as when power returns. Its parameters stay.
 func (c *Controller) boot() {
 	c.booted, c.restarted, c.powerOff = c.cfg.now(), true, false
-	c.control, c.plan, c.pre, c.prio, c.tx = controls{}, plan{source: byTimebase, freeWhy: freeOther}, preemptor{}, priority{}, transaction{state: txNormal}
+	c.control, c.plan, c.pre, c.prio, c.tx = controls{}, plan{source: byTimebase, freeWhy: freeOther}, preemptor{}, priority{reservice: maxReserviceTime * 10}, transaction{state: txNormal}
 	c.volume = volumes{}
 	for p := range c.phases {
 		c.phases[p] = phaseState{}
