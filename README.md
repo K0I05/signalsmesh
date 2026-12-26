@@ -323,6 +323,8 @@ points, since the standards say what it holds:
 | `weather` | 1204, road weather stations | `wind_speed`, `wind_direction`, `wind_gust`, `temperature`, `dewpoint`, `humidity`, `pressure`, `visibility`, `precipitation`, `precipitation_type`, `precipitation_rate`, `road_icy`, `faults`; per road sensor `pavement1.surface_temperature`, `pavement1.condition`, `pavement1.water_depth`, `pavement1.freeze_point`; and more, see below |
 | `lighting` | 1213, street lighting | `luminaires`, `luminaires_on`, `luminaire_faults`, `error`, `faults`, `photocell`, `light_level`; per light `light1.on`, `.level` (%), `.status`, `.temperature`, `.voltage`, `.current`, `.energy` (kWh), `.burn_hours`; `circuit1.status`, `.on`, `.power` (kW), `.energy`, `.voltage_an`, `.current`, `.leakage` (mA), the same for `service1`; `zone1.switch_mode`, `zone1.level` |
 | `rsu` | 1218, roadside units | `mode`, `status`, `uptime` (hours), `temperature`, `satellites`, `clock_source`, `latitude`, `longitude`, `elevation`, `position_deviation` (m), `radio1.enabled`, `.channel`, `.power` (dBm), `pc5_status`, `stored_messages`, `stored_messages_on`, `certificates_valid`, `certificate_hours`, `enrollment`, `enrollment_days`, `error`, `faults`; messages by kind, such as `sent_spat_map` and `received_bsm`, and `sent_spat_map_rate` (per second) |
+| `signal` | 1202, traffic signal controllers | `phases_green`, `phases_yellow`, `phases_walk`, `vehicle_calls` and the like (phase numbers, such as `2, 6`), `phase2.green` (seconds its last green took), `pattern`, `plan`, `control`, `flash`, `preempt`, `alarms`, `detector1.volume`, `detector1.flow`, `detector1.occupancy`; see below |
+| `signal-master` | 1210, field masters of signals | per section `section1.plan`, `section1.pattern`, `section1.mode` (who chose it), `section1.failed_intersections`; per signal `intersection1.plan`, `intersection1.control`, `intersection1.alarms`, `intersection1.communication` |
 
 Values the device marks as missing or in error are left out. Read a detector at least once per sample
 period (`every`): each sample is reported once, so volumes can be added up, but a skipped one is lost.
@@ -430,6 +432,46 @@ with a `write` command. Spraying puts de-icing chemical on the road at once:
 
 Not read: the compressed block objects, the station's snapshot pictures (they need FTP) and `essSolarRadiation`,
 which can't hold the radiation of a sunny day.
+
+**Signals** are read every second, and only what changed is reported, with everything once a minute. The
+**Signal** tab of the device shows the phases by ring, the plan, alarms and the patterns that are programmed.
+Further streams are `phases_ped_clear`, `ped_calls`, `overlaps_green`, `free_reason`, `preempt_state`,
+`failed_detectors`, `clock_error` (seconds that the controller's clock is ahead), `priority_requests` and, on
+controllers of version 2 on, `phase2.ended_by` (`gap_out`, `max_out` or `force_off`). Reading the alarms clears "power
+restart" on the controller, as the standard has it, so another system would not see that one.
+
+A signal is read-only unless its configuration has `writable: true`. Then a timing plan can be chosen for a while,
+on the **Signal** tab or with the `write` command:
+
+```json
+{"stream": "pattern", "value": {"pattern": 3, "minutes": 30}}
+{"stream": "pattern", "value": null}
+```
+
+`pattern` is a number, `"free"`, or `"flash"` if the configuration has `allowFlash: true` too. `null` hands control
+back at once. The command ends after `minutes` (60 unless stated, 1440 at most). `smedge` repeats it within the
+controller's own backup time (`unitBackupTime`), so when the edge node or its link stops, the controller goes back
+to its schedule by itself. `smedge` refuses when the controller has no backup time, the pattern isn't
+programmed, someone set a plan by hand, or another system commands the controller. When another system takes over
+later, it lets go. After a restart it does not go on with an earlier command, and takes a new one once the
+controller has dropped the old one, at most `unitBackupTime` later.
+
+Where the controller has signal priority (NTCIP 1211), a bus can ask for a green. The controller decides what
+comes of it:
+
+```json
+{"stream": "priority", "value": {"strategy": 4, "arrive": 30, "depart": 40, "vehicle": "BUS-12"}}
+```
+
+Single phases, preempts, holds and timings can't be written.
+
+A **field master** (`signal-master`) chooses plans for sections of signals and reports on each of them. It is read
+every 10 seconds and has a **Signals** tab. The same rules and settings apply; a command names the section, and
+`null` lets the master choose again:
+
+```json
+{"stream": "pattern", "value": {"section": 1, "pattern": 3, "minutes": 30}}
+```
 
 **Lighting** is switched and dimmed only with `writable: true`, on the **Lighting** tab of the device or with the
 `write` command. Name one `zone`, `light`, `circuit` or `service`:
@@ -609,6 +651,41 @@ smrsu -ntcip-version 1                  # version 1 instead of 1A
 Neither is a certified reference, and neither they nor the client have met real equipment. Where the texts leave
 something open or contradict themselves, such as the number of `rsuPc5Status`, they follow the object definitions.
 
+##### A simulated signal controller
+
+`smsignal` is a signal controller to test against, with an intersection of eight phases in two rings and
+traffic that uses it. It shares no code with the client that `smedge` uses:
+
+```sh
+go build -o smsignal ./cmd/smsignal
+smsignal                         # SNMP on UDP port 1165, the page on http://localhost:8225
+smsignal -ntcip-version 1        # only what version 1 of NTCIP 1202 has
+smsignal -count 4 -master :1170  # four of them with a field master (NTCIP 1210), its page on http://localhost:8226
+smsignal -count 200 -web ""      # two hundred of them, on ports 1165 to 1364
+```
+
+The page shows the intersection, its rings and every SNMP request, and can call preempts and buses, fail
+detectors, put the cabinet in flash, cut the power or the network and set a pattern by hand. Anyone who can open
+the page or reach the SNMP port controls it, so the page answers only on this computer unless `-web` says
+otherwise.
+
+| Covered | |
+| --- | --- |
+| Phases | minimum, extension, maximum, yellow, red, walk and pedestrian clearance, recalls, two rings with barriers, overlaps, detectors with faults, volume and occupancy |
+| Coordination | patterns, splits, offsets with correction, sequences, free and flash, the schedule and clock (NTCIP 1201), backup time and who is in control |
+| Preemption and priority | preempts with track clearance, dwell and exit; NTCIP 1211 requests, updates, cancels and their states |
+| SNMP | version 1 with communities, and `-v2c`. Changes to phases, rings and the like take a database transaction, which checks them |
+
+With `-master` a field master runs the controllers over SNMP: two sections, one on the master's schedule and one
+left to itself, control by hand, by a central system or by schedule, the backup time, a common cycle, and the
+state of each controller. Its page sets patterns by hand. Not covered of NTCIP 1210: its traffic-responsive
+algorithms, configurable messages, passing on messages, block objects, and passing on special functions.
+
+It follows version 1 (1202:1996) or version 2 (1202 v02), the default, and a test compares its objects with those
+MIBs. Not covered: objects that are new in version 3, STMP, traps, PMPP, the block objects, the event log,
+the service request object of 1211, and some options of phases and preempts. It is not a certified reference and
+was not compared with a real controller.
+
 ##### Queue warnings
 
 A queue warning is a rule that `smedge` runs by itself: when a detector sees a queue, the signs upstream warn
@@ -706,7 +783,7 @@ Rules of different kinds can share a sign. It shows the most urgent warning: a w
 vehicle, then a queue. The next one follows when that is over.
 
 Not covered yet: distances on signs ("2 KM"), different messages for near and far signs of one queue,
-lights or signs aimed at the wrong-way driver, traffic signals (1202), graphics and fonts on signs, and SNMP traps.
+lights or signs aimed at the wrong-way driver, and SNMP traps.
 
 ### LoRaWAN network server
 

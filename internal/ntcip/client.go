@@ -1,8 +1,9 @@
 // Package ntcip reads roadside traffic equipment over NTCIP, the North
 // American standards for ITS field devices: dynamic message signs (NTCIP
 // 1203), environmental sensor stations (1204), transportation sensor
-// systems, that is vehicle detectors (1209), lighting (1213) and roadside
-// units (1218). All of them are SNMP agents
+// systems, that is vehicle detectors (1209), lighting (1213), roadside units
+// (1218), and traffic signal controllers (1202, and 1211 for signal
+// priority) with their field masters (1210). All of them are SNMP agents
 // with standard objects. Server stands in for a device in tests and in
 // smedge's simulator.
 package ntcip
@@ -29,6 +30,10 @@ const (
 	dms     = devices + ".3"
 	tss     = devices + ".4"
 	ess     = devices + ".5"
+	asc     = devices + ".1"
+	global  = devices + ".6"
+	ssm     = devices + ".10"
+	scp     = devices + ".11"
 )
 
 // Options says how to reach a device.
@@ -168,6 +173,10 @@ type Client struct {
 
 	lights *lighting // of a lighting controller
 	unit   *roadside // of a roadside unit
+
+	signal signalMemory
+	master masterMemory
+	now    func() time.Time // for signals; tests change it
 }
 
 // recheck is how long an object the device lacks is left alone.
@@ -179,7 +188,7 @@ const getSize = 16
 // NewClient makes a client. Nothing is sent until the first request.
 func NewClient(o Options) *Client {
 	return &Client{opts: o, missing: map[string]time.Time{}, seen: map[int]string{},
-		outputZones: map[int]int64{}}
+		outputZones: map[int]int64{}, now: time.Now}
 }
 
 // Close drops the connection; the next request opens a new one.
@@ -342,6 +351,10 @@ func (e *setError) Error() string {
 	}
 	return fmt.Sprintf("the device refused it (%s)", e.code)
 }
+
+// full tells whether it is the answer of a priority request server without
+// room, which NTCIP 1211 has say noSuchName.
+func (e *setError) full() bool { return e.code == gosnmp.NoSuchName || e.code == gosnmp.NotWritable }
 
 func refused(err error) bool {
 	var e *setError
