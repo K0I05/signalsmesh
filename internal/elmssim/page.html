@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simulated lighting controller</title>
+<link rel="stylesheet" href="common.css">
+<style>
+#street { border: 1px solid var(--line); border-radius: 10px; padding: 18px 16px 0; color: #dfe6ee; transition: background .6s; display: grid; grid-template-columns: repeat(auto-fill, minmax(74px, 1fr)); gap: 14px 4px }
+.lamp { all: unset; cursor: pointer; display: grid; justify-items: center; border-radius: 6px; padding-bottom: 6px } .lamp:focus-visible { outline: 2px solid var(--accent) }
+.lamp svg { width: 62px; height: 92px; display: block; overflow: visible }
+.lamp span { font-size: 11.5px; line-height: 1.3; background: #10151bcc; border-radius: 4px; padding: 0 5px } .lamp .bad { color: #ffb0a8 }
+.lamp.tilt svg { transform: rotate(14deg); transform-origin: 50% 100% }
+.lamp[aria-pressed=true] { background: #ffffff2e }
+#pick { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-height: 32px }
+</style>
+</head>
+<body>
+<header>
+  <h1>Simulated lighting controller</h1>
+  <span class="dim" id="address"></span>
+  <label id="chooser" hidden>Controller <select id="device"></select></label>
+</header>
+<main>
+  <div id="street"></div>
+  <section><div id="pick"></div></section>
+  <div class="cols">
+    <section><h2>Now</h2><dl id="now"></dl></section>
+    <section><h2>Break it</h2><div id="faults"></div></section>
+    <section><h2>Surroundings</h2><div id="around"></div></section>
+  </div>
+  <div class="cols">
+    <section><h2>Zones</h2><div class="scroll"><table id="zones"></table></div></section>
+    <section><h2>Circuits</h2><div class="scroll"><table id="circuits"></table></div></section>
+  </div>
+  <section><div class="row"><h2>SNMP requests</h2><span><label>Writes and errors only <input type="checkbox" id="only"></label><button id="clear">Clear</button></span></div>
+    <div class="log" id="log"></div></section>
+</main>
+<div id="problem" role="alert" hidden></div>
+<script src="common.js"></script>
+<script>
+'use strict'
+const FAULTS = { '': 'works', lamp: 'lamp failed', ballast: 'driver failed', starter: 'starter failed', cycling: 'goes on and off', tilt: 'pole tilted', link: 'no link to the controller' }
+let chosen = 1
+toggle('faults', 'Power on', 'powerOn', 'power')
+linkControls('faults')
+toggle('faults', 'Main breaker in', 'main')
+toggle('faults', 'Light sensor works', 'sensor')
+const sun = el('input', { type: 'checkbox', ariaLabel: 'Follow the sun', onchange: () => act({ do: 'daylight', value: sun.checked ? -1 : Math.min(state.lux, 100000) }) })
+updates.push(() => { sun.checked = state.daylight < 0 })
+row('around', 'Daylight follows the sun', sun)
+const lux = el('input', { type: 'number', min: 0, max: 100000, ariaLabel: 'Daylight in lux', onchange: () => act({ do: 'daylight', value: +lux.value }) })
+updates.push(() => { if (document.activeElement !== lux) lux.value = state.lux })
+row('around', 'Daylight', lux, 'lux')
+row('around', 'Make it', button('Night', { do: 'daylight', value: 0 }), button('Day', { do: 'daylight', value: 20000 }))
+row('around', 'Move the clock on', button('10 min', { do: 'skip', value: 10 }), button('1 hour', { do: 'skip', value: 60 }), button('6 hours', { do: 'skip', value: 360 }))
+const trouble = el('select', { ariaLabel: 'State of the light', onchange: () => act({ do: 'fault', index: chosen, text: trouble.value }) },
+  ...Object.entries(FAULTS).map(([value, textContent]) => el('option', { value, textContent })))
+const about = el('span')
+$('pick').append(about, trouble)
+
+const NS = 'http://www.w3.org/2000/svg'
+function lamp(i) {
+  const svg = document.createElementNS(NS, 'svg')
+  svg.setAttribute('viewBox', '0 0 62 92'); svg.setAttribute('aria-hidden', 'true')
+  svg.innerHTML = '<path class="beam" d="M36 13 L6 92 H62 L50 13Z" fill="#ffdf8a"/><path d="M14 92V14Q14 6 24 6H38" fill="none" stroke="#7d8792" stroke-width="3"/><rect class="head" x="33" y="4" width="20" height="7" rx="3"/>'
+  const e = el('button', { type: 'button', className: 'lamp', onclick: () => { chosen = i + 1; refresh() } }, svg, el('span'))
+  $('street').append(e)
+  return e
+}
+let lamps = []
+function show() {
+  if (lamps.length !== state.lamps.length) { $('street').replaceChildren(); lamps = state.lamps.map((_, i) => lamp(i)); chosen = 1 }
+  // The sky goes from night to day over the light of dusk.
+  const day = Math.max(0, Math.min(1, Math.log10(1 + state.lux) / 3.6))
+  $('street').style.background = `linear-gradient(rgb(${12 + 110 * day},${18 + 145 * day},${32 + 170 * day}), rgb(${30 + 60 * day},${38 + 66 * day},${46 + 66 * day}))`
+  state.lamps.forEach((l, i) => {
+    const e = lamps[i], text = l.fault ? FAULTS[l.fault] : l.level ? l.level + ' %' : l.on ? 'no power' : 'off'
+    e.querySelector('.beam').style.opacity = l.level / 100 * (.62 - .4 * day)
+    e.querySelector('.head').style.fill = l.level ? `rgb(255,${225 + l.level / 5},${120 + l.level})` : '#454e57'
+    const label = e.lastChild
+    label.textContent = text; label.className = l.fault ? 'bad' : ''
+    e.classList.toggle('tilt', l.fault === 'tilt')
+    e.ariaPressed = String(chosen === i + 1); e.ariaLabel = `${l.name}, ${text}`; e.title = `${l.name}, pole ${l.pole}`
+  })
+  const l = state.lamps[chosen - 1]
+  about.textContent = `${l.name}, pole ${l.pole}, ${l.zone || 'no zone'}: ${l.on ? 'switched on' : 'switched off'} (${l.way}), ${l.level} %, ${l.watts} W.`
+  if (document.activeElement !== trouble) trouble.value = l.fault
+  facts('now', [
+    ['State', state.powerOn ? 'running' : 'switched off', state.powerOn ? 'good' : 'bad'],
+    ['Lights on', `${state.lamps.filter(x => x.level).length} of ${state.lamps.length}`],
+    ['With a fault', state.lamps.filter(x => x.fault).length || 'none', state.lamps.some(x => x.fault) ? 'bad' : ''],
+    ['Power', state.kw + ' kW'],
+    ['Clock', state.clock], ['Daylight', state.lux + ' lux'], ['Sunrise, sunset', `${state.sunrise}, ${state.sunset}`]])
+  table('zones', ['Zone', 'Lights', 'Goes by', 'Switch mode', 'Level'], state.zones.map(z => [z.name, z.count, z.mode, z.way, z.dim + ' %']))
+  // Don't redraw a field that someone is typing in.
+  if ($('circuits').contains(document.activeElement)) return
+  table('circuits', ['Circuit', 'Relay', 'Power', 'Energy', 'Leakage', 'Breaker'], state.circuits.map((k, i) => [k.name, k.on ? 'on' : 'off', k.kw + ' kW', k.kwh.toFixed(1) + ' kWh',
+    el('label', {}, el('input', { type: 'number', min: 0, max: 1000, value: k.leakage, ariaLabel: `Leakage of ${k.name}`, onchange: e => { e.target.blur(); act({ do: 'leakage', index: i + 1, value: +e.target.value }) } }), 'mA'),
+    el('button', { type: 'button', textContent: k.trip ? 'Reset' : 'Trip', onclick: e => { e.target.blur(); act({ do: 'trip', index: i + 1, on: !k.trip }) } })]))
+}
+start('NTCIP 1213')
+</script>
+</body>
+</html>
