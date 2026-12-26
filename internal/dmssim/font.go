@@ -35,6 +35,12 @@ type font struct {
 	charSpacing, lineSpacing int
 	name                     string
 	chars                    map[int]glyph
+	status                   int // fontStatus of version 2; 0 in version 1
+}
+
+// usable reports whether messages can use the font.
+func (f *font) usable() bool {
+	return f.status == 0 || f.status == tableReady || f.status == tablePermanent || f.status == tableUnmanaged
 }
 
 func (f *font) versionID() int {
@@ -42,7 +48,7 @@ func (f *font) versionID() int {
 		return 0
 	}
 	// The standard's FontVersionByteStream. Version 1 leaves the encoding
-	// open to argument; this follows the example in later versions.
+	// open to argument; this follows the example in version 2.
 	b := []byte{byte(f.number), byte(f.height), byte(f.charSpacing), byte(f.lineSpacing)}
 	var chars []byte
 	n := 0

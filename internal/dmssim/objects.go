@@ -30,6 +30,9 @@ type object struct {
 	check func(v any) gosnmp.SNMPError // nil when it is read-only
 	set   func(v any)
 	order int // writes with a higher one are carried out later
+
+	row   string // the row it belongs to, where rows have a state
+	state bool   // it is that state, or the control mode
 }
 
 func parseOID(s string) []uint32 {
@@ -55,10 +58,25 @@ func (s *Sign) objects() []*object {
 		return s.tree
 	}
 	s.stale = false
+	byOID := func(a, b *object) int { return slices.Compare(a.oid, b.oid) }
+	if s.fixed == nil {
+		t := &treeBuilder{s: s}
+		t.build()
+		slices.SortFunc(t.all, byOID)
+		s.fixed = t.all
+	}
+	// Only a few rows come and go.
 	t := &treeBuilder{s: s}
-	t.build()
-	slices.SortFunc(t.all, func(a, b *object) int { return slices.Compare(a.oid, b.oid) })
-	s.tree = t.all
+	t.passing()
+	slices.SortFunc(t.all, byOID)
+	s.tree = make([]*object, 0, len(s.fixed)+len(t.all))
+	rest := s.fixed
+	for _, o := range t.all {
+		i, _ := slices.BinarySearchFunc(rest, o, byOID)
+		s.tree = append(append(s.tree, rest[:i]...), o)
+		rest = rest[i:]
+	}
+	s.tree = append(s.tree, rest...)
 	return s.tree
 }
 
@@ -128,6 +146,32 @@ func (o *object) sized(low, high int, set func(b []byte)) *object {
 	return o
 }
 
+// valued takes a list of values.
+func (o *object) valued(set func(n int), values ...int) *object {
+	o.check = func(v any) gosnmp.SNMPError {
+		if !slices.Contains(values, v.(int)) {
+			return gosnmp.BadValue
+		}
+		return gosnmp.NoError
+	}
+	o.set = func(v any) { set(v.(int)) }
+	return o
+}
+
+// inRow makes an object part of a row that can only be written at times.
+func (o *object) inRow(row string, open func() bool) *object {
+	o.row = row
+	if first := o.check; first != nil {
+		o.check = func(v any) gosnmp.SNMPError {
+			if !open() {
+				return gosnmp.GenErr
+			}
+			return first(v)
+		}
+	}
+	return o
+}
+
 // code is a MessageIDCode.
 func (t *treeBuilder) code(oid, name string, p *[5]byte) *object {
 	return t.octets(oid, name, func() []byte { return slices.Clone(p[:]) }).
@@ -169,9 +213,14 @@ func (t *treeBuilder) build() {
 	t.fonts()
 
 	m, d := dms+".4", &s.defs
-	color := func(v any) bool { return v.(int) < len(s.marks.colors) && s.marks.colors[v.(int)] }
-	t.variable(m+".1.0", "defaultBackgroundColor", &d.background, 0, 255).also(color)
-	t.variable(m+".2.0", "defaultForegroundColor", &d.foreground, 0, 255).also(color)
+	color := func(v any) bool { _, ok := s.marks.numbered(v.(int)); return ok }
+	if s.cfg.Version == 1 || s.marks.scheme == schemeTen {
+		t.variable(m+".1.0", "defaultBackgroundColor", &d.background, 0, 255).also(color)
+		t.variable(m+".2.0", "defaultForegroundColor", &d.foreground, 0, 255).also(color)
+	} else {
+		t.otherColor(m+".1.0", "defaultBackgroundColor", &d.background)
+		t.otherColor(m+".2.0", "defaultForegroundColor", &d.foreground)
+	}
 	t.variable(m+".3.0", "defaultFlashOn", &d.flashOn, 0, 255)
 	t.variable(m+".4.0", "defaultFlashOff", &d.flashOff, 0, 255)
 	t.variable(m+".5.0", "defaultFont", &d.font, 1, 255)
@@ -194,13 +243,17 @@ func (t *treeBuilder) build() {
 		t.code(a+".2.1.2."+n, "dmsActionMsgCode."+n, &s.plan.actions[i])
 	}
 	t.status()
-	t.auxiliary()
+	if s.cfg.Version > 1 {
+		t.version2()
+	} else {
+		t.auxiliary()
+	}
 }
 
 func (t *treeBuilder) system() {
 	s := t.s
 	text := func(b string) func() []byte { return func() []byte { return []byte(b) } }
-	t.octets(system+".1.0", "sysDescr", text("SignalsMesh simulated message sign, NTCIP 1203 version 1"))
+	t.octets(system+".1.0", "sysDescr", text(fmt.Sprintf("SignalsMesh simulated message sign, NTCIP 1203 version %d", s.cfg.Version)))
 	t.add(system+".2.0", "sysObjectID", gosnmp.ObjectIdentifier, func() any { return "." + dms })
 	t.add(system+".3.0", "sysUpTime", gosnmp.TimeTicks, func() any { return uint32(s.clock().Sub(s.started) / (10 * time.Millisecond)) })
 	str := func(oid, name string, p *string) {
@@ -220,7 +273,7 @@ func (t *treeBuilder) global() {
 	t.constant(g+".2.0", "globalMaxModules", 1)
 	t.constant(g+".3.1.1.1", "moduleNumber.1", 1)
 	t.add(g+".3.1.2.1", "moduleDeviceNode.1", gosnmp.ObjectIdentifier, func() any { return "." + dms })
-	for i, v := range []string{"SignalsMesh", "smsign " + s.cfg.Kind, "1"} {
+	for i, v := range []string{"SignalsMesh", "smsign " + s.cfg.Kind, strconv.Itoa(s.cfg.Version)} {
 		t.octets(fmt.Sprintf("%s.3.1.%d.1", g, i+3), []string{"moduleMake.1", "moduleModel.1", "moduleVersion.1"}[i],
 			func() []byte { return []byte(v) })
 	}
@@ -307,6 +360,11 @@ func (s *Sign) setID() int {
 	for _, f := range s.fonts {
 		b = fmt.Appendf(b, " %d %d", f.number, f.versionID())
 	}
+	for _, g := range s.graphics {
+		if g.status == tableReady {
+			b = fmt.Appendf(b, " %d", g.id())
+		}
+	}
 	return int(crc16(b))
 }
 
@@ -318,6 +376,7 @@ func (t *treeBuilder) fonts() {
 	for i, ft := range s.fonts {
 		n := strconv.Itoa(i + 1)
 		r := f + ".2.1"
+		first := len(t.all)
 		t.constant(r+".1."+n, "fontIndex."+n, i+1)
 		t.variable(r+".2."+n, "fontNumber."+n, &ft.number, 1, 255).also(func(v any) bool {
 			for _, other := range s.fonts {
@@ -329,6 +388,17 @@ func (t *treeBuilder) fonts() {
 		})
 		t.octets(r+".3."+n, "fontName."+n, func() []byte { return []byte(ft.name) }).
 			sized(0, 64, func(b []byte) { ft.name = string(b) })
+		if s.cfg.Version > 1 {
+			// A number that is taken is a bad value here, not a general error.
+			number := t.all[len(t.all)-2]
+			unique := number.check
+			number.check = func(v any) gosnmp.SNMPError {
+				if unique(v) != gosnmp.NoError {
+					return gosnmp.BadValue
+				}
+				return gosnmp.NoError
+			}
+		}
 		// Another height makes the characters drawn for the old one void.
 		t.integer(r+".4."+n, "fontHeight."+n, func() int { return ft.height }).ranged(0, s.cfg.Height, func(h int) {
 			if h != ft.height {
@@ -354,6 +424,12 @@ func (t *treeBuilder) fonts() {
 					g.bits = b
 					ft.put(ch, g)
 				})
+		}
+		if s.cfg.Version > 1 {
+			for _, o := range t.all[first:] {
+				o.inRow("font "+n, func() bool { return ft.status == tableModifying || ft.status == tableUnmanaged })
+			}
+			t.tableStatus(r+".8."+n, "fontStatus."+n, "font "+n, &ft.status, func() bool { return s.showing.fonts[ft] }, func() bool { return true }, true)
 		}
 	}
 }
@@ -390,9 +466,9 @@ func (t *treeBuilder) messages() {
 	t.constant(m+".6.0", "dmsMaxVolatileMsg", len(s.volatile))
 	t.integer(m+".7.0", "dmsFreeVolatileMemory", func() int { return s.freeMemory(memVolatile) })
 	t.integer(m+".9.0", "dmsValidateMessageError", func() int { return s.validateError })
-	for memory := memPermanent; memory <= memSchedule; memory++ {
+	for memory := memPermanent; memory <= memBlank; memory++ {
 		count := len(s.rows(memory))
-		if memory >= memCurrent {
+		if memory == memCurrent || memory == memSchedule {
 			count = 1
 		}
 		for n := 1; n <= count; n++ {
@@ -425,12 +501,17 @@ func (t *treeBuilder) message(memory, number int) {
 		for _, o := range columns {
 			o.check, o.set = nil, nil
 		}
+		if s.cfg.Version > 1 {
+			t.fixedMessage(memory, columns, status)
+		}
 		return
 	}
 	for _, o := range columns {
 		// Columns can only be written while the row is being modified.
 		o.also(func(any) bool { return r.status == statusModifying })
+		o.row = "message " + k
 	}
+	status.row, status.state = "message "+k, true
 	status.order = 1
 	status.ranged(1, 8, func(n int) {
 		switch n {
@@ -455,12 +536,15 @@ func (t *treeBuilder) message(memory, number int) {
 		}
 		return false // the states themselves can't be set
 	})
+	if s.cfg.Version > 1 {
+		t.messageStates(status, r, memory)
+	}
 }
 
 func (t *treeBuilder) control() {
 	s := t.s
 	c := dms + ".6"
-	t.integer(c+".1.0", "dmsControlMode", func() int { return s.mode }).ranged(1, 6, func(n int) { s.mode = n }).
+	mode := t.integer(c+".1.0", "dmsControlMode", func() int { return s.mode }).ranged(1, 6, func(n int) { s.mode = n }).
 		also(func(v any) bool {
 			switch v.(int) {
 			case modeLocal, modeOverride:
@@ -470,6 +554,16 @@ func (t *treeBuilder) control() {
 			}
 			return false
 		})
+	if s.cfg.Version > 1 {
+		mode.state = true
+		mode.check = func(v any) gosnmp.SNMPError {
+			// Only the cabinet switch goes back to the others.
+			if v.(int) != modeOverride || s.mode == modeCentral {
+				return gosnmp.BadValue
+			}
+			return gosnmp.NoError
+		}
+	}
 	reset := t.constantRW(c+".2.0", "dmsSWReset", 0, 0, 1)
 	reset.set = func(v any) {
 		if v.(int) == 1 {
@@ -483,8 +577,9 @@ func (t *treeBuilder) control() {
 		if len(b) != 12 {
 			return gosnmp.BadValue
 		}
+		s.triedCode = [12]byte(b)
 		why, bad := actLocalMode, (*syntaxError)(nil)
-		if s.mode != modeLocal {
+		if s.cfg.Version > 1 || s.mode != modeLocal {
 			why, _, bad = s.refusal([5]byte(b[3:8]), int(b[2]), true)
 		}
 		if why == actNone {
@@ -492,6 +587,8 @@ func (t *treeBuilder) control() {
 		}
 		if s.activateError = why; why == actSyntax {
 			s.setSyntax(bad)
+		} else if s.cfg.Version > 1 && why == actLocalMode {
+			s.setSyntax(nil)
 		}
 		return gosnmp.GenErr
 	}
@@ -523,8 +620,10 @@ func (t *treeBuilder) control() {
 	t.integer(c+".17.0", "dmsActivateMsgError", func() int { return s.activateError })
 	t.integer(c+".18.0", "dmsMultiSyntaxError", func() int { return s.syntax })
 	t.integer(c+".19.0", "dmsMultiSyntaxErrorPosition", func() int { return s.syntaxPos })
-	t.octets(c+".20.0", "dmsMultiOtherErrorDescription", func() []byte { return []byte(s.otherError) }).
-		sized(0, 50, func(b []byte) { s.otherError = string(b) })
+	other := t.octets(c+".20.0", "dmsMultiOtherErrorDescription", func() []byte { return []byte(s.otherError) })
+	if s.cfg.Version == 1 {
+		other.sized(0, 50, func(b []byte) { s.otherError = string(b) })
+	}
 	t.variable(c+".21.0", "vmsPixelServiceDuration", &s.pixelDuration, 0, 65535)
 	t.variable(c+".22.0", "vmsPixelServiceFrequency", &s.pixelFrequency, 0, 1440)
 	t.variable(c+".23.0", "vmsPixelServiceTime", &s.pixelTime, 0, 1440)
@@ -538,18 +637,12 @@ func (t *treeBuilder) constantRW(oid, name string, value, low, high int) *object
 func (t *treeBuilder) illumination() {
 	s := t.s
 	i, l := dms+".7", &s.light
-	control := t.integer(i+".1.0", "dmsIllumControl", func() int {
-		if l.manual {
-			return 4
-		}
-		return 2 // photocell
-	}).ranged(1, 4, func(n int) {
-		if n == 4 && !l.manual {
-			l.level = l.current()
-		}
-		l.manual = n == 4
-	})
-	control.also(func(v any) bool { return v.(int)%2 == 0 })
+	ways := 4
+	if s.cfg.Version > 1 {
+		ways = 6
+	}
+	t.integer(i+".1.0", "dmsIllumControl", func() int { return l.control }).ranged(1, ways, l.change).
+		also(func(v any) bool { return v.(int) == lightPhotocell || v.(int) >= lightManual })
 	t.constant(i+".2.0", "dmsIllumMaxPhotocellLevel", maxPhotocell)
 	t.integer(i+".3.0", "dmsIllumPhotocellLevelStatus", func() int {
 		if s.faults.photocell {
@@ -559,7 +652,12 @@ func (t *treeBuilder) illumination() {
 	})
 	t.constant(i+".4.0", "dmsIllumNumBrightLevels", brightLevels)
 	t.integer(i+".5.0", "dmsIllumBrightLevelStatus", l.current)
-	t.variable(i+".6.0", "dmsIllumManLevel", &l.level, 0, brightLevels)
+	t.variable(i+".6.0", "dmsIllumManLevel", &l.level, 0, brightLevels).check = func(v any) gosnmp.SNMPError {
+		if n := v.(int); n < 0 || n > l.highest() {
+			return gosnmp.BadValue
+		}
+		return gosnmp.NoError
+	}
 	table := t.octets(i+".7.0", "dmsIllumBrightnessValues", l.encode)
 	table.check = func(v any) gosnmp.SNMPError {
 		_, l.err = parseLight(v.([]byte))
@@ -618,26 +716,38 @@ func (t *treeBuilder) auxiliary() {
 
 const fans = 4
 
-func (t *treeBuilder) status() {
+// passing adds the rows that depend on the message showing and on the
+// pixels found to have failed.
+func (t *treeBuilder) passing() {
 	s := t.s
 	d := dms + ".9"
 	var fields []token
 	if s.showing != nil {
-		for _, p := range s.showing.pages {
-			for _, tok := range p.tokens {
-				if tok.field > 0 {
-					fields = append(fields, tok)
-				}
-			}
-		}
+		fields = s.showing.fields()
 	}
 	t.constant(d+".1.0", "statMultiFieldRows", len(fields))
 	for i, f := range fields {
 		n := strconv.Itoa(i + 1)
 		t.constant(d+".2.1.1."+n, "statMultiFieldIndex."+n, i+1)
 		t.constant(d+".2.1.2."+n, "statMultiFieldCode."+n, f.field)
-		t.octets(d+".2.1.3."+n, "statMultiCurrentFieldValue."+n, func() []byte { return []byte(fieldText(f.field, s.markup().around)) })
+		t.octets(d+".2.1.3."+n, "statMultiCurrentFieldValue."+n, func() []byte { return []byte(fieldText(f.field, f.width, s.markup().around)) })
 	}
+	e := d + ".7"
+	t.constant(e+".2.0", "pixelFailureTableNumRows", len(s.pixelRows))
+	numbers := map[int]int{}
+	for _, r := range s.pixelRows {
+		numbers[r.kind]++
+		k := fmt.Sprintf("%d.%d", r.kind, numbers[r.kind])
+		for c, v := range []int{r.kind, numbers[r.kind], r.x, r.y, r.status} {
+			name := []string{"pixelFailureDetectionType.", "pixelFailureIndex.", "pixelFailureXLocation.", "pixelFailureYLocation.", "pixelFailureStatus."}[c]
+			t.constant(fmt.Sprintf("%s.3.1.%d.%s", e, c+1, k), name+k, v)
+		}
+	}
+}
+
+func (t *treeBuilder) status() {
+	s := t.s
+	d := dms + ".9"
 	t.integer(d+".3.0", "dmsCurrentSpeed", func() int { return s.things.speed })
 	t.variable(d+".4.0", "dmsCurrentSpeedLimit", &s.speedLimit, 0, 255)
 	t.add(d+".5.0", "watchdogFailureCount", gosnmp.Counter32, func() any { return uint32(s.watchdog) })
@@ -653,16 +763,6 @@ func (t *treeBuilder) status() {
 
 	e := d + ".7"
 	t.integer(e+".1.0", "shortErrorStatus", s.shortError)
-	t.constant(e+".2.0", "pixelFailureTableNumRows", len(s.pixelRows))
-	numbers := map[int]int{}
-	for _, r := range s.pixelRows {
-		numbers[r.kind]++
-		k := fmt.Sprintf("%d.%d", r.kind, numbers[r.kind])
-		for c, v := range []int{r.kind, numbers[r.kind], r.x, r.y, r.status} {
-			name := []string{"pixelFailureDetectionType.", "pixelFailureIndex.", "pixelFailureXLocation.", "pixelFailureYLocation.", "pixelFailureStatus."}[c]
-			t.constant(fmt.Sprintf("%s.3.1.%d.%s", e, c+1, k), name+k, v)
-		}
-	}
 	// Tests read 3 while they run and 2 otherwise.
 	test := func(oid, name string, end *time.Time, begin func()) *object {
 		return t.integer(oid, name, func() int {
@@ -697,7 +797,11 @@ func (t *treeBuilder) status() {
 
 	p := d + ".8"
 	t.constant(p+".1.0", "signVolts", 1280)
-	t.variable(p+".2.0", "lowFuelThreshold", &s.lowFuel, 0, 255)
+	most := 255
+	if s.cfg.Version > 1 {
+		most = 100
+	}
+	t.variable(p+".2.0", "lowFuelThreshold", &s.lowFuel, 0, most)
 	t.constant(p+".3.0", "fuelLevel", fuelLevel)
 	t.constant(p+".4.0", "engineRPM", 0)
 	t.integer(p+".5.0", "lineVolts", func() int {
@@ -722,8 +826,8 @@ func (t *treeBuilder) status() {
 		{"tempMinSignHousing", &s.things.temperature, 6}, {"tempMaxSignHousing", &s.things.temperature, 9}} {
 		t.integer(fmt.Sprintf("%s.%d.0", h, i+1), v.name, func() int {
 			n := *v.p + v.plus
-			if v.name == "tempMaxSignHousing" {
-				n = max(n, 0) // the one of these that can't be negative
+			if v.name == "tempMaxSignHousing" && s.cfg.Version == 1 {
+				n = max(n, 0) // the one of these that can't be negative there
 			}
 			return n
 		})

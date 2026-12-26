@@ -1,6 +1,7 @@
 // Package dmssim is a simulated dynamic message sign that speaks NTCIP 1203
-// version 1 (1997) over SNMP: its message table, MULTI markup, fonts,
-// timeouts, schedule and faults, and a web page that shows its face.
+// over SNMP, version 1 (1997) or version 2 (02.35): its message table, MULTI
+// markup, fonts, graphics, timeouts, schedule and faults, and a web page
+// that shows its face. A version 1 sign has nothing of version 2.
 //
 // It shares no code with package ntcip, the client that reads signs, on
 // purpose: a misreading of the standard in one shows up as a disagreement
@@ -15,13 +16,14 @@ import (
 	"time"
 )
 
-// Message memory types of version 1. The blank type (7) came with version 2.
+// Message memory types. Version 2 added the blank one.
 const (
 	memPermanent  = 2
 	memChangeable = 3
 	memVolatile   = 4
 	memCurrent    = 5
 	memSchedule   = 6
+	memBlank      = 7
 )
 
 // dmsMessageStatus.
@@ -55,7 +57,7 @@ const (
 	sourceEndDuration   = 14
 )
 
-// dmsActivateMsgError in version 1.
+// dmsActivateMsgError.
 const (
 	actNone        = 2
 	actPriority    = 3
@@ -72,18 +74,21 @@ const (
 // Config is what kind of sign it is. The zero value of a field gives its
 // default.
 type Config struct {
-	Name string // default "sign-1"
+	Name    string // default "sign-1"
+	Version int    // of NTCIP 1203: 1 (the default) or 2
 	// Kind is full (a full matrix, the default), line (three lines of
 	// freely spaced characters) or char (three lines of 18 modules of 5 by
 	// 7 pixels).
 	Kind string
 	// Width and Height in pixels, for a full matrix. Default 125 by 27.
 	Width, Height int
-	Color         bool // the ten colors of version 1 instead of amber only
-	Changeable    int  // messages it can store; default 50
-	Volatile      int  // default 10
-	Memory        int  // bytes for each of the two; default 32768
-	NoBeacons     bool
+	// Colors is amber (the default), ten (the numbered ones) or, in version
+	// 2 only, shades (256 of amber) or full (red, green and blue).
+	Colors     string
+	Changeable int // messages it can store; default 50
+	Volatile   int // default 10
+	Memory     int // bytes for each of the two; default 32768
+	NoBeacons  bool
 
 	Community      string // default public
 	WriteCommunity string // default Community
@@ -114,6 +119,14 @@ func (c *Config) fill() error {
 	}
 	str(&c.Name, "sign-1")
 	str(&c.Kind, "full")
+	str(&c.Colors, "amber")
+	def(&c.Version, 1)
+	if c.Version != 1 && c.Version != 2 {
+		return fmt.Errorf("the version must be 1 or 2")
+	}
+	if n := schemes[c.Colors]; n == 0 || c.Version == 1 && n != schemeAmber && n != schemeTen {
+		return fmt.Errorf("the colors must be amber or ten, or in version 2 also shades or full, not %q", c.Colors)
+	}
 	switch c.Kind {
 	case "full":
 		def(&c.Width, 125)
@@ -211,11 +224,15 @@ type Sign struct {
 	skip   time.Duration // time skipped by hand
 	fonts  []*font
 	defs   defaults
+	atShow defaults // defs when the message showing came up
 	marks  markup
 	things surroundings
 
 	permanent, changeable, volatile []row
+	blank                           []row // version 2 has 255 of them
 	current, scheduled              row
+	schedulePriority                int // instead of the scheduled message's own; 0 for none
+	graphics                        []*graphic
 
 	// The message showing.
 	showing      *message
@@ -224,6 +241,7 @@ type Sign struct {
 	sourceMode   int
 	requester    [4]byte
 	lastCode     [12]byte  // dmsActivateMessage
+	triedCode    [12]byte  // the last one tried: dmsActivateErrorMsgCode
 	until        time.Time // zero for no end
 	followsTable bool      // shows the scheduled message
 
@@ -251,6 +269,8 @@ type Sign struct {
 	pixelTestEnd  time.Time
 	lampTestEnd   time.Time
 	fanTestEnd    time.Time
+	climateEnd    [fans]time.Time // tests of version 2
+	humidity      int             // percent, in the housing
 	fanBits       byte
 	speedLimit    int
 	lowFuel       int
@@ -262,6 +282,7 @@ type Sign struct {
 	drop   int  // percent of requests lost
 	delay  time.Duration
 
+	fixed []*object // the objects that are always there
 	tree  []*object
 	stale bool // the tree must be built again
 	log   []Exchange
@@ -282,8 +303,8 @@ func New(cfg Config) (*Sign, error) {
 	}
 	s := &Sign{cfg: cfg, now: time.Now, mode: modeCentral, stale: true,
 		validateError: 2, activateError: actNone, syntax: synNone,
-		defs:       defaults{foreground: 9, flashOn: 5, flashOff: 5, font: 1, line: 3, page: 3, pageOn: 30, pageOff: 0},
-		things:     surroundings{temperature: 4},
+		defs:   defaults{foreground: 9, flashOn: 5, flashOff: 5, font: 1, line: 3, page: 3, pageOn: 30, pageOff: 0},
+		things: surroundings{temperature: 4}, humidity: 45,
 		changeable: make([]row, cfg.Changeable), volatile: make([]row, cfg.Volatile),
 		speedLimit: 100, site: "simulator",
 		faults: faults{cabinetTemp: 21},
@@ -310,15 +331,12 @@ func New(cfg Config) (*Sign, error) {
 		s.fonts = []*font{builtinFont(1, "Standard 7", false, false, 1), builtinFont(2, "Bold 7", false, true, 1),
 			builtinFont(3, "Large 14", false, false, 2), {number: 4}}
 	}
-	s.marks = markup{width: cfg.Width, height: cfg.Height, maxPages: 6}
+	s.marks = markup{width: cfg.Width, height: cfg.Height, maxPages: 6, version: cfg.Version, scheme: schemes[cfg.Colors]}
 	if cfg.Kind != "full" {
 		s.marks.charHeight = 7
 	}
 	if cfg.Kind == "char" {
 		s.marks.charWidth = 5
-	}
-	for c := range s.marks.colors {
-		s.marks.colors[c] = cfg.Color || c == 0 || c == 9
 	}
 	for i := range s.changeable {
 		s.changeable[i] = emptyRow()
@@ -326,7 +344,12 @@ func New(cfg Config) (*Sign, error) {
 	for i := range s.volatile {
 		s.volatile[i] = emptyRow()
 	}
-	for _, text := range []string{"", "[jl3][jp3]SIGN TEST"} {
+	texts := []string{"", "[jl3][jp3]SIGN TEST"}
+	if cfg.Version > 1 {
+		s.initVersion2()
+		texts = texts[1:]
+	}
+	for _, text := range texts {
 		r := row{multi: []byte(text), owner: "factory", priority: 1, status: statusValid}
 		r.crc = r.checksum()
 		s.permanent = append(s.permanent, r)
@@ -354,7 +377,19 @@ func messageCode(memory, number, crc int) [5]byte {
 	return [5]byte{byte(memory), byte(number >> 8), byte(number), byte(crc >> 8), byte(crc)}
 }
 
-func (s *Sign) blankCode() [5]byte { return messageCode(memPermanent, 1, s.permanent[0].crc) }
+func (s *Sign) blankCode() [5]byte {
+	if s.cfg.Version > 1 {
+		return messageCode(memBlank, 1, 0)
+	}
+	return messageCode(memPermanent, 1, s.permanent[0].crc)
+}
+
+func (s *Sign) blankRow() row {
+	if s.cfg.Version > 1 {
+		return s.blank[0]
+	}
+	return s.permanent[0]
+}
 
 // rows is the part of the message table with a memory type.
 func (s *Sign) rows(memory int) []row {
@@ -365,6 +400,8 @@ func (s *Sign) rows(memory int) []row {
 		return s.changeable
 	case memVolatile:
 		return s.volatile
+	case memBlank:
+		return s.blank
 	}
 	return nil
 }
@@ -391,7 +428,7 @@ func (s *Sign) freeMemory(memory int) int {
 }
 
 func (s *Sign) markup() *markup {
-	s.marks.fonts, s.marks.defaults = s.fonts, s.defs
+	s.marks.fonts, s.marks.graphics, s.marks.defaults = s.fonts, s.graphics, s.defs
 	s.marks.around = s.things
 	s.marks.around.now = s.plan.local(s.clock())
 	return &s.marks
@@ -422,10 +459,11 @@ func (s *Sign) validate(r *row) {
 	r.status = statusValid
 }
 
-// refusal says why a message can't be shown, or actNone.
-func (s *Sign) refusal(code [5]byte, priority int, sameChecksum bool) (int, *message, *syntaxError) {
+// refusal says why a message can't be shown, or actNone. Remote is for a
+// request over the network.
+func (s *Sign) refusal(code [5]byte, priority int, remote bool) (int, *message, *syntaxError) {
 	memory, number := int(code[0]), int(binary.BigEndian.Uint16(code[1:]))
-	if memory < memPermanent || memory > memSchedule || memory == memCurrent {
+	if memory < memPermanent || memory > memSchedule && s.rows(memory) == nil || memory == memCurrent {
 		return actMemoryType, nil, nil
 	}
 	r := s.find(memory, number)
@@ -434,8 +472,10 @@ func (s *Sign) refusal(code [5]byte, priority int, sameChecksum bool) (int, *mes
 		return actNumber, nil, nil
 	case r.status != statusValid:
 		return actStatus, nil, nil
-	case sameChecksum && r.crc != int(binary.BigEndian.Uint16(code[3:])):
+	case r.crc != int(binary.BigEndian.Uint16(code[3:])):
 		return actCRC, nil, nil
+	case remote && s.mode == modeLocal:
+		return actLocalMode, nil, nil
 	case priority < s.current.priority:
 		return actPriority, nil, nil
 	}
@@ -449,7 +489,12 @@ func (s *Sign) refusal(code [5]byte, priority int, sameChecksum bool) (int, *mes
 
 // show puts a message on the sign and returns a dmsActivateMsgError.
 func (s *Sign) show(code [5]byte, minutes, priority int, from netip.Addr, mode int) int {
-	why, m, bad := s.refusal(code, priority, true)
+	address := [4]byte{127, 0, 0, 1}
+	if from.IsValid() {
+		address = from.As4()
+	}
+	s.triedCode = activationCode(minutes, priority, code, address)
+	why, m, bad := s.refusal(code, priority, false)
 	s.activateError = why
 	if why == actNone || why == actSyntax {
 		s.setSyntax(bad)
@@ -466,22 +511,25 @@ func (s *Sign) show(code [5]byte, minutes, priority int, from netip.Addr, mode i
 		mode = sourceSchedule
 	}
 	s.display(r, m, mode)
-	s.requester = [4]byte{}
-	address := [4]byte{127, 0, 0, 1}
-	if from.IsValid() {
-		s.requester = from.As4()
-		address = s.requester
+	if s.requester = [4]byte{}; from.IsValid() {
+		s.requester = address
 	}
 	s.setMinutes(minutes)
-	binary.BigEndian.PutUint16(s.lastCode[:], uint16(minutes))
-	s.lastCode[2] = byte(priority)
-	copy(s.lastCode[3:], code[:])
-	copy(s.lastCode[8:], address[:])
+	s.lastCode = s.triedCode
 	return actNone
+}
+
+func activationCode(minutes, priority int, code [5]byte, from [4]byte) (c [12]byte) {
+	binary.BigEndian.PutUint16(c[:], uint16(minutes))
+	c[2] = byte(priority)
+	copy(c[3:], code[:])
+	copy(c[8:], from[:])
+	return c
 }
 
 func (s *Sign) display(r row, m *message, mode int) {
 	s.current, s.showing, s.shownAt, s.sourceMode = r, m, s.clock(), mode
+	s.atShow = s.defs
 	s.stale = true // the table of fields
 }
 
@@ -514,9 +562,9 @@ func (s *Sign) showOwn(code [5]byte, mode int) {
 		return
 	}
 	// Leave the reason in dmsActivateMsgError, and go dark.
-	why, syntax, pos := s.activateError, s.syntax, s.syntaxPos
+	why, syntax, pos, tried := s.activateError, s.syntax, s.syntaxPos, s.triedCode
 	s.show(s.blankCode(), infinite, internalWeight, netip.Addr{}, mode)
-	s.activateError, s.syntax, s.syntaxPos = why, syntax, pos
+	s.activateError, s.syntax, s.syntaxPos, s.triedCode = why, syntax, pos, tried
 }
 
 // online reports whether the controller runs.
@@ -559,6 +607,12 @@ func (s *Sign) advance() {
 	if !s.fanTestEnd.IsZero() && !now.Before(s.fanTestEnd) {
 		s.fanTestEnd, s.fanBits = time.Time{}, s.faults.fans
 	}
+	for i := range s.climateEnd {
+		if end := &s.climateEnd[i]; !end.IsZero() && !now.Before(*end) {
+			*end = time.Time{}
+			s.fanBits = s.fanBits&^(1<<i) | s.faults.fans&(1<<i)
+		}
+	}
 	s.light.update(s.faults.photocell)
 	s.updateSchedule()
 	if s.commLossTime > 0 && s.mode != modeLocal && !s.commLost && now.Sub(s.lastTalk) > time.Duration(s.commLossTime)*time.Minute {
@@ -593,7 +647,7 @@ func (s *Sign) boot() {
 		}
 	}
 	p.reset = false
-	s.pixelTestEnd, s.lampTestEnd, s.fanTestEnd = time.Time{}, time.Time{}, time.Time{}
+	s.pixelTestEnd, s.lampTestEnd, s.fanTestEnd, s.climateEnd = time.Time{}, time.Time{}, time.Time{}, [fans]time.Time{}
 	if code[0] != memCurrent {
 		s.until = time.Time{}
 	}
@@ -616,7 +670,7 @@ func (s *Sign) setPower(on bool) {
 // updateSchedule finds the message the timetable calls for now.
 func (s *Sign) updateSchedule() {
 	code := s.plan.pick(s.clock())
-	r := s.permanent[0]
+	r := s.blankRow()
 	source := s.blankCode()
 	if code[0] != 0 {
 		if x := s.find(int(code[0]), int(binary.BigEndian.Uint16(code[1:]))); x != nil && x.status == statusValid && code[0] != memSchedule && code[0] != memCurrent {
@@ -627,6 +681,9 @@ func (s *Sign) updateSchedule() {
 			}
 		}
 	}
+	if s.schedulePriority > 0 {
+		r.priority = s.schedulePriority
+	}
 	same := source == s.plan.source
 	s.plan.source, s.scheduled = source, r
 	if s.followsTable && !same {
@@ -635,14 +692,14 @@ func (s *Sign) updateSchedule() {
 			s.activateError = actSyntax
 			s.setSyntax(err)
 			m, _ = s.markup().parse(nil)
-			r, s.plan.source = s.permanent[0], s.blankCode()
+			r, s.plan.source = s.blankRow(), s.blankCode()
 		}
 		s.source = s.plan.source
 		s.display(r, m, sourceSchedule)
 	}
 }
 
-// Bits of shortErrorStatus in version 1.
+// Bits of shortErrorStatus. Version 2 added the last two.
 const (
 	errPower       = 1 << 2
 	errAttached    = 1 << 3
@@ -652,6 +709,8 @@ const (
 	errController  = 1 << 8
 	errTemperature = 1 << 9
 	errFan         = 1 << 10
+	errCritical    = 1 << 11
+	errDoor        = 1 << 13
 )
 
 func (s *Sign) shortError() int {
@@ -663,7 +722,8 @@ func (s *Sign) shortError() int {
 		{s.faults.power || fuelLevel < s.lowFuel, errPower}, {s.faults.attached || s.things.speedSensor == 2, errAttached},
 		{len(s.pixelRows) > 0, errPixel}, {s.faults.photocell, errPhotocell},
 		{s.activateError != actNone, errMessage}, {s.faults.controller, errController},
-		{s.faults.cabinetTemp > 60, errTemperature}, {s.fanBits != 0, errFan},
+		{s.faults.cabinetTemp > warmCabinet || s.cfg.Version > 1 && s.beyond(coldCabinet, warmCabinet) != 0, errTemperature}, {s.fanBits != 0, errFan},
+		{s.critical(), errCritical}, {s.cfg.Version > 1 && s.faults.door, errDoor},
 	} {
 		if e.on {
 			n |= e.bit
@@ -673,22 +733,22 @@ func (s *Sign) shortError() int {
 }
 
 // picture is what the face of the sign looks like: a color per pixel.
-func (s *Sign) picture() []byte {
-	if !s.online() {
-		return make([]byte, s.cfg.Width*s.cfg.Height)
+func (s *Sign) picture() []rgb {
+	if !s.online() || s.critical() {
+		return make([]rgb, s.cfg.Width*s.cfg.Height)
 	}
 	m := s.markup()
 	now := s.clock()
 	pix := m.draw(s.showing, now.Sub(s.shownAt))
 	if !s.pixelTestEnd.IsZero() {
 		for i := range pix {
-			pix[i] = byte(s.defs.foreground)
+			pix[i] = m.byDefault(s.defs.foreground)
 		}
 	}
 	for _, f := range s.failedPixels {
 		i := (f.y-1)*s.cfg.Width + f.x - 1
 		if pix[i] = 0; f.status&1 != 0 {
-			pix[i] = 9
+			pix[i] = amber
 		}
 	}
 	return pix

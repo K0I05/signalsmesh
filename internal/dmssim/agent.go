@@ -233,10 +233,24 @@ func (s *Sign) write(vars []gosnmp.SnmpPDU) (int, gosnmp.SNMPError) {
 		if slices.ContainsFunc(changes, func(c change) bool { return c.o == o }) {
 			return i, gosnmp.GenErr
 		}
+		// On a version 2 sign under local control the network can only take
+		// over. An activation has its own way of saying so.
+		if s.cfg.Version > 1 && s.mode == modeLocal && o.name != "dmsControlMode" && o.name != "dmsActivateMessage" {
+			return i, gosnmp.GenErr
+		}
 		if code := o.check(x); code != gosnmp.NoError {
 			return i, code
 		}
 		changes = append(changes, change{o, x})
+	}
+	if s.cfg.Version > 1 {
+		// Nor does a state go with other objects of its row, or the control
+		// mode with anything.
+		for i, c := range changes {
+			if c.o.state && slices.ContainsFunc(changes, func(d change) bool { return d.o != c.o && (c.o.row == "" || d.o.row == c.o.row) }) {
+				return i, gosnmp.GenErr
+			}
+		}
 	}
 	slices.SortStableFunc(changes, func(a, b change) int { return a.o.order - b.o.order })
 	for _, c := range changes {
@@ -318,7 +332,7 @@ func (s *Sign) describe(v gosnmp.SnmpPDU, withValue bool) string {
 		for _, c := range x {
 			printable = printable && c >= 0x20 && c != 0x7f
 		}
-		if strings.HasSuffix(base, "Bitmap") || strings.HasSuffix(base, "Code") || strings.HasSuffix(base, "Message") ||
+		if strings.HasSuffix(base, "Bitmap") || strings.HasSuffix(base, "Code") || strings.HasSuffix(base, "Message") || strings.HasSuffix(base, "Map") ||
 			base == "dmsMsgTableSource" || !printable {
 			return fmt.Sprintf("%s = % X", name, x)
 		}
@@ -336,8 +350,11 @@ func (s *Sign) describe(v gosnmp.SnmpPDU, withValue bool) string {
 }
 
 var (
-	syntaxNames = []string{"", "other", "none", "unsupportedTag", "unsupportedTagValue", "textTooBig", "fontNotDefined",
-		"characterNotDefined", "fieldDeviceNotExist", "fieldDeviceError", "flashRegionError", "tagConflict", "tooManyPages"}
+	tableStates = []string{"", "notUsed", "modifying", "calculatingID", "readyForUse", "inUse", "permanent", "modifyReq",
+		"readyForUseReq", "notUsedReq", "unmanagedReq", "unmanaged"}
+	colorSchemes = []string{"", "monochrome1bit", "monochrome8bit", "colorClassic", "color24bit"}
+	syntaxNames  = []string{"", "other", "none", "unsupportedTag", "unsupportedTagValue", "textTooBig", "fontNotDefined",
+		"characterNotDefined", "fieldDeviceNotExist", "fieldDeviceError", "flashRegionError", "tagConflict", "tooManyPages", "fontVersionID", "graphicID", "graphicNotDefined"}
 	activateNames = []string{"", "other", "none", "priority", "underValidation", "memoryType", "messageNumber", "messageCRC",
 		"syntaxMULTI", "localMode"}
 	sourceNames = []string{"", "other", "local", "external", "otherCom1", "otherCom2", "otherCom3", "otherCom4", "central",
@@ -350,6 +367,10 @@ var (
 		"dmsMsgSourceMode":        sourceNames,
 		"dmsActivateMsgError":     activateNames,
 		"dmsMultiSyntaxError":     syntaxNames,
-		"pixelTestActivation":     {"", "other", "noTest", "test"},
+		"pixelTestActivation":     {"", "other", "noTest", "test", "clearTable"},
+		"fontStatus":              tableStates,
+		"dmsGraphicStatus":        tableStates,
+		"dmsColorScheme":          colorSchemes,
+		"dmsGraphicType":          colorSchemes,
 	}
 )

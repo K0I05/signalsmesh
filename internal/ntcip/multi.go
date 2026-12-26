@@ -41,6 +41,15 @@ func PlainText(multi string) string {
 				b.WriteByte('\n')
 			case tag == "np":
 				b.WriteString("\n\n")
+			case strings.HasPrefix(tag, "tr"):
+				// Version 2's rectangles hold text of their own.
+				if s := b.String(); s != "" && !strings.HasSuffix(s, "\n") {
+					b.WriteByte('\n')
+				}
+			case strings.HasPrefix(tag, "mv"):
+				if p := strings.SplitN(rest[1:end], ",", 4); len(p) == 4 {
+					b.WriteString(p[3])
+				}
 			}
 			i += end
 		default:

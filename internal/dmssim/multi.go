@@ -1,6 +1,7 @@
 package dmssim
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"strconv"
@@ -8,7 +9,7 @@ import (
 	"time"
 )
 
-// Values of dmsMultiSyntaxError in version 1.
+// Values of dmsMultiSyntaxError. Version 2 added the last three.
 const (
 	synOther       = 1
 	synNone        = 2
@@ -21,6 +22,9 @@ const (
 	synDeviceError = 9
 	synConflict    = 11
 	synPages       = 12
+	synFontID      = 13
+	synGraphicID   = 14
+	synGraphic     = 15
 )
 
 // syntaxError says what is wrong with a MULTI string and where: the offset
@@ -37,7 +41,7 @@ type flashing struct {
 // style is what the tags before a character say about it.
 type style struct {
 	font    *font
-	color   byte
+	color   rgb
 	spacing int // between characters; -1 for the font's own
 	jl, jp  int
 	flash   *flashing
@@ -48,6 +52,7 @@ type moving struct {
 	left, circular    bool
 	delay             int // tenths of a second before a linear text starts over
 	glyphs            []glyph
+	spacing           int // between characters
 }
 
 // token is one thing on a page: a character, a field, moving text, or the
@@ -65,11 +70,22 @@ type token struct {
 
 type page struct {
 	on, off    int // tenths of a second
-	background byte
-	tokens     []token
-	fields     bool
-	placed     []placed // the layout, when no field can change it
+	background rgb
+	regions    []region
 }
+
+// region is a part of the page that text is laid out in: the whole of it,
+// or a text rectangle of version 2, with what is drawn under the text.
+type region struct {
+	box
+	shapes []shape
+	tokens []token
+	fields bool
+	placed []placed // the layout, when no field can change it
+}
+
+// box is a rectangle on the sign; the top left pixel is 0, 0.
+type box struct{ x, y, w, h int }
 
 // placed is a token with its position on the sign.
 type placed struct {
@@ -78,7 +94,26 @@ type placed struct {
 }
 
 // message is a MULTI string made ready for display.
-type message struct{ pages []page }
+type message struct {
+	pages    []page
+	fonts    map[*font]bool
+	graphics map[*graphic]bool
+}
+
+// fields are the fields in it, in order.
+func (m *message) fields() []token {
+	var out []token
+	for _, p := range m.pages {
+		for _, r := range p.regions {
+			for _, t := range r.tokens {
+				if t.field > 0 {
+					out = append(out, t)
+				}
+			}
+		}
+	}
+	return out
+}
 
 // surroundings are what fields in a message show.
 type surroundings struct {
@@ -92,9 +127,10 @@ type surroundings struct {
 type markup struct {
 	width, height         int
 	charWidth, charHeight int // of a character module; 0 for none
-	colors                [10]bool
+	version, scheme       int
 	maxPages              int
 	fonts                 []*font
+	graphics              []*graphic
 	defaults              defaults
 	around                surroundings
 }
@@ -106,7 +142,7 @@ type defaults struct {
 
 func (m *markup) font(number int) *font {
 	for _, f := range m.fonts {
-		if f.number == number && f.height > 0 {
+		if f.number == number && f.height > 0 && f.usable() {
 			return f
 		}
 	}
@@ -126,10 +162,21 @@ func number(s string, def, low, high int) (int, bool) {
 // it shows up here.
 func (m *markup) parse(text []byte) (*message, *syntaxError) {
 	d := m.defaults
-	start := style{font: m.font(d.font), color: byte(d.foreground), spacing: -1, jl: d.line, jp: d.page}
+	start := style{font: m.font(d.font), color: m.byDefault(d.foreground), spacing: -1, jl: d.line, jp: d.page}
 	st := start
-	out := &message{pages: []page{{on: d.pageOn, off: d.pageOff, background: byte(d.background)}}}
+	face := box{w: m.width, h: m.height}
+	out := &message{pages: []page{{on: d.pageOn, off: d.pageOff, background: m.byDefault(d.background), regions: []region{{box: face}}}},
+		fonts: map[*font]bool{}, graphics: map[*graphic]bool{}}
 	cur := &out.pages[0]
+	here := func() *region { return &cur.regions[len(cur.regions)-1] }
+	put := func(t token) {
+		r := here()
+		r.tokens = append(r.tokens, t)
+		r.fields = r.fields || t.field > 0
+		if t.style.font != nil {
+			out.fonts[t.style.font] = true
+		}
+	}
 	addChar := func(c, pos int) *syntaxError {
 		if st.font == nil {
 			return &syntaxError{synFont, pos}
@@ -138,7 +185,7 @@ func (m *markup) parse(text []byte) (*message, *syntaxError) {
 		if !ok || g.width == 0 {
 			return &syntaxError{synChar, pos}
 		}
-		cur.tokens = append(cur.tokens, token{pos: pos, style: st, glyph: g})
+		put(token{pos: pos, style: st, glyph: g})
 		return nil
 	}
 	for i := 0; i < len(text); i++ {
@@ -166,18 +213,45 @@ func (m *markup) parse(text []byte) (*message, *syntaxError) {
 		name := strings.ToLower(tag)
 		cut := func(n int) string { return name[n:] }
 		switch {
-		case strings.HasPrefix(name, "cb"):
-			n, ok := number(cut(2), d.background, 0, 9)
-			if !ok || !m.colors[n] {
+		case strings.HasPrefix(name, "cb"), m.version > 1 && strings.HasPrefix(name, "pb"):
+			c, ok := m.color(cut(2), d.background)
+			if !ok {
 				return nil, bad
 			}
-			cur.background = byte(n)
+			cur.background = c
 		case strings.HasPrefix(name, "cf"):
-			n, ok := number(cut(2), d.foreground, 0, 9)
-			if !ok || !m.colors[n] {
+			c, ok := m.color(cut(2), d.foreground)
+			if !ok {
 				return nil, bad
 			}
-			st.color = byte(n)
+			st.color = c
+		case m.version > 1 && strings.HasPrefix(name, "cr"):
+			p := strings.SplitN(cut(2), ",", 5)
+			if len(p) < 5 || p[4] == "" {
+				return nil, bad
+			}
+			b, ok := m.box(p[:4])
+			c, ok2 := m.color(p[4], 0)
+			if !ok || !ok2 {
+				return nil, bad
+			}
+			r := here()
+			r.shapes = append(r.shapes, shape{box: b, fill: c})
+		case m.version > 1 && strings.HasPrefix(name, "tr"):
+			b, ok := m.box(strings.Split(cut(2), ","))
+			w, h := max(m.charWidth, 1), max(m.charHeight, 1)
+			if !ok || b.x%w != 0 || b.w%w != 0 || b.y%h != 0 || b.h%h != 0 {
+				return nil, bad
+			}
+			cur.regions = append(cur.regions, region{box: b})
+		case m.version > 1 && m.charHeight == 0 && len(name) > 1 && name[0] == 'g' && name[1] >= '0' && name[1] <= '9':
+			g, x, y, err := m.graphic(cut(1), pos)
+			if err != nil {
+				return nil, err
+			}
+			r := here()
+			r.shapes = append(r.shapes, shape{box: box{x, y, g.width, g.height}, pixels: g.pixels(m, st.color), flash: st.flash})
+			out.graphics[g] = true
 		case strings.HasPrefix(name, "fo"):
 			id, version, has := strings.Cut(cut(2), ",")
 			n, ok := number(id, d.font, 1, 255)
@@ -187,7 +261,12 @@ func (m *markup) parse(text []byte) (*message, *syntaxError) {
 			if st.font = m.font(n); st.font == nil {
 				return nil, &syntaxError{synFont, pos}
 			}
-			if v, err := strconv.ParseUint(version, 16, 16); has && (err != nil || len(version) != 4 || int(v) != st.font.versionID()) {
+			if v, err := strconv.ParseUint(version, 16, 16); has && (err != nil || len(version) != 4) {
+				return nil, bad
+			} else if has && int(v) != st.font.versionID() {
+				if m.version > 1 {
+					bad.code = synFontID
+				}
 				return nil, bad
 			}
 		case strings.HasPrefix(name, "fl"):
@@ -199,10 +278,17 @@ func (m *markup) parse(text []byte) (*message, *syntaxError) {
 		case name == "/fl":
 			st.flash = nil
 		case len(name) > 1 && name[0] == 'f' && name[1] >= '0' && name[1] <= '9':
-			id, width, _ := strings.Cut(cut(1), ",")
-			n, ok := number(id, 0, 1, 11)
-			w, ok2 := number(width, 0, 0, 99)
-			if !ok || !ok2 {
+			id, width, has := strings.Cut(cut(1), ",")
+			last := 11
+			if m.version > 1 {
+				last = len(fieldFormats) - 1
+			}
+			n, ok := number(id, 0, 1, last)
+			if !ok {
+				return nil, bad
+			}
+			w, ok := number(width, 0, fieldFormats[n].least, fieldFormats[n].most)
+			if !ok || has && width == "" {
 				return nil, bad
 			}
 			if n == 5 || n == 6 {
@@ -216,8 +302,7 @@ func (m *markup) parse(text []byte) (*message, *syntaxError) {
 			if st.font == nil {
 				return nil, &syntaxError{synFont, pos}
 			}
-			cur.tokens = append(cur.tokens, token{pos: pos, style: st, field: n, width: w})
-			cur.fields = true
+			put(token{pos: pos, style: st, field: n, width: w})
 		case strings.HasPrefix(name, "hc"):
 			n, err := strconv.ParseUint(cut(2), 16, 16)
 			if err != nil || n == 0 {
@@ -239,29 +324,29 @@ func (m *markup) parse(text []byte) (*message, *syntaxError) {
 			}
 			st.jp = n
 		case strings.HasPrefix(name, "mv"):
-			mv, err := m.moving(tag[2:], st, pos)
+			mv, err := m.moving(tag[2:], st, pos, here().w)
 			if err != nil {
 				return nil, err
 			}
-			cur.tokens = append(cur.tokens, token{pos: pos, style: st, move: mv})
+			put(token{pos: pos, style: st, move: mv})
 		case strings.HasPrefix(name, "nl"):
 			n, ok := number(cut(2), -1, 0, 9)
 			if !ok || n > 0 && m.charHeight > 0 {
 				return nil, bad
 			}
-			cur.tokens = append(cur.tokens, token{pos: pos, style: st, newline: true, spacing: n})
+			put(token{pos: pos, style: st, newline: true, spacing: n})
 		case name == "np":
 			if len(out.pages) == m.maxPages {
 				return nil, &syntaxError{synPages, pos}
 			}
-			next := page{on: cur.on, off: cur.off, background: cur.background}
+			next := page{on: cur.on, off: cur.off, background: cur.background, regions: []region{{box: face}}}
 			out.pages = append(out.pages, next)
 			cur = &out.pages[len(out.pages)-1]
 		case strings.HasPrefix(name, "np"):
 			return nil, bad
 		case strings.HasPrefix(name, "pt"):
 			on, off, _ := strings.Cut(cut(2), "o")
-			a, ok := number(on, d.pageOn, 1, 255)
+			a, ok := number(on, d.pageOn, 0, 255)
 			b, ok2 := number(off, d.pageOff, 0, 255)
 			if !ok || !ok2 {
 				return nil, bad
@@ -276,19 +361,21 @@ func (m *markup) parse(text []byte) (*message, *syntaxError) {
 		case name == "/sc":
 			st.spacing = -1
 		default:
-			// Among them the graphics, rectangles and page background of
-			// later versions, and other makers' tags.
+			// Among them other makers' tags and, in version 1, the graphics,
+			// rectangles and page background of later versions.
 			return nil, &syntaxError{synTag, pos}
 		}
 	}
 	for i := range out.pages {
-		p := &out.pages[i]
-		l, err := m.layout(p.tokens)
-		if err != nil {
-			return nil, err
-		}
-		if !p.fields {
-			p.placed = l
+		for j := range out.pages[i].regions {
+			r := &out.pages[i].regions[j]
+			l, err := m.layout(r)
+			if err != nil {
+				return nil, err
+			}
+			if !r.fields {
+				r.placed = l
+			}
 		}
 	}
 	return out, nil
@@ -318,8 +405,8 @@ func (m *markup) flash(s string) (*flashing, bool) {
 
 // moving reads what follows [mv: the type (c for circular, or l and
 // perhaps a delay), the direction, width, pixels per step, tenths of a
-// second per step, and the text.
-func (m *markup) moving(s string, st style, pos int) (*moving, *syntaxError) {
+// second per step, and the text. The room it has is in pixels.
+func (m *markup) moving(s string, st style, pos, room int) (*moving, *syntaxError) {
 	bad := &syntaxError{synTagValue, pos}
 	parts := strings.SplitN(s, ",", 4)
 	if len(parts) != 4 {
@@ -334,18 +421,17 @@ func (m *markup) moving(s string, st style, pos int) (*moving, *syntaxError) {
 		return nil, bad
 	}
 	head = head[1:]
-	if !mv.circular && head != "" && head[0] >= '0' && head[0] <= '9' {
-		mv.delay, head = int(head[0]-'0')*10, head[1:]
-	}
-	if head == "" || head[0] != 'l' && head[0] != 'r' {
+	at := strings.IndexAny(head, "lr")
+	if at < 0 || mv.circular && at > 0 {
 		return nil, bad
 	}
-	mv.left = head[0] == 'l'
-	var ok [3]bool
-	mv.width, ok[0] = number(head[1:], m.width, 1, m.width)
+	var ok [4]bool
+	mv.delay, ok[3] = number(head[:at], 0, 0, 99)
+	mv.left = head[at] == 'l'
+	mv.width, ok[0] = number(head[at+1:], room, 1, room)
 	mv.step, ok[1] = number(parts[1], 0, 1, 99)
 	mv.rate, ok[2] = number(parts[2], 0, 1, 99)
-	if !ok[0] || !ok[1] || !ok[2] || parts[1] == "" || parts[2] == "" || m.charWidth > 0 {
+	if ok != [4]bool{true, true, true, true} || parts[1] == "" || parts[2] == "" || m.charWidth > 0 {
 		return nil, bad
 	}
 	if st.font == nil {
@@ -358,17 +444,41 @@ func (m *markup) moving(s string, st style, pos int) (*moving, *syntaxError) {
 		}
 		mv.glyphs = append(mv.glyphs, g)
 	}
+	if mv.spacing = st.spacing; mv.spacing < 0 {
+		mv.spacing = st.font.charSpacing
+	}
 	return mv, nil
 }
 
-// fieldText is what a field shows.
-func fieldText(id int, e surroundings) string {
+// fieldFormats says how wide each field may be, by its number, and what
+// fills it when the value is shorter or doesn't fit. Version 2 added the
+// last two.
+var fieldFormats = []struct {
+	least, most    int
+	fill, overflow string
+}{{}, {5, 5, " ", ""}, {5, 5, "0", ""}, {2, 3, " ", " "}, {2, 3, " ", " "}, {2, 3, " ", "-"}, {2, 3, " ", "-"}, {3, 3, "", ""},
+	{2, 2, "0", ""}, {2, 2, "0", ""}, {2, 2, "0", ""}, {4, 4, "0", ""}, {8, 8, " ", ""}, {8, 8, " ", ""}}
+
+// fieldText is what a field shows, in a number of characters or, with 0,
+// in as many as it needs.
+func fieldText(id, width int, e surroundings) string {
+	f, s := fieldFormats[id], fieldValue(id, e)
+	if width == 0 && f.least == f.most {
+		width = f.least
+	}
+	if n := max(width, len(s)); width > 0 && n > width || n > f.most {
+		return strings.Repeat(f.overflow, cmp.Or(width, f.most))
+	}
+	return strings.Repeat(f.fill, max(width-len(s), 0)) + s
+}
+
+func fieldValue(id int, e surroundings) string {
 	t := e.now
 	switch id {
 	case 1:
-		return fmt.Sprintf("%2d:%02d", (t.Hour()+11)%12+1, t.Minute())
+		return t.Format("3:04")
 	case 2:
-		return fmt.Sprintf("%02d:%02d", t.Hour(), t.Minute())
+		return t.Format("15:04")
 	case 3:
 		return strconv.Itoa(e.temperature)
 	case 4:
@@ -384,9 +494,13 @@ func fieldText(id int, e surroundings) string {
 	case 9:
 		return strconv.Itoa(int(t.Month()))
 	case 10:
-		return fmt.Sprintf("%02d", t.Year()%100)
+		return t.Format("06")
 	case 11:
 		return strconv.Itoa(t.Year())
+	case 12:
+		return t.Format("3:04 PM")
+	case 13:
+		return t.Format("3:04 pm")
 	}
 	return ""
 }
@@ -431,22 +545,15 @@ func (t *token) pixels() int {
 	return t.glyph.width
 }
 
-func (m *markup) layout(tokens []token) ([]placed, *syntaxError) {
+func (m *markup) layout(r *region) ([]placed, *syntaxError) {
 	// Fields turn into characters.
 	var all []token
-	for _, t := range tokens {
+	for _, t := range r.tokens {
 		if t.field == 0 {
 			all = append(all, t)
 			continue
 		}
-		s := fieldText(t.field, m.around)
-		for len(s) < t.width {
-			s = " " + s
-		}
-		if t.width > 0 && len(s) > t.width {
-			s = strings.Repeat("*", t.width)
-		}
-		for _, c := range []byte(s) {
+		for _, c := range []byte(fieldText(t.field, t.width, m.around)) {
 			g, ok := t.style.font.chars[int(c)]
 			if !ok {
 				return nil, &syntaxError{synChar, t.pos}
@@ -503,16 +610,16 @@ func (m *markup) layout(tokens []token) ([]placed, *syntaxError) {
 			}
 			tops[k] = height
 			height += l.height()
-			if height > m.height {
+			if height > r.h {
 				return nil, &syntaxError{synTooBig, l.pos}
 			}
 		}
 		top := 0
 		switch block[0].jp {
 		case 3:
-			top = (m.height - height) / 2
+			top = (r.h - height) / 2
 		case 4:
-			top = m.height - height
+			top = r.h - height
 		}
 		if m.charHeight > 0 {
 			top -= top % m.charHeight
@@ -521,7 +628,7 @@ func (m *markup) layout(tokens []token) ([]placed, *syntaxError) {
 			return nil, &syntaxError{synTooBig, block[0].pos}
 		}
 		for k, l := range block {
-			p, err := m.layoutLine(l, top+tops[k])
+			p, err := m.layoutLine(l, r.box, top+tops[k])
 			if err != nil {
 				return nil, err
 			}
@@ -534,7 +641,7 @@ func (m *markup) layout(tokens []token) ([]placed, *syntaxError) {
 
 // layoutLine places the characters of a line: a left part, a center part
 // and a right part, or one part spread over the full width.
-func (m *markup) layoutLine(l *textLine, top int) ([]placed, *syntaxError) {
+func (m *markup) layoutLine(l *textLine, r box, top int) ([]placed, *syntaxError) {
 	var out []placed
 	height := l.height()
 	end := 0
@@ -548,7 +655,7 @@ func (m *markup) layoutLine(l *textLine, top int) ([]placed, *syntaxError) {
 				width += m.charSpace(&l.tokens[j-1], t)
 			}
 			offsets = append(offsets, width)
-			if width += t.pixels(); width > m.width {
+			if width += t.pixels(); width > r.w {
 				return nil, &syntaxError{synTooBig, t.pos}
 			}
 		}
@@ -559,12 +666,12 @@ func (m *markup) layoutLine(l *textLine, top int) ([]placed, *syntaxError) {
 		left := 0
 		switch jl {
 		case 3:
-			left = (m.width - width) / 2
+			left = (r.w - width) / 2
 		case 4:
-			left = m.width - width
+			left = r.w - width
 		case 5:
 			if gaps := len(offsets) - 1; gaps > 0 {
-				extra := (m.width - width) / unit
+				extra := (r.w - width) / unit
 				for k := range offsets {
 					offsets[k] += extra * k / gaps * unit
 				}
@@ -577,7 +684,7 @@ func (m *markup) layoutLine(l *textLine, top int) ([]placed, *syntaxError) {
 		for k, x := range offsets {
 			t := l.tokens[i+k]
 			// Characters of different heights stand on the same line.
-			out = append(out, placed{x: left + x, y: top + height - t.style.font.height, height: t.style.font.height, token: t})
+			out = append(out, placed{x: r.x + left + x, y: r.y + top + height - t.style.font.height, height: t.style.font.height, token: t})
 		}
 		end, i = left+width, j
 	}
@@ -596,8 +703,8 @@ func (m *markup) charSpace(a, b *token) int {
 
 // draw paints what the message looks like some time after it came up: a
 // color per pixel, by rows, where 0 is off.
-func (m *markup) draw(msg *message, since time.Duration) []byte {
-	pix := make([]byte, m.width*m.height)
+func (m *markup) draw(msg *message, since time.Duration) []rgb {
+	pix := make([]rgb, m.width*m.height)
 	if msg == nil {
 		return pix
 	}
@@ -608,7 +715,7 @@ func (m *markup) draw(msg *message, since time.Duration) []byte {
 		for _, q := range msg.pages {
 			cycle += q.on + q.off
 		}
-		tenths %= cycle
+		tenths %= max(cycle, 1)
 		for i := range msg.pages {
 			p = &msg.pages[i]
 			if tenths < p.on+p.off {
@@ -623,17 +730,38 @@ func (m *markup) draw(msg *message, since time.Duration) []byte {
 	for i := range pix {
 		pix[i] = p.background
 	}
-	items := p.placed
-	if p.fields {
-		// A value that no longer fits leaves the page empty.
-		items, _ = m.layout(p.tokens)
+	for i := range p.regions {
+		m.drawRegion(&p.regions[i], pix, p.background, tenths)
+	}
+	return pix
+}
+
+// lit reports whether something that may be flashing shows.
+func (f *flashing) lit(tenths int) bool {
+	if f == nil || f.on == 0 || f.off == 0 {
+		return true
+	}
+	t := tenths % (f.on + f.off)
+	if f.offFirst {
+		return t >= f.off
+	}
+	return t < f.on
+}
+
+func (m *markup) drawRegion(r *region, pix []rgb, background rgb, tenths int) {
+	for i := range r.shapes {
+		if r.shapes[i].flash.lit(tenths) {
+			r.shapes[i].draw(pix, m.width, background)
+		}
+	}
+	items := r.placed
+	if r.fields {
+		// A value that no longer fits leaves it empty.
+		items, _ = m.layout(r)
 	}
 	for _, it := range items {
-		if f := it.style.flash; f != nil && f.on > 0 && f.off > 0 {
-			t := tenths % (f.on + f.off)
-			if !f.offFirst && t >= f.on || f.offFirst && t < f.off {
-				continue
-			}
+		if !it.style.flash.lit(tenths) {
+			continue
 		}
 		set := func(x, y int) {
 			if x >= 0 && x < m.width && y >= 0 && y < m.height {
@@ -641,7 +769,7 @@ func (m *markup) draw(msg *message, since time.Duration) []byte {
 			}
 		}
 		if it.move != nil {
-			it.move.draw(tenths, it.height, it.style.font.charSpacing, func(x, y int) { set(it.x+x, it.y+y) })
+			it.move.draw(tenths, it.height, func(x, y int) { set(it.x+x, it.y+y) })
 			continue
 		}
 		for y := range it.height {
@@ -652,18 +780,13 @@ func (m *markup) draw(msg *message, since time.Duration) []byte {
 			}
 		}
 	}
-	return pix
 }
 
-func (mv *moving) draw(tenths, height, spacing int, set func(x, y int)) {
-	length := 0
+func (mv *moving) draw(tenths, height int, set func(x, y int)) {
+	length := -mv.spacing
 	for _, g := range mv.glyphs {
-		length += g.width + spacing
+		length += g.width + mv.spacing
 	}
-	if length == 0 {
-		return
-	}
-	steps := tenths / mv.rate * mv.step
 	put := func(x0 int) {
 		for _, g := range mv.glyphs {
 			for y := range height {
@@ -673,27 +796,33 @@ func (mv *moving) draw(tenths, height, spacing int, set func(x, y int)) {
 					}
 				}
 			}
-			x0 += g.width + spacing
+			x0 += g.width + mv.spacing
 		}
 	}
+	// It starts with its first character at the left edge or, when it moves
+	// to the right, with its last one at the right edge.
+	at, way := 0, 1
+	if mv.left {
+		way = -1
+	} else {
+		at = mv.width - length
+	}
 	if mv.circular {
-		loop := max(length, mv.width)
-		at := steps % loop
-		if mv.left {
-			at = -at
+		// One copy follows another.
+		loop := length + mv.spacing
+		if loop <= 0 {
+			return
 		}
+		at = (at + way*(tenths/mv.rate*mv.step)) % loop
 		for x := at - loop; x < mv.width; x += loop {
 			put(x)
 		}
 		return
 	}
-	// Linear: in from one side, out on the other, a pause, and again.
-	way := mv.width + length
-	pause := mv.delay / mv.rate * mv.step
-	at := min(steps%(way+pause), way)
-	if mv.left {
-		put(mv.width - at)
-	} else {
-		put(at - length)
-	}
+	// Linear: until the other end shows, a pause, and again. Text that fits
+	// stays where it is.
+	hidden := max(length-mv.width, 0)
+	steps := (hidden + mv.step - 1) / mv.step
+	tenths %= steps*mv.rate + max(mv.delay, mv.rate)
+	put(at + way*min(tenths/mv.rate*mv.step, hidden))
 }

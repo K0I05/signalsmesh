@@ -69,7 +69,6 @@ input[type=number] { width: 76px } input[type=checkbox] { width: 18px; height: 1
 'use strict'
 const $ = id => document.getElementById(id)
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e }
-const colors = [[0, 0, 0], [255, 45, 35], [255, 225, 50], [50, 225, 90], [60, 225, 240], [60, 110, 255], [240, 70, 225], [255, 255, 255], [255, 130, 30], [255, 176, 40]]
 let state, picture, source, number = 1, log = []
 
 async function act(action) {
@@ -155,7 +154,7 @@ function draw() {
   g.fillStyle = '#0b0c0d'; g.fillRect(0, 0, c.width, c.height)
   const light = 0.6 + 0.4 * state.brightness / 100
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const n = picture[y * w + x], rgb = colors[n]
+    const rgb = picture.subarray(3 * (y * w + x), 3 * (y * w + x) + 3), n = rgb[0] || rgb[1] || rgb[2]
     const cx = (x + gapX(x) + 1.5) * p, cy = (y + gapY(y) + 1.5) * p
     if (n) { g.fillStyle = `rgba(${rgb},${.22 * light})`; g.beginPath(); g.arc(cx, cy, p * .75, 0, 7); g.fill() }
     g.fillStyle = n ? `rgba(${rgb},${light})` : '#1e2022'
@@ -194,7 +193,7 @@ async function start() {
   const signs = await (await fetch('api/signs')).json()
   $('sign').append(...signs.map((s, i) => el('option', { value: i + 1, textContent: s.name })))
   $('chooser').hidden = signs.length < 2
-  const choose = () => { number = +$('sign').value; $('address').textContent = 'NTCIP 1203 version 1, SNMP on UDP ' + signs[number - 1].address; connect() }
+  const choose = () => { number = +$('sign').value; $('address').textContent = `NTCIP 1203 version ${signs[number - 1].version}, SNMP on UDP ${signs[number - 1].address}`; connect() }
   $('sign').onchange = choose; choose()
 }
 start().catch(e => complain(e.message))

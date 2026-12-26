@@ -48,6 +48,8 @@ const (
 	memCurrent    = 5
 	memBlank      = 7
 
+	modeLocal = 2 // dmsControlMode
+
 	rowNotUsed     = 1
 	rowModifying   = 2
 	rowValidating  = 3
@@ -295,6 +297,13 @@ func (c *Client) store(m Message, slot int) (uint16, error) {
 		return crc, err
 	}
 	if err := c.request(row, rowModifyReq, rowModifying); err != nil {
+		// Under local control a sign may refuse any change, not only to show
+		// a message.
+		if v, gerr := c.get(controlMode); refused(err) && gerr == nil {
+			if n, ok := v.num(controlMode); ok && n == modeLocal {
+				err = errors.New(activateErrors(9))
+			}
+		}
 		return 0, fmt.Errorf("could not start writing message %d: %w", slot, err)
 	}
 	if _, err := c.await(msgStatus+row, 10*time.Second, rowModifying); err != nil {

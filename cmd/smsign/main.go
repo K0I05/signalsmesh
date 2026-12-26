@@ -1,8 +1,10 @@
 // Command smsign is a simulated dynamic message sign, for testing software
-// that controls signs. It speaks NTCIP 1203 version 1 over SNMP and shows
-// its face on a web page, where it can also be broken.
+// that controls signs. It speaks NTCIP 1203 over SNMP, strictly version 1
+// or version 2, and shows its face on a web page, where it can also be
+// broken.
 //
 //	smsign                          one sign on UDP port 1161, its page on http://localhost:8203
+//	smsign -ntcip-version 2         a sign with graphics, text rectangles and the rest of version 2
 //	smsign -count 100 -web ""       a hundred signs on ports 1161 to 1260, without the page
 package main
 
@@ -37,7 +39,8 @@ func run() error {
 	flag.StringVar(&c.Kind, "type", "full", "full (full matrix), line (three lines) or char (three lines of 18 character modules)")
 	flag.IntVar(&c.Width, "width", 0, "pixels across, for a full matrix (default 125)")
 	flag.IntVar(&c.Height, "height", 0, "pixels down, for a full matrix (default 27)")
-	flag.BoolVar(&c.Color, "color", false, "the ten colors of version 1 instead of amber only")
+	flag.IntVar(&c.Version, "ntcip-version", 1, "version of NTCIP 1203 that the sign follows: 1 or 2")
+	flag.StringVar(&c.Colors, "colors", "amber", "amber, ten (the numbered colors) or, in version 2, shades (of amber) or full")
 	flag.BoolVar(&c.NoBeacons, "no-beacons", false, "a sign without beacons")
 	flag.IntVar(&c.Changeable, "messages", 50, "changeable messages it can store")
 	flag.StringVar(&c.Community, "community", "public", "SNMP community for reading")

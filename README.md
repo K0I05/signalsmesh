@@ -310,14 +310,15 @@ smedge simulate -ntcip :1161      # a sign, two detection zones with a queue now
 
 ##### A simulated message sign
 
-`smsign` is a message sign to test against that is stricter than `smedge simulate`. It follows version 1 of
-NTCIP 1203, as older signs do, shares no code with the client that `smedge` uses, and shows its face on a web
-page where you can also break it:
+`smsign` is a message sign to test against that is stricter than `smedge simulate`. It follows version 1
+of NTCIP 1203, as older signs do, or version 2. It shares no code with the client that `smedge` uses, and shows
+its face on a web page where you can also break it:
 
 ```sh
 go build -o smsign ./cmd/smsign
 smsign                                  # SNMP on UDP port 1161, the page on http://localhost:8203
-smsign -type char -color -no-beacons    # another kind of sign; smsign -h lists the options
+smsign -ntcip-version 2 -colors full    # a version 2 sign with 24-bit color, on the same ports
+smsign -type char -no-beacons           # another kind of sign; smsign -h lists the options
 smsign -count 1000 -web ""              # a thousand signs, on ports 1161 to 2160
 ```
 
@@ -328,19 +329,23 @@ port controls the sign, so the page answers only on this computer unless `-web` 
 
 | Covered | |
 | --- | --- |
-| Messages | permanent, changeable, volatile, current and scheduled ones, with the states, checks, checksums, priorities and activation errors of version 1 |
-| MULTI markup | `cb` `cf` `f1`-`f11` `fl` `fo` `hc` `jl` `jp` `mv` `nl` `np` `pt` `sc`, with version 1's error codes and positions |
+| Messages | permanent, changeable, volatile, current and scheduled ones, with the states, checks, checksums, priorities and activation errors of the version |
+| MULTI markup | `cb` `cf` `f1`-`f11` `fl` `fo` `hc` `jl` `jp` `mv` `nl` `np` `pt` `sc`, with error codes and positions. In version 2 also `cr` `f12` `f13` `g` `pb` `tr` and red, green and blue |
 | Falling back | the messages after a power loss, a reset, lost communications and the end of a message; the schedule and the clock (NTCIP 1201) |
-| Equipment | fonts that can be read and written, brightness, beacons, pixel, fan and lamp tests, short error status, temperatures, power, auxiliary ports |
+| Equipment | fonts that can be read and written, brightness, beacons, pixel, fan and lamp tests, short error status, temperatures, power. In version 1 auxiliary ports; in version 2 graphics that can be read and written, and tables of pixels, power supplies, fans and sensors |
 | SNMP | version 1 with communities; a request that fails changes nothing. `-v2c` adds version 2c |
 
-It has every object of the version 1 MIB (the edition of August 2000), mandatory and optional, and a test
-compares the two. It has nothing from later versions: no blank message type, graphics, or 24-bit color. Not
-covered: serial links (PMPP) and STMP, traps, pixel service, and a message shown while the power is out.
+In either version it has every object of that version's MIB (1: the edition of August 2000, 2: 02.35), and a
+test compares the two. A version 1 sign has nothing of version 2: no blank message type, graphics or 24-bit
+color. A version 2 sign also has its state machines for fonts, graphics, messages and local control; it has no
+lamps or drums, so those tables are empty. Not covered: serial links (PMPP) and STMP, traps, pixel service, a
+message shown while the power is out, and in version 2 the auxiliary ports, which moved to NTCIP 1201.
 
-This is not a certified reference. The MIB does not define MULTI, so its details follow an independent open
-source implementation and ITE's current MIB, less what those mark as newer. Font versions follow the example
-in later editions, since version 1 leaves their encoding open.
+This is not a certified reference. The MIBs do not define MULTI. Its rules follow the markup section of a 2004
+draft of version 2 (02.27), which revises that of version 1, so version 1's own wording may differ in places.
+The draft is older than `tr`, `pb` and the placing of graphics; those follow the version 2 MIB and an
+independent open source implementation. Two rules of the draft are left out because its own examples or later
+practice go against them: background colors and rectangles are taken after text too.
 
 ##### Queue warnings
 
@@ -1068,7 +1073,7 @@ internal/images      camera picture checks and previews
 internal/modbus      Modbus TCP client and in-memory server
 internal/bacnet      BACnet/IP client (Who-Is, ReadProperty(Multiple), WriteProperty, segmentation) and test device
 internal/ntcip       NTCIP client for signs, detectors and weather stations over SNMP, and test device
-internal/dmssim      the sign that smsign simulates (NTCIP 1203 version 1), independent of internal/ntcip
+internal/dmssim      the sign that smsign simulates (NTCIP 1203 version 1 or 2), independent of internal/ntcip
 internal/lorawan     LoRaWAN 1.0.x network server, payload formats, and a simulated gateway and device
 internal/lns         connects the LoRaWAN server to devices, keys, streams and downlink commands
 internal/api         REST handlers and web app serving

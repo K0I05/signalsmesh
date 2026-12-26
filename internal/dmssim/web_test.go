@@ -68,7 +68,7 @@ func TestWeb(t *testing.T) {
 	if err := json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &m); err != nil {
 		t.Fatal(err)
 	}
-	if b, _ := base64.StdEncoding.DecodeString(m.Picture); len(b) != 125*27 || !m.State.Door {
+	if b, _ := base64.StdEncoding.DecodeString(m.Picture); len(b) != 3*125*27 || !m.State.Door {
 		t.Errorf("got %d pixels, %+v", len(b), m.State)
 	}
 }

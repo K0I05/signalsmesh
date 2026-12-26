@@ -32,10 +32,11 @@ func Web(signs []*Sign, addresses []string, localOnly bool) http.Handler {
 		type entry struct {
 			Name    string `json:"name"`
 			Address string `json:"address"`
+			Version int    `json:"version"`
 		}
 		list := []entry{}
 		for i, s := range signs {
-			list = append(list, entry{s.name(), addresses[i]})
+			list = append(list, entry{s.name(), addresses[i], s.cfg.Version})
 		}
 		reply(w, list)
 	})
@@ -108,6 +109,7 @@ func (s *Sign) name() string {
 // State is what the sign shows and how it is.
 type State struct {
 	Name          string   `json:"name"`
+	Version       int      `json:"version"` // of NTCIP 1203
 	Kind          string   `json:"kind"`
 	Width         int      `json:"width"`
 	Height        int      `json:"height"`
@@ -149,9 +151,9 @@ type State struct {
 }
 
 var (
-	shortErrors  = []string{"other", "communications", "power", "attached device", "lamp", "pixel", "photocell", "message", "controller", "temperature", "fan"}
+	shortErrors  = []string{"other", "communications", "power", "attached device", "lamp", "pixel", "photocell", "message", "controller", "temperature", "fan", "critical temperature", "drum", "door", "humidity"}
 	speedSensors = []string{"none", "ok", "failed"}
-	memoryNames  = []string{"", "other", "permanent", "changeable", "volatile", "currentBuffer", "schedule"}
+	memoryNames  = []string{"", "other", "permanent", "changeable", "volatile", "currentBuffer", "schedule", "blank"}
 )
 
 // State returns the sign's state as it is now.
@@ -163,13 +165,13 @@ func (s *Sign) State() State {
 }
 
 func (s *Sign) state() State {
-	st := State{Name: s.cfg.Name, Kind: s.cfg.Kind, Width: s.cfg.Width, Height: s.cfg.Height,
+	st := State{Name: s.cfg.Name, Version: s.cfg.Version, Kind: s.cfg.Kind, Width: s.cfg.Width, Height: s.cfg.Height,
 		CharWidth: s.marks.charWidth, CharHeight: s.marks.charHeight,
 		Online: s.online(), PowerOn: !s.power.off, Communicating: !s.silent, Multi: latin(s.current.multi), Owner: s.current.owner,
 		Priority: s.current.priority, Beacon: s.online() && s.current.beacon == 1, MinutesLeft: s.minutesLeft(),
 		Source: sourceNames[s.sourceMode], Mode: modeNames[s.mode], LocalSwitch: s.localSwitch,
 		TableSource:   fmt.Sprintf("%s %d", memoryNames[s.source[0]], int(s.source[1])<<8|int(s.source[2])),
-		ActivateError: activateNames[s.activateError], SyntaxError: syntaxNames[s.syntax], Errors: []string{},
+		ActivateError: s.activateName(), SyntaxError: syntaxNames[s.syntax], Errors: []string{},
 		Capacity: len(s.changeable), Brightness: s.light.output() * 100 / 65535, Photocell: s.light.photocell * 100 / maxPhotocell,
 		FailedPixels: len(s.failedPixels), Door: s.faults.door, Fan: s.faults.fans != 0, LinePower: !s.faults.power,
 		PhotocellOK: !s.faults.photocell, ControllerOK: !s.faults.controller, CabinetTemp: s.faults.cabinetTemp,
@@ -205,13 +207,21 @@ func latin(b []byte) string {
 	return string(r)
 }
 
-// Picture is what the face of the sign shows now: a color of version 1 per
-// pixel, by rows from the top left; 0 is dark.
+// Picture is what the face of the sign shows now: red, green and blue for
+// each pixel, by rows from the top left; all 0 is dark.
 func (s *Sign) Picture() []byte {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.advance()
-	return s.picture()
+	return colorBytes(s.picture())
+}
+
+func colorBytes(pix []rgb) []byte {
+	out := make([]byte, 0, 3*len(pix))
+	for _, c := range pix {
+		out = append(out, byte(c>>16), byte(c>>8), byte(c))
+	}
+	return out
 }
 
 // Action is something a person does to the simulated sign, or that befalls
@@ -364,7 +374,10 @@ func (s *Sign) breakPixels(n int) {
 			continue
 		}
 		broken[p] = true
-		f := pixelFault{x: p[0], y: p[1]} // stuck off
+		f := pixelFault{x: p[0], y: p[1]} // stuck off, which version 1 has no bit for
+		if s.cfg.Version > 1 {
+			f.status = 1 << 4
+		}
 		if rand.IntN(5) == 0 {
 			f.status = 1 // stuck on
 		}
@@ -388,7 +401,7 @@ func (s *Sign) stream(w http.ResponseWriter, r *http.Request) {
 	for {
 		s.mu.Lock()
 		s.advance()
-		pic := base64.StdEncoding.EncodeToString(s.picture())
+		pic := base64.StdEncoding.EncodeToString(colorBytes(s.picture()))
 		log := []Exchange{}
 		for _, e := range s.log {
 			if e.Seq > seq {

@@ -1,6 +1,8 @@
 package dmssim
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -147,17 +149,150 @@ var version1 = []struct {
 	{"tempMaxSignHousing", "4.2.3.9.9.6.0", false},
 }
 
-func TestHasAllObjectsOfVersion1(t *testing.T) {
-	r := start(t, Config{V2c: true})
+// What version 2 (its MIB 02.35) added.
+var version2 = []struct {
+	name, oid string
+	write     bool
+}{
+	{"monochromeColor", "4.2.3.2.7.0", false},
+	{"fontStatus", "4.2.3.3.2.1.8", true},
+	{"fontMaxCharacterSize", "4.2.3.3.5.0", false},
+	{"defaultFlashOnActivate", "4.2.3.4.17.0", false},
+	{"defaultFlashOffActivate", "4.2.3.4.18.0", false},
+	{"defaultFontActivate", "4.2.3.4.19.0", false},
+	{"defaultJustificationLineActivate", "4.2.3.4.20.0", false},
+	{"defaultJustificationPageActivate", "4.2.3.4.21.0", false},
+	{"defaultPageOnTimeActivate", "4.2.3.4.22.0", false},
+	{"defaultPageOffTimeActivate", "4.2.3.4.23.0", false},
+	{"defaultBackgroundRGB", "4.2.3.4.12.0", true},
+	{"defaultBackgroundRGBActivate", "4.2.3.4.24.0", false},
+	{"defaultForegroundRGB", "4.2.3.4.13.0", true},
+	{"defaultForegroundRGBActivate", "4.2.3.4.25.0", false},
+	{"dmsColorScheme", "4.2.3.4.11.0", false},
+	{"dmsSupportedMultiTags", "4.2.3.4.14.0", false},
+	{"dmsMaxNumberPages", "4.2.3.4.15.0", false},
+	{"dmsMaxMultiStringLength", "4.2.3.4.16.0", false},
+	{"dmsActivateErrorMsgCode", "4.2.3.6.24.0", false},
+	{"dmsActivateMessageState", "4.2.3.6.25.0", false},
+	{"dmsPowerFailureStatusMap", "4.2.3.9.7.11.0", false},
+	{"dmsPowerNumRows", "4.2.3.9.7.12.0", false},
+	{"dmsPowerIndex", "4.2.3.9.7.13.1.1", false},
+	{"dmsPowerDescription", "4.2.3.9.7.13.1.2", false},
+	{"dmsPowerMfrStatus", "4.2.3.9.7.13.1.3", false},
+	{"dmsPowerStatus", "4.2.3.9.7.13.1.4", false},
+	{"dmsPowerVoltage", "4.2.3.9.7.13.1.5", false},
+	{"dmsPowerType", "4.2.3.9.7.13.1.6", false},
+	{"dmsClimateCtrlStatusMap", "4.2.3.9.7.14.0", false},
+	{"dmsClimateCtrlNumRows", "4.2.3.9.7.16.0", false},
+	{"dmsClimateCtrlIndex", "4.2.3.9.7.17.1.1", false},
+	{"dmsClimateCtrlDescription", "4.2.3.9.7.17.1.2", false},
+	{"dmsClimateCtrlMfrStatus", "4.2.3.9.7.17.1.3", false},
+	{"dmsClimateCtrlErrorStatus", "4.2.3.9.7.17.1.4", false},
+	{"dmsClimateCtrlOnStatus", "4.2.3.9.7.17.1.5", false},
+	{"dmsClimateCtrlTestActivation", "4.2.3.9.7.17.1.6", true},
+	{"dmsClimateCtrlAbortReason", "4.2.3.9.7.17.1.7", false},
+	{"dmsClimateCtrlType", "4.2.3.9.7.17.1.8", false},
+	{"dmsPixelStatusIndex", "4.2.3.9.7.18.1.1", false},
+	{"dmsPixelStatus", "4.2.3.9.7.18.1.2", false},
+	{"dmsPixelFailureTestRows", "4.2.3.9.7.19.0", false},
+	{"dmsPixelFailureMessageRows", "4.2.3.9.7.20.0", false},
+	{"dmsLampNumRows", "4.2.3.9.7.23.0", false},
+	{"dmsLampIndex", "4.2.3.9.7.24.1.1", false},
+	{"dmsLampDescription", "4.2.3.9.7.24.1.2", false},
+	{"dmsLampMfrStatus", "4.2.3.9.7.24.1.3", false},
+	{"dmsLampStatus", "4.2.3.9.7.24.1.4", false},
+	{"dmsLampPixelTop", "4.2.3.9.7.24.1.5", false},
+	{"dmsLampPixelLeft", "4.2.3.9.7.24.1.6", false},
+	{"dmsLampPixelBottom", "4.2.3.9.7.24.1.7", false},
+	{"dmsLampPixelRight", "4.2.3.9.7.24.1.8", false},
+	{"dmsDrumStatusMap", "4.2.3.9.7.25.0", false},
+	{"dmsDrumNumRows", "4.2.3.9.7.26.0", false},
+	{"dmsDrumIndex", "4.2.3.9.7.27.1.1", false},
+	{"dmsDrumDescription", "4.2.3.9.7.27.1.2", false},
+	{"dmsDrumMfrStatus", "4.2.3.9.7.27.1.3", false},
+	{"dmsDrumStatus", "4.2.3.9.7.27.1.4", false},
+	{"dmsLightSensorStatusMap", "4.2.3.9.7.28.0", false},
+	{"dmsLightSensorNumRows", "4.2.3.9.7.29.0", false},
+	{"dmsLightSensorIndex", "4.2.3.9.7.30.1.1", false},
+	{"dmsLightSensorDescription", "4.2.3.9.7.30.1.2", false},
+	{"dmsLightSensorCurrentReading", "4.2.3.9.7.30.1.3", false},
+	{"dmsLightSensorStatus", "4.2.3.9.7.30.1.4", false},
+	{"dmsHumiditySensorStatusMap", "4.2.3.9.7.31.0", false},
+	{"dmsHumiditySensorNumRows", "4.2.3.9.7.32.0", false},
+	{"dmsHumiditySensorIndex", "4.2.3.9.7.33.1.1", false},
+	{"dmsHumiditySensorDescription", "4.2.3.9.7.33.1.2", false},
+	{"dmsHumiditySensorCurrentReading", "4.2.3.9.7.33.1.3", false},
+	{"dmsHumiditySensorStatus", "4.2.3.9.7.33.1.4", false},
+	{"dmsTempSensorStatusMap", "4.2.3.9.7.34.0", false},
+	{"dmsTempSensorNumRows", "4.2.3.9.7.35.0", false},
+	{"dmsTempSensorIndex", "4.2.3.9.7.36.1.1", false},
+	{"dmsTempSensorDescription", "4.2.3.9.7.36.1.2", false},
+	{"dmsTempSensorCurrentReading", "4.2.3.9.7.36.1.3", false},
+	{"dmsTempSensorHighWarningTemperature", "4.2.3.9.7.36.1.4", false},
+	{"dmsTempSensorLowWarningTemperature", "4.2.3.9.7.36.1.5", false},
+	{"dmsTempSensorHighCriticalTemperature", "4.2.3.9.7.36.1.6", false},
+	{"dmsTempSensorLowCriticalTemperature", "4.2.3.9.7.36.1.7", false},
+	{"dmsTempSensorStatus", "4.2.3.9.7.36.1.8", false},
+	{"dmsTempSensorHighestCriticalTempThreshold", "4.2.3.9.7.37.0", false},
+	{"dmsTempSensorLowestCriticalTempThreshold", "4.2.3.9.7.38.0", false},
+	{"tempSensorWarningMap", "4.2.3.9.9.7.0", false},
+	{"tempSensorCriticalTempMap", "4.2.3.9.9.8.0", false},
+	{"dmsGraphicMaxEntries", "4.2.3.10.1.0", false},
+	{"dmsGraphicNumEntries", "4.2.3.10.2.0", false},
+	{"dmsGraphicMaxSize", "4.2.3.10.3.0", false},
+	{"availableGraphicMemory", "4.2.3.10.4.0", false},
+	{"dmsGraphicBlockSize", "4.2.3.10.5.0", false},
+	{"dmsGraphicIndex", "4.2.3.10.6.1.1", false},
+	{"dmsGraphicNumber", "4.2.3.10.6.1.2", true},
+	{"dmsGraphicName", "4.2.3.10.6.1.3", true},
+	{"dmsGraphicHeight", "4.2.3.10.6.1.4", true},
+	{"dmsGraphicWidth", "4.2.3.10.6.1.5", true},
+	{"dmsGraphicType", "4.2.3.10.6.1.6", true},
+	{"dmsGraphicID", "4.2.3.10.6.1.7", false},
+	{"dmsGraphicTransparentEnabled", "4.2.3.10.6.1.8", true},
+	{"dmsGraphicTransparentColor", "4.2.3.10.6.1.9", true},
+	{"dmsGraphicStatus", "4.2.3.10.6.1.10", true},
+	{"dmsGraphicBitmapIndex", "4.2.3.10.7.1.1", false},
+	{"dmsGraphicBlockNumber", "4.2.3.10.7.1.2", false},
+	{"dmsGraphicBlockBitmap", "4.2.3.10.7.1.3", true},
+}
+
+func TestHasAllObjects(t *testing.T) {
+	for _, version := range []int{1, 2} {
+		t.Run(fmt.Sprint("version ", version), func(t *testing.T) { checkObjects(t, version) })
+	}
+}
+
+func checkObjects(t *testing.T, version int) {
+	r := start(t, Config{Version: version, V2c: true})
+	objects := slices.Clone(version1)
+	if version == 2 {
+		// The auxiliary ports moved to NTCIP 1201, and one more is read only.
+		objects = slices.DeleteFunc(objects, func(o struct {
+			name, oid string
+			write     bool
+		}) bool {
+			return strings.HasPrefix(o.name, "auxIO") || strings.HasPrefix(o.name, "maxAuxIO") || o.name == "dmsMultiOtherErrorDescription"
+		})
+		objects = append(objects, version2...)
+		objects = append(objects, struct {
+			name, oid string
+			write     bool
+		}{"dmsMultiOtherErrorDescription", "4.2.3.6.20.0", false})
+	}
 	// Rows in every table.
 	r.must(".6.3.0", activation(10, 255, r.store(1, "[f1]", 128)))
 	r.do(Action{Do: "pixels", Value: 1})
 	r.snmp = r.manager(gosnmp.Version2c, "public")
 	known := map[string]bool{}
-	for _, o := range version1 {
+	for _, o := range objects {
 		oid := "1.3.6.1.4.1.1206." + o.oid
 		known[oid] = true
 		if !strings.HasSuffix(oid, ".0") {
+			// A sign of LEDs has no lamps or drums.
+			if strings.HasPrefix(o.oid, "4.2.3.9.7.24.") || strings.HasPrefix(o.oid, "4.2.3.9.7.27.") {
+				continue
+			}
 			p, err := r.snmp.GetNext([]string{oid})
 			if err != nil || !strings.HasPrefix(p.Variables[0].Name, "."+oid+".") {
 				t.Errorf("%s has no rows", o.name)
@@ -173,12 +308,15 @@ func TestHasAllObjectsOfVersion1(t *testing.T) {
 		s := r.Sign
 		s.mu.Lock()
 		got := s.object(parseOID(strings.TrimPrefix(oid, ".")))
+		if base, _, _ := strings.Cut(got.name, "."); base != o.name {
+			t.Errorf("%s is called %s", o.name, base)
+		}
 		// A row that can't be written, such as of a permanent message, still
 		// belongs to a column that can.
 		if !o.write && got.set != nil {
 			t.Errorf("%s can be written", o.name)
 		}
-		if o.write && got.set == nil && strings.HasSuffix(o.oid, ".0") {
+		if o.write && got.set == nil && strings.HasSuffix(o.oid, ".0") && !strings.HasSuffix(o.name, "groundColor") {
 			t.Errorf("%s can't be written", o.name)
 		}
 		s.mu.Unlock()
@@ -192,12 +330,12 @@ func TestHasAllObjectsOfVersion1(t *testing.T) {
 				}
 				i := strings.LastIndexByte(oid, '.')
 				if i < len(top) {
-					t.Errorf("%s is not in version 1", v.Name)
+					t.Errorf("%s is not in version %d", v.Name, version)
 					return nil
 				}
 				oid = oid[:i]
 			}
-		}); err != nil {
+		}); err != nil && !(version == 2 && top != dms) {
 			t.Error(err)
 		}
 	}

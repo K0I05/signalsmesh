@@ -5,8 +5,8 @@ import "encoding/binary"
 // lighting is the brightness control: a table from ambient light to one of
 // a number of levels.
 type lighting struct {
-	manual    bool
-	level     int // manual level
+	control   int // dmsIllumControl: by photocell or manual
+	level     int // manual level: a row of the table when it is indexed
 	photocell int // 0 to maxPhotocell
 	rows      []lightRow
 	at        int // row in use, from 0
@@ -15,10 +15,18 @@ type lighting struct {
 
 type lightRow struct{ output, down, up int }
 
+// dmsIllumControl. Version 2 split the manual way in two.
+const (
+	lightPhotocell = 2
+	lightManual    = 4
+	lightDirect    = 5
+	lightIndexed   = 6
+)
+
 const maxPhotocell, brightLevels = 1023, 16
 
 func (l *lighting) init() {
-	l.photocell, l.err = 512, 2
+	l.photocell, l.err, l.control = 512, 2, lightPhotocell
 	// Eight steps, each overlapping the next so that it does not flicker.
 	for i := range 8 {
 		r := lightRow{output: 65535 * (i + 1) / 8, down: i*128 - 16, up: i*128 + 143}
@@ -44,17 +52,39 @@ func (l *lighting) update(failed bool) {
 }
 
 func (l *lighting) output() int {
-	if l.manual {
-		return 65535 * l.level / brightLevels
+	switch l.control {
+	case lightPhotocell:
+		return l.rows[l.at].output
+	case lightIndexed:
+		if l.level == 0 {
+			return 0
+		}
+		return l.rows[min(l.level, len(l.rows))-1].output
 	}
-	return l.rows[l.at].output
+	return 65535 * l.level / brightLevels
 }
 
 func (l *lighting) current() int {
-	if l.manual {
-		return l.level
+	return (l.output()*brightLevels + 32767) / 65535
+}
+
+// highest is the largest level there is to set.
+func (l *lighting) highest() int {
+	if l.control == lightIndexed {
+		return len(l.rows)
 	}
-	return (l.rows[l.at].output*brightLevels + 32767) / 65535
+	return brightLevels
+}
+
+// change goes to another way of control; a manual one starts from the
+// light there is.
+func (l *lighting) change(to int) {
+	if to != l.control && to == lightIndexed {
+		l.level = l.at + 1
+	} else if to != l.control && to != lightPhotocell {
+		l.level = l.current()
+	}
+	l.control = to
 }
 
 func (l *lighting) encode() []byte {

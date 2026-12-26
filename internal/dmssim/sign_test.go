@@ -573,7 +573,7 @@ func TestFontUpload(t *testing.T) {
 	lit := 0
 	for _, p := range r.Picture() {
 		if p != 0 {
-			lit++
+			lit++ // red, green and blue: amber has all three
 		}
 	}
 	want := 0
@@ -582,8 +582,8 @@ func TestFontUpload(t *testing.T) {
 			want++
 		}
 	}
-	if lit != want {
-		t.Errorf("%d pixels are lit, want %d", lit, want)
+	if lit != 3*want {
+		t.Errorf("%d pixels are lit, want %d", lit/3, want)
 	}
 }
 
