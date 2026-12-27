@@ -9,6 +9,7 @@ const SHAPES: Record<string, string> = {
   devices: 'M6 6h8v8H6zM8 3v3M12 3v3M8 14v3M12 14v3M3 8h3M3 12h3M14 8h3M14 12h3',
   assets: 'M10 17.5s5-5 5-9a5 5 0 0 0-10 0c0 4 5 9 5 9zM8.2 8.5a1.8 1.8 0 1 0 3.6 0 1.8 1.8 0 1 0-3.6 0',
   cameras: 'M3 6h3.5L8 4h4l1.5 2H17v10H3zM7 10.8a3 3 0 1 0 6 0 3 3 0 1 0-6 0',
+  signals: 'M6.5 2.5h7v15h-7zM8.8 6a1.2 1.2 0 1 0 2.4 0 1.2 1.2 0 1 0-2.4 0M8.8 10a1.2 1.2 0 1 0 2.4 0 1.2 1.2 0 1 0-2.4 0M8.8 14a1.2 1.2 0 1 0 2.4 0 1.2 1.2 0 1 0-2.4 0',
   ask: 'M3 4h14v9.5H9L5.5 17v-3.5H3zM7 7.5h6M7 10h4',
   flows: 'M3 4h4v4H3zM13 4h4v4h-4zM8 12h4v4H8zM7 6h6M5 8v3h3M15 8v3h-3',
   calculations: 'M4 5h5M6.5 2.5v5M12 5h5M4 12.5l4 4M8 12.5l-4 4M12 13h5M12 16h5',

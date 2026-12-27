@@ -784,3 +784,26 @@ html:has(dialog[open]) { overflow: hidden; }
 .plan-contact { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) auto; gap: 8px; align-items: center; }
 @media (max-width: 960px) { .incident { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 760px) { .plan-contact { grid-template-columns: 1fr 1fr; } }
+
+/* Signal performance */
+.main:has(.signal-chart) { max-width: 1400px; }
+.sub { display: block; color: var(--muted); }
+.signal-notes { margin: 0 0 16px; padding: 14px 16px 14px 34px; border-left: 4px solid var(--warn-line); line-height: 1.5; }
+.signal-sums tbody tr { cursor: pointer; }
+.signal-sums tbody tr.on { background: var(--picked); }
+.signal-chart { padding: 16px; margin-bottom: 16px; }
+.signal-chart h2 { font-size: 17px; margin: 0 0 4px; }
+.signal-chart .hint { margin: 0 0 10px; }
+.timeplot.w-plot { flex: none; }
+.timeplot.w-plot > svg { position: static; display: block; width: auto; height: auto; }
+.signal-key { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 8px 0 0; font-size: 13px; color: var(--text-2); }
+.signal-key span { display: inline-flex; align-items: center; gap: 5px; }
+.signal-key i { width: 12px; height: 12px; border-radius: 3px; }
+.signal-plan { fill: none; stroke: var(--text-2); stroke-width: 2; stroke-dasharray: 6 4; }
+.signal-failed { fill: none; stroke: var(--strong); stroke-width: 1.5; }
+.signal-band { opacity: 0.38; }
+.signal-dots { fill: var(--strong); }
+.signal-chart details { margin-top: 10px; font-size: 14px; }
+.signal-how { padding: 14px 16px; line-height: 1.5; }
+.signal-how summary, .signal-chart summary { cursor: pointer; }
+.signal-period > * { margin: 0; }

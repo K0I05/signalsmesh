@@ -102,6 +102,7 @@ func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options
 	mux.HandleFunc("POST /api/v1/device/attributes", s.withDevice(s.deviceReportAttributes))
 	mux.HandleFunc("POST /api/v1/device/images", s.withCamera(s.deviceImage))
 	mux.HandleFunc("PUT /api/v1/device/images", s.withCamera(s.deviceImage))
+	mux.HandleFunc("POST /api/v1/device/signal-events", s.withDevice(s.deviceSignalEvents))
 	mux.HandleFunc("GET /api/v1/device/events", s.withDevice(s.deviceEvents))
 	mux.HandleFunc("POST /api/v1/device/video", s.withDevice(s.deviceVideo))
 
@@ -205,6 +206,10 @@ func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options
 	auth("GET /api/v1/devices/{id}/video", s.watchVideo)
 	auth("GET /api/v1/devices/{id}/images/{image}/file", s.imageFile)
 	auth("GET /api/v1/devices/{id}/images/{image}/thumb", s.imageThumb)
+
+	auth("GET /api/v1/signals", s.listSignals)
+	auth("POST /api/v1/devices/{id}/signal-events", s.uploadSignalEvents)
+	auth("GET /api/v1/devices/{id}/signal-performance", s.signalPerformance)
 
 	auth("GET /api/v1/devices/{id}/commands", s.listCommands)
 	auth("POST /api/v1/devices/{id}/commands", s.sendCommand)

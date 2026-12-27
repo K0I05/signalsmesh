@@ -12,6 +12,8 @@ import Calculations from './views/Calculations.vue'
 import Automations from './views/Automations.vue'
 import Assets from './views/Assets.vue'
 import Cameras from './views/Cameras.vue'
+import SignalPage from './views/Signal.vue'
+import Signals from './views/Signals.vue'
 import Alarms from './views/Alarms.vue'
 import Incidents from './views/Incidents.vue'
 import IncidentPage from './views/Incident.vue'
@@ -43,6 +45,8 @@ const router = createRouter({
     { path: '/devices', component: Devices },
     { path: '/assets', component: Assets },
     { path: '/cameras', component: Cameras },
+    { path: '/signals', component: Signals },
+    { path: '/signals/:id', component: SignalPage },
     { path: '/sharing', component: Sharing },
     { path: '/device-types', component: DeviceTypes },
     { path: '/flows', component: Flows },

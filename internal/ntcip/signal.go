@@ -27,7 +27,7 @@ const (
 
 	maxDetectors    = asc + ".2.1.0"
 	detectorEntry   = asc + ".2.2.1" // options .2, phase .4
-	detectorGroups  = asc + ".2.4.1" // alarms .3
+	detectorGroups  = asc + ".2.4.1" // active .2, alarms .3
 	volumeSequence  = asc + ".2.5.1.0"
 	volumePeriod    = asc + ".2.5.2.0"
 	volumeDetectors = asc + ".2.5.3.0"
@@ -93,6 +93,16 @@ type SignalInfo struct {
 	// controller goes back to its own schedule; 0 for never.
 	BackupTime int              `json:"backupTime"`
 	Strategies []SignalStrategy `json:"strategies,omitempty"` // of signal priority
+	Detectors  []SignalDetector `json:"detectors,omitempty"`
+}
+
+// SignalDetector is a vehicle detector that serves a phase.
+type SignalDetector struct {
+	Detector int `json:"detector"`
+	Phase    int `json:"phase"`
+	// Calls says that a vehicle on it asks for a green. One that only
+	// extends the green is mostly well before the stop line.
+	Calls bool `json:"calls"`
 }
 
 // SignalPhase is a movement; times are in seconds.
@@ -138,6 +148,7 @@ type signalMemory struct {
 	counted int64             // volumeOccupancySequence reported last, plus one
 	hold    *patternHold
 	request byte
+	events  eventMemory
 }
 
 // patternHold is a pattern that a person asked for. It is commanded again
@@ -473,11 +484,12 @@ func (c *Client) signalDetail(now time.Time) (map[string]any, error) {
 // known and the controller says it is the same.
 func (c *Client) signalInfo(now time.Time) error {
 	m := &c.signal
-	v, err := c.get(globalSetID, maxPhases, maxPatterns, maxSplits, maxPreempts, maxOverlapGroups, unitBackupTime, maxStrategies)
+	v, err := c.get(globalSetID, maxPhases, maxDetectors, maxPatterns, maxSplits, maxPreempts, maxOverlapGroups, unitBackupTime, maxStrategies)
 	if err != nil {
 		return err
 	}
 	num := func(oid string) int { n, _ := v.num(oid); return int(n) }
+	detectors := num(maxDetectors)
 	id, _ := v.num(globalSetID)
 	if m.info != nil && id != 0 && id == m.setID {
 		if m.infoAt = now; m.info.BackupTime != num(unitBackupTime) {
@@ -551,6 +563,9 @@ func (c *Client) signalInfo(now time.Time) error {
 	for r := 1; r <= rings; r++ {
 		ask = append(ask, at(sequenceData, 1, r))
 	}
+	for d := 1; d <= detectors; d++ {
+		ask = append(ask, at(detectorEntry, 2, d), at(detectorEntry, 4, d))
+	}
 	more, err := c.get(ask...)
 	if err != nil {
 		return err
@@ -588,6 +603,12 @@ func (c *Client) signalInfo(now time.Time) error {
 			}
 		}
 		info.Rings = append(info.Rings, order)
+	}
+	for d := 1; d <= detectors; d++ {
+		options, _ := more.num(at(detectorEntry, 2, d))
+		if p, _ := more.num(at(detectorEntry, 4, d)); p > 0 {
+			info.Detectors = append(info.Detectors, SignalDetector{Detector: d, Phase: int(p), Calls: options>>7&1 == 1})
+		}
 	}
 	m.info, m.infoAt, m.setID, m.given = info, now, id, false
 	return nil

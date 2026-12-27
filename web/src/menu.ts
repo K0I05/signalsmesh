@@ -15,6 +15,7 @@ export const MENU: { title: string; pages: Page[] }[] = [
       { to: '/devices', name: 'Devices', icon: 'devices', also: 'sensors streams attributes commands' },
       { to: '/assets', name: 'Assets', icon: 'assets', also: 'sites roads segments buildings map position' },
       { to: '/cameras', name: 'Cameras', icon: 'cameras', also: 'pictures images photos snapshots' },
+      { to: '/signals', name: 'Signals', icon: 'signals', also: 'traffic lights performance split phase green arrivals coordination' },
       { to: '/alarms', name: 'Alarms', icon: 'alarms', also: 'rules alerts notifications' },
       { to: '/incidents', name: 'Incidents', icon: 'incidents', also: 'crash accident event response plan log emergency' },
       { to: '/approvals', name: 'Approvals', icon: 'approvals', also: 'approve proposals operator signs automatic live messages override hold take down' },
