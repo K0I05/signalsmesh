@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/K0I05/signalsmesh/internal/roadcast"
 	"github.com/K0I05/signalsmesh/internal/signalperf"
 )
 
@@ -113,6 +114,12 @@ func (s *Store) SetAttributes(ctx context.Context, deviceID, scope string, value
 			// What was worked out for the last day used other detectors.
 			if _, err := tx.Exec(ctx, `UPDATE signal_hours SET changed_at = now() - interval '1 minute'
 				WHERE resource_id = $1::uuid AND hour > now() - interval '26 hours'`, uid(deviceID)); err != nil {
+				return mapErr(err)
+			}
+		}
+		_, moved := values["latitude"]
+		if _, ok := values[roadcast.SetupKey]; (ok || moved) && scope == ScopeServer {
+			if _, err := tx.Exec(ctx, `UPDATE road_stations SET again = true, memory = NULL WHERE resource_id = $1::uuid`, uid(deviceID)); err != nil {
 				return mapErr(err)
 			}
 		}

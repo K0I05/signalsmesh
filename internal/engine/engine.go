@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/K0I05/signalsmesh/internal/access"
+	"github.com/K0I05/signalsmesh/internal/geomet"
 	"github.com/K0I05/signalsmesh/internal/model"
 	"github.com/K0I05/signalsmesh/internal/secrets"
 	"github.com/K0I05/signalsmesh/internal/store"
@@ -27,6 +28,7 @@ type Engine struct {
 	Secrets     *secrets.Vault // expands ${secret:NAME} in notifications; nil leaves references as they are
 	Mail        Mailer         // sends scheduled reports
 	AI          AI             // answers the AI step of automations; nil fails those steps
+	Weather     *geomet.Client // the public weather forecast for road forecasts; nil for none
 	HTTP        *http.Client   // sends webhooks of automations; nil uses a client with a 15s timeout
 	KeepImages  int            // days pictures of cameras without their own setting are kept; 0 is for good
 	KeepSignals int            // days the logs of traffic signals are kept; 0 is for good
@@ -68,6 +70,9 @@ func (e *Engine) RunOnce(ctx context.Context) error {
 	}
 	// Before the alarms, so that those see the new values.
 	if err := e.RunSignals(ctx); err != nil {
+		return err
+	}
+	if err := e.RunRoads(ctx); err != nil {
 		return err
 	}
 	if err := e.EndShelves(ctx); err != nil {

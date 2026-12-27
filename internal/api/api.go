@@ -223,6 +223,7 @@ func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options
 	auth("GET /api/v1/signals", s.listSignals)
 	auth("POST /api/v1/devices/{id}/signal-events", s.uploadSignalEvents)
 	auth("GET /api/v1/devices/{id}/signal-performance", s.signalPerformance)
+	auth("GET /api/v1/devices/{id}/road-forecast", s.roadForecast)
 
 	auth("GET /api/v1/devices/{id}/commands", s.listCommands)
 	auth("POST /api/v1/devices/{id}/commands", s.sendCommand)

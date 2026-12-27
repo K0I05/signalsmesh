@@ -132,6 +132,8 @@ Every kind has its own tab on the page of the device.
 
 ![The Station tab of a road weather station](images/station-tab.png)
 
+The tab **Road forecast** next to it says when the road will freeze. See [Road forecast](road-forecast.md).
+
 **Signal:** the lights now, the plan that runs, and changing the plan.
 
 ![The Signal tab of a traffic signal](images/signal-tab.png)

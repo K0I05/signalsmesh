@@ -187,6 +187,11 @@ Summary of decisions so far (2026-12-20):
    sensors of each kind there are. `smess` simulates one, on the same terms as `smsign`. The versions name the state
    of a road differently, so `road_icy` and `road_ice_risk` sum it up for alarms. A sprayer runs only where the edge
    node's configuration says `writable`.)*
+   *(Road forecast done: `internal/roadcast` follows the heat of the road through 16 layers, with equations published for
+   RoadSurf 1.1 (CC BY 4.0) and code of our own; METRo is GPL, so nothing of it is used. The last three hours are run
+   freely to find the heat the model misses, which then fades out. 30 runs with other weather give the range and the
+   chance of ice. `internal/geomet` reads the HRDPS forecast of Environment Canada as small maps, shared by the
+   stations in them, at most 60,000 requests a day for the install. Each forecast is scored against what came.)*
    *(Lighting and roadside units done: `smedge` reads street lighting (NTCIP 1213 versions 2 and 3) and roadside
    units (1218 versions 1 and 1A), and commands them where the edge node's configuration allows it. A light
    switched by hand goes back to its schedule at the next event unless told otherwise. Roadside units are managed,

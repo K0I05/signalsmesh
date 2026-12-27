@@ -395,6 +395,62 @@ export interface SignalLog {
   recorded: number // seconds
   phases: SignalPhase[]
 }
+export interface RoadSetup {
+  enabled: boolean
+  weather?: 'public' | 'station'
+  sensor?: number
+  surface?: 'asphalt' | 'concrete'
+  bridge?: boolean
+  skyView?: number
+  traffic?: number
+  belowDepth?: number
+  streams?: Record<string, string>
+}
+export interface RoadHour {
+  time: string
+  road: number
+  roadRange: [number, number]
+  condition: string
+  grip: number
+  gripRange: [number, number]
+  ice: number // chance, 0 to 1
+  air: number
+  dew: number
+  reason?: string
+}
+export interface RoadForecast {
+  source: 'public' | 'station'
+  madeAt: string
+  hours: RoadHour[]
+  measured: boolean // the grip starts from a sensor's
+}
+export interface RoadScore {
+  source: 'public' | 'station'
+  lead: number // hours
+  n: number
+  off: number // °C
+  warm: number
+  stayOff: number
+  within: number // share
+  coldHit: number
+  coldMiss: number
+  coldFalse: number
+  gripN: number
+  gripOff?: number
+}
+export interface RoadReport {
+  enabled: boolean
+  setup?: RoadSetup
+  at?: string
+  problem?: string
+  weatherProblem?: string
+  forecasts: RoadForecast[]
+  measured: { time: string; road?: number; air?: number; grip?: number; condition?: string }[]
+  scores: RoadScore[]
+  scoreDays: number
+  credit: string
+  creditUrl: string
+}
 export interface SignalDetector {
   detector: number
   phase: number
@@ -1605,6 +1661,7 @@ export const api = {
   },
   mapSettings: () => request<{ tiles: string; attribution: string }>('/api/v1/map'),
   // History in buckets that start at local midnight in tz.
+  roadForecast: (device: string) => request<RoadReport>(`/api/v1/devices/${device}/road-forecast`),
   signals: () => items<SignalLog>('/api/v1/signals'),
   signalReport: (device: string, from: number, to: number, phase = 0) =>
     request<SignalReport>(
