@@ -5,10 +5,12 @@ import { match, parseRules, type Rule } from './diagram'
 import { ago, fmt, readingName } from './format'
 import { reading, timeCells, timeHead, type Csv } from './csv'
 import { useReader } from '../reader'
+import { useStale } from '../stale'
 
 const reader = useReader()
 const props = defineProps<{ widget: Widget; deviceId: string; timezone: string; tick: number }>()
 const emit = defineEmits<{ pick: [deviceId: string] }>()
+const old = useStale(() => props.widget.options?.staleAfter)
 const rows = ref<LatestRow[]>([])
 const error = ref('')
 const fleet = computed(() => !!props.widget.source.labels)
@@ -40,13 +42,15 @@ const lights = computed(() =>
     (props.widget.streams ?? []).map((s) => {
       const p = r.streams[s]
       const hit = p ? match(rules.value, p.value) : undefined
+      const aged = old(s, p?.ts)
       const on = p?.value === true || p?.value === 1
       return {
         key: r.device.id + s,
         id: r.device.id,
         name: fleet.value ? r.device.name + ((props.widget.streams ?? []).length > 1 ? ` · ${readingName(s)}` : '') : readingName(s),
         // Without rules: green when on, grey when off or unknown.
-        color: hit?.color ?? (!rules.value.length && on ? '#008a17' : '#9fb3c8'),
+        old: aged,
+        color: aged ? 'transparent' : hit?.color ?? (!rules.value.length && on ? '#008a17' : '#9fb3c8'),
         text: p ? (hit?.label ?? fmt(p.value, props.widget)) : 'no data',
         ts: p?.ts,
         device: r.device.name,
@@ -69,9 +73,9 @@ defineExpose({
   <div class="w-lights">
     <p v-if="!fleet && !deviceId" class="muted">Pick a device above.</p>
     <p v-else-if="error" class="muted">{{ error }}</p>
-    <component :is="fleet ? 'button' : 'div'" v-for="l in lights" v-else :key="l.key" class="w-light" :title="ago(l.ts)" @click="fleet && emit('pick', l.id)">
+    <component :is="fleet ? 'button' : 'div'" v-for="l in lights" v-else :key="l.key" class="w-light" :class="{ old: l.old }" :title="ago(l.ts)" @click="fleet && emit('pick', l.id)">
       <i :style="{ background: l.color }" aria-hidden="true"></i>
-      <span><b>{{ l.text }}</b><small>{{ l.name }}</small></span>
+      <span><b>{{ l.text }}</b><small>{{ l.name }}</small><small v-if="l.old"><b>Old · </b>{{ ago(l.ts) }}</small></span>
     </component>
   </div>
 </template>

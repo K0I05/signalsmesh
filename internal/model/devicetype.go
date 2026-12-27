@@ -44,6 +44,8 @@ type ParamSpec struct {
 type CommandSpec struct {
 	Name   string      `json:"name"`
 	Params []ParamSpec `json:"params,omitempty"`
+	// Interlocks must all allow the command for it to be sent.
+	Interlocks []Interlock `json:"interlocks,omitempty"`
 }
 
 // DeviceTypeSpec is what a device type declares. With Strict set, devices of
@@ -108,6 +110,14 @@ func (s DeviceTypeSpec) Validate() error {
 		for _, p := range c.Params {
 			if !nameRe.MatchString(p.Name) || !validType(p.Type) {
 				return fmt.Errorf("command %q: invalid parameter %q", c.Name, p.Name)
+			}
+		}
+		if len(c.Interlocks) > 20 {
+			return fmt.Errorf("command %q: at most 20 interlocks", c.Name)
+		}
+		for i, l := range c.Interlocks {
+			if err := l.Validate(); err != nil {
+				return fmt.Errorf("command %q, interlock %d: %w", c.Name, i+1, err)
 			}
 		}
 	}

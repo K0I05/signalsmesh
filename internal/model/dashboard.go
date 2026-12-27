@@ -105,11 +105,14 @@ type Widget struct {
 
 // DashboardSpec is a dashboard's layout.
 type DashboardSpec struct {
-	Range     string              `json:"range,omitempty"`    // default time range, like 24h, 7d or this-week
-	Timezone  string              `json:"timezone,omitempty"` // IANA name; empty shows each viewer their own
-	Pages     []DashboardPage     `json:"pages,omitempty"`    // none means a single page
-	Variables []DashboardVariable `json:"variables,omitempty"`
-	Widgets   []Widget            `json:"widgets"`
+	Range    string `json:"range,omitempty"`    // default time range, like 24h, 7d or this-week
+	Timezone string `json:"timezone,omitempty"` // IANA name; empty shows each viewer their own
+	// StaleAfter is how old a reading may be before tiles show it as old.
+	// A tile's own staleAfter wins; empty means never.
+	StaleAfter string              `json:"staleAfter,omitempty"`
+	Pages      []DashboardPage     `json:"pages,omitempty"` // none means a single page
+	Variables  []DashboardVariable `json:"variables,omitempty"`
+	Widgets    []Widget            `json:"widgets"`
 }
 
 // Dashboard is a resource of kind dashboard plus its layout.
@@ -131,6 +134,9 @@ func (s *DashboardSpec) Validate() error {
 		if _, err := LoadTimezone(s.Timezone); err != nil {
 			return err
 		}
+	}
+	if s.StaleAfter != "" && !bucketRe.MatchString(s.StaleAfter) {
+		return errors.New("staleAfter looks like 90s, 15m or 24h")
 	}
 	if len(s.Variables) > 5 {
 		return errors.New("at most 5 variables")
@@ -440,6 +446,12 @@ func validateDiagram(opts map[string]any, checkLink func(PageLink) error) error 
 		}
 		if name, _ := c["command"].(string); !ValidCommandName(name) {
 			return fmt.Errorf("click %d: invalid command name", i+1)
+		}
+		if v, set := c["ttl"]; set && v != nil {
+			ttl, ok := v.(string)
+			if !ok || validTTL(ttl) != nil {
+				return fmt.Errorf("click %d: ttl is a duration from 10s to 168h", i+1)
+			}
 		}
 		if p, ok := c["params"]; ok && p != nil {
 			if _, ok := p.(map[string]any); !ok {

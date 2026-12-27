@@ -75,13 +75,20 @@ func undoOf(command string, params, given json.RawMessage) (json.RawMessage, tim
 // send sends an approval's command to its targets as sent_params has it, and
 // notes how it ends. What the same step sent there before is superseded.
 func (s *Store) send(ctx context.Context, a Approval, now time.Time) error {
-	ids, targets := []string{}, []string{}
+	ids, targets, reached := []string{}, []string{}, []ApprovalTarget{}
+	var blocked error
 	for _, t := range a.Targets {
 		c, err := s.CreateCommand(ctx, Command{ResourceID: t.ID, Name: a.Command, Params: a.SentParams, CreatedBy: a.DecidedBy}, a.TTL)
-		if err != nil {
+		if IsBlocked(err) {
+			blocked = err // tagged since it was asked: the others still get it
+			continue
+		} else if err != nil {
 			return err
 		}
-		ids, targets = append(ids, c.ID), append(targets, t.ID)
+		ids, targets, reached = append(ids, c.ID), append(targets, t.ID), append(reached, t)
+	}
+	if len(ids) == 0 && blocked != nil {
+		return blocked
 	}
 	if _, err := s.db.Exec(ctx, `UPDATE approvals a SET ended_at = $1, end_reason = 'sent again'
 		WHERE `+isLive+` AND a.automation_id = $2::uuid AND a.resource_id = $3::uuid AND a.step = $4 AND a.id <> $5::uuid
@@ -95,7 +102,7 @@ func (s *Store) send(ctx context.Context, a Approval, now time.Time) error {
 		t := now.Add(lasts)
 		until = &t
 	}
-	_, err := s.db.Exec(ctx, `UPDATE approvals SET command_ids = $2::uuid[], undo = $3, lasts_until = $4 WHERE id = $1::uuid`, a.ID, ids, undo, until)
+	_, err := s.db.Exec(ctx, `UPDATE approvals SET command_ids = $2::uuid[], undo = $3, lasts_until = $4, targets = $5 WHERE id = $1::uuid`, a.ID, ids, undo, until, reached)
 	return err
 }
 
@@ -183,7 +190,8 @@ type Override struct {
 }
 
 // End takes back what an automation did, or replaces it. ErrNotFound means
-// that it is no longer in effect.
+// that it is no longer in effect. A device that takes no commands now is left
+// as it is; if none does, nothing changes and the error is a BlockedError.
 func (s *Store) End(ctx context.Context, id string, o Override, now time.Time) (Approval, error) {
 	var out Approval
 	err := s.InTx(ctx, func(tx *Store) error {
@@ -218,10 +226,14 @@ func (s *Store) End(ctx context.Context, id string, o Override, now time.Time) (
 			}
 		}
 		ids := []string{}
+		var blocked error
 		for _, t := range a.Targets {
 			c, err := tx.CreateCommand(ctx, Command{ResourceID: t.ID, Name: a.Command, Params: params, CreatedBy: o.UserID}, ttl)
 			if errors.Is(err, ErrNotFound) {
 				continue // the device is gone
+			} else if IsBlocked(err) {
+				blocked = err
+				continue
 			} else if err != nil {
 				return err
 			}
@@ -230,6 +242,15 @@ func (s *Store) End(ctx context.Context, id string, o Override, now time.Time) (
 				if err := tx.hold(ctx, Hold{DeviceID: t.ID, Until: o.Until, Automations: []string{*a.AutomationID}, Reason: o.Reason, SetBy: o.User, SetAt: now}); err != nil {
 					return err
 				}
+			}
+		}
+		if blocked != nil {
+			if len(ids) == 0 {
+				return blocked
+			}
+			if _, err := tx.db.Exec(ctx, `UPDATE approvals SET end_reason = concat_ws('. ', NULLIF(end_reason, ''), $2::text) WHERE id::text = $1`,
+				id, "Not taken back everywhere: "+blocked.Error()); err != nil {
+				return err
 			}
 		}
 		if _, err := tx.db.Exec(ctx, `UPDATE approvals SET end_command_ids = $2::uuid[] WHERE id::text = $1`, id, ids); err != nil {

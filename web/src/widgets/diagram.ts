@@ -15,6 +15,7 @@ export interface Click {
   command?: string
   params?: Record<string, unknown>
   confirm?: boolean
+  ttl?: string // how long the device has to collect it
   // Opens a page of the dashboard instead of sending a command.
   page?: string
   set?: Record<string, string>
