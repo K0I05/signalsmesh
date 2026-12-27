@@ -385,7 +385,7 @@ dashboards:
       h: 5
       source: {labels: {corridor: $corridor}}
       streams: [hazard_level, surface_level, visibility_level, wind_level]
-      options: {assets: true, incidents: true, staleAfter: 15m, rules: '>= 2 #d64545 "Warning", = 1 #f2a600 "Advisory", = 0 #00976e "No warning"'}
+      options: {overview: true, assets: true, incidents: true, staleAfter: 15m, rules: '>= 2 #d64545 "Warning", = 1 #f2a600 "Advisory", = 0 #00976e "No warning"'}
     - {id: cameras, type: camera, title: Cameras, x: 6, y: 3, w: 6, h: 5, source: {labels: {kind: camera, corridor: $corridor}}}
     - {id: signs, type: table, title: Message signs, x: 0, y: 8, w: 6, h: 3, source: {labels: {kind: message-sign, corridor: $corridor}}, streams: [message, minutes_left, errors]}
     - {id: warnings, type: table, title: Traffic warnings, x: 6, y: 8, w: 6, h: 3, source: {labels: {kind: traffic-warning, corridor: $corridor}}, streams: [queue_state, warning_state, signs_showing]}

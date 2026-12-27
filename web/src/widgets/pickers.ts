@@ -30,3 +30,9 @@ export function usedVariables(sources: { variable?: string; labels?: Record<stri
   }
   return used
 }
+
+// The values that devices have for a label, for a picker of them.
+export const valuesOf = (list: { labels: Record<string, string> }[], label: string) =>
+  [...new Set(list.map((d) => d.labels[label]).filter((x): x is string => !!x))]
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+    .map((x) => ({ id: x, name: x }))

@@ -528,6 +528,13 @@ button.tag:hover { background: var(--info-bg); }
 .stat small .pill { margin: 0 6px 0 0; }
 .pulsebar { display: flex; gap: 2px; height: 6px; border-radius: 3px; overflow: hidden; margin: 2px 0; }
 .pulsebar i { min-width: 3px; }
+.overview-map { margin-bottom: 24px; }
+.overview-map .section-head { gap: 6px 16px; flex-wrap: wrap; margin-bottom: 10px; }
+.overview-map .section-head > * { margin: 0; font-size: 14px; }
+.overview-map .section-head > h2 { font-size: 18px; }
+.overview-map .link { color: var(--accent-text); }
+.overview-map .gap { flex: 1; }
+.overview-map-box { height: clamp(280px, 46vh, 520px); padding: 6px; }
 .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 0 24px; align-items: start; }
 .cols h2, .section-head h2 { font-size: 18px; margin: 28px 0 10px; }
 .section-head > a { font-size: 14px; margin-top: 18px; }

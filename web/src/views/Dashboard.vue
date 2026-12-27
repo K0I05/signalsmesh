@@ -21,7 +21,7 @@ import CameraWidget from '../widgets/CameraWidget.vue'
 import ControlWidget from '../widgets/ControlWidget.vue'
 import TileOptions from '../widgets/TileOptions.vue'
 import LinkOptions from '../widgets/LinkOptions.vue'
-import { labelsFor, usedVariables } from '../widgets/pickers'
+import { labelsFor, usedVariables, valuesOf } from '../widgets/pickers'
 import { download, type CsvTile } from '../widgets/csv'
 import AssetPanel from '../components/AssetPanel.vue'
 import DevicePanel from '../components/DevicePanel.vue'
@@ -119,10 +119,6 @@ async function choose(want: Record<string, string> = {}) {
     delete wanted[v.name]
   }
 }
-const valuesOf = (list: Dev[], label: string) =>
-  [...new Set(list.map((d) => d.labels[label]).filter((x): x is string => !!x))]
-    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
-    .map((x) => ({ id: x, name: x }))
 watch(() => JSON.stringify(picks), () => choose())
 
 const picksIn = (q: typeof route.query) =>

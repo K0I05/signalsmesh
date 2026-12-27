@@ -1130,6 +1130,11 @@ follows the pick, to open the device or asset itself. Map backgrounds come from 
 viewer's browser, unless `SIGNALSMESH_MAP_TILES` says otherwise. With `incidents` a map also marks the open
 incidents, for people who may see them.
 
+**A map on the Overview page.** The Overview page of a workspace can show maps of its dashboards at the top:
+press **Show a map here** there, or tick "Show this map on the Overview page too" on the map's tile (`overview: true` in YAML).
+It is set for everyone in the workspace, by people who may change the dashboard. With several maps the page has a list to
+pick from, and a workspace that contains others shows theirs too. The highway corridor pack puts its map there when it is installed.
+
 **Cameras** (`camera`) show the newest picture of one device, or of every device with labels, or live video of one device. Click a
 picture to open it and step back through the older ones.
 

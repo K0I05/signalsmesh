@@ -73,6 +73,7 @@ type widgetOptions struct {
 	Fn         string           `json:"fn"`
 	Assets     bool             `json:"assets"`    // map: also show assets with the labels
 	Incidents  bool             `json:"incidents"` // map: also show open incidents
+	Overview   bool             `json:"overview"`  // map: also on the Overview page of the workspace
 	Live       bool             `json:"live"`      // camera: live video rather than the newest picture
 }
 
