@@ -877,6 +877,8 @@ html:has(dialog[open]) { overflow: hidden; }
 .landing-main { position: relative; min-height: 0; }
 .landing-map { position: absolute; inset: 0; }
 .landing-map-box { height: 100%; background: var(--track); z-index: 0; }
+/* Leaflet blends tiles for zooms in between, which draws bright lines here. */
+.landing-map-box img.leaflet-tile { mix-blend-mode: normal; }
 .landing-counts { position: absolute; left: 54px; right: 12px; top: 10px; display: flex; flex-wrap: wrap; gap: 6px; pointer-events: none; z-index: 1; }
 .landing-counts button { pointer-events: auto; display: inline-flex; gap: 7px; align-items: center; background: var(--surface); color: var(--text-2); border: 1px solid var(--line); border-radius: 16px; padding: 4px 12px 4px 7px; font-size: 13px; box-shadow: 0 1px 4px var(--shadow); }
 .landing-counts button:hover { background: var(--soft); }
