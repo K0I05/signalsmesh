@@ -22,6 +22,7 @@ const (
 	queueBatch   = 500
 	queueWorkers = 8
 	queueIdle    = 500 * time.Millisecond
+	queueBehind  = 100 // live changes in one batch that make other work give way
 	// automationMaxLag is how old data may be and still start automations:
 	// a device catching up after an outage must not send last night's alerts.
 	automationMaxLag = time.Hour
@@ -31,7 +32,7 @@ const (
 // works it out again.
 const rollupLease = 30 * time.Second
 
-// queueBuckets is how many buckets the queue has (see migration 18).
+// queueBuckets is how many buckets the queue has (see migration 19).
 const queueBuckets = 64
 
 // processLoop works through the queue. The changes of one device are always
@@ -237,6 +238,13 @@ func (e *Engine) ProcessQueue(ctx context.Context) (int, error) {
 			return 0, err
 		}
 	}
+	live := 0
+	for _, it := range items {
+		if !it.Trail.Backfill {
+			live++
+		}
+	}
+	e.member.behind.Store(live >= queueBehind)
 	work := map[int]store.Work{}
 	for _, w := range buckets {
 		n, _ := strconv.Atoi(w.ID)

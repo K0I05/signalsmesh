@@ -23,14 +23,14 @@ Summary of decisions so far (2026-12-20):
    grant-aware queries, device types, flows with aggregation, alarms with webhook/email, dashboards with device pickers, YAML templates, CLI)*: MQTT/HTTP ingest, device types, labels, smart groups, streams, grants, alarms, flows with
    aggregation, core widgets, dashboard templates, CLI.
 2. Migration and scale *(done: ThingsBoard importer over its public REST API, several servers on one
-   database with a Postgres lock electing the flow/alarm leader, Helm chart, bulk actions and CSV import,
+   database (they share the work since step 11), Helm chart, bulk actions and CSV import,
    batch ingest, Git sync through smctl)*. NATS is deferred until live push to browsers needs a message
    bus between servers; nothing crosses servers today except through the database.
 3. Enterprise without a paywall *(done: email and password with Argon2id and lockout, TOTP two-factor
    with recovery codes, OIDC single sign-on with PKCE, auto-provisioning and group-to-role mapping,
    sessions, self-registration, quotas and daily metering per top-level workspace, AES-GCM workspace
    secrets with `${secret:NAME}`, inbound integrations with declarative converters and TTN/ChirpStack
-   presets, scheduled email reports run by the engine leader, white-label branding per host, three
+   presets, scheduled email reports run by the engine, white-label branding per host, three
    starter packs)*. (PDF reports and integration downlinks came in 6c.)
    The web app is dark by default; each person can pick light or match-device under Your account, kept in
    that browser. Colours are `light-dark()` pairs at the top of `web/src/style.css`: use those names, never
@@ -101,7 +101,7 @@ Summary of decisions so far (2026-12-20):
 8. Data processing *(done: calculations and automations as separate, flat definitions rather than one
    graph of rule nodes, since most rules are "work this out" or "when this, do that". Changes go into
    `data_queue` in the transaction that writes them, only while something is enabled and only when a
-   value differs. The engine leader works through the queue in order for each device or asset. Each
+   value differs. The engine works through the queue in order for each device or asset. Each
    change carries the calculations and automations it passed through, which stops loops. Automation runs
    are rows claimed with `SKIP LOCKED` by any server; their state is saved after every step, so retries
    and waits survive restarts. Delivery is at least once: a crash between an action and its save can
@@ -119,12 +119,20 @@ Summary of decisions so far (2026-12-20):
    every page. Lists of devices, dashboards and alarms cover the picked workspace and everything inside it;
    pages that configure something show one workspace at a time. Forms, details and questions open in one
    kind of dialog that ×, Escape and a click outside always close; a form for something new keeps what was typed.)*
-11. Scale on one server *(done: messages that arrive while the database is busy are saved together by the next of
+11. Scale *(done, on one server: messages that arrive while the database is busy are saved together by the next of
    four transactions, with no added wait on a quiet server; quotas stay exact, and a group the database refuses
    is halved until only the bad message is left out. Flows and alarm rules read and write hundreds of devices
    per query and have no limit on the number of devices. IDs are compared as UUIDs so that lookups use their
-   index. `smload` measures the result.)* Next: spreading flows and alarm rules over several servers, since one
-   server still runs them one after another.
+   index. `smload` measures the result.)*
+   *(Done, over several servers: every flow, alarm rule, share of the queue and regular job is a row in
+   `engine_work` that a server claims with `SKIP LOCKED`. A claim gets a new number, its epoch, and each
+   transaction that saves something for the work first checks that the epoch is still the current one. So a
+   server that hung can't add to work that another took over, whatever the clocks say. Servers are rows in
+   `engine_servers`; each also holds an advisory lock on its number, which Postgres drops when the process
+   dies. An alarm, the queue entry for automations and what people are told are one transaction, and so
+   are an automation's commands and its progress. A flow waits for the flows whose results it reads. While
+   calculations are behind, a server runs one flow at a time.)* Not divided: a single flow or rule. Next, if one
+   database is not enough: tenants on databases of their own.
 12. Cameras *(done: still pictures from any device over HTTP, MQTT or `smedge`, which reads a camera's snapshot
    address with Basic or Digest sign-in and buffers on disk. Pictures live in Postgres, in a table apart from
    their details, so one backup covers everything and nothing new has to be run; the store is behind a few

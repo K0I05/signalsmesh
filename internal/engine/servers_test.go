@@ -72,9 +72,9 @@ func TestServersJoinAndLeave(t *testing.T) {
 		t.Errorf("one of two servers takes %d buckets", n)
 	}
 	a.leave()
-	list, err := f.db.Servers(f.ctx)
-	if err != nil || len(list) != 1 || list[0].ID != b.eng.member.id.Load() {
-		t.Fatalf("left: %+v %v", list, err)
+	var n, id int64
+	if err := f.db.Pool().QueryRow(f.ctx, `SELECT count(*), max(id) FROM engine_servers`).Scan(&n, &id); err != nil || n != 1 || id != b.eng.member.id.Load() {
+		t.Fatalf("%d servers left, the last is %d, %v", n, id, err)
 	}
 	b.leave()
 }

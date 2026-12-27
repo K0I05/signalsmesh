@@ -1297,10 +1297,29 @@ is a ready workflow for a config repository: pull requests show the plan, merges
 ## Running several servers
 
 Any number of servers can share one database. Each runs its own HTTP API and MQTT broker, so put them
-behind a load balancer. Migrations run once under a lock at start-up. Flows and alarm rules run on
-exactly one server at a time, chosen with a Postgres advisory lock; if it stops, another takes over
-within one engine interval. That server also works out calculations, from a queue written in the same
-transaction as the data, so a crash loses nothing. Automation runs are shared between all servers. `/healthz` shows which server leads (`engineLeader`).
+behind a load balancer. There is nothing to set up: a server joins when it starts, and one server alone
+works the same way. Migrations run once under a lock at start-up.
+
+The servers divide the work among themselves. Each takes flows, alarm rules, automation runs, reports and
+traffic signal measures that are due and that no other server has. The queue of calculations is divided
+by device, so the changes of one device stay in order. Raising the number of servers helps as long as the
+database keeps up. One flow or one alarm rule is not divided, so split a very large one by labels.
+
+- **A server stops:** it finishes what it is doing and the others go on at once.
+- **It crashes:** the others take its work over within about 5 seconds.
+- **It hangs, or loses the database:** the others take over after 15 seconds. Should it come back, the
+  database refuses what it still wants to save, so no alarm, command or result comes twice.
+
+Webhooks, emails and reports leave the database, so there a crash right after sending can repeat one.
+Alarm webhooks carry an `Idempotency-Key` header that stays the same for every attempt; receivers can use it to
+ignore repeats. An alarm notification that fails is tried again after 10 s, 30 s, 2 min and 10 min.
+
+`/healthz` tells whether a server takes part (`engine`) and how many do (`servers`). Keep the clocks of
+the servers in step, for example with NTP: a server that is more than 2 seconds off the database's clock logs a
+warning. Each server opens up to 20 database connections, so check `max_connections` of Postgres.
+
+To update, replace the servers one by one. Servers of the version before this one ran everything on a
+single leader; while one of those leads, new ones serve pages and devices but leave the engine's work to it.
 
 Pages update live: dashboards, the open device and the alarm list refresh when their data, attributes,
 commands or alarms change, whichever server wrote the change. Each server batches its changes every
@@ -1814,6 +1833,14 @@ readings, so run it only against an install you can throw away.
 go build -o bin/smload ./cmd/smload
 bin/smload setup --server http://localhost:8080 --token smu_... --workspaces 20 --devices 2000 -o load.json
 bin/smload run -f load.json --mqtt localhost:1883 --rates 250,500,1000,2000,4000
+```
+
+`smload engine` measures the other work: how often flows run, how long an alarm takes to come up after its
+reading, and how many changes a second the calculations get through. Name every server's MQTT address to
+load them all. More than 100 flows or rules need as many groups of devices (`setup --groups 400`).
+
+```sh
+bin/smload engine -f load.json --token smu_... --mqtt server1:1883,server2:1883 --flows 400 --rules 400
 ```
 
 Every device keeps its own MQTT connection open and publishes with QoS 1. The server answers once a reading

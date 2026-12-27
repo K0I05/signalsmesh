@@ -118,32 +118,6 @@ func (s *Store) DropGoneServers(ctx context.Context, now time.Time) (left int, g
 	return left, gone, err
 }
 
-// ServerInfo is a server that takes part.
-type ServerInfo struct {
-	ID         int64     `json:"id"`
-	Name       string    `json:"name"`
-	Version    string    `json:"version"`
-	ClockAhead float64   `json:"clockAhead"` // seconds, against the database
-	StartedAt  time.Time `json:"startedAt"`
-	SeenAt     time.Time `json:"seenAt"`
-	Work       int       `json:"work"` // what it is doing now: flows, rules, jobs and parts of the queue
-	Runs       int       `json:"runs"` // automation runs it is carrying out
-}
-
-// Servers lists the servers that take part.
-func (s *Store) Servers(ctx context.Context) ([]ServerInfo, error) {
-	rows, err := s.db.Query(ctx, `SELECT id, name, version, clock_ahead, started_at, seen_at,
-		(SELECT count(*) FROM engine_work w WHERE w.server = s.id),
-		(SELECT count(*) FROM automation_runs r WHERE r.server = s.id AND r.status = 'running') FROM engine_servers s ORDER BY id`)
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (ServerInfo, error) {
-		var x ServerInfo
-		return x, r.Scan(&x.ID, &x.Name, &x.Version, &x.ClockAhead, &x.StartedAt, &x.SeenAt, &x.Work, &x.Runs)
-	})
-}
-
 // ---- Work ----
 
 // Kinds of work.

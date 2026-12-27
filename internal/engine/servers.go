@@ -46,6 +46,9 @@ type membership struct {
 	// may have by the database's word without doing it: work that could not be
 	// given back, or whose taking was not confirmed.
 	renew atomic.Bool
+	// behind is set while many changes wait for calculations. The other work
+	// then uses one slot of each kind, so that it does not hold them up.
+	behind atomic.Bool
 }
 
 // Working reports whether this server takes part in running flows, alarms
@@ -193,7 +196,8 @@ func (e *Engine) loop(ctx context.Context, poll time.Duration, slots, group int,
 		case <-ctx.Done():
 			return
 		}
-		if me := e.member.id.Load(); me != 0 {
+		giveWay := e.member.behind.Load() && len(free) > 1
+		if me := e.member.id.Load(); me != 0 && !giveWay {
 			ws, err := e.db.TakeWork(ctx, me, w.kind, e.Now().UTC(), group)
 			if err != nil && ctx.Err() == nil {
 				slog.Error("work not taken", "kind", w.kind, "err", err)

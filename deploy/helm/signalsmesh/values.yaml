@@ -1,5 +1,5 @@
-# Several replicas can run against one database: one of them runs flows and
-# alarms (chosen with a Postgres lock), and any replica takes over if it stops.
+# Several replicas can run against one database. They divide the flows, alarm
+# rules and other work among themselves, and take over from one that stops.
 replicaCount: 2
 
 image:
