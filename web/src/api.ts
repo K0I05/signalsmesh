@@ -490,6 +490,7 @@ export interface WidgetOptions {
   trail?: boolean
   assets?: boolean // map: assets with the labels too
   incidents?: boolean // map: also show open incidents
+  overview?: boolean // map: also on the Overview page of the workspace
   staleAfter?: string // older readings are shown as old
   controls?: Control[]
   groupBy?: string

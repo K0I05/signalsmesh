@@ -6,7 +6,10 @@ import { useWorkspace, when } from '../composables'
 import { SEVERITIES } from '../flows/alarm'
 import { hasChildren, hasRole, pick, scope, tree } from '../workspace'
 import { ago } from '../widgets/format'
+import { mapsOf } from '../overview'
 import PageHead from '../components/PageHead.vue'
+import OverviewMap from '../components/OverviewMap.vue'
+import OverviewMapsForm from '../components/OverviewMapsForm.vue'
 
 const devices = ref<Device[]>([])
 const alarms = ref<Alarm[]>([])
@@ -58,11 +61,22 @@ async function ack(a: Alarm) {
 watch(ready, async () => {
   if (!current.value) devices.value = await api.listDevices().catch(() => [])
 })
+// Maps that dashboards of this workspace put here. The first one is shown
+// until another is picked.
+const maps = computed(() => mapsOf(dashboards.value, current.value))
+const chosen = computed(() => maps.value.filter((m) => m.widget.options?.overview))
+const mapKey = ref('')
+const map = computed(() => chosen.value.find((m) => m.key === mapKey.value) ?? chosen.value[0])
+const canChoose = computed(() => maps.value.some((m) => m.board.canEdit))
+const choosing = ref(false)
 const parts = computed(() => (['live', 'quiet', 'never'] as const).filter((k) => pulse.value[k]))
 </script>
 
 <template>
-  <PageHead title="Overview" scoped />
+  <PageHead title="Overview" scoped>
+    <template v-if="ready && mine.length && !map && canChoose" #actions><button class="secondary" @click="choosing = true">Show a map here</button></template>
+  </PageHead>
+  <OverviewMapsForm v-if="choosing" :boards="dashboards" @close="choosing = false" @saved="reload" />
   <p v-if="error" class="error">{{ error }}</p>
 
   <section v-if="ready && !error && !mine.length" class="card start">
@@ -102,6 +116,13 @@ const parts = computed(() => (['live', 'quiet', 'never'] as const).filter((k) =>
       <strong>{{ live.length === 1 ? 'One automatic action is' : `${live.length} automatic actions are` }} in effect.</strong>{{ ' ' }}
       <RouterLink :to="{ path: '/approvals', query: { view: 'live' } }">See {{ live.length === 1 ? 'it' : 'them' }}</RouterLink>
     </p>
+    <OverviewMap v-if="map" :key="map.key" :board="map.board" :widget="map.widget" :devices="devices">
+      <select v-if="chosen.length > 1" aria-label="Map" :value="map.key" @change="mapKey = ($event.target as HTMLSelectElement).value">
+        <option v-for="m in chosen" :key="m.key" :value="m.key">{{ m.name }}</option>
+      </select>
+      <h2 v-else>{{ map.widget.title || map.board.name }}</h2>
+      <template #actions><button v-if="canChoose" class="link" @click="choosing = true">Choose maps</button></template>
+    </OverviewMap>
     <div class="stats">
       <RouterLink to="/devices" class="card stat">
         <span>Devices</span><b>{{ mine.length.toLocaleString() }}</b>

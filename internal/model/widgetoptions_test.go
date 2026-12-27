@@ -14,7 +14,7 @@ func TestWidgetOptions(t *testing.T) {
 			"thresholds": []any{opts{"value": 0, "label": "Limit", "color": "#e12d39"}}}, "kwh"),
 		"gauge":     dash(WidgetGauge, opts{"min": -10, "max": 40, "rules": `> 30 red "Hot"`}, "temp"),
 		"attribute": dash(WidgetValue, nil, "attr:site"),
-		"map":       dash(WidgetMap, opts{"lat": "attr:lat", "lon": "attr:lon", "trail": true}),
+		"map":       dash(WidgetMap, opts{"lat": "attr:lat", "lon": "attr:lon", "trail": true, "overview": true}),
 		"button":    dash(WidgetControl, control(opts{"kind": "button", "name": "reboot", "params": opts{"in": 5}})),
 		"switch":    dash(WidgetControl, control(opts{"kind": "switch", "target": "attribute", "name": "fan"})),
 	}
@@ -24,21 +24,22 @@ func TestWidgetOptions(t *testing.T) {
 		}
 	}
 	bad := map[string]*DashboardSpec{
-		"style":                dash(WidgetChart, opts{"style": "pie"}, "kwh"),
-		"bucket":               dash(WidgetChart, opts{"bucket": "1 day"}, "kwh"),
-		"threshold value":      dash(WidgetChart, opts{"thresholds": []any{opts{"label": "x"}}}, "kwh"),
-		"threshold color":      dash(WidgetChart, opts{"thresholds": []any{opts{"value": 1, "color": "url(x)"}}}, "kwh"),
-		"wrong option type":    dash(WidgetChart, opts{"min": "low"}, "kwh"),
-		"min above max":        dash(WidgetGauge, opts{"min": 5, "max": 1}, "temp"),
-		"charted attribute":    dash(WidgetChart, nil, "attr:site"),
-		"attribute key":        dash(WidgetValue, nil, "attr:a b"),
-		"gauge without data":   dash(WidgetGauge, nil),
-		"half a position":      dash(WidgetMap, opts{"lat": "lat"}),
-		"no controls":          dash(WidgetControl, nil),
-		"command name":         dash(WidgetControl, control(opts{"kind": "button", "name": "a b"})),
-		"params not object":    dash(WidgetControl, control(opts{"kind": "button", "name": "go", "params": []any{1}})),
-		"button without value": dash(WidgetControl, control(opts{"kind": "button", "target": "attribute", "name": "fan"})),
-		"step":                 dash(WidgetControl, control(opts{"kind": "number", "name": "set", "step": 0})),
+		"style":                  dash(WidgetChart, opts{"style": "pie"}, "kwh"),
+		"bucket":                 dash(WidgetChart, opts{"bucket": "1 day"}, "kwh"),
+		"threshold value":        dash(WidgetChart, opts{"thresholds": []any{opts{"label": "x"}}}, "kwh"),
+		"threshold color":        dash(WidgetChart, opts{"thresholds": []any{opts{"value": 1, "color": "url(x)"}}}, "kwh"),
+		"wrong option type":      dash(WidgetChart, opts{"min": "low"}, "kwh"),
+		"min above max":          dash(WidgetGauge, opts{"min": 5, "max": 1}, "temp"),
+		"charted attribute":      dash(WidgetChart, nil, "attr:site"),
+		"attribute key":          dash(WidgetValue, nil, "attr:a b"),
+		"gauge without data":     dash(WidgetGauge, nil),
+		"half a position":        dash(WidgetMap, opts{"lat": "lat"}),
+		"overview not yes or no": dash(WidgetMap, opts{"overview": "yes"}),
+		"no controls":            dash(WidgetControl, nil),
+		"command name":           dash(WidgetControl, control(opts{"kind": "button", "name": "a b"})),
+		"params not object":      dash(WidgetControl, control(opts{"kind": "button", "name": "go", "params": []any{1}})),
+		"button without value":   dash(WidgetControl, control(opts{"kind": "button", "target": "attribute", "name": "fan"})),
+		"step":                   dash(WidgetControl, control(opts{"kind": "number", "name": "set", "step": 0})),
 	}
 	for name, s := range bad {
 		if err := s.Validate(); err == nil {
