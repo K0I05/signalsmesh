@@ -40,7 +40,7 @@ export function outlook(hours: RoadHour[], at: (t: string) => string): Outlook {
     return {
       level: 'bad', title: `${upper(CONDITION[now.condition]!)} on the road now`,
       text: end < 0 ? 'It is likely to stay for the next 24 hours.'
-        : `It is likely gone by ${at(hours[end]!.time)}${back ? `, but ${CONDITION[back.condition]} is likely again from ${at(back.time)}${why(back)}` : ''}.`,
+        : stop(`It is likely gone by ${at(hours[end]!.time)}${back ? `, but ${CONDITION[back.condition]} is likely again from ${at(back.time)}${why(back)}` : ''}`),
     }
   }
   const i = hours.findIndex((h) => slippery(h.condition))
@@ -55,3 +55,6 @@ export function outlook(hours: RoadHour[], at: (t: string) => string): Outlook {
   return { level: 'good', title: 'No ice expected in the next 24 hours', text: `The road is coldest around ${at(low.time)}, at ${low.road.toFixed(1)} °C.` }
 }
 const upper = (s: string) => s[0]!.toUpperCase() + s.slice(1)
+
+// stop ends a sentence. In some languages a time already ends in one: "10:00 a.m."
+const stop = (s: string) => (s.endsWith('.') ? s : `${s}.`)
