@@ -58,6 +58,8 @@ ahead, next to the error you would have had if the road had just stayed as it wa
 
 ![How forecasts did at one station](images/forecast-low.png)
 
+The numbers in this picture come from made-up weather and look better than a real road will.
+
 We tried the model on five real stations in Iowa, in the winter of 2024/25, every six hours. Half of the winter was used to tune it.
 This is the other half, from 15 January to 27 February, as the average error of the road temperature:
 
