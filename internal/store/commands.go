@@ -66,6 +66,18 @@ func (s *Store) GetCommand(ctx context.Context, id string) (Command, error) {
 	return scanCommand(s.db.QueryRow(ctx, `SELECT `+commandCols+` FROM device_commands WHERE id::text = $1`, id))
 }
 
+// deliverable picks the commands c that a device should get now: those that
+// wait, and after $2 again those it did not answer. A write is not sent again
+// once a later one for the same thing went out, because the old value would
+// replace the new: for the same lane, section or reason, if it names one.
+const deliverable = `c.expires_at > now() AND (c.status = 'queued' OR (c.status = 'sent' AND c.sent_at < now() - $2::interval
+	AND NOT (c.name IN ('write', 'modbus_write') AND EXISTS (SELECT 1 FROM device_commands n
+		WHERE n.resource_id = c.resource_id AND n.created_at > c.created_at AND n.sent_at IS NOT NULL
+		  AND n.name IN ('write', 'modbus_write') AND n.params->>'stream' = c.params->>'stream'
+		  AND (n.params->'value'->>'lane' IS NULL OR n.params->'value'->>'lane' = c.params->'value'->>'lane')
+		  AND n.params->'value'->>'section' IS NOT DISTINCT FROM c.params->'value'->>'section'
+		  AND n.params->'value'->>'reason' IS NOT DISTINCT FROM c.params->'value'->>'reason'))))`
+
 // TakeCommands marks a device's queued, unexpired commands as sent and
 // returns them, oldest first. Commands already sent but not answered are
 // returned again after redeliverAfter, in case the device missed them.
@@ -73,10 +85,9 @@ func (s *Store) TakeCommands(ctx context.Context, deviceID string, redeliverAfte
 	rows, err := s.db.Query(ctx, `
 		UPDATE device_commands SET status = 'sent', sent_at = now()
 		WHERE id IN (
-			SELECT id FROM device_commands
-			WHERE resource_id = $1::uuid AND expires_at > now()
-			  AND (status = 'queued' OR (status = 'sent' AND sent_at < now() - $2::interval))
-			ORDER BY created_at LIMIT 100 FOR UPDATE SKIP LOCKED)
+			SELECT id FROM device_commands c
+			WHERE c.resource_id = $1::uuid AND `+deliverable+`
+			ORDER BY c.created_at LIMIT 100 FOR UPDATE SKIP LOCKED)
 		RETURNING `+commandCols, uid(deviceID), redeliverAfter.String())
 	cmds, err := collectCommands(rows, err)
 	if err != nil {
@@ -97,9 +108,8 @@ func (s *Store) TakeCommands(ctx context.Context, deviceID string, redeliverAfte
 // PendingFor returns which of the given devices have commands to deliver.
 func (s *Store) PendingFor(ctx context.Context, deviceIDs []string, redeliverAfter time.Duration) ([]string, error) {
 	rows, err := s.db.Query(ctx, `
-		SELECT DISTINCT resource_id::text FROM device_commands
-		WHERE resource_id = ANY($1::uuid[]) AND expires_at > now()
-		  AND (status = 'queued' OR (status = 'sent' AND sent_at < now() - $2::interval))`, uids(deviceIDs), redeliverAfter.String())
+		SELECT DISTINCT c.resource_id::text FROM device_commands c
+		WHERE c.resource_id = ANY($1::uuid[]) AND `+deliverable, uids(deviceIDs), redeliverAfter.String())
 	if err != nil {
 		return nil, err
 	}
@@ -107,7 +117,8 @@ func (s *Store) PendingFor(ctx context.Context, deviceIDs []string, redeliverAft
 }
 
 // FinishCommand records a device's answer. Only the device the command is
-// for may answer, and only once.
+// for may answer, and only once. An answer to one that was cancelled or
+// expired after the device got it still counts: it was carried out, or not.
 func (s *Store) FinishCommand(ctx context.Context, deviceID, id string, ok bool, result json.RawMessage, errMsg string) (Command, error) {
 	status := "failed"
 	if ok {
@@ -119,7 +130,8 @@ func (s *Store) FinishCommand(ctx context.Context, deviceID, id string, ok bool,
 	defer s.touch(ChangeCommand, deviceID)
 	c, err := scanCommand(s.db.QueryRow(ctx, `
 		UPDATE device_commands SET status = $3, done_at = now(), result = $4, error = $5
-		WHERE id::text = $1 AND resource_id::text = $2 AND status IN ('queued', 'sent')
+		WHERE id::text = $1 AND resource_id::text = $2 AND (status IN ('queued', 'sent')
+			OR status IN ('cancelled', 'expired') AND sent_at IS NOT NULL AND rollout_id IS NULL)
 		RETURNING `+commandCols, id, deviceID, status, result, errMsg))
 	if err != nil {
 		return c, err

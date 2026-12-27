@@ -110,7 +110,7 @@ useLive(computed(() => [props.device.id]), onLive, () => {
 
 // ---- commands ----
 const commands = ref<Command[]>([])
-const cmd = ref({ name: '', params: '{}', ttl: '1h' })
+const cmd = ref({ name: '', params: '{}', ttl: '' })
 async function refreshCommands() {
   commands.value = await api.commands(props.device.id).catch(() => commands.value)
 }
@@ -122,9 +122,10 @@ async function sendCommand() {
     error.value = 'Parameters must be a JSON object.'
     return
   }
-  if (await run(() => api.sendCommand(props.device.id, { name: cmd.value.name, params, ttl: cmd.value.ttl }), 'Command queued')) refreshCommands()
+  if (await run(() => api.sendCommand(props.device.id, { name: cmd.value.name, params, ttl: cmd.value.ttl.trim() || undefined }), 'Command queued')) refreshCommands()
 }
-const cancelCommand = async (c: Command) => (await run(() => api.cancelCommand(c.id))) && refreshCommands()
+const cancelCommand = async (c: Command) =>
+  (await run(() => api.cancelCommand(c.id), c.status === 'sent' ? 'Cancelled, but the device already has it and may still do it' : 'Cancelled')) && refreshCommands()
 const short = (v: unknown) => {
   const t = JSON.stringify(v)
   return t.length > 60 ? t.slice(0, 57) + '…' : t
@@ -230,7 +231,7 @@ async function remove() {
           <datalist id="cmd-names"><option v-for="n in cmdNames" :key="n" :value="n" /></datalist>
         </label>
         <label class="wide">Parameters (JSON) <input v-model="cmd.params" placeholder='{"delay": 5}' /></label>
-        <label>Give up after <input v-model="cmd.ttl" size="6" /></label>
+        <label>Give up after <input v-model="cmd.ttl" size="6" :placeholder="/^(write|modbus_write|ptz|snapshot)$/.test(cmd.name) ? '5m' : '1h'" /></label>
         <button type="submit">Send</button>
       </form>
       <table>

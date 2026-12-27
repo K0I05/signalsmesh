@@ -246,7 +246,11 @@ curl -X POST http://localhost:8080/api/v1/device/commands/<id> -H "Authorization
 ```
 
 `GET /api/v1/device/whoami` tells a device its ID and command topic. A command that is not finished
-by its `ttl` (10 s to 7 days) expires; one sent but not answered is sent again after a while.
+by its `ttl` (10 s to 7 days) expires; one sent but not answered is sent again after a while. Without a
+`ttl` it is an hour, but 5 minutes for what an edge node carries out (`write`, `ptz` and `snapshot`), so that
+a sign or a valve does not follow an old order when a connection comes back. For the same reason a `write` is
+not sent again once a later one for the same stream went out. Cancelling stops a command that still waits;
+one that the device already has may be carried out all the same, and then shows how it ended.
 
 Firmware updates are rollouts: an admin uploads an image on the **Firmware** page, picks devices by
 label and a wave size, and previews the plan. Each device in a wave gets an `ota_update` command with

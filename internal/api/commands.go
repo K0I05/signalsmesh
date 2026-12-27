@@ -19,10 +19,9 @@ import (
 )
 
 const (
-	defaultCommandTTL = time.Hour
-	maxCommandTTL     = 7 * 24 * time.Hour
-	redeliverAfter    = 2 * time.Minute
-	maxFirmwareSize   = 32 << 20
+	maxCommandTTL   = 7 * 24 * time.Hour
+	redeliverAfter  = 2 * time.Minute
+	maxFirmwareSize = 32 << 20
 )
 
 // sendCommand queues a command for a device. Grantees with the command
@@ -83,7 +82,7 @@ func (s *Server) checkCommand(ctx context.Context, d model.Resource, name string
 			return 0, invalid("%v", err)
 		}
 	}
-	ttl := defaultCommandTTL
+	ttl := engine.DefaultTTL(name)
 	if ttlText != "" {
 		t, err := time.ParseDuration(ttlText)
 		if err != nil || t < 10*time.Second || t > maxCommandTTL {
