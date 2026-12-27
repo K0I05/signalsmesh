@@ -3,10 +3,13 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/K0I05/signalsmesh/internal/ingest"
 	"github.com/K0I05/signalsmesh/internal/model"
@@ -84,6 +87,12 @@ func (s *Store) Ingest(ctx context.Context, d model.Resource, ts time.Time, valu
 // IngestMany checks every sample against the device's type, then stores
 // them all in one round trip. Nothing is stored if any sample is invalid.
 func (s *Store) IngestMany(ctx context.Context, d model.Resource, samples []ingest.Sample) error {
+	latest := time.Now().Add(maxAhead)
+	for i, sm := range samples {
+		if sm.TS.Year() < 1970 || sm.TS.After(latest) {
+			return &InvalidError{Msg: fmt.Sprintf("sample %d: ts is in the future or before 1970; check the device's clock", i+1)}
+		}
+	}
 	if d.DeviceTypeID != nil {
 		t, err := s.typeForIngest(ctx, *d.DeviceTypeID)
 		if err != nil {
@@ -109,8 +118,17 @@ func (s *Store) IngestMany(ctx context.Context, d model.Resource, samples []inge
 		n += len(sm.Values)
 	}
 	err = s.store(ctx, &write{resource: d.ID, samples: samples, trail: trailOf(ctx), top: top, limit: limit, points: n})
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) && strings.HasPrefix(pg.Code, "22") {
+		// A value that can't be stored. Trying again would not help.
+		return &InvalidError{Msg: "a value can't be stored: " + pg.Message}
+	}
 	if err == nil {
 		s.touch(ChangeData, d.ID)
 	}
 	return err
 }
+
+// maxAhead is how far ahead of the server's a device's clock may be. It
+// covers a wrong time zone.
+const maxAhead = 24 * time.Hour

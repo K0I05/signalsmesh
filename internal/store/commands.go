@@ -1,8 +1,10 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -125,6 +127,12 @@ func (s *Store) FinishCommand(ctx context.Context, deviceID, id string, ok bool,
 		status = "succeeded"
 	}
 	if len(result) == 0 {
+		result = nil
+	}
+	// Postgres has no NUL character. Refused for that, the result would be
+	// lost, and the command sent again.
+	errMsg = strings.ReplaceAll(strings.ToValidUTF8(errMsg, ""), "\x00", "")
+	if bytes.Contains(result, []byte(`\u0000`)) {
 		result = nil
 	}
 	defer s.touch(ChangeCommand, deviceID)

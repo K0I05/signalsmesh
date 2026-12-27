@@ -90,7 +90,8 @@ mosquitto_pub -h localhost -u <device-token> -t sm/v1/streams -m '{"ts": 1798772
 ```
 
 A payload is either a flat object of stream values or `{"ts": ..., "values": {...}}`, where `ts` is
-Unix milliseconds or RFC 3339.
+Unix milliseconds or RFC 3339. Times more than a day ahead or before 1970 are refused: the clock of such a
+device needs setting.
 
 ### Cameras
 

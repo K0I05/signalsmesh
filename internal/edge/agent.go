@@ -593,8 +593,9 @@ func (a *Agent) forwardOne(ctx context.Context, key string) {
 	if wait {
 		return
 	}
+	size := forwardBatch
 	for i := 0; i < 50 && ctx.Err() == nil; i++ { // at most 50 batches a round per device
-		lines, mark, err := qs.q.Peek(forwardBatch)
+		lines, mark, err := qs.q.Peek(size)
 		if err != nil || len(lines) == 0 {
 			return
 		}
@@ -605,18 +606,25 @@ func (a *Agent) forwardOne(ctx context.Context, key string) {
 			path, body = qs.path, bytes.Join(lines, []byte{'\n'})
 		}
 		status, msg, err := a.post(ctx, path, qs.token, body)
+		refused := status == http.StatusBadRequest || status == http.StatusRequestEntityTooLarge
+		if err == nil && refused && len(lines) > 1 {
+			size = len(lines) / 2 // find the reading it refuses, to lose no other
+			continue
+		}
+		size = min(2*size, forwardBatch)
 		a.mu.Lock()
 		switch {
 		case err == nil && status == http.StatusAccepted:
 			qs.q.Ack(mark)
 			qs.sent += int64(len(lines))
 			qs.lastForward, qs.lastError = a.now(), ""
-		case err == nil && status == http.StatusBadRequest:
-			// The server will never take this batch; keeping it would block
+		case err == nil && refused:
+			// The server will never take this reading; keeping it would block
 			// everything behind it.
+			size = 1 // the next may be no better
 			qs.q.Ack(mark)
 			qs.dropped += int64(len(lines))
-			qs.lastError = "dropped a batch the server refused: " + msg
+			qs.lastError = "dropped a reading the server refused: " + msg
 			a.log.Warn("server refused buffered data; dropped", "device", qs.name, "samples", len(lines), "err", msg)
 		default:
 			if err != nil {

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -293,6 +294,7 @@ func splitValue(v any) (*float64, *string) {
 		}
 		return &f, nil
 	case string:
+		x = strings.ReplaceAll(x, "\x00", "") // Postgres has no such character
 		return nil, &x
 	default:
 		b, _ := json.Marshal(x)
