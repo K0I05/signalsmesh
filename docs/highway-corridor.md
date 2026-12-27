@@ -113,6 +113,13 @@ A few server attributes say what may happen at each device:
 | camera | `incident_preset` | the saved position to turn to. The simulated camera has `Northbound`, `Southbound` and `Depot` |
 | queue warning | `signal_plan` | the timing plan to propose for the signals when there is a queue, such as `2` |
 
+### 7. Make it one system
+
+Open **Systems**, the tab **Templates**, and press **Make systems** next to *Highway corridor*. It finds the label `corridor` and its
+value `route-900`. Give the system a name and press **Add 1 system**.
+
+The [map](systems.md) now shows the road as one item with the worst level of its segments and weather stations.
+
 ## Look at the equipment
 
 Every kind has its own tab on the page of the device.

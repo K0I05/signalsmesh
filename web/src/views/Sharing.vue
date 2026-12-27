@@ -17,10 +17,10 @@ const dashboards = ref<Record<string, string>>({}) // names of dashboards that a
 const PERMS = ['view', 'read_data', 'write_attributes', 'command']
 const PERM: Record<string, string> = { view: 'See them', read_data: 'Read their data', write_attributes: 'Change attributes', command: 'Send commands', manage: 'Manage them' }
 const allows = (g: Grant) => g.permissions.map((p) => PERM[p]?.toLowerCase() ?? p).join(', ')
-// An asset, such as a stretch of road, takes no commands and has no shared attributes.
-const perms = computed(() => (form.value.granteeKind === 'public' || form.value.kind === 'asset' ? PERMS.slice(0, 2) : PERMS))
+// An asset, such as a stretch of road, or a system takes no commands and has no shared attributes.
+const perms = computed(() => (form.value.granteeKind === 'public' || form.value.kind !== 'device' ? PERMS.slice(0, 2) : PERMS))
 const form = ref({
-  kind: 'device' as 'device' | 'asset',
+  kind: 'device' as 'device' | 'asset' | 'system',
   labels: '',
   granteeKind: 'workspace' as Grant['granteeKind'],
   granteeId: '',
@@ -103,7 +103,7 @@ async function share() {
       granteeId: f.granteeKind === 'workspace' ? f.granteeId : undefined,
       granteeEmail: f.granteeKind === 'user' ? f.granteeEmail : undefined,
       permissions: f.permissions,
-      streams: splitList(f.streams),
+      streams: f.kind === 'system' ? [] : splitList(f.streams),
       dataFrom: f.dataFrom ? new Date(f.dataFrom).toISOString() : undefined,
       expiresAt: f.expiresAt ? new Date(f.expiresAt).toISOString() : undefined,
       reshare: f.reshare,
@@ -129,7 +129,7 @@ async function revoke(g: Grant) {
   }
 }
 
-const target = (g: Grant) => (g.resourceId ? (dashboards.value[g.resourceId] ?? `device ${g.resourceId.slice(0, 8)}`) : `${g.selector?.kind ? g.selector.kind + 's' : 'devices and assets'} with ${formatLabels(g.selector?.labels)}`)
+const target = (g: Grant) => (g.resourceId ? (dashboards.value[g.resourceId] ?? `device ${g.resourceId.slice(0, 8)}`) : `${g.selector?.kind ? g.selector.kind + 's' : 'everything'} with ${formatLabels(g.selector?.labels)}`)
 const grantee = (g: Grant) => (g.granteeKind === 'public' ? 'anyone with the link' : g.granteeKind === 'workspace' ? wsName(g.granteeId) : (g.granteeEmail ?? `${g.granteeKind} ${g.granteeId}`))
 const day = (s?: string) => (s ? new Date(s).toLocaleDateString() : '')
 
@@ -138,7 +138,7 @@ onMounted(load)
 
 <template>
   <PageHead title="Sharing" scoped>
-    Share devices or assets with another workspace without copying anything. A share covers all whose labels
+    Share devices, assets or systems with another workspace without copying anything. A share covers all whose labels
     match, including those added later, and can be limited to some streams, a data window and an end date. A camera's
     pictures are its stream <code>image</code>, so they are shared too unless you list other streams. A share of only some
     streams leaves out the attributes.
@@ -154,6 +154,7 @@ onMounted(load)
         <select v-model="form.kind" :disabled="form.granteeKind === 'public'">
           <option value="device">Devices</option>
           <option value="asset">Assets</option>
+          <option value="system">Systems</option>
         </select>
       </label>
       <label class="wide">With labels <input v-model="form.labels" required placeholder="site=hangar-7" /></label>
@@ -174,9 +175,10 @@ onMounted(load)
         <legend>Allow</legend>
         <label v-for="p in perms" :key="p" class="check"><input v-model="form.permissions" type="checkbox" :value="p" /> {{ PERM[p] ?? p }}</label>
       </fieldset>
-      <label>Only streams <input v-model="form.streams" placeholder="all, or temperature, humidity" /></label>
+      <label v-if="form.kind !== 'system'">Only streams <input v-model="form.streams" placeholder="all, or temperature, humidity" /></label>
       <label>Data from <input v-model="form.dataFrom" type="date" /></label>
       <label>Ends <input v-model="form.expiresAt" type="date" /></label>
+      <p v-if="form.kind === 'system'" class="hint wide">They see each system on the map with its state. To let them see its equipment too, share those devices as well.</p>
       <label v-if="form.granteeKind === 'workspace'" class="check">
         <input v-model="form.reshare" type="checkbox" /> They may pass it on (narrower only)
       </label>
@@ -245,7 +247,7 @@ onMounted(load)
         <input v-model="pass.permissions" type="checkbox" :value="p" /> {{ PERM[p] ?? p }}
       </label>
     </fieldset>
-    <label>Only streams <input v-model="pass.streams" :placeholder="passing.streams?.length ? passing.streams.join(', ') : 'all'" /></label>
+    <label v-if="form.kind !== 'system'">Only streams <input v-model="pass.streams" :placeholder="passing.streams?.length ? passing.streams.join(', ') : 'all'" /></label>
     <label>Ends <input v-model="pass.expiresAt" type="date" /></label>
     <div class="modal-foot"><button type="button" class="secondary" @click="passing = null">Cancel</button><button type="submit" :disabled="!pass.granteeId || !pass.permissions.length">Pass on</button></div>
   </form>

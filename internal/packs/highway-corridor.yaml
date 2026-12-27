@@ -385,7 +385,7 @@ dashboards:
       h: 5
       source: {labels: {corridor: $corridor}}
       streams: [hazard_level, surface_level, visibility_level, wind_level]
-      options: {overview: true, assets: true, incidents: true, staleAfter: 15m, rules: '>= 2 #d64545 "Warning", = 1 #f2a600 "Advisory", = 0 #00976e "No warning"'}
+      options: {assets: true, incidents: true, staleAfter: 15m, rules: '>= 2 #d64545 "Warning", = 1 #f2a600 "Advisory", = 0 #00976e "No warning"'}
     - {id: cameras, type: camera, title: Cameras, x: 6, y: 3, w: 6, h: 5, source: {labels: {kind: camera, corridor: $corridor}}}
     - {id: signs, type: table, title: Message signs, x: 0, y: 8, w: 6, h: 3, source: {labels: {kind: message-sign, corridor: $corridor}}, streams: [message, minutes_left, errors]}
     - {id: warnings, type: table, title: Traffic warnings, x: 6, y: 8, w: 6, h: 3, source: {labels: {kind: traffic-warning, corridor: $corridor}}, streams: [queue_state, warning_state, signs_showing]}
@@ -394,3 +394,28 @@ dashboards:
     - {id: speeds, type: chart, title: Speed (km/h), x: 0, y: 14, w: 6, h: 4, source: {labels: {kind: vehicle-detector, corridor: $corridor}}, streams: [zone1.speed, zone2.speed]}
     - {id: flows, type: chart, title: Vehicles per hour, x: 6, y: 14, w: 6, h: 4, source: {labels: {kind: vehicle-detector, corridor: $corridor}}, streams: [zone1.flow, zone2.flow]}
     - {id: beacons, type: table, title: Flashing beacons, x: 0, y: 18, w: 6, h: 3, source: {labels: {kind: beacon, corridor: $corridor}}, streams: [flashing, reasons, minutes_left, answering]}
+# One item on the map for each corridor. Make them under Systems, by the label corridor.
+systemTemplates:
+- name: Highway corridor
+  design:
+    type: Highway corridor
+    about: A stretch of road with its weather stations, signs, beacons, detectors, signals and cameras. The road segments tell the state.
+    by: corridor
+    parts:
+    - {key: segments, name: Road segments, labels: {kind: road-segment}, streams: [hazard_level, surface_level, visibility_level, wind_level]}
+    - {key: weather, name: Weather stations, labels: {kind: road-weather}, streams: [hazard_level, temperature, road_surface_min, wind_gust, visibility], open: station}
+    - {key: signs, name: Message signs, labels: {kind: message-sign}, streams: [message, minutes_left], open: sign}
+    - {key: beacons, name: Flashing beacons, labels: {kind: beacon}, streams: [flashing, reasons, answering], open: beacon}
+    - {key: warnings, name: Traffic warnings, labels: {kind: traffic-warning}, streams: [queue_state, warning_state]}
+    - {key: detectors, name: Vehicle detectors, labels: {kind: vehicle-detector}, streams: [zone1.speed, zone2.speed]}
+    - {key: signals, name: Traffic signals, labels: {kind: traffic-signal}, streams: [plan, control], open: signal}
+    - {key: ramps, name: Ramp meters, labels: {kind: ramp-meter}, open: ramp}
+    - {key: cameras, name: Cameras, labels: {kind: camera}, open: pictures}
+    state:
+      parts: [segments, weather]
+      stream: hazard_level
+      maxAge: 15m
+      rules:
+      - {op: gte, value: 2, level: warning, label: Warning}
+      - {op: eq, value: 1, level: advisory, label: Advisory}
+      - {op: eq, value: 0, level: normal, label: No warning}

@@ -2,6 +2,7 @@
 // Line icons drawn on a 20 by 20 grid.
 const SHAPES: Record<string, string> = {
   overview: 'M3 9.5 10 4l7 5.5M5 8.5V16h10V8.5M8.5 16v-4h3v4',
+  systems: 'M10 7.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 1 0 0-5M3 3h3.5v3.5H3zM13.5 3H17v3.5h-3.5zM3 13.5h3.5V17H3zM13.5 13.5H17V17h-3.5zM6.5 6.5l1.7 1.7M13.5 6.5l-1.7 1.7M6.5 13.5l1.7-1.7M13.5 13.5l-1.7-1.7',
   dashboards: 'M3 3.5h6v7H3zM11 3.5h6v4h-6zM11 9.5h6v7h-6zM3 12.5h6v4H3z',
   alarms: 'M5 13.5V9a5 5 0 0 1 10 0v4.5l1.5 1.5h-13zM8.5 17h3',
   log: 'M4 3h10.5v14H4zM7 7h4.5M7 10h4.5M7 13h3M16.5 5v9',

@@ -201,6 +201,12 @@ func (s *Server) granted(ctx context.Context, grants []access.Grant, kind model.
 			for _, d := range ds {
 				matches = append(matches, d.Resource)
 			}
+		case model.KindSystem:
+			var ys []model.System
+			ys, err = s.db.Systems(ctx, []string{g.OwnerWorkspace})
+			for _, y := range ys {
+				matches = append(matches, y.Resource)
+			}
 		}
 		if err != nil {
 			return err

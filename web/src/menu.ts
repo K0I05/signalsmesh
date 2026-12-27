@@ -10,7 +10,8 @@ export const MENU: { title: string; pages: Page[] }[] = [
   {
     title: 'Monitor',
     pages: [
-      { to: '/', name: 'Overview', icon: 'overview', also: 'home start' },
+      { to: '/', name: 'Overview', icon: 'overview', also: 'home start map attention' },
+      { to: '/systems', name: 'Systems', icon: 'systems', also: 'high wind warning corridor templates sites groups equipment' },
       { to: '/dashboards', name: 'Dashboards', icon: 'dashboards', also: 'charts tiles maps' },
       { to: '/devices', name: 'Devices', icon: 'devices', also: 'sensors streams attributes commands' },
       { to: '/assets', name: 'Assets', icon: 'assets', also: 'sites roads segments buildings map position' },

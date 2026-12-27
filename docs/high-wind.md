@@ -46,6 +46,16 @@ It has been tried with simulators only. The place, Kestrel Flats, is made up.
    and run
    `./smedge run -config wind.yaml`. The [corridor guide](highway-corridor.md#4-start-the-edge-node) says how to build it.
 
+5. **Make it one system.** Give the stations, signs and beacons the server attributes `latitude` and `longitude`. Then open **Systems**,
+   the tab **Templates**, press **Make systems** next to *High wind warning*, and choose **One for the whole workspace**.
+
+   The [map](systems.md) shows the warning as one item, and a click on it all equipment and the limit.
+
+   ![The wind warning as one system](images/system.png)
+
+   With many sites in one workspace, give the equipment of each site a label such as `site=km-12` instead, the warning device
+   included, and make one system for each site.
+
 ## Change it
 
 Open the device `kestrel-flats-wind` and its tab **Wind warning**.
