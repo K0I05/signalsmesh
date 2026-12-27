@@ -27,6 +27,9 @@ type Setup struct {
 	Bridge  bool    `json:"bridge,omitempty"`
 	SkyView float64 `json:"skyView,omitempty"` // share of the sky that is open, 1 if 0
 	Traffic float64 `json:"traffic,omitempty"` // 1 is usual
+	// Salt says whether the road is salted and ploughed in winter: yes, no,
+	// or empty to learn it from the readings.
+	Salt string `json:"salt,omitempty"`
 	// BelowDepth is how deep the sensor below the road is, in m; 0.4 if 0.
 	BelowDepth float64 `json:"belowDepth,omitempty"`
 	// Streams names the streams of a station that calls them differently.
@@ -85,6 +88,8 @@ func ParseSetup(b []byte) (Setup, error) {
 		return s, fmt.Errorf("%s: sensors are numbered 1 to 99", SetupKey)
 	case s.Surface != "" && s.Surface != "asphalt" && s.Surface != "concrete":
 		return s, fmt.Errorf("%s: surface must be asphalt or concrete", SetupKey)
+	case s.Salt != "" && s.Salt != "yes" && s.Salt != "no":
+		return s, fmt.Errorf("%s: salt must be yes or no; leave it out to learn it from the readings", SetupKey)
 	case s.SkyView != 0 && (s.SkyView < 0.1 || s.SkyView > 1):
 		return s, fmt.Errorf("%s: skyView must be 0.1 to 1", SetupKey)
 	case s.BelowDepth < 0 || s.BelowDepth > 5:
@@ -105,6 +110,12 @@ func (s Setup) Road(lat, lon float64) Road {
 	r := Road{Lat: lat, Lon: lon, Concrete: s.Surface == "concrete", Bridge: s.Bridge, SkyView: s.SkyView, Traffic: s.Traffic}
 	if r.Traffic == 0 {
 		r.Traffic = 1
+	}
+	switch s.Salt {
+	case "":
+		r.Crew = Learned
+	case "yes":
+		r.Crew = 1
 	}
 	return r
 }

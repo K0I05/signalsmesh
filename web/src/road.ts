@@ -28,10 +28,20 @@ function until(t: string) {
   return h < 1 ? 'within the hour' : h === 1 ? 'in about 1 hour' : `in about ${h} hours`
 }
 
-export interface Outlook { level: 'bad' | 'warn' | 'good'; title: string; text: string }
+export interface Outlook { level: 'bad' | 'warn' | 'good'; title: string; text: string; salt?: string }
 
 // outlook puts a forecast in a sentence or two. at says a time of the day.
 export function outlook(hours: RoadHour[], at: (t: string) => string): Outlook {
+  const look = ahead(hours, at)
+  // The forecast counts on the crew. Say from when it has to be out.
+  const first = hours.findIndex((h) => h.unsalted)
+  if (first < 0 || slippery(hours[0]!.condition)) return look
+  const h = hours[first]!
+  return { ...look, level: look.level === 'good' ? 'warn' : look.level, title: look.level === 'good' ? 'Open if it is salted' : look.title,
+    salt: `Without salt, ${CONDITION[h.unsalted!]} is likely from ${stop(at(h.time))}` }
+}
+
+function ahead(hours: RoadHour[], at: (t: string) => string): Outlook {
   const now = hours[0]!
   const why = (h: RoadHour) => (h.reason ? ` because ${WHY[h.reason]}` : '')
   if (slippery(now.condition)) {
@@ -54,7 +64,7 @@ export function outlook(hours: RoadHour[], at: (t: string) => string): Outlook {
   const low = hours.reduce((a, b) => (b.road < a.road ? b : a))
   return { level: 'good', title: 'No ice expected in the next 24 hours', text: `The road is coldest around ${at(low.time)}, at ${low.road.toFixed(1)} °C.` }
 }
-const upper = (s: string) => s[0]!.toUpperCase() + s.slice(1)
+export const upper = (s: string) => s[0]!.toUpperCase() + s.slice(1)
 
 // stop ends a sentence. In some languages a time already ends in one: "10:00 a.m."
 const stop = (s: string) => (s.endsWith('.') ? s : `${s}.`)

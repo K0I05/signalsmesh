@@ -95,10 +95,12 @@ func (f *roadFixture) roads() {
 func TestRoadForecast(t *testing.T) {
 	f := newRoads(t, "roads")
 	mild := func(time.Time) float64 { return 2.5 }
-	id := f.station("Km 12", `{"enabled": true}`)
+	id := f.station("Km 12", `{"enabled": true, "salt": "no"}`)
+	salted := f.station("Km 14", `{"enabled": true, "salt": "yes"}`)
 	off := f.station("Km 13", `{"enabled": false}`)
 	f.report(id, f.start, f.now, mild)
 	f.report(off, f.start, f.now, mild)
+	f.report(salted, f.start, f.now, mild)
 	f.roads()
 
 	x, err := f.db.RoadStation(f.ctx, id)
@@ -122,6 +124,13 @@ func TestRoadForecast(t *testing.T) {
 	latest, err := f.db.Latest(f.ctx, id)
 	if err != nil || latest["forecast.ice_soon"].Value != 1.0 || latest["forecast.weather"].Value != "public" || latest["forecast.road_min_24h"].Value.(float64) > -2 {
 		t.Fatalf("%v, %v", latest, err)
+	}
+	if latest["forecast.salt_soon"].Value != 0.0 { // nobody salts there
+		t.Fatal(latest["forecast.salt_soon"])
+	}
+	latest2, err := f.db.Latest(f.ctx, salted)
+	if err != nil || latest2["forecast.ice_soon"].Value != 0.0 || latest2["forecast.salt_soon"].Value != 1.0 {
+		t.Fatalf("%v, %v", latest2, err)
 	}
 	if at := latest["forecast.ice_soon"].TS; at.After(f.now) {
 		t.Fatal(at)
@@ -149,7 +158,7 @@ func TestRoadForecast(t *testing.T) {
 		f.now = to.Add(5 * time.Minute)
 		f.roads()
 	}
-	f.set(id, map[string]string{roadcast.SetupKey: `{"enabled": true, "surface": "concrete"}`})
+	f.set(id, map[string]string{roadcast.SetupKey: `{"enabled": true, "surface": "concrete", "salt": "no"}`})
 	f.roads() // again for the same hour, which does not count twice
 	scores, err := f.db.RoadScores(f.ctx, id, f.now.AddDate(0, 0, -30))
 	if err != nil {
@@ -177,7 +186,7 @@ func TestRoadForecastAlone(t *testing.T) {
 	f := newRoads(t, "roads_alone")
 	mild := func(time.Time) float64 { return 2.5 }
 	f.service.Down.Store(true)
-	id := f.station("Km 12", `{"enabled": true}`)
+	id := f.station("Km 12", `{"enabled": true, "salt": "no"}`)
 	own := f.station("Km 14", `{"enabled": true, "weather": "station"}`)
 	lost := f.device("Km 15", nil)
 	f.set(lost, map[string]string{roadcast.SetupKey: `{"enabled": true}`})
@@ -238,7 +247,7 @@ func TestRoadForecastAlone(t *testing.T) {
 	}
 	f.now = f.now.Add(3 * time.Hour)
 	f.roads()
-	if latest, _ := f.db.Latest(f.ctx, id); state(id).Problem == "" || latest["forecast.ice_soon"].Value != 0.0 {
+	if latest, _ := f.db.Latest(f.ctx, id); state(id).Problem == "" || latest["forecast.ice_soon"].Value != 0.0 || latest["forecast.salt_soon"].Value != 0.0 {
 		t.Fatalf("%+v, %#v", state(id), latest["forecast.ice_soon"])
 	}
 }

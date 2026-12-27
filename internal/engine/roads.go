@@ -324,6 +324,9 @@ func (e *Engine) runRoad(ctx context.Context, x roadSite, hour, now time.Time) e
 		if x.Soon {
 			values["forecast.ice_soon"] = 0.0 // or its alarm would stay for good
 		}
+		if x.Memory != nil { // there was a forecast before
+			values["forecast.salt_soon"] = 0.0
+		}
 	} else {
 		values, out.Soon = roadStreams(best, x.Soon)
 		values["forecast.weather"] = source
@@ -372,12 +375,15 @@ func (e *Engine) publicWeather(ctx context.Context, x roadSite, now time.Time, i
 
 // roadStreams are the values that alarms and charts get from a forecast.
 func roadStreams(f *roadcast.Forecast, soon bool) (map[string]any, bool) {
-	low, grip := math.Inf(1), math.Inf(1)
+	low, grip, salt := math.Inf(1), math.Inf(1), 0.0
 	var in6, in12 float64
 	for i, h := range f.Hours[1:] {
 		low, grip = min(low, h.Road), min(grip, h.Grip)
 		if after := time.Duration(i+1) * time.Hour; after <= roadSoon {
 			in6 = max(in6, h.Ice)
+			if h.Unsalted != "" {
+				salt = 1
+			}
 		}
 		if i < 12 {
 			in12 = max(in12, h.Ice)
@@ -392,7 +398,10 @@ func roadStreams(f *roadcast.Forecast, soon bool) (map[string]any, bool) {
 	if soon {
 		n = 1
 	}
-	return map[string]any{"forecast.ice_soon": n, "forecast.ice_chance_6h": math.Round(in6 * 100), "forecast.ice_chance_12h": math.Round(in12 * 100),
+	if roadcast.Slippery(f.Hours[0].Condition) {
+		salt = 0
+	}
+	return map[string]any{"forecast.ice_soon": n, "forecast.salt_soon": salt, "forecast.ice_chance_6h": math.Round(in6 * 100), "forecast.ice_chance_12h": math.Round(in12 * 100),
 		"forecast.road_min_24h": low, "forecast.grip_min_24h": grip}, soon
 }
 
