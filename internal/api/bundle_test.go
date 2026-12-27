@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
@@ -85,5 +86,36 @@ func TestBundleExportApply(t *testing.T) {
 	}
 	if code, _ = e.root.raw("POST", "/api/v1/workspaces/"+dst+"/apply", "apiVersion: signalsmesh/v1\nwidgets: []\n"); code != 400 {
 		t.Fatal("unknown field accepted")
+	}
+}
+
+// Templates and systems move between workspaces with the rest, and equipment
+// picked by hand by its name.
+func TestBundleSystems(t *testing.T) {
+	e := newEnv(t, "api_bundle_systems")
+	src := e.workspace("Site A", "site-a")
+	dst := e.workspace("Site B", "site-b")
+	fanA, _ := e.device(src, "fan", map[string]string{"kind": "fan"}, "")
+	fanB, _ := e.device(dst, "fan", map[string]string{"kind": "fan"}, "")
+	design := map[string]any{"type": "Tunnel", "parts": []any{map[string]any{"key": "fans", "name": "Fans", "labels": map[string]string{"kind": "fan"}}}}
+	tpl := e.root.must(201, "POST", "/api/v1/workspaces/"+src+"/system-templates", map[string]any{"name": "Tunnel", "design": design})["id"]
+	e.root.must(201, "POST", "/api/v1/systems", map[string]any{"workspaceId": src, "name": "North tunnel", "templateId": tpl,
+		"spec": map[string]any{"members": map[string]any{"fans": []any{fanA}}}})
+
+	code, yml := e.root.raw("GET", "/api/v1/workspaces/"+src+"/export", "")
+	if code != 200 || !strings.Contains(yml, "'@fan'") || strings.Contains(yml, fanA) {
+		t.Fatalf("export %d:\n%s", code, yml)
+	}
+	if code, out := e.root.raw("POST", "/api/v1/workspaces/"+dst+"/apply", yml); code != 200 || strings.Count(out, `"create"`) != 2 {
+		t.Fatalf("apply %d: %s", code, out)
+	}
+	if code, out := e.root.raw("POST", "/api/v1/workspaces/"+dst+"/apply", yml); code != 200 || strings.Count(out, `"unchanged"`) != 2 {
+		t.Fatalf("second apply should change nothing: %d %s", code, out)
+	}
+	y := e.root.must(200, "GET", "/api/v1/systems?workspace="+dst, nil)["items"].([]any)[0].(map[string]any)
+	d := e.root.must(200, "GET", "/api/v1/systems/"+y["id"].(string), nil)
+	b, _ := json.Marshal(d)
+	if d["templateId"] == tpl || !strings.Contains(string(b), fanB) || strings.Contains(string(b), fanA) {
+		t.Fatalf("the copy has the wrong equipment or template: %s", b)
 	}
 }

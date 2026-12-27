@@ -2,11 +2,11 @@
 
 ## The menu
 
-![The Overview page of a road](images/overview.png)
+![The Overview page with a map of two systems](images/overview.png)
 
 | Part | Pages |
 | --- | --- |
-| **Monitor** | Overview, Dashboards, Devices, Assets, Cameras, Signals, Alarms, Operator log, Incidents, Approvals, Ask |
+| **Monitor** | Overview, Systems, Dashboards, Devices, Assets, Cameras, Signals, Alarms, Operator log, Incidents, Approvals, Ask |
 | **Process** | Flows, Calculations, Automations, Reports |
 | **Connect** | Device types, Integrations, LoRaWAN, Firmware |
 | **Manage** | Workspaces, Sharing, Starter packs, Admin |
@@ -22,21 +22,17 @@ If a page looks empty, look there first: you may be in another workspace.
 
 ## Overview
 
-The first page says what needs you: open incidents, proposals that wait for a yes, what runs automatically, devices that went
-quiet, and open alarms. *Quiet* means that a device sent nothing for over an hour. For a device that reports less often,
-add the label `quiet_after`, such as `quiet_after=26h`.
+The first page is a map with everything that has a position, and beside it what needs someone, the most urgent first. Click a
+system, a device or a line in the list to open it. **Summary** shows counts, open alarms and dashboards instead.
 
-**A map at the top.** Press **Show a map here** and tick one of the maps on your dashboards. Everyone in the workspace sees it
-from then on. Click a device or a road on it to open it. **Choose maps** changes the choice.
+[The map and systems](systems.md) says what the marks mean, and how to filter and save a view.
 
-![Choosing a map for the Overview page](images/overview-choose.png)
-
-The button is there for people who can edit, once a dashboard has a map tile. The highway corridor pack puts its map there by
-itself.
+*Quiet* means that a device sent nothing for over an hour. For a device that reports less often, add the label `quiet_after`,
+such as `quiet_after=26h`.
 
 ## Find anything
 
-Press **Ctrl K** (or click **Find**) and type part of a name. Devices, dashboards, workspaces and pages come up; the arrow keys
+Press **Ctrl K** (or click **Find**) and type part of a name. Devices, systems, dashboards, workspaces and pages come up; the arrow keys
 and Enter open one.
 
 ![Searching for everything with km-4 in its name](images/find.png)

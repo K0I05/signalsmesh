@@ -27,6 +27,7 @@ every setting.
 | --- | --- |
 | [Getting started](docs/getting-started.md) | install it, add a device, see its readings |
 | [Finding your way](docs/finding-your-way.md) | menu, workspaces, search, your account, on a phone |
+| [The map and systems](docs/systems.md) | hundreds of devices on one map, systems, templates, saved views |
 | [Devices](docs/devices.md) | labels, CSV import, attributes, commands, tags, other networks |
 | [Dashboards](docs/dashboards.md) | tiles, pickers, drawings, public links |
 | [Alarms](docs/alarms.md) | rules, acknowledging, shelving, the operator log |
@@ -948,11 +949,22 @@ token or a sign-in session).
 | GET | `/api/v1/groups/{id}/devices` | Devices a smart group matches now |
 | GET | `/api/v1/latest` | Latest values of many devices (`?label=`, `?device=`, `?stream=`, attributes as `stream=attr:<key>`, `?assets=true` for assets with the labels too), grant-filtered |
 | GET | `/api/v1/map` | Where the web app gets map tiles, and their credit |
+| GET | `/api/v1/overview?workspace=` | Counts by state, what needs attention, and the values to filter by. Filters: `label=key=value` and `status=` (both repeatable), `deviceType`, `systemType`, `q` |
+| GET | `/api/v1/overview/map?workspace=&bbox=south,west,north,east&zoom=` | What the map shows there, grouped, with the same filters |
+| GET, POST | `/api/v1/systems` | List systems with their state (same filters), create one |
+| GET, PUT, DELETE | `/api/v1/systems/{id}` | A system with its equipment, readings, limits and alarms; change or delete it |
+| GET | `/api/v1/systems/{id}/events` | What happened with its equipment |
+| GET, POST | `/api/v1/workspaces/{id}/system-templates` | Templates this workspace can use, create one |
+| GET, PUT, DELETE | `/api/v1/system-templates/{id}` | One template; one that systems follow cannot be deleted |
+| GET | `/api/v1/system-templates/{id}/sites?workspace=&by=` | The values of a label and the equipment each would have |
+| POST | `/api/v1/system-templates/{id}/systems` | Make a system of each value (`{"workspaceId", "by": "site", "values": ["km-12"], "name": "Wind {site}"}`) |
+| GET, POST | `/api/v1/workspaces/{id}/map-views` | Saved views of the map, yours and everyone's |
+| DELETE | `/api/v1/map-views/{id}` | Delete a saved view |
 | GET, POST | `/api/v1/dashboards` | List owned and shared dashboards, create one |
 | GET, PUT, DELETE | `/api/v1/dashboards/{id}` | Read, save (`ifUpdatedAt` refuses stale saves), delete |
 | GET | `/api/v1/workspaces/{id}/grants` | Shares this workspace has given |
 | GET | `/api/v1/workspaces/{id}/audit` | Audit log |
-| GET | `/api/v1/workspaces/{id}/export` | Device types, flows, calculations, automations, alarm rules, response plans and dashboards as YAML (`?format=json`) |
+| GET | `/api/v1/workspaces/{id}/export` | Device types, flows, calculations, automations, alarm rules, response plans, dashboards, system templates and systems as YAML (`?format=json`) |
 | POST | `/api/v1/workspaces/{id}/apply` | Create or update them from YAML or JSON by name (`?dryRun=true` previews) |
 | GET, POST | `/api/v1/devices` | List owned and shared devices (`?label=site=hangar-7`; `?activity=true` adds the last data time and open alarms of owned devices), create a device |
 | GET, PATCH, DELETE | `/api/v1/devices/{id}` | Read, rename or relabel, delete; also an asset |
@@ -1147,11 +1159,6 @@ follows the pick, to open the device or asset itself. Map backgrounds come from 
 viewer's browser, unless `SIGNALSMESH_MAP_TILES` says otherwise. With `incidents` a map also marks the open
 incidents, for people who may see them.
 
-**A map on the Overview page.** The Overview page of a workspace can show maps of its dashboards at the top:
-press **Show a map here** there, or tick "Show this map on the Overview page too" on the map's tile (`overview: true` in YAML).
-It is set for everyone in the workspace, by people who may change the dashboard. With several maps the page has a list to
-pick from, and a workspace that contains others shows theirs too. The highway corridor pack puts its map there when it is installed.
-
 **Cameras** (`camera`) show the newest picture of one device, or of every device with labels, or live video of one device. Click a
 picture to open it and step back through the older ones.
 
@@ -1174,6 +1181,50 @@ them, draws their point or line on a map, and shows what calculations keep on th
 
 Tiles that show latest values can show attributes too: write `attr:site` where a stream goes. If a key
 exists in more than one scope, client wins over shared, and shared over server.
+
+### The map and systems
+
+The Overview page is a map of every device, asset and system with a position, and a list of what needs someone. The
+[guide](docs/systems.md) shows how to use it. The position is the stream or server attribute `latitude`/`longitude` (or `lat`/`lon`), and an
+asset can have a line in `path`. A system without a position of its own is in the middle of its equipment.
+
+The server keeps the state of everything in memory for a few seconds, groups what is close together and sends only what the
+map shows. With 12,000 devices, 500 systems and 1,000 messages a second on 4 cores, with the database on the same computer, half of
+the requests took 34 ms or less, and 56 ms or less with ten people at once.
+
+A **system** is equipment that does one job. Its `design` comes from a template, or is its own:
+
+```yaml
+systemTemplates:
+  - name: High wind warning
+    design:
+      type: High wind warning   # what the map filters by
+      by: site                  # the label that tells the sites apart
+      parts:
+        - {key: warning, name: Warning, labels: {kind: wind-warning}, streams: [gust, display], open: wind}
+        - {key: stations, name: Weather stations, labels: {kind: wind-station}, streams: [wind_gust], open: station}
+        - {key: others, name: Others}   # no labels: takes the rest
+      state:
+        parts: [warning]        # the worst of these counts
+        stream: wind_state
+        maxAge: 30m             # an older reading says nothing
+        rules:                  # the first that fits
+          - {op: eq, value: high_wind, level: warning, label: High wind}
+      settings:
+        - {key: threshold, name: High wind from, part: warning, unit: km/h, min: 20, max: 200, stream: settings, shown: wind.settings.threshold}
+systems:
+  - name: Kestrel Flats wind warning
+    template: High wind warning
+    spec:
+      whole: true               # or site: {site: km-12}, or members: {stations: ['@flats-west']}
+```
+
+- **`level`** is `normal`, `advisory`, `fault` or `warning`. A warning is urgent. An advisory or a fault needs a look. A critical or
+  major alarm is urgent too, a smaller one needs a look, and one that was acknowledged still counts.
+- **`settings`** write a server attribute of that name to every device of the part. With `stream` they go out as a `write` command
+  instead, and `shown` is the attribute that reports the present value. The person needs the permission to do that on each device.
+- **Equipment** may be in the system's workspace or in one inside it. A template can be used in its workspace and all inside it.
+- **Sharing** a system by its labels shows others its state, but not its equipment: share those devices as well for that.
 
 ### Diagrams (SCADA view)
 
@@ -1321,7 +1372,7 @@ simulators only. To try it that way, make the devices, put their tokens in
 
 ## Templates as YAML
 
-A workspace's device types, flows, calculations, automations, alarm rules, response plans and dashboards can be exported as one YAML file and
+A workspace's device types, flows, calculations, automations, alarm rules, response plans, dashboards, system templates and systems can be exported as one YAML file and
 applied to any workspace, which is how templates work: build a site once, then apply it to the next
 fifty. Items are matched by name and created or updated; nothing is deleted. Devices and assets are
 written as `@name`, so `deviceId: '@boiler'` points at the boiler of whichever workspace the file is

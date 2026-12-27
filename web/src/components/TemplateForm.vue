@@ -26,7 +26,7 @@ async function save() {
 
 <template>
   <Modal :title="template ? `Template ${template.name}` : 'Add a template'" v-model:error="error" wide @close="emit('close')">
-    <p v-if="template?.systems" class="hint">{{ template.systems === 1 ? 'One system follows' : `${template.systems} systems follow` }} this template and change with it.</p>
+    <p v-if="template?.systems" class="hint">{{ template.systems === 1 ? 'One system follows this template and changes' : `${template.systems} systems follow this template and change` }} with it.</p>
     <form class="form" @submit.prevent="save">
       <label class="full">Name of the template <input v-model="name" required maxlength="200" /></label>
       <DesignEditor v-model="design" template />

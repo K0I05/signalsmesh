@@ -148,6 +148,7 @@ onMounted(async () => {
     if (!alive) return void started.map.remove()
     lib = started.lib
     map = started.map
+    map.options.zoomSnap = 1 // whole steps, so that streets and names stay sharp
     layer = lib.layerGroup().addTo(map)
     look()
     map.on('moveend', read)

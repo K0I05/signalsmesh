@@ -865,9 +865,10 @@ html:has(dialog[open]) { overflow: hidden; }
 .landing { display: flex; flex-direction: column; height: 100%; }
 .landing-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 16px; background: var(--surface); border-bottom: 1px solid var(--line); }
 .landing-bar h1 { margin: 0; font-size: 20px; }
-.landing-bar select, .landing-bar input { max-width: 220px; padding: 5px 8px; font-size: 14px; }
+.landing-bar select, .landing-bar input { max-width: 160px; padding: 5px 8px; font-size: 14px; }
 .landing-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; flex: 1 1 420px; min-width: 0; }
-.landing-filters input { width: 130px; }
+.landing-filters select:first-child { max-width: 200px; }
+.landing-filters input { width: 90px; }
 .landing-bar .link { color: var(--accent-text); font-size: 14px; }
 .landing-bar .segmented button { padding: 5px 12px; font-size: 14px; }
 .views { display: inline-flex; gap: 6px; align-items: center; }
