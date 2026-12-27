@@ -108,10 +108,10 @@ const parts = computed(() => (['live', 'quiet', 'never'] as const).filter((k) =>
         <span class="pulsebar" role="img" :aria-label="parts.map((k) => `${pulse[k]}: ${PULSE[k]}`).join('; ')">
           <i v-for="k in parts" :key="k" :class="k" :style="{ flex: pulse[k] }"></i>
         </span>
-        <small>{{ pulse.live }} sent data in the last hour</small>
+        <small>{{ pulse.live }} sending data</small>
       </RouterLink>
       <RouterLink :to="{ path: '/devices', query: { status: 'quiet' } }" class="card stat">
-        <span>Quiet for over an hour</span><b>{{ pulse.quiet }}</b>
+        <span title="No data for an hour, or for what the label quiet_after of a device says">Quiet</span><b>{{ pulse.quiet }}</b>
         <small>{{ pulse.never ? `and ${pulse.never} never sent data` : 'every device has sent data at least once' }}</small>
       </RouterLink>
       <RouterLink to="/alarms" class="card stat" :class="{ bad: alarms.length }">

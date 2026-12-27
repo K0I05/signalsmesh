@@ -122,7 +122,7 @@ so they are in its backups and they make it grow: a camera that sends a 200 kB p
 adds about 1.7 GB in 30 days. Install admins can limit the megabytes per top-level workspace.
 
 **Quiet cameras and sharing.** Each picture also writes its size in kB to the stream `image`. A camera
-that stops sending shows up as quiet on the Overview page after an hour, but alarm rules compare values and
+that stops sending shows up as quiet on the Overview page after an hour (or what its label `quiet_after` says, like `10m`), but alarm rules compare values and
 cannot raise an alarm for silence. Shares treat pictures like that stream: a share without a list of
 streams includes them, a share with one includes them only if it lists `image`, and its start date applies.
 Pictures are stored as sent, including any location the camera wrote into the file.

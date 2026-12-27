@@ -258,6 +258,7 @@ async function remove() {
           <select v-model="form.typeId"><option value="">None</option><option v-for="t in types" :key="t.id" :value="t.id">{{ t.name }}</option></select>
         </label>
         <label class="full">Labels <input v-model="form.labels" placeholder="site=hangar-7, model=th-200" /></label>
+        <p class="hint wide">It shows as quiet after an hour without data. The label <code>quiet_after</code> changes that, such as <code>quiet_after=10m</code> or <code>quiet_after=26h</code>.</p>
         <button type="submit">Save changes</button>
       </form>
       <h3>Access token</h3>
@@ -269,6 +270,7 @@ async function remove() {
       <button v-else class="secondary small" @click="newToken">Make a new token</button>
       <template v-if="moveTargets.length">
         <h3>Move to another workspace</h3>
+        <p class="hint">Its access token stays the same, so that it keeps sending. Make a new one afterwards if people of this workspace know it and should not.</p>
         <form class="actions" @submit.prevent="move">
           <select v-model="moveTo" required aria-label="Workspace">
             <option value="" disabled>Choose</option>
