@@ -19,6 +19,8 @@ import (
 // through server B, and only for resources it may see.
 func TestLiveAcrossServers(t *testing.T) {
 	store.LiveFlushEvery = 50 * time.Millisecond
+	defer func(d time.Duration) { LiveRecheck = d }(LiveRecheck)
+	LiveRecheck = 100 * time.Millisecond
 	ctx, cancel := context.WithCancel(context.Background())
 	url := testdb.URL(t, "api_live")
 	a, err := store.Open(ctx, url)
@@ -69,6 +71,7 @@ func TestLiveAcrossServers(t *testing.T) {
 	}
 	events := make(chan string, 16)
 	go func() {
+		defer close(events)
 		sc := bufio.NewScanner(res.Body)
 		var ev string
 		for sc.Scan() {
@@ -107,5 +110,16 @@ func TestLiveAcrossServers(t *testing.T) {
 	rootB.must(201, "POST", "/api/v1/devices/"+mine+"/commands", map[string]any{"name": "reboot"})
 	if e := next(); e != `change {"k":"command","id":"`+mine+`"}` {
 		t.Fatalf("command: %s", e)
+	}
+
+	// Who may no longer see it is cut off.
+	rootB.must(204, "DELETE", "/api/v1/workspaces/"+ws+"/members/"+u["user"].(map[string]any)["id"].(string), nil)
+	select {
+	case e, open := <-events:
+		if open {
+			t.Fatalf("after losing access: %s", e)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the stream stays open without access")
 	}
 }

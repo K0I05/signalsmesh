@@ -214,7 +214,9 @@ serial number, a setpoint. There are three scopes:
 
 Set them on the device page or with `PUT /api/v1/resources/{id}/attributes/{server|shared}` and a JSON
 object. Values can be any JSON up to 16 KiB; a device holds up to 500. Reading needs `read_data`,
-shared attributes can be changed by grantees with `write_attributes`, server ones need `manage`.
+shared attributes can be changed by grantees with `write_attributes`, server ones need `manage`. A share
+of only some streams leaves the attributes out, except that who may also send commands sees the client ones,
+which say what the device can do.
 Devices use them like this:
 
 ```sh
@@ -999,7 +1001,9 @@ token or a sign-in session).
 Roles: `viewer` reads, `editor` manages devices and groups, `admin` shares and manages members,
 `owner` can add and remove owners and delete the workspace. Roles on a workspace apply to all its
 child workspaces. A share with a workspace follows the same roles: its viewers only read, and commands,
-attribute changes and `manage` need the `editor` role there.
+attribute changes and `manage` need the `editor` role there. The members of the workspaces it is inside of
+have the share too. What was sent to a device is only shown to its own workspace and to shares that include
+commands.
 
 **Inviting people.** Someone who already has an account joins as soon as an admin adds their email.
 Anyone else gets an email with a link that works for 7 days, which needs `SIGNALSMESH_PUBLIC_URL` and

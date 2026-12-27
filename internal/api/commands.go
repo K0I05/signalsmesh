@@ -103,10 +103,21 @@ func (s *Server) checkCommand(ctx context.Context, d model.Resource, name string
 	return ttl, nil
 }
 
+// listCommands lists what was sent to a device. The members of its workspace
+// see it, and of those it is shared with who may send commands too.
 func (s *Server) listCommands(w http.ResponseWriter, r *http.Request, c *caller) {
-	d, _, ok := s.loadResource(w, r, c, access.PermView, "")
+	d, dec, ok := s.loadResource(w, r, c, access.PermView, "")
 	if !ok {
 		return
+	}
+	if dec.Reason == "grant" {
+		if may, err := s.gate(c).decide(r.Context(), access.Request{Resource: d, Permission: access.PermCommand}); err != nil {
+			s.fail(w, r, err)
+			return
+		} else if !may.Allowed {
+			writeError(w, http.StatusForbidden, "this share does not include commands")
+			return
+		}
 	}
 	limit := 50
 	if n, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil && n > 0 && n <= 500 {

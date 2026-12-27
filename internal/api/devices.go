@@ -192,8 +192,8 @@ func (s *Server) granted(ctx context.Context, grants []access.Grant, kind model.
 		var matches []model.Resource
 		var err error
 		switch kind {
-		case model.KindDevice:
-			matches, err = s.db.ListDevices(ctx, store.DeviceFilter{Workspaces: []string{g.OwnerWorkspace}, Labels: g.Selector.Labels, Max: maxListed})
+		case model.KindDevice, model.KindAsset:
+			matches, err = s.db.ListDevices(ctx, store.DeviceFilter{Kind: kind, Workspaces: []string{g.OwnerWorkspace}, Labels: g.Selector.Labels, Max: maxListed})
 		case model.KindDashboard:
 			var ds []model.Dashboard
 			ds, err = s.db.ListDashboards(ctx, []string{g.OwnerWorkspace}, nil)
@@ -214,8 +214,8 @@ func (s *Server) granted(ctx context.Context, grants []access.Grant, kind model.
 }
 
 // visible lists the devices or assets the caller owns through workspaces or
-// that are shared with them, filtered by labels.
-func (s *Server) visible(ctx context.Context, c *caller, kind model.Kind, labels map[string]string, onlyWS string) ([]model.Resource, map[string]string, error) {
+// that are shared with them, filtered by labels and, if there are any, IDs.
+func (s *Server) visible(ctx context.Context, c *caller, kind model.Kind, labels map[string]string, onlyWS string, only ...string) ([]model.Resource, map[string]string, error) {
 	wss, err := s.visibleWorkspaces(ctx, c, onlyWS)
 	if err != nil {
 		return nil, nil, err
@@ -224,7 +224,7 @@ func (s *Server) visible(ctx context.Context, c *caller, kind model.Kind, labels
 	if err != nil {
 		return nil, nil, err
 	}
-	f := store.DeviceFilter{Kind: kind, Labels: labels, Workspaces: wss, Max: maxListed}
+	f := store.DeviceFilter{Kind: kind, Labels: labels, Workspaces: wss, Only: only, Max: maxListed}
 	for id := range sharedBy {
 		f.IDs = append(f.IDs, id)
 	}
@@ -493,23 +493,26 @@ func (s *Server) ingestHTTP(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusAccepted, map[string]any{"accepted": n, "samples": len(samples)})
 }
 
-// listAssets returns the assets of the caller's workspaces.
+// listAssets returns the assets of the caller's workspaces and those shared
+// with them.
 func (s *Server) listAssets(w http.ResponseWriter, r *http.Request, c *caller) {
 	labels, ok := parseLabelQuery(r)
 	if !ok {
 		writeError(w, http.StatusBadRequest, "label filters look like label=key=value")
 		return
 	}
-	assets, _, err := s.visible(r.Context(), c, model.KindAsset, labels, r.URL.Query().Get("workspace"))
+	assets, sharedBy, err := s.visible(r.Context(), c, model.KindAsset, labels, r.URL.Query().Get("workspace"))
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	out := []deviceView{}
 	for _, a := range assets {
-		if c.visibleWorkspace(a.OwnerWorkspace) {
-			out = append(out, deviceView{Resource: a, Access: "owner"})
+		v := deviceView{Resource: a, Access: "owner"}
+		if !c.visibleWorkspace(a.OwnerWorkspace) {
+			v.Access, v.GrantID = "shared", sharedBy[a.ID]
 		}
+		out = append(out, v)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": out})
 }

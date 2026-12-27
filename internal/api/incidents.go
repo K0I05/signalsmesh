@@ -249,10 +249,7 @@ func (s *Server) placeAt(ctx context.Context, c *caller, i *store.Incident, id s
 			i.Labels[k] = v
 		}
 	}
-	if d, err := s.decide(ctx, c, res, access.PermReadData, ""); err != nil || !d.Allowed {
-		return err
-	}
-	attrs, err := s.db.Attributes(ctx, res.ID, "")
+	attrs, err := s.readableAttributes(ctx, c, res)
 	if err != nil {
 		return err
 	}
@@ -573,10 +570,7 @@ func (a *around) Devices(ctx context.Context, labels map[string]string) ([]model
 }
 
 func (a *around) Attributes(ctx context.Context, d model.Resource) ([]store.Attribute, error) {
-	if ok, err := a.s.decide(ctx, a.c, d, access.PermReadData, ""); err != nil || !ok.Allowed {
-		return nil, err
-	}
-	return a.s.db.Attributes(ctx, d.ID, "")
+	return a.s.readableAttributes(ctx, a.c, d)
 }
 
 // proposal is what a plan would send to one device.

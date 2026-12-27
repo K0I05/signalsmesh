@@ -254,28 +254,58 @@ type streamGate struct {
 	grants map[string][]access.Grant
 }
 
-func (g *streamGate) allowed(ctx context.Context, d model.Resource, stream string, ts time.Time) (bool, error) {
+func (s *Server) gate(c *caller) *streamGate {
+	return &streamGate{s: s, c: c, grants: map[string][]access.Grant{}}
+}
+
+func (g *streamGate) decide(ctx context.Context, q access.Request) (access.Decision, error) {
 	if g.c.user.IsAdmin {
-		return true, nil
+		return access.Decision{Allowed: true, Reason: "admin"}, nil
 	}
-	gs, ok := g.grants[d.OwnerWorkspace]
+	ws := q.Resource.OwnerWorkspace
+	gs, ok := g.grants[ws]
 	if !ok {
 		var err error
-		if gs, err = g.s.grantsFor(ctx, g.c, d.OwnerWorkspace); err != nil {
-			return false, err
+		if gs, err = g.s.grantsFor(ctx, g.c, ws); err != nil {
+			return access.Decision{}, err
 		}
-		g.grants[d.OwnerWorkspace] = gs
+		g.grants[ws] = gs
 	}
-	dec := access.Decide(g.c.principal(), access.Request{Resource: d, Permission: access.PermReadData, Stream: stream, Now: g.s.now()},
-		g.c.chain(d.OwnerWorkspace), gs)
-	return dec.Allowed && !ts.Before(dec.DataFrom), nil
+	q.Now = g.s.now()
+	return access.Decide(g.c.principal(), q, g.c.chain(ws), gs), nil
 }
+
+func (g *streamGate) allowed(ctx context.Context, d model.Resource, stream string, ts time.Time) (bool, error) {
+	dec, err := g.decide(ctx, access.Request{Resource: d, Permission: access.PermReadData, Stream: stream})
+	return dec.Allowed && !ts.Before(dec.DataFrom), err
+}
+
+// attributeScopes returns which attributes of d the caller may read. A share
+// of only some streams leaves them all out, but for what the device says
+// about itself if commands may be sent to it: the forms need that.
+func (g *streamGate) attributeScopes(ctx context.Context, d model.Resource) ([]string, error) {
+	all := []string{store.ScopeServer, store.ScopeShared, store.ScopeClient}
+	read := access.Request{Resource: d, Permission: access.PermReadData, AllStreams: g.c.board == nil} // a dashboard lists the attributes it shows
+	if dec, err := g.decide(ctx, read); err != nil || dec.Allowed {
+		return all, err
+	}
+	for _, p := range []access.Permission{access.PermReadData, access.PermCommand} {
+		if dec, err := g.decide(ctx, access.Request{Resource: d, Permission: p}); err != nil || !dec.Allowed {
+			return nil, err
+		}
+	}
+	return []string{store.ScopeClient}, nil
+}
+
+// maxLatest is the most devices whose latest values one answer holds.
+const maxLatest = 500
 
 // latestMany returns the latest values of many devices in one call, for
 // tables and device pickers: ?label=k=v (repeatable), ?device=id
 // (repeatable), ?stream=name (repeatable; all streams if none). A stream
 // written attr:<key> is that attribute of the device. With ?assets=true
-// assets with the labels, or among the IDs, are listed too.
+// assets with the labels, or among the IDs, are listed too. "more" says that
+// there were more than one answer holds.
 func (s *Server) latestMany(w http.ResponseWriter, r *http.Request, c *caller) {
 	ctx := r.Context()
 	labels, ok := parseLabelQuery(r)
@@ -298,13 +328,13 @@ func (s *Server) latestMany(w http.ResponseWriter, r *http.Request, c *caller) {
 			return
 		}
 	}
-	devices, sharedBy, err := s.visible(ctx, c, model.KindDevice, labels, "")
+	devices, sharedBy, err := s.visible(ctx, c, model.KindDevice, labels, "", ids...)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	if q.Get("assets") == "true" {
-		assets, _, err := s.visible(ctx, c, model.KindAsset, labels, "")
+		assets, _, err := s.visible(ctx, c, model.KindAsset, labels, "", ids...)
 		if err != nil {
 			s.fail(w, r, err)
 			return
@@ -312,7 +342,25 @@ func (s *Server) latestMany(w http.ResponseWriter, r *http.Request, c *caller) {
 		// First, so that many devices do not crowd them out.
 		devices = append(assets, devices...)
 	}
-	gate := &streamGate{s: s, c: c, grants: map[string][]access.Grant{}}
+	more := len(devices) > maxLatest
+	devices = devices[:min(len(devices), maxLatest)]
+	listed := make([]string, len(devices))
+	for i, d := range devices {
+		listed[i] = d.ID
+	}
+	latest, err := s.db.LatestMany(ctx, listed, streams)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	var noted map[string]map[string]store.Attribute
+	if len(attrs) > 0 {
+		if noted, err = s.db.AttributesOf(ctx, listed, attrs); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
+	gate := s.gate(c)
 	type row struct {
 		Device  model.Resource         `json:"device"`
 		Access  string                 `json:"access"`
@@ -320,17 +368,6 @@ func (s *Server) latestMany(w http.ResponseWriter, r *http.Request, c *caller) {
 	}
 	out := []row{}
 	for _, d := range devices {
-		if len(ids) > 0 && !slices.Contains(ids, d.ID) {
-			continue
-		}
-		if len(out) == 500 {
-			break
-		}
-		all, err := s.db.Latest(ctx, d.ID)
-		if err != nil {
-			s.fail(w, r, err)
-			return
-		}
 		rw := row{Device: d, Access: "owner", Streams: map[string]store.Point{}}
 		if c.board != nil {
 			rw.Device = model.Resource{ID: d.ID, Kind: d.Kind, Name: d.Name, Labels: c.board.labels(d)}
@@ -338,10 +375,7 @@ func (s *Server) latestMany(w http.ResponseWriter, r *http.Request, c *caller) {
 		if _, ok := sharedBy[d.ID]; ok && c.board == nil && !c.visibleWorkspace(d.OwnerWorkspace) {
 			rw.Access = "shared"
 		}
-		for st, p := range all {
-			if len(streams) > 0 && !slices.Contains(streams, st) {
-				continue
-			}
+		for st, p := range latest[d.ID] {
 			ok, err := gate.allowed(ctx, d, st, p.TS)
 			if err != nil {
 				s.fail(w, r, err)
@@ -352,39 +386,35 @@ func (s *Server) latestMany(w http.ResponseWriter, r *http.Request, c *caller) {
 			}
 		}
 		if len(attrs) > 0 {
-			if err := s.addAttributes(ctx, c, d, attrs, rw.Streams); err != nil {
+			if err := gate.addAttributes(ctx, d, attrs, noted[d.ID], rw.Streams); err != nil {
 				s.fail(w, r, err)
 				return
 			}
 		}
 		out = append(out, rw)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": out})
+	writeJSON(w, http.StatusOK, map[string]any{"items": out, "more": more})
 }
 
-// addAttributes puts the named attributes of d into out as attr:<key>, if
-// the caller may read its data (the rule for listing attributes). When a key
-// exists in several scopes, what the device reports wins over what it was
-// told (shared), and that over what people noted (server).
-func (s *Server) addAttributes(ctx context.Context, c *caller, d model.Resource, keys []string, out map[string]store.Point) error {
-	if c.link != nil { // a visitor only gets the attributes a tile shows
-		keys = slices.DeleteFunc(slices.Clone(keys), func(k string) bool { return c.board == nil || !c.board.attrs[d.ID][k] })
-		if len(keys) == 0 {
-			return nil
-		}
+// addAttributes puts the named attributes of d, which noted holds by
+// "scope/key", into out as attr:<key>, as far as the caller may read them.
+// When a key exists in several scopes, what the device reports wins over what
+// it was told (shared), and that over what people noted (server).
+func (g *streamGate) addAttributes(ctx context.Context, d model.Resource, keys []string, noted map[string]store.Attribute, out map[string]store.Point) error {
+	if g.c.link != nil { // a visitor only gets the attributes a tile shows
+		keys = slices.DeleteFunc(slices.Clone(keys), func(k string) bool { return g.c.board == nil || !g.c.board.attrs[d.ID][k] })
 	}
-	dec, err := s.decide(ctx, c, d, access.PermReadData, "")
-	if err != nil || !dec.Allowed {
-		return err
+	if len(keys) == 0 || len(noted) == 0 {
+		return nil
 	}
-	all, err := s.db.Attributes(ctx, d.ID, "")
+	scopes, err := g.attributeScopes(ctx, d)
 	if err != nil {
 		return err
 	}
-	for _, scope := range []string{store.ScopeServer, store.ScopeShared, store.ScopeClient} {
-		for _, a := range all {
-			if a.Scope == scope && slices.Contains(keys, a.Key) {
-				out[model.AttrPrefix+a.Key] = store.Point{TS: a.UpdatedAt, Value: a.Value}
+	for _, scope := range scopes { // the last one wins
+		for _, k := range keys {
+			if a, ok := noted[scope+"/"+k]; ok {
+				out[model.AttrPrefix+k] = store.Point{TS: a.UpdatedAt, Value: a.Value}
 			}
 		}
 	}

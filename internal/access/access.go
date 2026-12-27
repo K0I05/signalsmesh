@@ -149,6 +149,7 @@ type Request struct {
 	Resource   model.Resource
 	Permission Permission
 	Stream     string    // optional: the stream being read or written
+	AllStreams bool      // whether a grant for only some streams is not enough
 	Now        time.Time // when the request is made
 }
 
@@ -197,6 +198,9 @@ func Decide(p Principal, req Request, ownerChain []string, grants []Grant) Decis
 			continue
 		}
 		if req.Stream != "" && len(g.Streams) > 0 && !slices.Contains(g.Streams, req.Stream) {
+			continue
+		}
+		if req.AllStreams && len(g.Streams) > 0 {
 			continue
 		}
 		d := Decision{Allowed: true, Reason: "grant", GrantID: g.ID}
