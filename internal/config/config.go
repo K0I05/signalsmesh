@@ -33,6 +33,7 @@ type Config struct {
 	KeepSignals    int           // SIGNALSMESH_SIGNAL_LOG_DAYS, days the logs of traffic signals are kept, default 90; 0 keeps them
 	KeepImages     int           // SIGNALSMESH_IMAGE_KEEP_DAYS, days camera pictures are kept unless a camera says otherwise, default 30; 0 keeps them
 	LoRaWANSubBand int           // SIGNALSMESH_LORAWAN_SUBBAND, US915 sub-band 1-8 for Basic Station gateways (default 2)
+	PrivateHooks   bool          // SIGNALSMESH_WEBHOOKS_PRIVATE, whether webhooks may go to private addresses, default true
 }
 
 // FromEnv builds a Config from environment variables with defaults.
@@ -61,6 +62,7 @@ func FromEnv() Config {
 		KeepSignals:    max(0, envInt("SIGNALSMESH_SIGNAL_LOG_DAYS", 90)),
 		KeepImages:     max(0, envInt("SIGNALSMESH_IMAGE_KEEP_DAYS", 30)),
 		LoRaWANSubBand: envInt("SIGNALSMESH_LORAWAN_SUBBAND", 2),
+		PrivateHooks:   env("SIGNALSMESH_WEBHOOKS_PRIVATE", "true") != "false",
 	}
 }
 

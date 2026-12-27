@@ -847,7 +847,8 @@ and regions other than US915 and EU868.
 | `SIGNALSMESH_DATABASE_URL` | `postgres://signalsmesh:signalsmesh@localhost:5432/signalsmesh?sslmode=disable`; a server opens up to 20 connections, or more on many processors; add `&pool_max_conns=N` to change that |
 | `SIGNALSMESH_ADMIN_EMAIL` | `admin@localhost` |
 | `SIGNALSMESH_ENGINE_EVERY` | `10s` (how often flows and alarm rules run) |
-| `SIGNALSMESH_SMTP_URL` | unset; `smtp://user:pass@host:587?from=alerts@example.com` sends alarm and report emails |
+| `SIGNALSMESH_SMTP_URL` | unset; `smtp://user:pass@host:587?from=alerts@example.com` sends alarm and report emails (`smtps://` for TLS from the start, port 465) |
+| `SIGNALSMESH_WEBHOOKS_PRIVATE` | `true`; `false` stops webhooks and integration downlinks from reaching private addresses, for a server that other organizations use. Link-local addresses, where clouds hand out credentials, are always refused |
 | `SIGNALSMESH_ADMIN_PASSWORD` | unset; password for the first admin |
 | `SIGNALSMESH_SECRET_KEY` | unset; `openssl rand -base64 32`. Turns on workspace secrets and encrypts two-factor keys |
 | `SIGNALSMESH_PUBLIC_URL` | unset; like `https://iot.example.com`, used for SSO redirects and integration URLs |

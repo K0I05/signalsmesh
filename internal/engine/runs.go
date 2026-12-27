@@ -690,7 +690,7 @@ func (x *executor) webhook(ctx context.Context, s Step) (string, error) {
 	}
 	c := x.e.HTTP
 	if c == nil {
-		c = &http.Client{Timeout: 15 * time.Second}
+		c = defaultHTTP
 	}
 	res, err := c.Do(req)
 	if err != nil {

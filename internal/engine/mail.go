@@ -3,6 +3,7 @@ package engine
 import (
 	"bytes"
 	"crypto/rand"
+	"crypto/tls"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"time"
 )
 
 // Attachment is a file sent with an email.
@@ -72,16 +74,78 @@ func (s SMTPMailer) Send(m Mail) error {
 		pw, _ := u.User.Password()
 		auth = smtp.PlainAuth("", u.User.Username(), pw, u.Hostname())
 	}
-	host := u.Host
+	host, tlsFirst := u.Host, u.Scheme == "smtps"
 	if u.Port() == "" {
-		host = net.JoinHostPort(u.Hostname(), "587")
+		port := "587"
+		if tlsFirst {
+			port = "465"
+		}
+		host = net.JoinHostPort(u.Hostname(), port)
 	}
 	for _, to := range m.To {
 		if strings.ContainsAny(to, "\r\n") {
 			return errors.New("bad recipient address")
 		}
 	}
-	return smtp.SendMail(host, auth, from, m.To, buildMIME(from, m, subject))
+	return deliver(host, tlsFirst, auth, from, m.To, buildMIME(from, m, subject))
+}
+
+// mailTimeout is how long a mail server may take. Alarms are sent one after
+// the other, so one that hangs must not hold up the next.
+var mailTimeout = 30 * time.Second
+
+// deliver hands an email to a mail server. smtp.SendMail does the same, but
+// waits forever.
+func deliver(addr string, tlsFirst bool, auth smtp.Auth, from string, to []string, msg []byte) error {
+	conn, err := net.DialTimeout("tcp", addr, mailTimeout)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	if err := conn.SetDeadline(time.Now().Add(mailTimeout)); err != nil {
+		return err
+	}
+	name, _, _ := net.SplitHostPort(addr)
+	if tlsFirst {
+		conn = tls.Client(conn, &tls.Config{ServerName: name})
+	}
+	c, err := smtp.NewClient(conn, name)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	if ok, _ := c.Extension("STARTTLS"); ok && !tlsFirst {
+		if err := c.StartTLS(&tls.Config{ServerName: name}); err != nil {
+			return err
+		}
+	}
+	if auth != nil {
+		if ok, _ := c.Extension("AUTH"); !ok {
+			return errors.New("the mail server does not take a sign-in")
+		}
+		if err := c.Auth(auth); err != nil {
+			return err
+		}
+	}
+	if err := c.Mail(from); err != nil {
+		return err
+	}
+	for _, r := range to {
+		if err := c.Rcpt(r); err != nil {
+			return err
+		}
+	}
+	w, err := c.Data()
+	if err != nil {
+		return err
+	}
+	if _, err := w.Write(msg); err != nil {
+		return err
+	}
+	if err := w.Close(); err != nil {
+		return err
+	}
+	return c.Quit()
 }
 
 func buildMIME(from string, m Mail, subject string) []byte {
