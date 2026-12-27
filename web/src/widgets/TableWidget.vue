@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { type LatestRow, type LatestRows, type Point, type Widget } from '../api'
 import { ago, fmt, readingName } from './format'
 import { reading, timeCells, timeHead, type Csv } from './csv'
+import { doubt, doubtful, MARK } from '../quality'
 import { useReader } from '../reader'
 import { useStale } from '../stale'
 
@@ -34,7 +35,7 @@ interface Line {
   name: string
   shared: boolean
   count: number
-  streams: Record<string, { value: unknown; ts?: string; all?: Point[] }>
+  streams: Record<string, { value: unknown; ts?: string; all?: Point[]; mark?: Point['mark']; checks?: string[] }>
 }
 const newest = (ps: { ts?: string }[]) => ps.map((p) => p.ts ?? '').sort().pop() || undefined
 const FNS: Record<string, (ns: number[]) => number> = {
@@ -45,7 +46,8 @@ const FNS: Record<string, (ns: number[]) => number> = {
 }
 // One value for a whole group: numbers combined, or how many are on.
 function combine(ps: Point[]) {
-  const nums = ps.map((p) => p.value).filter((v): v is number => typeof v === 'number')
+  // Bad readings count nowhere, here neither.
+  const nums = ps.filter((p) => p.mark !== 'bad').map((p) => p.value).filter((v): v is number => typeof v === 'number')
   const flags = ps.map((p) => p.value).filter((v) => typeof v === 'boolean')
   const value = nums.length ? FNS[props.widget.options?.fn || 'avg']!(nums) : flags.length ? `${flags.filter(Boolean).length} of ${flags.length} on` : undefined
   return { value, ts: newest(ps), all: ps }
@@ -85,6 +87,14 @@ function aged(r: Line, s: string) {
   const n = c.all.filter((p) => old(s, p.ts)).length
   return n ? `${n} of ${c.all.length} readings are old` : ''
 }
+// What the quality checks say of a cell, or of how many readings behind it.
+function marked(r: Line, s: string) {
+  const c = r.streams[s]
+  if (!c) return { word: '', title: '' }
+  if (!c.all) return { word: doubt(c as Point) ? MARK[doubt(c as Point)!].toLowerCase() : '', title: doubtful(c as Point) }
+  const bad = c.all.filter((p) => p.mark === 'bad').length
+  return bad ? { word: `${bad} bad`, title: `${bad} of ${c.all.length} readings are bad and left out` } : { word: '', title: '' }
+}
 const pick = (r: Line) => (by.value ? emit('group', by.value, r.key) : emit('pick', r.key))
 
 defineExpose({
@@ -112,7 +122,7 @@ defineExpose({
         <tr v-for="r in shown" :key="r.key" class="clickable" tabindex="0" @click="pick(r)" @keydown.enter="pick(r)">
           <td>{{ r.name }} <span v-if="r.shared" class="pill shared">shared</span></td>
           <td v-if="by">{{ r.count }}</td>
-          <td v-for="s in streams" :key="s" :class="{ old: aged(r, s) }" :title="aged(r, s) || undefined">{{ fmt(r.streams[s]?.value, widget) }}<small v-if="aged(r, s)"> old</small></td>
+          <td v-for="s in streams" :key="s" :class="{ old: aged(r, s) || r.streams[s]?.mark === 'bad' }" :title="[aged(r, s), marked(r, s).title].filter(Boolean).join('. ') || undefined">{{ fmt(r.streams[s]?.value, widget) }}<small v-if="aged(r, s)"> old</small><small v-if="marked(r, s).word"> {{ marked(r, s).word }}</small></td>
           <td class="hint">{{ ago(seen(r)) }}</td>
         </tr>
         <tr v-if="!shown.length"><td :colspan="streams.length + (by ? 3 : 2)" class="empty">{{ by && rows.length ? `None of these devices has the label ${by}.` : 'No devices match.' }}</td></tr>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { byUrgency } from '../alarm'
+import AlarmDoubt from '../components/AlarmDoubt.vue'
 import { ago } from './format'
 import { timeCells, timeHead, type Csv } from './csv'
 import { useReader } from '../reader'
@@ -36,7 +37,7 @@ defineExpose({
       <tbody>
         <tr v-for="a in alarms" :key="a.id">
           <td><span class="pill" :class="'sev-' + a.severity">{{ a.severity }}</span></td>
-          <td>{{ a.ruleName }}</td>
+          <td>{{ a.ruleName }}<AlarmDoubt :alarm="a" /></td>
           <td>{{ a.resourceName }}<div v-if="a.workspaceId && a.workspaceId !== workspace" class="hint">{{ a.workspaceName }}</div></td>
           <td class="hint">{{ ago(a.raisedAt) }}{{ a.ackedAt ? ' · acked' : '' }}</td>
         </tr>

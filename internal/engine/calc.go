@@ -11,6 +11,7 @@ import (
 
 	"github.com/K0I05/signalsmesh/internal/expr"
 	"github.com/K0I05/signalsmesh/internal/model"
+	"github.com/K0I05/signalsmesh/internal/quality"
 	"github.com/K0I05/signalsmesh/internal/store"
 )
 
@@ -20,6 +21,9 @@ const (
 	CalcRollup     = "rollup"     // latest values of many devices combined into one
 	CalcGeofence   = "geofence"   // inside or outside named zones
 	CalcLevels     = "levels"     // how severe a value is, with a delay before it changes
+	// CalcQuality marks readings good, suspect or bad. It does not follow new
+	// values like the others: the store checks them before anyone sees them.
+	CalcQuality = store.QualityKind
 )
 
 // Limits on one calculation or automation.
@@ -204,6 +208,8 @@ type CalcSpec struct {
 	Zones    []Zone    `json:"zones,omitempty"`
 
 	Levels *Levels `json:"levels,omitempty"`
+
+	Quality *quality.Spec `json:"quality,omitempty"`
 }
 
 var rollupFns = []string{"avg", "min", "max", "sum", "count", "distinct", "median", "stddev"}
@@ -283,6 +289,9 @@ func CompileCalc(raw json.RawMessage) (*calculation, error) {
 	if s.Levels != nil && s.Kind != CalcLevels {
 		return nil, errors.New("levels are for calculations of that kind")
 	}
+	if s.Quality != nil && s.Kind != CalcQuality {
+		return nil, errors.New("quality is for calculations of that kind")
+	}
 	switch s.Kind {
 	case CalcExpression, CalcRollup:
 		if s.Position != nil || len(s.Zones) > 0 {
@@ -299,8 +308,16 @@ func CompileCalc(raw json.RawMessage) (*calculation, error) {
 			return nil, errors.New("a levels calculation only takes source, inputs and levels")
 		}
 		err = c.compileLevels()
+	case CalcQuality:
+		if s.Position != nil || len(s.Zones) > 0 || len(s.Inputs) > 0 || len(s.Outputs) > 0 || s.When != "" || s.To != nil || s.Every != 0 {
+			return nil, errors.New("quality checks only take source and quality")
+		}
+		if s.Quality == nil {
+			return nil, errors.New("quality checks need quality, with the limits of each stream")
+		}
+		err = s.Quality.Compile()
 	default:
-		err = fmt.Errorf("kind must be %s, %s, %s or %s", CalcExpression, CalcRollup, CalcGeofence, CalcLevels)
+		err = fmt.Errorf("kind must be %s, %s, %s, %s or %s", CalcExpression, CalcRollup, CalcGeofence, CalcLevels, CalcQuality)
 	}
 	return c, err
 }

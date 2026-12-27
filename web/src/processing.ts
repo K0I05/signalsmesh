@@ -5,7 +5,7 @@ import { confirm } from './dialogs'
 import { shortDuration } from './flows/spec'
 
 // Optional settings left empty in a form are left out, not sent as "".
-const OPTIONAL = ['when', 'every', 'cooldown', 'maxPerHour', 'model', 'maxAge', 'ttl', 'description', 'raiseAfter', 'clearAfter', 'clear']
+const OPTIONAL = ['when', 'every', 'cooldown', 'maxPerHour', 'model', 'maxAge', 'ttl', 'description', 'raiseAfter', 'clearAfter', 'clear', 'min', 'max', 'near', 'height', 'atLeast', 'within']
 const DURATIONS = ['every', 'cooldown', 'maxAge', 'ttl', 'window', 'raiseAfter', 'clearAfter']
 export const clean = <S>(spec: unknown) =>
   JSON.parse(JSON.stringify(spec, (k, v) => (v === '' && OPTIONAL.includes(k) ? undefined : v))) as S

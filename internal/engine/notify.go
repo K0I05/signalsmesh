@@ -89,5 +89,8 @@ func (n *DefaultNotifier) email(to []string, ev Event) error {
 	if ev.Alarm.RaiseValue != nil {
 		fmt.Fprintf(&b, "Value when raised: %g\n", *ev.Alarm.RaiseValue)
 	}
+	if ev.Alarm.Suspect {
+		b.WriteString("The quality checks marked this value as suspect.\n")
+	}
 	return SMTPMailer{URL: n.SMTPURL}.Send(Mail{To: to, Subject: subject, Text: b.String()})
 }

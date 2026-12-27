@@ -28,7 +28,7 @@ var All = []Pack{
 		Description: "Wind speed and direction (m/s, degrees), temperature, humidity and pressure: 2-minute, 10-minute and hourly wind statistics, a gale alarm, and a dashboard.",
 		Label:       "kind=weather-station"},
 	{Name: "road-weather", Title: "Road weather",
-		Description: "Roadside weather stations (NTCIP 1204): ice, freezing, visibility, gust and fault alarms, road surface temperatures, and a dashboard with a map.",
+		Description: "Roadside weather stations (NTCIP 1204): ice, freezing, visibility, gust and fault alarms, road surface temperatures, checks that mark suspect and bad readings, and a dashboard with a map.",
 		Label:       "kind=road-weather"},
 	{Name: "highway-corridor", Title: "Highway corridor",
 		Description: "Signs, flashing beacons, detectors, weather stations, signals and cameras of one road that work together: proposes advisories and warnings for ice, fog and gusts and a timing plan for queues, which an operator approves or lets go out by themselves and can take down, with traffic alarms, and a dashboard whose map colours each road segment by its worst level. Give the devices of a road the same corridor label, and kinds message-sign, beacon, vehicle-detector, road-weather, traffic-signal, camera and traffic-warning (the edge node's rules).",

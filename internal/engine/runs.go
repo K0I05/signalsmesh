@@ -16,6 +16,7 @@ import (
 
 	"github.com/K0I05/signalsmesh/internal/expr"
 	"github.com/K0I05/signalsmesh/internal/model"
+	"github.com/K0I05/signalsmesh/internal/quality"
 	"github.com/K0I05/signalsmesh/internal/store"
 )
 
@@ -50,10 +51,7 @@ func Permanent(err error) error { return permanentError{err} }
 // consider checks an automation's condition for one change and queues a
 // run when it should fire.
 func (b *batch) consider(ctx context.Context, a *automation, r *model.Resource, it store.QueueItem) error {
-	var fresh map[string]any
-	if it.Kind == "data" {
-		fresh = it.Values
-	}
+	fresh := freshOf(it)
 	active, firedAt, retryAt, err := b.e.db.AutomationActive(ctx, a.ID, r.ID)
 	if err != nil {
 		return err
@@ -316,7 +314,19 @@ func (x *executor) resume(ctx context.Context) error {
 			return err
 		}
 	}
+	if x.st.Done == 0 && len(x.log) == 0 && x.suspect() {
+		x.log = append(x.log, logEntry{At: x.e.Now().UTC(), Step: "readings", Detail: "The quality checks marked a reading that started this as suspect"})
+	}
 	return x.steps(ctx, a.spec.Steps)
+}
+
+// suspect reports whether what started the run may be wrong.
+func (x *executor) suspect() bool {
+	if doubtful(x.env) {
+		return true
+	}
+	event, _ := x.env["event"].(map[string]any)
+	return event["suspect"] == true
 }
 
 // newLookup is a batch without calculations or automations.
@@ -330,7 +340,7 @@ func (e *Engine) newLookup(ctx context.Context) (*batch, error) {
 // things are now.
 func (x *executor) refresh(ctx context.Context) error {
 	x.st.TS = x.b.now
-	env, err := x.b.env(ctx, x.a.WorkspaceID, x.res, x.st.TS, nil, x.a.inputs, nil)
+	env, err := x.b.env(ctx, x.a.WorkspaceID, x.res, x.st.TS, fresh{}, x.a.inputs, nil)
 	if err != nil {
 		return err
 	}
@@ -562,7 +572,7 @@ func (x *executor) write(ctx context.Context, s Step) (string, error) {
 	if v == nil {
 		return out.name() + " skipped: no value", nil
 	}
-	var o results
+	o := results{suspect: x.suspect()}
 	if err := o.add(out, v); err != nil {
 		return "", Permanent(err)
 	}
@@ -798,6 +808,38 @@ type Trial struct {
 	Targets    []string       `json:"targets,omitempty"`
 	Steps      []logEntry     `json:"steps,omitempty"`
 	Error      string         `json:"error,omitempty"`
+	// Quality is what quality checks make of the last days' readings.
+	Quality *quality.Report `json:"quality,omitempty"`
+}
+
+// replayed is how far back quality checks are tried, and with how many
+// values at most.
+const (
+	replayed    = 7 * 24 * time.Hour
+	replayedMax = 200_000
+)
+
+// replay runs quality checks over the stored readings of a device, as if
+// they came in now. Neighbours are left out, as are the decisions of people.
+func (e *Engine) replay(ctx context.Context, spec *quality.Spec, resourceID string, now time.Time) (*quality.Report, error) {
+	attrs, err := e.db.AttributesOf(ctx, []string{resourceID}, []string{quality.LimitsKey})
+	if err != nil {
+		return nil, err
+	}
+	p := &quality.Profile{Spec: spec}
+	if a, ok := attrs[resourceID][store.ScopeServer+"/"+quality.LimitsKey]; ok {
+		p.Changes, _ = quality.ParseChanges(a.Value) // the device page tells what is wrong with it
+	}
+	samples, cut, err := e.db.SamplesOf(ctx, resourceID, now.Add(-replayed), now, replayedMax)
+	if err != nil {
+		return nil, err
+	}
+	r := p.Replay(samples)
+	r.From, r.To, r.Cut = now.Add(-replayed), now, cut
+	if cut && len(samples) > 0 {
+		r.From = samples[0].TS
+	}
+	return &r, nil
 }
 
 func (e *Engine) trialResource(ctx context.Context, ws, resourceID string) (*batch, *model.Resource, error) {
@@ -835,6 +877,10 @@ func (e *Engine) TryCalc(ctx context.Context, ws string, c *calculation, resourc
 	}
 	c.WorkspaceID = ws
 	t.TS, t.Holds = b.now, true
+	if c.spec.Kind == CalcQuality {
+		t.Quality, err = e.replay(ctx, c.spec.Quality, resourceID, b.now)
+		return t, err
+	}
 	targets, err := b.targets(ctx, ws, c.spec.To, r)
 	if err != nil {
 		return t, err
@@ -853,11 +899,11 @@ func (e *Engine) TryCalc(ctx context.Context, ws string, c *calculation, resourc
 		o, t.TS, n, err = b.combineMembers(ctx, c, &targets[0])
 		t.Members = &n
 	case CalcGeofence:
-		o, t.Inputs, err = b.geofence(ctx, c, r, t.TS, nil)
+		o, t.Inputs, err = b.geofence(ctx, c, r, t.TS, fresh{})
 	case CalcLevels:
 		o, t.Inputs, err = b.tryLevels(ctx, c, r, t.TS)
 	default:
-		o, t.Inputs, err = b.expressions(ctx, c, r, t.TS, nil)
+		o, t.Inputs, err = b.expressions(ctx, c, r, t.TS, fresh{})
 		if c.when != nil && err == nil {
 			v, _ := c.when.Eval(t.Inputs)
 			t.Holds = expr.Truthy(v)
@@ -891,7 +937,7 @@ func (e *Engine) TryAutomation(ctx context.Context, ws string, a *automation, re
 	}
 	a.WorkspaceID = ws
 	t.TS, t.Holds = b.now, true
-	env, err := b.env(ctx, ws, r, t.TS, nil, a.inputs, nil)
+	env, err := b.env(ctx, ws, r, t.TS, fresh{}, a.inputs, nil)
 	if err != nil {
 		return t, err
 	}
@@ -916,7 +962,7 @@ func (e *Engine) TryAutomation(ctx context.Context, ws string, a *automation, re
 func plainInputs(env map[string]any) map[string]any {
 	out := map[string]any{}
 	for k, v := range env {
-		if k == "ts" || k == "device" {
+		if k == "ts" || k == "device" || k == doubt {
 			continue
 		}
 		if s, ok := v.(expr.Series); ok {

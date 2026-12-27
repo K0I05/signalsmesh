@@ -27,6 +27,10 @@ function describe(s: CalcSpec) {
     const l = s.levels!
     return `${l.stream} from ${l.value}: ${l.steps.map((x) => `${x.name} ${l.below ? '≤' : '≥'} ${x.at}`).join(', ')}`
   }
+  if (s.kind === 'quality') {
+    const [n, m] = [Object.keys(s.quality?.streams ?? {}).length, s.quality?.agree?.length ?? 0]
+    return `limits for ${n} stream${n === 1 ? '' : 's'}` + (m ? `, ${m} rule${m === 1 ? '' : 's'} between readings` : '') + (s.quality?.near ? ', neighbours compared' : '')
+  }
   return (s.outputs ?? []).map((o) => `${o.stream ?? o.attribute} = ${o.fn ? `${o.fn} of ` : ''}${o.expr || '1'}`).join('; ')
 }
 const from = (s: CalcSpec) =>
@@ -37,7 +41,7 @@ const to = (s: CalcSpec) => (!s.to ? 'itself' : s.to.resourceId ? 'one resource'
 <template>
   <PageHead title="Calculations" scoped>
     A calculation works out new values as data comes in: a formula over a device's streams and attributes, one figure for
-    many devices, whether something is inside an area, or how severe a reading is. For averages over time, use a <RouterLink to="/flows">flow</RouterLink>.
+    many devices, whether something is inside an area, how severe a reading is, or whether it can be trusted. For averages over time, use a <RouterLink to="/flows">flow</RouterLink>.
     <template #actions>
       <button v-if="canEdit && !open" @click="open = true">New calculation</button>
     </template>
@@ -52,7 +56,7 @@ const to = (s: CalcSpec) => (!s.to ? 'itself' : s.to.resourceId ? 'one resource'
     </template>
     <label v-else class="full">Definition <textarea v-model="json" rows="18" spellcheck="false" required /></label>
 
-    <TrialPanel :devices="devices" :run="test" :condition="!!spec.when && spec.kind === 'expression'" />
+    <TrialPanel :devices="devices" :run="test" :condition="!!spec.when && spec.kind === 'expression'" :past="spec.kind === 'quality'" />
     <div class="full actions">
       <button type="submit">{{ editing ? 'Save changes' : 'Create calculation' }}</button>
       <button type="button" class="secondary" @click="toggleJson">{{ asJson ? 'Back to the form' : 'Edit as JSON' }}</button>
@@ -66,15 +70,15 @@ const to = (s: CalcSpec) => (!s.to ? 'itself' : s.to.resourceId ? 'one resource'
       <tr v-for="p in list" :key="p.id">
         <td>{{ p.name }} <span v-if="!p.enabled" class="pill">paused</span><div class="hint">{{ describe(p.spec) }}</div></td>
         <td>{{ from(p.spec) }}</td>
-        <td>{{ to(p.spec) }}</td>
+        <td>{{ p.spec.kind === 'quality' ? 'a mark on each reading' : to(p.spec) }}</td>
         <td>
-          {{ when(p.lastRunAt) || 'not yet' }}
+          {{ p.spec.kind === 'quality' ? 'with each reading' : when(p.lastRunAt) || 'not yet' }}
           <div v-if="p.runs" class="hint">{{ p.runs.toLocaleString() }} run{{ p.runs === 1 ? '' : 's' }}</div>
           <div v-if="p.lastError" class="error">{{ p.lastError }}</div>
         </td>
         <td v-if="canEdit" class="actions">
           <button class="small" @click="edit(p)">Edit</button>
-          <button v-if="p.spec.kind !== 'rollup' && p.spec.kind !== 'levels' && p.enabled" class="small" @click="backfill(p)">Backfill</button>
+          <button v-if="p.spec.kind !== 'rollup' && p.spec.kind !== 'levels' && p.spec.kind !== 'quality' && p.enabled" class="small" @click="backfill(p)">Backfill</button>
           <button class="small" @click="toggle(p)">{{ p.enabled ? 'Pause' : 'Resume' }}</button>
           <button class="danger small" @click="remove(p)">Delete</button>
         </td>

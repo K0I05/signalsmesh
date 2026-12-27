@@ -1,6 +1,7 @@
 package ntcip
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"math"
@@ -478,7 +479,11 @@ func (c *Client) readPavement(v values, out map[string]any, faults *[]string) er
 		for _, r := range pavementReadings {
 			r.put(p, r.at(essPavement, i), fmt.Sprintf("pavement%d.%s", i, r.stream), out)
 		}
-		if n, ok := p.num(fmt.Sprintf("%s.%d", pavementError, i)); ok && sensorErrors(n) != "" {
+		n, ok := p.num(fmt.Sprintf("%s.%d", pavementError, i))
+		if ok {
+			out[fmt.Sprintf("pavement%d.sensor", i)] = cmp.Or(sensorErrors(n), "ok")
+		}
+		if ok && sensorErrors(n) != "" {
 			bad = append(bad, fault{fmt.Sprintf("Road sensor %d", i), fmt.Sprintf("%s.%d", pavementLocation, i), sensorErrors(n)})
 		}
 	}
@@ -490,7 +495,11 @@ func (c *Client) readPavement(v values, out map[string]any, faults *[]string) er
 		}
 		reading{conv: degrees}.put(p, []string{rowOf(essSub, 5, i)}, name+"temperature", out)
 		reading{conv: percent}.put(p, []string{rowOf(essSub, moisture, i)}, name+"moisture", out)
-		if n, ok := p.num(rowOf(essSub, failure, i)); ok && sensorErrors(n) != "" {
+		n, ok := p.num(rowOf(essSub, failure, i))
+		if ok {
+			out[name+"sensor"] = cmp.Or(sensorErrors(n), "ok")
+		}
+		if ok && sensorErrors(n) != "" {
 			bad = append(bad, fault{fmt.Sprintf("Subsurface sensor %d", i), fmt.Sprintf("%s.%d", subLocation, i), sensorErrors(n)})
 		}
 	}

@@ -136,7 +136,7 @@ func (e *Engine) PreviewFlow(ctx context.Context, ws string, raw json.RawMessage
 
 	first := end // the first sample or result; nothing before it is worth showing
 	results := map[string]map[string][]PreviewPoint{}
-	read, err := e.windowResults(ctx, spec, win, devs, start, end, func(id string, t time.Time, values map[string]any) error {
+	read, err := e.windowResults(ctx, spec, win, devs, start, end, func(id string, t time.Time, values map[string]any, _ bool) error {
 		if t.Before(first) {
 			first = t
 		}

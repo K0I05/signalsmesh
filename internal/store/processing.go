@@ -52,6 +52,7 @@ func (s *Store) processors(ctx context.Context, sql string, args ...any) ([]Proc
 
 // CreateProcessor inserts a calculation or automation.
 func (s *Store) CreateProcessor(ctx context.Context, k ProcessorKind, p Processor) (Processor, error) {
+	defer s.quality.forget()
 	return scanProcessor(s.db.QueryRow(ctx, `INSERT INTO `+string(k)+` (workspace_id, name, spec, enabled)
 		VALUES ($1, $2, $3, $4) RETURNING `+processorCols, p.WorkspaceID, p.Name, p.Spec, p.Enabled))
 }
@@ -59,6 +60,7 @@ func (s *Store) CreateProcessor(ctx context.Context, k ProcessorKind, p Processo
 // UpdateProcessor replaces a name, spec and enabled flag. What was
 // remembered for the old spec is forgotten, so the new one starts fresh.
 func (s *Store) UpdateProcessor(ctx context.Context, k ProcessorKind, p Processor) (Processor, error) {
+	defer s.quality.forget()
 	var out Processor
 	err := s.InTx(ctx, func(st *Store) error {
 		tx := st.db
@@ -90,6 +92,7 @@ func (s *Store) GetProcessor(ctx context.Context, k ProcessorKind, id string) (P
 // DeleteProcessor removes a calculation (its results stay) or an
 // automation (with its run log).
 func (s *Store) DeleteProcessor(ctx context.Context, k ProcessorKind, id string) error {
+	defer s.quality.forget()
 	return s.InTx(ctx, func(tx *Store) error {
 		if k == Automations {
 			if _, err := tx.WithdrawApprovals(ctx, id, "", "the automation was deleted", time.Now()); err != nil {
@@ -165,10 +168,11 @@ type QueueItem struct {
 	Trail      Trail
 	OnlyID     string
 	Attempts   int
-	Bucket     int // changes of one resource share a bucket
+	Bucket     int      // changes of one resource share a bucket
+	Suspect    []string // of the values; bad ones never get here
 }
 
-const queueCols = `id, resource_id::text, kind, ts, vals, trail, backfill, COALESCE(only_id::text, ''), attempts, bucket`
+const queueCols = `id, resource_id::text, kind, ts, vals, trail, backfill, COALESCE(only_id::text, ''), attempts, bucket, suspect`
 
 func collectQueue(rows pgx.Rows, err error) ([]QueueItem, error) {
 	if err != nil {
@@ -176,7 +180,7 @@ func collectQueue(rows pgx.Rows, err error) ([]QueueItem, error) {
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (QueueItem, error) {
 		var q QueueItem
-		err := r.Scan(&q.ID, &q.ResourceID, &q.Kind, &q.TS, &q.Values, &q.Trail.IDs, &q.Trail.Backfill, &q.OnlyID, &q.Attempts, &q.Bucket)
+		err := r.Scan(&q.ID, &q.ResourceID, &q.Kind, &q.TS, &q.Values, &q.Trail.IDs, &q.Trail.Backfill, &q.OnlyID, &q.Attempts, &q.Bucket, &q.Suspect)
 		return q, err
 	})
 }
@@ -244,7 +248,7 @@ func (s *Store) QueueBackfill(ctx context.Context, calcID string, resourceIDs, s
 		}
 		tag, err := tx.Exec(ctx, `INSERT INTO data_queue (resource_id, kind, ts, vals, backfill, only_id)
 			SELECT resource_id, 'data', ts, jsonb_object_agg(stream, CASE WHEN num IS NOT NULL THEN to_jsonb(num) ELSE to_jsonb(txt) END), true, $1::uuid
-			FROM stream_points WHERE resource_id = ANY($2::uuid[]) AND stream = ANY($3) AND ts >= $4
+			FROM stream_points WHERE resource_id = ANY($2::uuid[]) AND stream = ANY($3) AND ts >= $4 AND `+notBad+`
 			GROUP BY resource_id, ts ORDER BY ts LIMIT $5`, calcID, resourceIDs, streams, from, limit)
 		n = tag.RowsAffected()
 		return err
@@ -266,7 +270,7 @@ func (s *Store) QueueDepth(ctx context.Context, workspaces []string) (live, back
 
 func scanRaw(row pgx.Row) (*RawPoint, error) {
 	var p RawPoint
-	err := row.Scan(&p.TS, &p.Num, &p.Txt)
+	err := row.Scan(&p.TS, &p.Num, &p.Txt, &p.Mark)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -276,38 +280,44 @@ func scanRaw(row pgx.Row) (*RawPoint, error) {
 // Value returns the sample as a number or text.
 func (p RawPoint) Value() any { return joinValue(p.Num, p.Txt) }
 
-// ValueAt returns a stream's newest sample at or before ts, nil if none.
+// ValueAt returns a stream's newest sample at or before ts, nil if none or
+// if that one is bad: the value before it says nothing about that time.
 func (s *Store) ValueAt(ctx context.Context, resourceID, stream string, ts time.Time) (*RawPoint, error) {
-	return scanRaw(s.db.QueryRow(ctx, `SELECT ts, num, txt FROM stream_points WHERE resource_id = $1::uuid AND stream = $2
+	p, err := scanRaw(s.db.QueryRow(ctx, `SELECT ts, num, txt, mark FROM stream_points WHERE resource_id = $1::uuid AND stream = $2
 		AND ts <= $3 ORDER BY ts DESC LIMIT 1`, resourceID, stream, ts))
+	if err != nil || p == nil || p.Bad() {
+		return nil, err
+	}
+	return p, nil
 }
 
-// ValueBefore returns a stream's newest sample before ts, nil if none.
+// ValueBefore returns a stream's newest sample before ts that is not bad, nil
+// if none.
 func (s *Store) ValueBefore(ctx context.Context, resourceID, stream string, ts time.Time) (*RawPoint, error) {
-	return scanRaw(s.db.QueryRow(ctx, `SELECT ts, num, txt FROM stream_points WHERE resource_id = $1::uuid AND stream = $2
-		AND ts < $3 ORDER BY ts DESC LIMIT 1`, resourceID, stream, ts))
+	return scanRaw(s.db.QueryRow(ctx, `SELECT ts, num, txt, mark FROM stream_points WHERE resource_id = $1::uuid AND stream = $2
+		AND ts < $3 AND `+notBad+` ORDER BY ts DESC LIMIT 1`, resourceID, stream, ts))
 }
 
 // RecentPoints returns up to limit of the newest samples after from, up to
-// and including to, oldest first.
+// and including to, oldest first. It leaves out bad ones.
 func (s *Store) RecentPoints(ctx context.Context, resourceID, stream string, from, to time.Time, limit int) ([]RawPoint, error) {
-	rows, err := s.db.Query(ctx, `SELECT ts, num, txt FROM (SELECT ts, num, txt FROM stream_points
-		WHERE resource_id = $1::uuid AND stream = $2 AND ts > $3 AND ts <= $4 ORDER BY ts DESC LIMIT $5) x ORDER BY ts`,
+	rows, err := s.db.Query(ctx, `SELECT ts, num, txt, mark FROM (SELECT ts, num, txt, mark FROM stream_points
+		WHERE resource_id = $1::uuid AND stream = $2 AND ts > $3 AND ts <= $4 AND `+notBad+` ORDER BY ts DESC LIMIT $5) x ORDER BY ts`,
 		resourceID, stream, from, to, limit)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (RawPoint, error) {
 		var p RawPoint
-		return p, r.Scan(&p.TS, &p.Num, &p.Txt)
+		return p, r.Scan(&p.TS, &p.Num, &p.Txt, &p.Mark)
 	})
 }
 
 // LatestOf returns the latest values of some streams of many resources,
-// by resource and stream.
+// by resource and stream. Bad ones are among them.
 func (s *Store) LatestOf(ctx context.Context, resourceIDs, streams []string) (map[string]map[string]RawPoint, error) {
 	out := map[string]map[string]RawPoint{}
-	rows, err := s.db.Query(ctx, `SELECT resource_id::text, stream, ts, num, txt FROM stream_latest
+	rows, err := s.db.Query(ctx, `SELECT resource_id::text, stream, ts, num, txt, mark FROM stream_latest
 		WHERE resource_id = ANY($1::uuid[]) AND stream = ANY($2)`, resourceIDs, streams)
 	if err != nil {
 		return nil, err
@@ -316,7 +326,7 @@ func (s *Store) LatestOf(ctx context.Context, resourceIDs, streams []string) (ma
 	for rows.Next() {
 		var id, stream string
 		var p RawPoint
-		if err := rows.Scan(&id, &stream, &p.TS, &p.Num, &p.Txt); err != nil {
+		if err := rows.Scan(&id, &stream, &p.TS, &p.Num, &p.Txt, &p.Mark); err != nil {
 			return nil, err
 		}
 		if out[id] == nil {
