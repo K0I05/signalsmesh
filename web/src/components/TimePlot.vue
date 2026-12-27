@@ -9,14 +9,15 @@ const props = withDefaults(
   defineProps<{
     from: number
     to: number
-    max: number // the top of the scale; it starts at 0
+    max: number // the top of the scale
+    min?: number // and its bottom, 0 if not given
     label: string // what the chart shows, for screen readers
     unit?: string
     height?: number
     rows?: string[] // names of rows instead of a scale, the first on top
     at?: number | null // where the pointer's line goes
   }>(),
-  { unit: '', height: 240, rows: undefined, at: null },
+  { min: 0, unit: '', height: 240, rows: undefined, at: null },
 )
 const emit = defineEmits<{ point: [t: number, v: number, near: number]; leave: [] }>()
 
@@ -33,16 +34,16 @@ const M = computed(() => ({ left: props.rows ? 62 : 44, right: 30, top: 18, bott
 const w = computed(() => width.value - M.value.left - M.value.right)
 const h = computed(() => props.height - M.value.top - M.value.bottom)
 const x = (t: number) => ((t - props.from) / (props.to - props.from)) * w.value
-const y = (v: number) => h.value * (1 - v / props.max)
+const y = (v: number) => h.value * (1 - (v - props.min) / (props.max - props.min))
 const marks = computed(() => timeTicks({ key: '', from: props.from, to: props.to, live: false }, browserZone(), Math.max(2, Math.floor(w.value / 80))))
-const levels = computed(() => (props.rows ? [] : niceTicks(0, props.max, Math.max(2, Math.floor(h.value / 45)))))
+const levels = computed(() => (props.rows ? [] : niceTicks(props.min, props.max, Math.max(2, Math.floor(h.value / 45)))))
 
 function move(e: PointerEvent) {
   const r = (e.currentTarget as Element).getBoundingClientRect()
   const px = e.clientX - r.left - M.value.left
   const t = props.from + (px / w.value) * (props.to - props.from)
   if (px < -4 || px > w.value + 4) return emit('leave')
-  emit('point', t, (1 - (e.clientY - r.top - M.value.top) / h.value) * props.max, (12 / w.value) * (props.to - props.from))
+  emit('point', t, props.min + (1 - (e.clientY - r.top - M.value.top) / h.value) * (props.max - props.min), (12 / w.value) * (props.to - props.from))
 }
 const tip = computed(() => {
   if (props.at === null) return null

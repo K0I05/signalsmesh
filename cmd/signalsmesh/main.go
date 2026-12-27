@@ -22,6 +22,7 @@ import (
 	"github.com/K0I05/signalsmesh/internal/config"
 	"github.com/K0I05/signalsmesh/internal/egress"
 	"github.com/K0I05/signalsmesh/internal/engine"
+	"github.com/K0I05/signalsmesh/internal/geomet"
 	"github.com/K0I05/signalsmesh/internal/live"
 	"github.com/K0I05/signalsmesh/internal/lns"
 	"github.com/K0I05/signalsmesh/internal/lorawan"
@@ -134,6 +135,9 @@ func run() error {
 	eng.MailPerHour = cfg.MailPerHour
 	hooks := egress.Client(15*time.Second, cfg.PrivateHooks)
 	eng.HTTP, eng.Notify = hooks, &engine.DefaultNotifier{Client: hooks}
+	if cfg.WeatherURL != "off" {
+		eng.Weather = &geomet.Client{HTTP: &http.Client{Timeout: 30 * time.Second}, URL: cfg.WeatherURL}
+	}
 	eng.Version = api.Version
 	engineDone := make(chan struct{})
 	go func() { eng.Run(ctx, cfg.EngineEvery); close(engineDone) }()

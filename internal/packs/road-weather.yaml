@@ -34,6 +34,12 @@ deviceTypes:
     - {name: pavement2.surface_temperature, type: number, unit: "°C"}
     - {name: pavement2.freeze_point, type: number, unit: "°C"}
     - {name: pavement2.water_depth, type: number, unit: mm}
+    # Worked out by the server where a road forecast is switched on (Forecast tab of the station).
+    - {name: forecast.road_min_24h, type: number, unit: "°C"}
+    - {name: forecast.grip_min_24h, type: number}
+    - {name: forecast.ice_chance_6h, type: number, unit: "%"}
+    - {name: forecast.ice_chance_12h, type: number, unit: "%"}
+    - {name: forecast.ice_soon, type: number}
 flows:
 - name: Coldest road surface per hour
   spec:
@@ -59,6 +65,12 @@ alarmRules:
     source: {labels: {kind: road-weather}, stream: road_ice_risk}
     condition: {op: eq, value: 1}
     for: 10m
+    severity: warning
+- name: Ice likely within 6 hours
+  spec:
+    # The road forecast says so, and there is none yet. Only for stations that have a forecast.
+    source: {labels: {kind: road-weather}, stream: forecast.ice_soon}
+    condition: {op: eq, value: 1}
     severity: warning
 - name: Poor visibility
   spec:
@@ -96,6 +108,7 @@ dashboards:
     - {id: rain, type: chart, title: Rain and snow, x: 6, y: 4, w: 6, h: 3, source: {variable: station}, streams: [precipitation_rate]}
     - {id: wind, type: chart, title: Wind, x: 0, y: 7, w: 6, h: 3, source: {variable: station}, streams: [wind_avg_speed, wind_gust]}
     - {id: sight, type: chart, title: Visibility, x: 6, y: 7, w: 6, h: 3, source: {variable: station}, streams: [visibility]}
+    - {id: ahead, type: chart, title: Chance of ice in the next hours, x: 0, y: 18, w: 12, h: 3, source: {variable: station}, streams: [forecast.ice_chance_6h, forecast.ice_chance_12h]}
     - {id: map, type: map, title: Stations, x: 0, y: 10, w: 6, h: 4, source: {labels: {kind: road-weather}}, streams: [road_surface_min]}
     - {id: alarms, type: alarms, title: Open alarms, x: 6, y: 10, w: 6, h: 4, source: {}}
     - {id: all, type: table, title: All stations, x: 0, y: 14, w: 12, h: 4, source: {labels: {kind: road-weather}}, streams: [temperature, road_surface_min, pavement1.condition, wind_gust, visibility, precipitation_type, fault_count]}

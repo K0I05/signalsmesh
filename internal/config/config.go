@@ -36,6 +36,7 @@ type Config struct {
 	KeepSignals    int           // SIGNALSMESH_SIGNAL_LOG_DAYS, days the logs of traffic signals are kept, default 90; 0 keeps them
 	KeepImages     int           // SIGNALSMESH_IMAGE_KEEP_DAYS, days camera pictures are kept unless a camera says otherwise, default 30; 0 keeps them
 	MailPerHour    int           // SIGNALSMESH_MAIL_PER_HOUR, most emails of automations and reports a workspace sends in an hour, default 1000; 0 is any number
+	WeatherURL     string        // SIGNALSMESH_WEATHER_URL, public weather forecast for road forecasts; default Environment Canada, "off" for none
 	LoRaWANSubBand int           // SIGNALSMESH_LORAWAN_SUBBAND, US915 sub-band 1-8 for Basic Station gateways (default 2)
 	FrameAncestors string        // SIGNALSMESH_FRAME_ANCESTORS, sites that may show the app inside a page of theirs, default none
 	PrivateHooks   bool          // SIGNALSMESH_WEBHOOKS_PRIVATE, whether webhooks may go to private addresses, default true
@@ -70,6 +71,7 @@ func FromEnv() Config {
 		KeepSignals:    max(0, envInt("SIGNALSMESH_SIGNAL_LOG_DAYS", 90)),
 		KeepImages:     max(0, envInt("SIGNALSMESH_IMAGE_KEEP_DAYS", 30)),
 		MailPerHour:    max(0, envInt("SIGNALSMESH_MAIL_PER_HOUR", 1000)),
+		WeatherURL:     env("SIGNALSMESH_WEATHER_URL", "https://geo.weather.gc.ca/geomet"),
 		LoRaWANSubBand: envInt("SIGNALSMESH_LORAWAN_SUBBAND", 2),
 		FrameAncestors: os.Getenv("SIGNALSMESH_FRAME_ANCESTORS"),
 		PrivateHooks:   env("SIGNALSMESH_WEBHOOKS_PRIVATE", "true") != "false",
