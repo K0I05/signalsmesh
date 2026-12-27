@@ -523,16 +523,18 @@ func (s *Server) finishIncidentTask(w http.ResponseWriter, r *http.Request, c *c
 // ---- Responding ----
 
 // around is what a plan reaches from an incident: the devices of its
-// workspace and those in it, and what others share with it.
+// workspace and those in it, and what others share with it, as far as the
+// caller may see them.
 type around struct {
 	s      *Server
 	c      *caller
+	gate   *streamGate
 	tree   []string
 	shared []string
 }
 
 func (s *Server) surroundings(ctx context.Context, c *caller, i store.Incident) (*around, error) {
-	a := &around{s: s, c: c}
+	a := &around{s: s, c: c, gate: s.gate(c)}
 	var err error
 	if a.tree, err = s.db.Descendants(ctx, i.WorkspaceID); err != nil {
 		return nil, err
@@ -562,11 +564,28 @@ func (a *around) Device(ctx context.Context, id string) (*model.Resource, error)
 	if d.Kind != model.KindDevice || !slices.Contains(a.tree, d.OwnerWorkspace) && !slices.Contains(a.shared, d.ID) {
 		return nil, nil
 	}
+	if ok, err := a.gate.decide(ctx, access.Request{Resource: d, Permission: access.PermView}); err != nil || !ok.Allowed {
+		return nil, err
+	}
 	return &d, nil
 }
 
 func (a *around) Devices(ctx context.Context, labels map[string]string) ([]model.Resource, error) {
-	return a.s.db.ListDevices(ctx, store.DeviceFilter{Workspaces: a.tree, IDs: a.shared, Labels: labels, Max: maxListed})
+	list, err := a.s.db.ListDevices(ctx, store.DeviceFilter{Workspaces: a.tree, IDs: a.shared, Labels: labels, Max: maxListed})
+	if err != nil {
+		return nil, err
+	}
+	out := list[:0]
+	for _, d := range list {
+		ok, err := a.gate.decide(ctx, access.Request{Resource: d, Permission: access.PermView})
+		if err != nil {
+			return nil, err
+		}
+		if ok.Allowed {
+			out = append(out, d)
+		}
+	}
+	return out, nil
 }
 
 func (a *around) Attributes(ctx context.Context, d model.Resource) ([]store.Attribute, error) {

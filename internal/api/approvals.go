@@ -150,9 +150,14 @@ func (s *Server) decideApproval(approve bool) func(http.ResponseWriter, *http.Re
 				writeError(w, http.StatusBadRequest, "params must be a JSON object, and are for approving")
 				return
 			}
-			if len(in.Params) > 64<<10 {
-				writeError(w, http.StatusBadRequest, "params are at most 64 KiB")
-				return
+			for _, t := range a.Targets {
+				res, err := s.db.GetResource(r.Context(), t.ID)
+				if err == nil {
+					_, err = s.checkCommand(r.Context(), res, a.Command, in.Params, "")
+				}
+				if !s.valid(w, r, err) {
+					return
+				}
 			}
 			d.Params = in.Params
 		}
