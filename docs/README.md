@@ -1,0 +1,34 @@
+# SignalsMesh guides
+
+Step-by-step guides with pictures, from a first reading to a control room for a road. For every setting and field, the
+[main README](../README.md) is the reference; these pages say where to click and in which order.
+
+The places, companies and people in the pictures are made up, and the roadside equipment is simulated. SignalsMesh has been
+tried with [simulators](https://github.com/K0I05/its-simulators) only, not with real roadside equipment yet.
+
+| Guide | What it shows |
+| --- | --- |
+| [Getting started](getting-started.md)<br>Install it, add a device, see its readings | [<img src="images/food-dashboard.png" width="420" alt="A dashboard with the temperatures of a warehouse and a shop">](getting-started.md) |
+| [Finding your way](finding-your-way.md)<br>Menu, workspaces, search, your account, on a phone | [<img src="images/overview.png" width="420" alt="The Overview page with a map of a road, device counts and open alarms">](finding-your-way.md) |
+| [Devices](devices.md)<br>Labels, CSV import, attributes, commands, tags, other networks, firmware | [<img src="images/device-panel.png" width="420" alt="The page of one freezer with a chart of its temperature">](devices.md) |
+| [Dashboards](dashboards.md)<br>Tiles, pickers, drawings, public links | [<img src="images/dashboard-edit.png" width="420" alt="A dashboard being edited">](dashboards.md) |
+| [Alarms](alarms.md)<br>Rules, acknowledging, shelving, the operator log | [<img src="images/alarms.png" width="420" alt="The Alarms page with open alarms">](alarms.md) |
+| [Flows, automations and reports](processing.md)<br>Averages, formulas, actions, emailed summaries | [<img src="images/flow-builder.png" width="420" alt="The flow builder with a live preview">](processing.md) |
+| [Workspaces and sharing](sharing.md)<br>Who sees what, inside and outside your organization | [<img src="images/share-dialog.png" width="420" alt="The dialog that shares devices with another workspace">](sharing.md) |
+| [A highway corridor](highway-corridor.md)<br>Signs, weather, detectors, signals, cameras, approvals, incidents | [<img src="images/corridor-dashboard.png" width="420" alt="The dashboard of a road with its map, camera, signs and alarms">](highway-corridor.md) |
+| [High wind warnings](high-wind.md)<br>Gusts on signs, beacons above a limit | [<img src="images/wind-dashboard.png" width="420" alt="The high wind dashboard with gusts and signs">](high-wind.md) |
+| [Running a server](administration.md)<br>Users, quotas, safety, backups, updates | [<img src="images/admin.png" width="420" alt="The Admin page">](administration.md) |
+
+## Where to start
+
+- **You want to try it:** [Getting started](getting-started.md) takes about ten minutes and needs only Docker.
+- **You run a road:** do the first two steps of [Getting started](getting-started.md), then [A highway corridor](highway-corridor.md).
+- **Somebody gave you an account:** [Finding your way](finding-your-way.md), then the page about what you do.
+- **You look after the server:** [Running a server](administration.md).
+
+How it is built inside is in [design.md](design.md).
+
+## Changing these pages
+
+The pictures are in `images/`, taken at 1.5 times the size in the dark theme. When you change a page of the app that is shown
+here, take its picture again. Use made-up names and places, and never a picture of a real installation.

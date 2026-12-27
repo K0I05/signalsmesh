@@ -1,0 +1,141 @@
+# Devices
+
+A device is anything that sends readings or takes commands: a freezer probe, a meter, a road sign.
+
+![The list of devices](images/devices.png)
+
+## Labels do the work
+
+Labels are pairs such as `kind=cold-storage` or `site=port-alder`. Dashboards, alarm rules, flows and shares all pick devices
+by label, so a device with the right labels is covered at once and you never add devices to rules one by one. Decide early on
+a few that you use everywhere:
+
+| Label | Says |
+| --- | --- |
+| `kind` | what it is; the [starter packs](../README.md#starter-packs) go by this one |
+| `site`, `building` or `corridor` | where it belongs |
+| `quiet_after` | after how long without data it counts as quiet, such as `26h` |
+
+## Many devices at once
+
+1. Make a CSV file with a `name` column, an optional `type` column, and one `label:` column for each label:
+
+   ```csv
+   name,label:kind,label:storage,label:site
+   freezer-4,cold-storage,freezer,port-alder
+   fridge-3,cold-storage,fridge,port-alder
+   ```
+
+2. On **Devices** press **Import from CSV** and choose the file.
+3. Press **Preview**. Nothing is made yet, and names that exist are skipped.
+4. Press **Import**, then **Download tokens**. They are shown only this once.
+
+![Importing devices from a CSV file](images/import-csv.png)
+
+`smctl devices import port-alder -f devices.csv -o tokens.csv` does the same from the command line, with the short name of
+the workspace.
+
+## The page of a device
+
+Click a device to open it.
+
+![A freezer with its newest readings and a chart](images/device-panel.png)
+
+| Tab | For |
+| --- | --- |
+| **Readings** | newest values; click one for its chart |
+| **Pictures** | of devices that send them, and live video of ONVIF cameras |
+| **Attributes** | facts about the device and settings for it |
+| **Commands** | sending one, and what became of earlier ones |
+| **Settings** | name, type, labels, a new token, moving it, deleting it |
+
+Signs, beacons, signals, weather stations and other roadside equipment have a tab of their own as well; see
+[A highway corridor](highway-corridor.md).
+
+### Attributes
+
+Attributes hold what does not change with every reading.
+
+![The attributes of a freezer](images/attributes.png)
+
+- **Server** attributes are notes for SignalsMesh. `latitude` and `longitude` put the device on maps.
+- **Shared** attributes go to the device, such as how often it should report.
+- **Client** attributes come from the device, such as its firmware version.
+
+### Commands
+
+Under **Commands** choose what to send, the parameters, how long to keep trying and why. The reason goes in the
+[operator log](alarms.md#the-operator-log). A device collects its commands over MQTT or HTTP; see
+[Commands and firmware updates](../README.md#commands-and-firmware-updates) for the device's side.
+
+### Tags
+
+Working on something? Press **Add a tag** at the top of its page.
+
+![A ramp meter with a "do not operate" tag](images/ramp-tab.png)
+
+- **Do not operate** stops every command, whoever or whatever sends it: people, automations, incidents and firmware updates.
+- **Caution** shows a note, and dashboards ask before they send anything.
+
+The person who hung the tag, or an admin, takes it off. A tag does **not** replace a lock on the equipment itself: somebody
+can still operate it on site.
+
+## Device types and assets
+
+A **device type** says which streams a kind of device has, with their units, and which commands it takes. Packs bring their
+own; add yours under **Device types**.
+
+An **asset** is a thing that is not a device: a building, a tank, a stretch of road. Assets have labels and attributes too, and
+can be drawn on a map.
+
+![A stretch of road as an asset, drawn on a map](images/assets.png)
+
+## Equipment that cannot send by itself
+
+| You have | Use |
+| --- | --- |
+| Modbus, OPC UA or BACnet equipment, cameras, NTCIP roadside equipment | the [edge node](#the-edge-node) next to it |
+| The Things Network, ChirpStack, or a service with webhooks | an [integration](#integrations) |
+| LoRaWAN gateways without a network server | the [built-in one](../README.md#lorawan-network-server) |
+| ThingsBoard | [`smctl import-thingsboard`](../README.md#moving-from-thingsboard) |
+
+### The edge node
+
+`smedge` is a small program that runs on the same network as the equipment. It calls the server, so the equipment's network
+needs no way in. While the link is down it keeps the readings on disk and sends them later with their original times.
+
+Try it with equipment that it makes up. You need Go for this:
+
+```sh
+go build -o smedge ./cmd/smedge
+./smedge simulate -listen :5020 -bacnet :47808
+```
+
+Then, in a second window:
+
+1. Make a device for each unit in [`deploy/edge/edge.example.yaml`](../deploy/edge/edge.example.yaml), and put their tokens in a
+   copy of the file. Take out the equipment you don't have.
+2. `./smedge check -config my-edge.yaml` reads every point once and prints it. Repeat until the values are right.
+3. `./smedge run -config my-edge.yaml` keeps going.
+
+Nothing can be written to the equipment unless its point says `writable: true`. All settings are in the
+[README](../README.md#edge-node-modbus-opc-ua-and-bacnet).
+
+### Integrations
+
+![A new integration](images/integration-new.png)
+
+1. Open **Integrations** and press **New integration**.
+2. Choose The Things Network, ChirpStack or a format of your own. For your own, say where in the message the device and its
+   readings are.
+3. Tick **Add unknown devices** to have devices made as they first report.
+4. Copy the address it gives you into the other system.
+5. Press **Test** and paste a message of that system to see what it would become. Nothing is stored.
+
+Keep the passwords it needs under **Secrets** on the same page, rather than in the settings.
+
+## Firmware
+
+**Firmware** sends a new version to many devices in waves. Upload the file, press **New rollout**, choose the devices by label
+and press **Preview** to see how many it reaches. The rollout pauses by itself when too many fail. The device has to
+[support it](../README.md#commands-and-firmware-updates).

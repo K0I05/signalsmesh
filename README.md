@@ -16,11 +16,28 @@ What makes it different:
 - **Configuration as code.** Every resource has a YAML form for review, diff and Git sync.
 - **Light to run.** One binary plus PostgreSQL (with TimescaleDB) for a site; the same code scales out.
 
-> Status: **Phases 1 to 3 done.** Workspaces and sharing, devices, ingest over HTTP, MQTT and
-> integrations (TTN, ChirpStack, any webhook), flows with aggregation, alarms, dashboards, YAML
-> templates and Git sync, ThingsBoard import, Helm; password, two-factor and single sign-on,
-> self-registration with quotas, encrypted secrets, scheduled email reports, white-label branding and
-> starter packs. See [docs/design.md](docs/design.md) for the full design and roadmap.
+## Guides
+
+**[Step-by-step guides with pictures](docs/README.md)** show how to install SignalsMesh and use it. This page is the reference for
+every setting.
+
+[<img src="docs/images/corridor-dashboard.png" width="700" alt="The dashboard of a road with its map, camera, signs and alarms">](docs/highway-corridor.md)
+
+| Guide | |
+| --- | --- |
+| [Getting started](docs/getting-started.md) | install it, add a device, see its readings |
+| [Finding your way](docs/finding-your-way.md) | menu, workspaces, search, your account, on a phone |
+| [Devices](docs/devices.md) | labels, CSV import, attributes, commands, tags, other networks |
+| [Dashboards](docs/dashboards.md) | tiles, pickers, drawings, public links |
+| [Alarms](docs/alarms.md) | rules, acknowledging, shelving, the operator log |
+| [Flows, automations and reports](docs/processing.md) | averages, formulas, actions, emailed summaries |
+| [Workspaces and sharing](docs/sharing.md) | roles, and sharing devices with other organizations |
+| [A highway corridor](docs/highway-corridor.md) | signs, weather, signals, cameras, approvals, incidents |
+| [High wind warnings](docs/high-wind.md) | gusts on signs, beacons above a limit |
+| [Running a server](docs/administration.md) | users, quotas, safety, backups, updates |
+
+> Status: in development. The features on this page are built and tested, the roadside equipment with simulators only.
+> [docs/design.md](docs/design.md) has the design and the roadmap.
 
 ## Quick start
 
