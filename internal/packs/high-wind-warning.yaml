@@ -81,3 +81,28 @@ dashboards:
     - {id: stations, type: table, title: Stations, x: 0, y: 11, w: 12, h: 2, source: {labels: {kind: wind-warning}}, streams: [station1.name, station1.valid, station1.reason, station2.name, station2.valid, station2.reason]}
     - {id: signs, type: table, title: Gust signs, x: 0, y: 13, w: 7, h: 3, source: {labels: {kind: gust-sign}}, streams: [message, minutes_left, errors]}
     - {id: beacons, type: table, title: Beacons, x: 7, y: 13, w: 5, h: 3, source: {labels: {kind: wind-beacon}}, streams: [flashing, minutes_left, answering]}
+# One item on the map for each warning, with its stations, signs and beacons. Make them under
+# Systems: by the label site when there are several, or of the whole workspace when it has one.
+systemTemplates:
+- name: High wind warning
+  design:
+    type: High wind warning
+    about: Weather stations measure the gusts, signs show them, and beacons flash while it is dangerous.
+    by: site
+    parts:
+    - {key: warning, name: Warning, labels: {kind: wind-warning}, streams: [gust, governing_station, display, beacons_on, valid_stations], open: wind}
+    - {key: stations, name: Weather stations, labels: {kind: wind-station}, streams: [wind_gust, wind_speed, wind_direction], open: station}
+    - {key: signs, name: Gust signs, labels: {kind: gust-sign}, streams: [message, minutes_left], open: sign}
+    - {key: beacons, name: Beacons, labels: {kind: wind-beacon}, streams: [flashing, answering], open: beacon}
+    state:
+      parts: [warning]
+      stream: wind_state
+      rules:
+      - {op: eq, value: high_wind, level: warning, label: High wind}
+      - {op: eq, value: clear, level: normal, label: No high wind}
+      - {op: eq, value: no_data, level: fault, label: No valid station}
+      - {op: eq, value: blanked, level: fault, label: "Dark: no valid station for too long"}
+      - {op: eq, value: "off", level: fault, label: Every station is off}
+      - {op: eq, value: not_set_up, level: fault, label: Not set up yet}
+    settings:
+    - {key: threshold, name: High wind from, part: warning, unit: km/h, min: 1, max: 350, stream: settings, shown: wind.settings.threshold}

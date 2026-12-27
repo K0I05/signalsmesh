@@ -22,8 +22,8 @@ import (
 const BundleVersion = "signalsmesh/v1"
 
 // Bundle is a workspace's configuration as text: device types, flows,
-// calculations, automations, alarm rules, response plans and dashboards, matched by name. Devices and assets are
-// referenced as "@name" so a bundle can be applied to another workspace,
+// calculations, automations, alarm rules, response plans, dashboards, system
+// templates and systems, matched by name. Devices and assets are referenced as "@name" so a bundle can be applied to another workspace,
 // which is how templates work.
 type Bundle struct {
 	APIVersion    string       `json:"apiVersion"`
@@ -34,6 +34,9 @@ type Bundle struct {
 	AlarmRules    []bundleRule `json:"alarmRules,omitempty"`
 	ResponsePlans []bundleRule `json:"responsePlans,omitempty"`
 	Dashboards    []bundleDash `json:"dashboards,omitempty"`
+	// The systems of a template can be in the same bundle.
+	SystemTemplates []bundleTemplate `json:"systemTemplates,omitempty"`
+	Systems         []bundleSystem   `json:"systems,omitempty"`
 }
 
 type bundleType struct {
@@ -250,7 +253,7 @@ func (s *Server) buildBundle(ctx context.Context, ws string) (Bundle, error) {
 		}
 		b.Dashboards = append(b.Dashboards, bundleDash{Name: d.Name, Labels: d.Labels, Spec: spec})
 	}
-	return b, nil
+	return b, s.bundleSystems(ctx, ws, &b, toName)
 }
 
 // applyBundle creates or updates everything in a bundle, matched by name.
@@ -332,6 +335,7 @@ func (s *Server) applyBundleText(w http.ResponseWriter, r *http.Request, c *call
 			s.fail(w, r, err)
 			return
 		}
+		s.lookout.forget()
 		s.audit(r, c, ws, action, "workspace:"+ws, nil, map[string]any{"changes": countChanges(plan)})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"dryRun": dry, "plan": plan})
@@ -649,7 +653,7 @@ func (s *Server) planBundle(ctx context.Context, c *caller, ws string, b Bundle)
 			return err
 		})
 	}
-	return plan, steps, nil
+	return plan, steps, s.planSystems(ctx, c, ws, b, checkName, resolve, add)
 }
 
 func prefixInvalid(where string, err error) error {

@@ -105,6 +105,7 @@ func (s *Server) ackAlarm(w http.ResponseWriter, r *http.Request, c *caller) {
 		s.fail(w, r, err)
 		return
 	}
+	s.lookout.forget()
 	s.audit(r, c, a.WorkspaceID, "alarm.ack", "alarm:"+a.ID, nil, nil)
 	writeJSON(w, http.StatusOK, out)
 }

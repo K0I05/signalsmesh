@@ -63,8 +63,9 @@ type LogQuery struct {
 	From, To   time.Time // [From, To)
 	Kinds      []string  // empty: all
 	DeviceID   string
-	Text       string // in the text, or the name of a device or person
-	After      string // the cursor of an earlier page
+	Devices    []string // nil: all
+	Text       string   // in the text, or the name of a device or person
+	After      string   // the cursor of an earlier page
 	Limit      int
 }
 
@@ -114,16 +115,16 @@ func (s *Store) OperatorLog(ctx context.Context, q LogQuery) ([]LogLine, string,
 			continue
 		}
 		parts = append(parts, `(SELECT * FROM (`+src.sql+`) x WHERE x.at >= $1 AND x.at <= $2 AND (x.at < $2 OR x.id < $3) AND x.ws = ANY($4::uuid[])
-			AND x.kind = ANY($5) AND ($6 = '' OR x.dev = NULLIF($6, '')::uuid) AND ($7 = '%%' OR concat_ws(' ', x.text, x.dev_name, x.by_name, x.extra, x.params::text) ILIKE $7)
+			AND x.kind = ANY($5) AND ($6::uuid[] IS NULL OR x.dev = ANY($6::uuid[])) AND ($7 = '%%' OR concat_ws(' ', x.text, x.dev_name, x.by_name, x.extra, x.params::text) ILIKE $7)
 			ORDER BY x.at DESC, x.id DESC LIMIT $8)`)
 	}
-	device := q.DeviceID
-	if device != "" {
-		device = uid(device)
+	devices := q.Devices
+	if q.DeviceID != "" {
+		devices = []string{q.DeviceID}
 	}
 	rows, err := s.db.Query(ctx, `SELECT l.id, l.at, l.kind, l.ws::text, w.name, l.dev::text, l.dev_name, l.by_name, l.text, l.severity, l.status, l.num, l.params, l.extra
 		FROM (`+strings.Join(parts, " UNION ALL ")+`) l JOIN workspaces w ON w.id = l.ws ORDER BY l.at DESC, l.id DESC LIMIT $8`,
-		q.From, lastAt, lastID, uids(q.Workspaces), kinds, device, like, q.Limit+1)
+		q.From, lastAt, lastID, uids(q.Workspaces), kinds, uids(devices), like, q.Limit+1)
 	if err != nil {
 		return nil, "", err
 	}

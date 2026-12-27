@@ -12,7 +12,8 @@ const (
 	KindDashboard Kind = "dashboard"
 	KindFlow      Kind = "flow"
 	KindAlarmRule Kind = "alarm_rule"
-	KindTemplate  Kind = "template"
+	KindSystem    Kind = "system"   // devices and assets that do one job together
+	KindTemplate  Kind = "template" // what systems of one sort have in common
 )
 
 // Workspace is the unit of ownership and isolation. Workspaces may nest:

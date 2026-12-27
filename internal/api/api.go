@@ -36,6 +36,7 @@ type Server struct {
 	// the person asking.
 	handler http.Handler
 	video   *video.Hub
+	lookout lookout
 }
 
 // Options are optional server settings.
@@ -53,6 +54,9 @@ type Options struct {
 	// https://tile.example.com/{z}/{x}/{y}.png; empty draws maps without a
 	// background. MapAttribution is the credit shown on them, as HTML.
 	MapTiles, MapAttribution string
+	// LookEvery is for how long the map keeps what it knows, default 3 s;
+	// negative reads it each time (tests).
+	LookEvery time.Duration
 	// FrameAncestors are the sites that may show the app inside a page of
 	// theirs, separated by spaces; empty is none.
 	FrameAncestors string
@@ -81,6 +85,9 @@ func New(db *store.Store, eng *engine.Engine, web fs.FS) http.Handler {
 func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options) http.Handler {
 	s := &Server{db: db, eng: eng, now: time.Now, opts: opts, sso: newSSORegistry(opts.SSO), video: video.NewHub()}
 	s.vault = &secrets.Vault{DB: db, Sealer: opts.Sealer}
+	if s.lookout.every = opts.LookEvery; s.lookout.every == 0 {
+		s.lookout.every = lookEvery
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.health)
 	mux.HandleFunc("POST /api/v1/ingest", s.ingestHTTP)
@@ -281,6 +288,8 @@ func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options
 	auth("DELETE /api/v1/devices/{id}/hold", s.deleteHold)
 
 	s.incidentRoutes(auth)
+	s.overviewRoutes(auth)
+	s.systemRoutes(auth)
 
 	auth("GET /api/v1/workspaces/{id}/alarm-rules", s.listAlarmRules)
 	auth("POST /api/v1/workspaces/{id}/alarm-rules", s.createAlarmRule)
