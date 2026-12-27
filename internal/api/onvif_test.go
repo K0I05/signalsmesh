@@ -14,7 +14,7 @@ import (
 
 	"github.com/bluenviron/mediacommon/v2/pkg/formats/fmp4"
 
-	"github.com/K0I05/signalsmesh/internal/camsim"
+	"github.com/K0I05/its-simulators/sim/camsim"
 	"github.com/K0I05/signalsmesh/internal/edge"
 	"github.com/K0I05/signalsmesh/internal/live"
 	"github.com/K0I05/signalsmesh/internal/store"

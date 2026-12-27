@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/K0I05/signalsmesh/internal/esssim"
+	"github.com/K0I05/its-simulators/sim/esssim"
 	"github.com/K0I05/signalsmesh/internal/ntcip"
 )
 

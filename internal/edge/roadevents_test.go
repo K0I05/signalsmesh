@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/K0I05/signalsmesh/internal/dmssim"
+	"github.com/K0I05/its-simulators/sim/dmssim"
 )
 
 // step lets a second go by and reads the detector's outputs: 1 for a

@@ -1,6 +1,7 @@
 # A highway corridor for the Highway corridor starter pack, with simulators in
 # place of the equipment (see "A highway corridor" in the README). For real
 # devices change the addresses, and start the warnings with watchOnly: true.
+# Downloads of the simulators: https://github.com/K0I05/its-simulators/releases
 # Run: smedge run -config corridor.yaml
 server: http://localhost:8080
 dataDir: ./corridor-data

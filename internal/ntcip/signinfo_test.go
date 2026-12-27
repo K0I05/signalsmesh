@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/K0I05/signalsmesh/internal/dmssim"
+	"github.com/K0I05/its-simulators/sim/dmssim"
 	"github.com/K0I05/signalsmesh/internal/ntcip"
 )
 

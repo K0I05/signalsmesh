@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/K0I05/signalsmesh/internal/ascsim"
-	"github.com/K0I05/signalsmesh/internal/ssmsim"
+	"github.com/K0I05/its-simulators/sim/ascsim"
+	"github.com/K0I05/its-simulators/sim/ssmsim"
 )
 
 // newMaster is a simulated field master with two controllers, one for each

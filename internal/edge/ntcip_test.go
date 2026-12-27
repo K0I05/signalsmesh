@@ -10,13 +10,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/K0I05/signalsmesh/internal/dmssim"
-	"github.com/K0I05/signalsmesh/internal/elmssim"
-	"github.com/K0I05/signalsmesh/internal/esssim"
+	"github.com/K0I05/its-simulators/sim/dmssim"
+	"github.com/K0I05/its-simulators/sim/elmssim"
+	"github.com/K0I05/its-simulators/sim/esssim"
+	"github.com/K0I05/its-simulators/sim/rsusim"
+	"github.com/K0I05/its-simulators/sim/simagent"
+	"github.com/K0I05/its-simulators/sim/trafficsim"
 	"github.com/K0I05/signalsmesh/internal/ntcip"
-	"github.com/K0I05/signalsmesh/internal/rsusim"
-	"github.com/K0I05/signalsmesh/internal/simagent"
-	"github.com/K0I05/signalsmesh/internal/trafficsim"
 )
 
 func TestNTCIPSources(t *testing.T) {

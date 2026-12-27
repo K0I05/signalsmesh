@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/K0I05/its-simulators/sim/rsusim"
+	"github.com/K0I05/its-simulators/sim/simagent"
 	"github.com/K0I05/signalsmesh/internal/ntcip"
-	"github.com/K0I05/signalsmesh/internal/rsusim"
-	"github.com/K0I05/signalsmesh/internal/simagent"
 )
 
 // unit is a simulated roadside unit that shares no code with this package.

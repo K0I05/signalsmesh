@@ -10,7 +10,7 @@ import (
 
 	"github.com/gosnmp/gosnmp"
 
-	"github.com/K0I05/signalsmesh/internal/trafficsim"
+	"github.com/K0I05/its-simulators/sim/trafficsim"
 )
 
 func TestRampCommands(t *testing.T) {

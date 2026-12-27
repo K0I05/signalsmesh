@@ -3,6 +3,7 @@ module github.com/K0I05/signalsmesh
 go 1.25.0
 
 require (
+	github.com/K0I05/its-simulators v0.1.0
 	github.com/anthropics/anthropic-sdk-go/v2 v2.25.0
 	github.com/bluenviron/gortsplib/v5 v5.6.4
 	github.com/bluenviron/mediacommon/v2 v2.9.3
