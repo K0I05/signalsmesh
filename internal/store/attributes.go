@@ -117,7 +117,8 @@ func (s *Store) SetAttributes(ctx context.Context, deviceID, scope string, value
 				return mapErr(err)
 			}
 		}
-		if _, ok := values[roadcast.SetupKey]; ok && scope == ScopeServer {
+		_, moved := values["latitude"]
+		if _, ok := values[roadcast.SetupKey]; (ok || moved) && scope == ScopeServer {
 			if _, err := tx.Exec(ctx, `UPDATE road_stations SET again = true, memory = NULL WHERE resource_id = $1::uuid`, uid(deviceID)); err != nil {
 				return mapErr(err)
 			}

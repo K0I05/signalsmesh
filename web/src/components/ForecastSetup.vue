@@ -28,7 +28,7 @@ async function save() {
         ...(f.sky < 100 ? { skyView: f.sky / 100 } : {}), ...(f.traffic !== '1' ? { traffic: Number(f.traffic) } : {}),
       },
     })
-    say(f.enabled ? 'Saved. The forecast comes within a few minutes.' : 'Road forecast switched off')
+    say(f.enabled ? 'Saved. The forecast comes in a few minutes.' : 'Road forecast switched off')
     emit('saved')
   } catch (e) {
     error.value = (e as Error).message

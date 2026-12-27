@@ -99,7 +99,7 @@ const warm = (s: RoadScore) => (Math.abs(s.warm) < 0.3 ? '' : s.warm > 0 ? 'too 
         <strong>{{ words.title }}</strong>
         <span>{{ words.text }}</span>
       </div>
-      <div class="section-head">
+      <div class="section-head road-source">
         <span class="hint">Made {{ ago(forecast.madeAt) }}, for the next 24 hours</span>
         <span v-if="report.forecasts.length > 1" class="segmented" role="group" aria-label="Weather used">
           <button v-for="f in report.forecasts" :key="f.source" type="button" :aria-pressed="f === forecast" @click="picked = f.source">{{ SOURCES[f.source] }}</button>
@@ -212,6 +212,7 @@ const warm = (s: RoadScore) => (Math.abs(s.warm) < 0.3 ? '' : s.warm > 0 ? 'too 
 .road-outlook strong { font-size: 17px; }
 .road-outlook.bad { background: var(--bad-bg); color: var(--bad-text); border-color: var(--bad-line); }
 .road-outlook.warn { background: var(--warn-bg); color: var(--warn-text); border-color: var(--warn-line); }
+.road-source { flex-wrap: wrap; }
 .road-band { fill: #257de0; opacity: 0.18; }
 .road-seen { fill: none; stroke: var(--strong); stroke-width: 2; }
 .road-ahead { fill: none; stroke: #257de0; stroke-width: 2.5; }
@@ -225,4 +226,5 @@ const warm = (s: RoadScore) => (Math.abs(s.warm) < 0.3 ? '' : s.warm > 0 ? 'too 
 .road-key .l.air { border-top: 2px dashed #f47230; }
 .road-key .b { height: 10px; background: #257de0; opacity: 0.25; border-radius: 2px; }
 .road-hours td { vertical-align: top; }
+td.n { white-space: nowrap; }
 </style>

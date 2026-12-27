@@ -83,10 +83,11 @@ func (s *Store) DueRoadStations(ctx context.Context, hour time.Time, part, parts
 	return pgx.CollectRows(rows, scanRoadStation)
 }
 
-// SetRoadCell keeps which point of the public weather is a station's.
+// SetRoadCell keeps which point of the public weather is a station's. A try
+// that did not know the place is made again.
 func (s *Store) SetRoadCell(ctx context.Context, id, cell string, now time.Time) error {
 	_, err := s.db.Exec(ctx, `INSERT INTO road_stations (resource_id, cell, cell_at) VALUES ($1::uuid, $2, $3)
-		ON CONFLICT (resource_id) DO UPDATE SET cell = EXCLUDED.cell, cell_at = EXCLUDED.cell_at`, uid(id), cell, now)
+		ON CONFLICT (resource_id) DO UPDATE SET cell = EXCLUDED.cell, cell_at = EXCLUDED.cell_at, again = true`, uid(id), cell, now)
 	return mapErr(err)
 }
 

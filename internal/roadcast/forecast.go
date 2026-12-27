@@ -240,7 +240,6 @@ type moment struct {
 	road float64
 	on   Surface
 	w    Weather // at its end, with what fell in the hour before
-	dew  bool    // frost or dew settled in the hour before
 }
 
 // member is a run with weather that is a bit different, for how sure the
@@ -298,7 +297,6 @@ func (r Road) ahead(s State, mix *mixer, extra float64, m member) []moment {
 	out := []moment{{road: s.Temperature(), on: s.On, w: m.change(mix.at(mix.now), 0, mix.own)}}
 	perHour := int(time.Hour / stepTime)
 	for h := range int(Ahead / time.Hour) {
-		before := s.On
 		fell := 0.0
 		var w Weather
 		for i := range perHour {
@@ -308,8 +306,7 @@ func (r Road) ahead(s State, mix *mixer, extra float64, m member) []moment {
 			r.step(&s, w, extra*(stays+(1-stays)*math.Exp(-after.Hours()/fade.Hours()))+m.heat*50*(1-math.Exp(-after.Hours())), nil)
 		}
 		w.Precip = fell
-		out = append(out, moment{road: s.Temperature(), on: s.On, w: w,
-			dew: fell < 0.02 && (s.On.Frost > before.Frost || s.On.Water > before.Water && s.On.Ice+s.On.Snow >= before.Ice+before.Snow)})
+		out = append(out, moment{road: s.Temperature(), on: s.On, w: w})
 	}
 	return out
 }
@@ -392,8 +389,6 @@ func reason(run []moment, i int) string {
 	case m.w.Precip >= 0.05:
 		return "freezing_rain"
 	case m.on.Condition() == Frost || run[since-1].on.Condition() == Dry:
-		return "frost"
-	case m.dew:
 		return "frost"
 	}
 	return "freezes"

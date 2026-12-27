@@ -18,6 +18,7 @@ tried with [simulators](https://github.com/K0I05/its-simulators) only, not with 
 | [Workspaces and sharing](sharing.md)<br>Who sees what, inside and outside your organization | [<img src="images/share-dialog.png" width="420" alt="The dialog that shares devices with another workspace">](sharing.md) |
 | [A highway corridor](highway-corridor.md)<br>Signs, weather, detectors, signals, cameras, approvals, incidents | [<img src="images/corridor-dashboard.png" width="420" alt="The dashboard of a road with its map, camera, signs and alarms">](highway-corridor.md) |
 | [High wind warnings](high-wind.md)<br>Gusts on signs, beacons above a limit | [<img src="images/wind-dashboard.png" width="420" alt="The high wind dashboard with gusts and signs">](high-wind.md) |
+| [Road forecast](road-forecast.md)<br>Ice and grip in the next 24 hours, and how far to trust it | [<img src="images/forecast.png" width="420" alt="A road forecast that expects ice from the afternoon on">](road-forecast.md) |
 | [Running a server](administration.md)<br>Users, quotas, safety, backups, updates | [<img src="images/admin.png" width="420" alt="The Admin page">](administration.md) |
 
 ## Where to start

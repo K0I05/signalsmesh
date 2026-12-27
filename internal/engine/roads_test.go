@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -209,6 +210,17 @@ func TestRoadForecastAlone(t *testing.T) {
 	}
 	if latest, _ := f.db.Latest(f.ctx, silent); len(latest) != 0 {
 		t.Fatal("a silent station seems to send")
+	}
+	// Setting a position is enough to try again.
+	f.set(lost, map[string]string{"latitude": "44.65", "longitude": "-63.57"})
+	fresh := f.station("Km 18", `{"enabled": true}`)
+	f.write(fresh, "pavement1.surface_temperature", f.now, 2)
+	f.roads()
+	if x := state(lost); x.Problem != "" {
+		t.Fatalf("%+v", x)
+	}
+	if x := state(fresh); !strings.Contains(x.Problem, "next full hour") {
+		t.Fatalf("%+v", x)
 	}
 	// The service comes back within the hour.
 	f.service.Down.Store(false)

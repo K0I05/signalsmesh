@@ -309,6 +309,11 @@ func (e *Engine) runRoad(ctx context.Context, x roadSite, hour, now time.Time) e
 	values := map[string]any{}
 	if best == nil {
 		out.Problem, out.Soon = err.Error(), false
+		if new, _, err := e.db.RoadReadings(ctx, x.ID, x.setup, hour, now); err != nil {
+			return err
+		} else if len(readings) == 0 && len(new) > 0 {
+			out.Problem = "the station just began to send, so the first one comes after the next full hour"
+		}
 		if x.Soon {
 			values["forecast.ice_soon"] = 0.0 // or its alarm would stay for good
 		}

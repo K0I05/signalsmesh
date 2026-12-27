@@ -11,18 +11,22 @@ export const slippery = (c: string) => ['slush', 'snow', 'frost', 'ice'].include
 // WHY says why the road is or becomes slippery.
 export const WHY: Record<string, string> = {
   now: 'the station sees it now',
-  stays: 'it is there now and does not melt',
-  snow: 'snow falls on it',
+  stays: 'what is there now does not melt',
+  snow: 'snow falls',
   freezing_rain: 'rain falls on a road that is below freezing',
   frost: 'moisture from the air settles on a road that is below freezing',
-  freezes: 'the water on it cools down until it freezes',
+  freezes: 'the water on the road cools down until it freezes',
 }
 
 // gripWord sorts grip like road authorities do: from 0.82, a dry road, down
 // to 0.1, wet ice.
 export const gripWord = (g: number) => (g >= 0.6 ? 'good' : g >= 0.45 ? 'fair' : g >= 0.3 ? 'poor' : 'very poor')
 
-export const inHours = (h: number) => (h === 1 ? 'in 1 hour' : `in ${h} hours`)
+// until says how far off a time is. The forecast may be an hour old.
+function until(t: string) {
+  const h = Math.round((Date.parse(t) - Date.now()) / 3600_000)
+  return h < 1 ? 'within the hour' : h === 1 ? 'in about 1 hour' : `in about ${h} hours`
+}
 
 export interface Outlook { level: 'bad' | 'warn' | 'good'; title: string; text: string }
 
@@ -32,15 +36,17 @@ export function outlook(hours: RoadHour[], at: (t: string) => string): Outlook {
   const why = (h: RoadHour) => (h.reason ? ` because ${WHY[h.reason]}` : '')
   if (slippery(now.condition)) {
     const end = hours.findIndex((h) => !slippery(h.condition))
+    const back = end < 0 ? undefined : hours.slice(end).find((h) => slippery(h.condition))
     return {
       level: 'bad', title: `${upper(CONDITION[now.condition]!)} on the road now`,
-      text: end < 0 ? 'It is likely to stay for the next 24 hours.' : `It is likely gone by ${at(hours[end]!.time)}, ${inHours(end)}.`,
+      text: end < 0 ? 'It is likely to stay for the next 24 hours.'
+        : `It is likely gone by ${at(hours[end]!.time)}${back ? `, but ${CONDITION[back.condition]} is likely again from ${at(back.time)}${why(back)}` : ''}.`,
     }
   }
   const i = hours.findIndex((h) => slippery(h.condition))
   if (i > 0) {
     const h = hours[i]!
-    return { level: i <= 6 ? 'bad' : 'warn', title: `${upper(CONDITION[h.condition]!)} likely from ${at(h.time)}, ${inHours(i)}`, text: `Expected${why(h)}. The chance of something frozen on the road is then ${Math.round(h.ice * 100)} %.` }
+    return { level: i <= 6 ? 'bad' : 'warn', title: `${upper(CONDITION[h.condition]!)} likely from ${at(h.time)}, ${until(h.time)}`, text: `Expected${why(h)}. The chance of something frozen on the road is then ${Math.round(h.ice * 100)} %.` }
   }
   const most = hours.reduce((a, b) => (b.ice > a.ice ? b : a))
   if (most.ice >= 0.2)

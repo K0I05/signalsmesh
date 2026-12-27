@@ -519,7 +519,8 @@ to 4 without being told which. It reports what the station has:
 | On a truck | `latitude`, `longitude`, `vehicle_speed`, `vehicle_bearing`, `odometer` (km), `friction`, `treatment_amount`, `treatment_width` |
 
 A second sensor of a kind adds `_2` to its streams, such as `temperature_2`. The **Station** tab of the device shows
-all this with the station's sensors, where they are and what is wrong. `smedge` keeps that in the attribute `station`,
+all this with the station's sensors, where they are and what is wrong. The tab **Road forecast**
+beside it says how the road will be, see [Road forecasts](#road-forecasts). `smedge` keeps that in the attribute `station`,
 and the position in `latitude` and `longitude`, so that the station appears on maps. Where the station has it wrong, set the
 server attributes `latitude` and `longitude`: they count first.
 
@@ -824,6 +825,35 @@ with real equipment. Before relying on it, run `smedge check -signs`, which has 
 ask who runs the road to confirm the limit and the times. Not covered: crosswind (only the strength counts), sections of a road with
 beacons of their own (use a rule for each, with different signs), and a second edge node that takes over.
 
+### Road forecasts
+
+With the server attribute `road_forecast` on a weather station, the server forecasts its road every hour for the next 24 hours:
+surface temperature, state (`dry`, `moist`, `wet`, `slush`, `snow`, `frost`, `ice`), grip (0.1 to 0.82) and the chance of ice. The
+tab **Road forecast** of the station sets it up and shows it; the [guide](docs/road-forecast.md) says how to read it and how well
+it did on real roads.
+
+```json
+{"enabled": true, "weather": "public", "sensor": 1, "surface": "asphalt", "bridge": false, "skyView": 0.8, "traffic": 1}
+```
+
+| Setting | |
+| --- | --- |
+| `weather` | `public` (default): the forecast of Environment and Climate Change Canada for Canada and the north of the United States, corrected by the station. `station`: the station's own readings only, which is good for about 6 hours. If the public one is not to be had, the station's is used |
+| `sensor` | which road sensor, 1 for `pavement1` |
+| `surface`, `bridge` | what the road is made of (`asphalt` or `concrete`) and whether air is below. Left out, they are what the station says |
+| `skyView` | share of the sky that the road sees, 0.1 to 1 |
+| `traffic` | how fast traffic wears off what lies on the road, 0 to 5; 1 is usual |
+| `streams`, `belowDepth` | other stream names, see the [guide](docs/road-forecast.md#other-stations) |
+
+It writes these streams for alarms, dashboards and automations: `forecast.ice_soon` (1 when ice is likely within 6 hours and there
+is none yet), `forecast.ice_chance_6h` and `forecast.ice_chance_12h` (%), `forecast.road_min_24h` (°C), `forecast.grip_min_24h`
+and `forecast.weather` (`public` or `station`). `GET /api/v1/devices/{id}/road-forecast` gives the hours, the last 12 hours of
+readings and the scores. A share for all streams includes it. Forecasts are kept 14 days, scores 400 days.
+
+The server asks Environment Canada for a small area around the stations, four times a day, and sends no names. The forecast
+contains information licenced under the [Data Server End-use Licence](https://eccc-msc.github.io/open-data/licence/readme_en) of
+Environment and Climate Change Canada; keep that credit where you show it to others.
+
 ### LoRaWAN network server
 
 SignalsMesh can be the LoRaWAN network server itself, so gateways talk to it directly with no The
@@ -893,6 +923,7 @@ and regions other than US915 and EU868.
 | `SIGNALSMESH_LORAWAN_SUBBAND` | `2` (US915 sub-band set up on Basic Station gateways) |
 | `SIGNALSMESH_IMAGE_KEEP_DAYS` | `30` (days camera pictures are kept; `0` keeps them for good) |
 | `SIGNALSMESH_SIGNAL_LOG_DAYS` | `90` (days the event logs of traffic signals are kept; `0` keeps them for good) |
+| `SIGNALSMESH_WEATHER_URL` | `https://geo.weather.gc.ca/geomet`, the public weather forecast for [road forecasts](#road-forecasts); `off` for none |
 | `SIGNALSMESH_MAP_TILES` | `https://tile.openstreetmap.org/{z}/{x}/{y}.png`; your own tile server for private or offline sites, `off` for no background |
 | `SIGNALSMESH_MAP_ATTRIBUTION` | OpenStreetMap's credit; the credit your tile server asks for, as HTML |
 | `SIGNALSMESH_ANTHROPIC_API_KEY` | unset; install-wide key for the assistant (a workspace secret `ANTHROPIC_API_KEY` wins) |
@@ -1309,7 +1340,7 @@ SignalsMesh mark; the logo files (app tile, mark, favicon, maskable icon) are in
 ## Starter packs
 
 Ready-made device types, flows, alarm rules and dashboards: **environment monitoring**
-(`kind=environment`), **weather station** (`kind=weather-station`), **road weather** (`kind=road-weather`), **highway corridor** (`corridor=...`, see below), **high wind warning** (`kind=wind-warning`, see [High wind warnings](#high-wind-warnings)), **energy metering** (`kind=energy-meter`) and **cold chain**
+(`kind=environment`), **weather station** (`kind=weather-station`), **road weather** (`kind=road-weather`, with a warning before ice where [road forecasts](#road-forecasts) are on), **highway corridor** (`corridor=...`, see below), **high wind warning** (`kind=wind-warning`, see [High wind warnings](#high-wind-warnings)), **energy metering** (`kind=energy-meter`) and **cold chain**
 (`kind=cold-storage`). A pack works on every device in the workspace with its label. Install from the
 web app or `smctl packs install cold-chain my-site`.
 
