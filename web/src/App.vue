@@ -3,6 +3,7 @@ import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api, auth } from './api'
 import { badge, countAlarms, countApprovals, countIncidents, openAlarms, openIncidents, waitingApprovals } from './attention'
+import { lostSince } from './connection'
 import { brand, loadBrand, logo } from './brand'
 import { MENU } from './menu'
 import { current, forgetWorkspaces, loadWorkspaces, pick, tree, workspaces } from './workspace'
@@ -104,6 +105,9 @@ onUnmounted(() => {
 </script>
 
 <template>
+  <p v-if="lostSince" class="lost" role="alert">
+    <b>No connection since {{ new Date(lostSince).toLocaleTimeString() }}.</b> What you see may be out of date, and commands cannot be sent. Trying again…
+  </p>
   <RouterView v-if="route.meta.public" />
   <div v-else class="shell" :class="{ 'menu-open': menuOpen }">
     <header class="topbar">

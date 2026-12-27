@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { api, parseLabels, formatLabels, type Alarm, type AlarmRule, type AlarmSpec, type Incident } from '../api'
+import { api, parseLabels, formatLabels, type Alarm, type AlarmRule, type AlarmSpec, type Incident, type Shelf } from '../api'
+import { SHELF_TIMES, byUrgency } from '../alarm'
 import { countAlarms } from '../attention'
 import { useWorkspace, when } from '../composables'
-import { confirm, say } from '../dialogs'
+import { ask, confirm, say } from '../dialogs'
 import { OPS, SEVERITIES, SILENT, describeAlarm } from '../flows/alarm'
 import { debounce, useLive } from '../live'
 import { ago } from '../widgets/format'
@@ -16,12 +17,13 @@ import Pager from '../components/Pager.vue'
 const LIMIT = 1000
 const rules = ref<AlarmRule[]>([])
 const alarms = ref<Alarm[]>([])
-const view = ref<'open' | 'all' | 'rules'>('open')
+const view = ref<'open' | 'shelved' | 'all' | 'rules'>('open')
+const shelves = ref<Shelf[]>([])
 const devices = ref<string[]>([])
 const incidents = ref<Record<string, Incident>>({}) // the open ones, by their alarm
 const list = (ws: string) => api.alarms(ws, { open: view.value !== 'all', below: true, limit: LIMIT })
 const { current, error, ready, canEdit, attempt, reload } = useWorkspace(async (ws) => {
-  ;[rules.value, alarms.value] = await Promise.all([api.alarmRules(ws), list(ws)])
+  ;[rules.value, alarms.value, shelves.value] = await Promise.all([api.alarmRules(ws), list(ws), api.shelves(ws)])
   incidents.value = Object.fromEntries((await api.incidents(ws, false, 1000).catch(() => [])).filter((i) => i.alarmId).map((i) => [i.alarmId, i]))
   devices.value = (await api.listDevices().catch(() => [])).filter((d) => scope.value.has(d.ownerWorkspace)).map((d) => d.id)
 })
@@ -29,7 +31,7 @@ watch(view, reload)
 
 // Raised, cleared and acknowledged alarms show up without reloading.
 const reloadAlarms = debounce(async () => {
-  if (current.value) alarms.value = await list(current.value).catch(() => alarms.value)
+  if (current.value) [alarms.value, shelves.value] = await Promise.all([list(current.value), api.shelves(current.value)]).catch(() => [alarms.value, shelves.value] as const)
   countAlarms()
 }, 500)
 useLive(computed(() => devices.value), (c) => c.k === 'alarm' && reloadAlarms(), reloadAlarms)
@@ -40,12 +42,14 @@ const severity = ref('')
 const unacked = ref(false)
 const found = computed(() => {
   const q = search.value.trim().toLowerCase()
-  return alarms.value.filter(
+  const hits = alarms.value.filter(
     (a) =>
+      (view.value === 'all' || !a.shelved) &&
       (!severity.value || a.severity === severity.value) &&
       (!unacked.value || !a.ackedAt) &&
       (!q || `${a.ruleName} ${a.resourceName} ${a.workspaceName}`.toLowerCase().includes(q)),
   )
+  return view.value === 'open' ? byUrgency(hits) : hits
 })
 const SIZE = 50
 const page = ref(0)
@@ -53,6 +57,28 @@ watch([search, severity, unacked, view, current], () => (page.value = 0))
 watch(() => found.value.length, (n) => page.value * SIZE >= n && (page.value = Math.max(0, Math.ceil(n / SIZE) - 1)))
 
 const ack = (a: Alarm) => attempt(() => api.ackAlarm(a.id), 'Alarm acknowledged')
+async function ackWithNote(a: Alarm) {
+  const note = await ask(`Acknowledge ${a.ruleName} on ${a.resourceName}?`, { label: 'Note', action: 'Acknowledge' })
+  if (note !== null) await attempt(() => api.ackAlarm(a.id, note), 'Alarm acknowledged')
+}
+
+// ---- Shelving ----
+const shelving = ref<Alarm | null>(null)
+const shelf = ref({ for: '8h', reason: '' })
+function startShelving(a: Alarm) {
+  shelf.value = { for: '8h', reason: a.shelved?.reason ?? '' }
+  shelving.value = a
+}
+async function shelve() {
+  const a = shelving.value!
+  if (await attempt(() => api.shelveAlarm(a.id, shelf.value), `Shelved ${a.ruleName}`)) {
+    shelving.value = null
+    countAlarms()
+  }
+}
+async function unshelve(s: Shelf) {
+  if (await attempt(() => api.unshelve(s.id), `${s.ruleName} is off the shelf`)) countAlarms()
+}
 const waiting = computed(() => found.value.filter((a) => !a.ackedAt && hasRole(a.workspaceId, 'editor')))
 async function ackAll() {
   const todo = waiting.value
@@ -97,15 +123,37 @@ async function remove(r: AlarmRule) {
   <PageHead title="Alarms" scoped>
     <template v-if="canEdit" #actions><button @click="adding = true">New rule</button></template>
   </PageHead>
-  <p v-if="error && !adding" class="error">{{ error }}</p>
+  <p v-if="error && !adding && !shelving" class="error">{{ error }}</p>
 
   <div class="tabs" role="tablist">
     <button type="button" role="tab" :aria-selected="view === 'open'" @click="view = 'open'">Open</button>
+    <button type="button" role="tab" :aria-selected="view === 'shelved'" @click="view = 'shelved'">Shelved <small>{{ shelves.length }}</small></button>
     <button type="button" role="tab" :aria-selected="view === 'all'" @click="view = 'all'">History</button>
     <button type="button" role="tab" :aria-selected="view === 'rules'" @click="view = 'rules'">Rules <small>{{ rules.length }}</small></button>
   </div>
 
-  <template v-if="view !== 'rules'">
+  <template v-if="view === 'shelved'">
+    <p class="hint">
+      These alarms are set aside: they are not counted and nobody is told about them. When the time is up, those that are still on come back
+      and people are told. Automations run all the same.
+    </p>
+    <table class="card">
+      <thead><tr><th>Alarm</th><th>Device</th><th v-if="hasChildren" class="opt">Workspace</th><th>Why</th><th>Until</th><th></th></tr></thead>
+      <tbody>
+        <tr v-for="s in shelves" :key="s.id">
+          <td>{{ s.ruleName }} <span class="pill" :class="{ waiting: s.open }">{{ s.open ? 'on now' : 'off now' }}</span></td>
+          <td><RouterLink class="name" :to="{ path: '/devices', query: { device: s.resourceId } }">{{ s.resourceName }}</RouterLink></td>
+          <td v-if="hasChildren" class="opt">{{ s.workspaceName }}</td>
+          <td>{{ s.reason }}<div class="hint" :title="when(s.setAt)">{{ s.setBy }}, {{ ago(s.setAt) }}</div></td>
+          <td class="nowrap">{{ when(s.until) }}</td>
+          <td class="actions"><button v-if="hasRole(s.workspaceId, 'editor')" class="small" @click="unshelve(s)">Take off the shelf</button></td>
+        </tr>
+        <tr v-if="!shelves.length"><td :colspan="hasChildren ? 6 : 5" class="empty">Nothing is shelved.</td></tr>
+      </tbody>
+    </table>
+  </template>
+
+  <template v-else-if="view !== 'rules'">
     <div class="toolbar">
       <input v-model="search" type="search" placeholder="Search by device, rule or workspace" aria-label="Search alarms" />
       <select v-model="severity" aria-label="Severity"><option value="">Any severity</option><option v-for="s in [...SEVERITIES].reverse()" :key="s">{{ s }}</option></select>
@@ -123,8 +171,13 @@ async function remove(r: AlarmRule) {
           <td class="nowrap"><span :title="when(a.raisedAt)">{{ ago(a.raisedAt) }}</span><div v-if="a.clearedAt" class="hint" :title="when(a.clearedAt)">cleared {{ ago(a.clearedAt) }}</div></td>
           <td class="n opt">{{ a.raiseValue ?? '' }}</td>
           <td class="actions">
-            <span v-if="a.ackedAt" class="muted" :title="when(a.ackedAt)">acknowledged</span>
-            <button v-else-if="hasRole(a.workspaceId, 'editor')" class="small" @click="ack(a)">Acknowledge</button>
+            <span v-if="a.ackedAt" class="muted" :title="when(a.ackedAt)">acknowledged<template v-if="a.ackedByName"> by {{ a.ackedByName }}</template><span v-if="a.ackNote" class="hint alarm-note">{{ a.ackNote }}</span></span>
+            <template v-else-if="hasRole(a.workspaceId, 'editor')">
+              <button class="small" @click="ack(a)">Acknowledge</button>
+              <button class="small secondary" title="Acknowledge with a note" @click="ackWithNote(a)">Note…</button>
+            </template>
+            <span v-if="a.shelved" class="pill" :title="`${a.shelved.reason} (${a.shelved.setBy})`">shelved</span>
+            <button v-if="!a.clearedAt && hasRole(a.workspaceId, 'editor')" class="small secondary" @click="startShelving(a)">Shelve…</button>
             <RouterLink v-if="incidents[a.id]" class="button small" :to="`/incidents/${incidents[a.id]!.id}`">Incident {{ incidents[a.id]!.number }}</RouterLink>
             <RouterLink v-else-if="!a.clearedAt && hasRole(a.workspaceId, 'editor')" class="button small" :to="{ path: '/incidents', query: { alarm: a.id } }">Open incident</RouterLink>
           </td>
@@ -162,6 +215,15 @@ async function remove(r: AlarmRule) {
     </table>
     <InsideHint v-if="ready && !rules.length" />
   </template>
+
+  <Modal v-if="shelving" v-model:error="error" :title="`Shelve ${shelving.ruleName} on ${shelving.resourceName}`" @close="shelving = null">
+    <form class="form" @submit.prevent="shelve">
+      <p class="hint full">Until then it is not counted and nobody is told, also when it goes off and comes back. If it is still on when the time is up, people are told again.</p>
+      <label>For <select v-model="shelf.for"><option v-for="[d, n] in SHELF_TIMES" :key="d" :value="d">{{ n }}</option></select></label>
+      <label class="full">Why <input v-model="shelf.reason" required maxlength="500" placeholder="Sensor is being replaced" autofocus /></label>
+      <div class="modal-foot"><button type="button" class="secondary" @click="shelving = null">Cancel</button><button type="submit">Shelve</button></div>
+    </form>
+  </Modal>
 
   <Modal v-if="adding" title="New alarm rule" wide v-model:error="error" @close="adding = false">
     <p class="hint">

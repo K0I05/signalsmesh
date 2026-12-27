@@ -93,12 +93,16 @@ func (s *Store) AddTag(ctx context.Context, t Tag) (Tag, int64, error) {
 			return mapErr(err)
 		}
 		if t.Kind == TagStop {
-			tag, err := tx.db.Exec(ctx, `UPDATE device_commands SET status = 'cancelled', done_at = now(), error = 'the device was tagged: do not operate'
-				WHERE resource_id = $1::uuid AND status IN ('queued', 'sent') AND rollout_id IS NULL`, t.DeviceID)
-			if err != nil {
+			// A firmware update counts too: a restart is no less of a surprise.
+			if err := tx.db.QueryRow(ctx, `WITH gone AS (
+					UPDATE device_commands SET status = 'cancelled', done_at = now(), error = 'the device was tagged: do not operate'
+					WHERE resource_id = $1::uuid AND status IN ('queued', 'sent') RETURNING id
+				), skipped AS (
+					UPDATE rollout_targets SET status = 'failed', error = 'the device was tagged: do not operate', updated_at = now()
+					WHERE resource_id = $1::uuid AND command_id IN (SELECT id FROM gone)
+				) SELECT count(*) FROM gone`, uid(t.DeviceID)).Scan(&stopped); err != nil {
 				return err
 			}
-			stopped = tag.RowsAffected()
 		}
 		text := tagWords[t.Kind] + " tag added: " + t.Note
 		if stopped > 0 {

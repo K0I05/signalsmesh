@@ -1,16 +1,19 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { byUrgency } from '../alarm'
 import { ago } from './format'
 import { timeCells, timeHead, type Csv } from './csv'
 import { useReader } from '../reader'
 
 const reader = useReader()
 const props = defineProps<{ workspace: string; timezone: string; tick: number }>()
-const alarms = ref<Awaited<ReturnType<typeof reader.openAlarms>>>([])
+const all = ref<Awaited<ReturnType<typeof reader.openAlarms>>>([])
+const alarms = computed(() => byUrgency(all.value.filter((a) => !a.shelved)))
+const shelved = computed(() => all.value.length - alarms.value.length)
 const error = ref('')
 async function load() {
   try {
-    alarms.value = await reader.openAlarms(props.workspace)
+    all.value = await reader.openAlarms(props.workspace)
     error.value = ''
   } catch {
     error.value = 'Alarms of this workspace are not visible to you.'
@@ -38,6 +41,7 @@ defineExpose({
           <td class="hint">{{ ago(a.raisedAt) }}{{ a.ackedAt ? ' · acked' : '' }}</td>
         </tr>
         <tr v-if="!alarms.length"><td class="empty">No open alarms.</td></tr>
+        <tr v-if="shelved"><td colspan="4" class="hint">{{ shelved === 1 ? '1 more is' : `${shelved} more are` }} shelved.</td></tr>
       </tbody>
     </table>
   </div>

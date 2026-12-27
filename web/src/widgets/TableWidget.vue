@@ -4,10 +4,12 @@ import { type LatestRow, type Point, type Widget } from '../api'
 import { ago, fmt, readingName } from './format'
 import { reading, timeCells, timeHead, type Csv } from './csv'
 import { useReader } from '../reader'
+import { useStale } from '../stale'
 
 const reader = useReader()
 const props = defineProps<{ widget: Widget; timezone: string; tick: number }>()
 const emit = defineEmits<{ pick: [deviceId: string]; group: [label: string, value: string] }>()
+const old = useStale(() => props.widget.options?.staleAfter)
 const rows = ref<LatestRow[]>([])
 const error = ref('')
 const sortBy = ref('')
@@ -32,7 +34,7 @@ interface Line {
   name: string
   shared: boolean
   count: number
-  streams: Record<string, { value: unknown; ts?: string }>
+  streams: Record<string, { value: unknown; ts?: string; all?: Point[] }>
 }
 const newest = (ps: { ts?: string }[]) => ps.map((p) => p.ts ?? '').sort().pop() || undefined
 const FNS: Record<string, (ns: number[]) => number> = {
@@ -46,7 +48,7 @@ function combine(ps: Point[]) {
   const nums = ps.map((p) => p.value).filter((v): v is number => typeof v === 'number')
   const flags = ps.map((p) => p.value).filter((v) => typeof v === 'boolean')
   const value = nums.length ? FNS[props.widget.options?.fn || 'avg']!(nums) : flags.length ? `${flags.filter(Boolean).length} of ${flags.length} on` : undefined
-  return { value, ts: newest(ps) }
+  return { value, ts: newest(ps), all: ps }
 }
 const by = computed(() => props.widget.options?.groupBy ?? '')
 const lines = computed<Line[]>(() => {
@@ -76,6 +78,13 @@ const shown = computed(() => {
   return out
 })
 const seen = (r: Line) => newest(Object.values(r.streams))
+// How many of the readings behind a cell are old, in words.
+function aged(r: Line, s: string) {
+  const c = r.streams[s]
+  if (!c?.all) return old(s, c?.ts) ? `Old: from ${ago(c?.ts)}` : ''
+  const n = c.all.filter((p) => old(s, p.ts)).length
+  return n ? `${n} of ${c.all.length} readings are old` : ''
+}
 const pick = (r: Line) => (by.value ? emit('group', by.value, r.key) : emit('pick', r.key))
 
 defineExpose({
@@ -103,7 +112,7 @@ defineExpose({
         <tr v-for="r in shown" :key="r.key" class="clickable" tabindex="0" @click="pick(r)" @keydown.enter="pick(r)">
           <td>{{ r.name }} <span v-if="r.shared" class="pill shared">shared</span></td>
           <td v-if="by">{{ r.count }}</td>
-          <td v-for="s in streams" :key="s">{{ fmt(r.streams[s]?.value, widget) }}</td>
+          <td v-for="s in streams" :key="s" :class="{ old: aged(r, s) }" :title="aged(r, s) || undefined">{{ fmt(r.streams[s]?.value, widget) }}<small v-if="aged(r, s)"> old</small></td>
           <td class="hint">{{ ago(seen(r)) }}</td>
         </tr>
         <tr v-if="!shown.length"><td :colspan="streams.length + (by ? 3 : 2)" class="empty">{{ by && rows.length ? `None of these devices has the label ${by}.` : 'No devices match.' }}</td></tr>

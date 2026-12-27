@@ -214,7 +214,9 @@ func (s *Store) StartWave(ctx context.Context, id string, wave int, commands map
 			return err
 		}
 		for dev, cmd := range commands {
-			if _, err := tx.Exec(ctx, `UPDATE rollout_targets SET status = 'sent', command_id = $3, updated_at = now()
+			if _, err := tx.Exec(ctx, `UPDATE rollout_targets SET command_id = $3::uuid, updated_at = now(),
+				-- It may have been cancelled already, by a tag.
+				status = CASE WHEN EXISTS (SELECT 1 FROM device_commands WHERE id = $3::uuid AND status = 'cancelled') THEN 'failed' ELSE 'sent' END
 				WHERE rollout_id::text = $1 AND resource_id::text = $2`, id, dev, cmd); err != nil {
 				return err
 			}

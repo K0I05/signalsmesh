@@ -174,3 +174,65 @@ func TestShelving(t *testing.T) {
 		t.Errorf("%v", log)
 	}
 }
+
+// A tag stops a firmware update that is on its way, and one that is to come.
+func TestTagStopsFirmware(t *testing.T) {
+	e := newEnv(t, "api_tag_firmware")
+	ws := e.workspace("Fleet", "fleet")
+	first, _ := e.device(ws, "a", map[string]string{"kind": "meter"}, "")
+	second, _ := e.device(ws, "b", map[string]string{"kind": "meter"}, "")
+	if code, out := e.root.raw("POST", "/api/v1/workspaces/"+ws+"/firmware?name=meter&version=2.0.0", "image"); code != 201 {
+		t.Fatal(out)
+	}
+	fw := items(e.root.must(200, "GET", "/api/v1/workspaces/"+ws+"/firmware", nil))[0]["id"]
+	ro := e.root.must(201, "POST", "/api/v1/workspaces/"+ws+"/rollouts", obj{"name": "x", "firmwareId": fw, "labels": obj{"kind": "meter"}, "waveSize": 1, "waveEvery": "0s", "maxFailurePct": 100})
+	tick := func() {
+		t.Helper()
+		if err := e.eng.RunRollouts(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tag := obj{"kind": "stop", "note": "Open"}
+	tick()
+	if out := e.root.must(201, "POST", "/api/v1/devices/"+first+"/tags", tag); out["cancelled"] != 1.0 {
+		t.Errorf("%v", out)
+	}
+	state := func() obj {
+		t.Helper()
+		return e.root.must(200, "GET", "/api/v1/rollouts/"+ro["id"].(string), nil)["rollout"].(obj)
+	}
+	if got := state(); got["counts"].(obj)["failed"] != 1.0 {
+		t.Errorf("the update that was on its way should count as failed: %v", got)
+	}
+	e.root.must(201, "POST", "/api/v1/devices/"+second+"/tags", tag)
+	for range 4 {
+		tick()
+	}
+	if got := state(); got["counts"].(obj)["failed"] != 2.0 || got["status"] != "done" {
+		t.Errorf("%v", got)
+	}
+}
+
+func TestOperatorOptions(t *testing.T) {
+	e := newEnv(t, "api_operator_options")
+	ws := e.workspace("Plant", "plant")
+	device, _ := e.device(ws, "Pump", nil, "")
+	save := func(want int, age any, kind string, options obj) {
+		t.Helper()
+		spec := obj{"widgets": []any{obj{"id": "a", "type": kind, "x": 0, "y": 0, "w": 4, "h": 4, "source": obj{"deviceId": device}, "streams": []any{"level"}, "options": options}}}
+		if age != nil {
+			spec["staleAfter"] = age
+		}
+		e.root.must(want, "POST", "/api/v1/dashboards", obj{"workspaceId": ws, "name": kind, "spec": spec})
+	}
+	control := func(ttl string) obj {
+		return obj{"controls": []any{obj{"kind": "button", "name": "run", "reason": true, "ttl": ttl}}}
+	}
+	save(201, "15m", "value", obj{"staleAfter": "90s"})
+	save(400, "soon", "value", obj{})
+	save(400, nil, "value", obj{"staleAfter": "soon"})
+	save(400, nil, "diagram", obj{"staleAfter": 5})
+	save(201, nil, "control", control("1m"))
+	save(400, nil, "control", control("1s"))
+	save(400, nil, "diagram", obj{"svg": "<svg/>", "clicks": []any{obj{"element": "a", "command": "x", "ttl": "never"}}})
+}

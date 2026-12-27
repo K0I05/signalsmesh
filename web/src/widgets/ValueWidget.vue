@@ -4,9 +4,11 @@ import { type Point, type Widget } from '../api'
 import { ago, fmt, readingName } from './format'
 import { reading, timeCells, timeHead, type Csv } from './csv'
 import { useReader } from '../reader'
+import { useStale } from '../stale'
 
 const reader = useReader()
 const props = defineProps<{ widget: Widget; deviceId: string; name: string; timezone: string; tick: number }>()
+const old = useStale(() => props.widget.options?.staleAfter)
 const values = ref<Record<string, Point>>({})
 const error = ref('')
 
@@ -35,9 +37,9 @@ defineExpose({
   <div class="w-values">
     <p v-if="!deviceId" class="muted">Pick a device above.</p>
     <p v-else-if="error" class="muted">{{ error }}</p>
-    <div v-for="s in widget.streams" v-else :key="s" class="w-value">
+    <div v-for="s in widget.streams" v-else :key="s" class="w-value" :class="{ old: old(s, values[s]?.ts) }">
       <div class="w-big">{{ fmt(values[s]?.value, widget) }}</div>
-      <div class="hint">{{ readingName(s) }} · {{ ago(values[s]?.ts) || 'no data' }}</div>
+      <div class="hint">{{ readingName(s) }} · <b v-if="old(s, values[s]?.ts)">Old · </b>{{ ago(values[s]?.ts) || 'no data' }}</div>
     </div>
   </div>
 </template>
