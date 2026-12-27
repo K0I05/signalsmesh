@@ -1149,7 +1149,7 @@ export const api = {
   newRecoveryCodes: () => post<{ recoveryCodes: string[] }>('/api/v1/me/recovery-codes'),
   tokens: () => items<TokenRow>('/api/v1/me/tokens'),
   revokeToken: (id: string) => del(`/api/v1/me/tokens/${id}`),
-  createToken: (name: string) => post<{ token: string }>('/api/v1/me/tokens', { name }),
+  createToken: (name: string, days: number) => post<{ token: string }>('/api/v1/me/tokens', { name, days }),
 
   // Install admin
   users: () => items<UserRow>('/api/v1/users'),
