@@ -252,6 +252,9 @@ a sign or a valve does not follow an old order when a connection comes back. For
 not sent again once a later one for the same stream went out. Cancelling stops a command that still waits;
 one that the device already has may be carried out all the same, and then shows how it ended.
 
+A device that gets a new token, or is deleted, loses its MQTT connection within half a minute. MQTT client IDs
+only need to be unique for one device.
+
 Firmware updates are rollouts: an admin uploads an image on the **Firmware** page, picks devices by
 label and a wave size, and previews the plan. Each device in a wave gets an `ota_update` command with
 `{firmwareId, name, version, size, sha256, url}`; it downloads `url` with its device token, checks the

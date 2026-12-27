@@ -173,6 +173,37 @@ func (s *Store) DeviceByToken(ctx context.Context, token string) (model.Resource
 		WHERE c.token_hash = $1`, HashToken(token)))
 }
 
+// DevicesByTokenHash returns the devices whose tokens have these hashes, by
+// hash. Tokens that don't hold any more are left out.
+func (s *Store) DevicesByTokenHash(ctx context.Context, hashes [][]byte) (map[string]model.Resource, error) {
+	rows, err := s.db.Query(ctx, `
+		SELECT r.id::text, r.kind, r.owner_workspace::text, r.name, r.labels, r.device_type_id::text, r.created_at, c.token_hash
+		FROM device_credentials c JOIN resources r ON r.id = c.resource_id
+		WHERE c.token_hash = ANY($1)`, hashes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[string]model.Resource, len(hashes))
+	for rows.Next() {
+		var hash []byte
+		d, err := scanResource(andThen{rows, &hash})
+		if err != nil {
+			return nil, err
+		}
+		out[string(hash)] = d
+	}
+	return out, rows.Err()
+}
+
+// andThen scans a row that has one more column at the end.
+type andThen struct {
+	pgx.Row
+	last any
+}
+
+func (r andThen) Scan(dest ...any) error { return r.Row.Scan(append(dest, r.last)...) }
+
 // RotateDeviceToken replaces a device's token and returns the new one.
 func (s *Store) RotateDeviceToken(ctx context.Context, id string) (string, error) {
 	token, hash := NewToken("smd_")
