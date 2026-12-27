@@ -277,4 +277,36 @@ func TestMoveDevice(t *testing.T) {
 		t.Fatalf("history should move along: %v", st)
 	}
 	e.ingest(tok, map[string]any{"temperature": 2}) // the token still works
+	out = both.must(200, "POST", move, map[string]any{"workspaceId": a, "newToken": true})
+	e.as("Device "+tok).must(401, "POST", "/api/v1/ingest", map[string]any{"temperature": 3})
+	e.ingest(out["token"].(string), map[string]any{"temperature": 3})
+}
+
+// A share with one person can name them by email, and says whether they may
+// send commands.
+func TestShareByEmail(t *testing.T) {
+	e := newEnv(t, "api_share_email")
+	a, b := e.workspace("A", "a"), e.workspace("B", "b")
+	d, _ := e.device(a, "pump", map[string]string{"site": "x"}, "")
+	admin, _ := e.person("admin@x", a, "admin")
+	friend, uid := e.person("friend@x", b, "viewer")
+	share := func(email, perm string) map[string]any {
+		return map[string]any{"ownerWorkspace": a, "resourceId": d, "granteeKind": "user", "granteeEmail": email, "permissions": []string{"view", perm}}
+	}
+	admin.must(400, "POST", "/api/v1/grants", share("nobody@x", "read_data"))
+	g := admin.must(201, "POST", "/api/v1/grants", share(" Friend@x ", "read_data"))
+	if g["granteeId"] != uid {
+		t.Fatalf("%v", g)
+	}
+	if got := items(admin.must(200, "GET", "/api/v1/workspaces/"+a+"/grants", nil)); len(got) != 1 || got[0]["granteeEmail"] != "friend@x" {
+		t.Errorf("%v", got)
+	}
+	may := func(c client) any { return c.must(200, "GET", "/api/v1/devices/"+d, nil)["canCommand"] }
+	if may(friend) != false || may(admin) != true {
+		t.Errorf("%v %v", may(friend), may(admin))
+	}
+	admin.must(201, "POST", "/api/v1/grants", share("friend@x", "command"))
+	if may(friend) != true {
+		t.Error("the share includes commands")
+	}
 }

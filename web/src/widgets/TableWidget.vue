@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { type LatestRow, type Point, type Widget } from '../api'
+import { type LatestRow, type LatestRows, type Point, type Widget } from '../api'
 import { ago, fmt, readingName } from './format'
 import { reading, timeCells, timeHead, type Csv } from './csv'
 import { useReader } from '../reader'
@@ -8,7 +8,7 @@ import { useReader } from '../reader'
 const reader = useReader()
 const props = defineProps<{ widget: Widget; timezone: string; tick: number }>()
 const emit = defineEmits<{ pick: [deviceId: string]; group: [label: string, value: string] }>()
-const rows = ref<LatestRow[]>([])
+const rows = ref<LatestRows>([])
 const error = ref('')
 const sortBy = ref('')
 const filter = ref('')
@@ -109,5 +109,6 @@ defineExpose({
         <tr v-if="!shown.length"><td :colspan="streams.length + (by ? 3 : 2)" class="empty">{{ by && rows.length ? `None of these devices has the label ${by}.` : 'No devices match.' }}</td></tr>
       </tbody>
     </table>
+    <p v-if="rows.more" class="hint">Only the first {{ rows.length }} devices are counted here. Narrow the labels to see the others.</p>
   </div>
 </template>

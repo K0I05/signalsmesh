@@ -50,6 +50,7 @@ type deviceView struct {
 	Access     string            `json:"access"` // "owner" or "shared"
 	GrantID    string            `json:"grantId,omitempty"`
 	DeviceType *model.DeviceType `json:"deviceType,omitempty"`
+	CanCommand *bool             `json:"canCommand,omitempty"` // for one device: whether the caller may send commands to it
 	*store.Activity
 }
 
@@ -258,6 +259,12 @@ func (s *Server) getDevice(w http.ResponseWriter, r *http.Request, c *caller) {
 		}
 		v.DeviceType = &t
 	}
+	may, err := s.decide(r.Context(), c, d, access.PermCommand, "")
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	v.CanCommand = &may.Allowed
 	writeJSON(w, http.StatusOK, v)
 }
 

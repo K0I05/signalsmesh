@@ -60,18 +60,21 @@ func (s Selector) Matches(r model.Resource) bool {
 
 // Grant gives a grantee scoped, revocable access to resources the owner holds.
 type Grant struct {
-	ID             string       `json:"id"`
-	OwnerWorkspace string       `json:"ownerWorkspace"`
-	ResourceID     string       `json:"resourceId,omitempty"` // either a single resource...
-	Selector       *Selector    `json:"selector,omitempty"`   // ...or a smart-group selector
-	GranteeKind    GranteeKind  `json:"granteeKind"`
-	GranteeID      string       `json:"granteeId,omitempty"`
-	Permissions    []Permission `json:"permissions"`
-	Streams        []string     `json:"streams,omitempty"` // empty means all streams
-	DataFrom       *time.Time   `json:"dataFrom,omitempty"`
-	ExpiresAt      *time.Time   `json:"expiresAt,omitempty"`
-	RevokedAt      *time.Time   `json:"revokedAt,omitempty"`
-	Reshare        bool         `json:"reshare"`
+	ID             string      `json:"id"`
+	OwnerWorkspace string      `json:"ownerWorkspace"`
+	ResourceID     string      `json:"resourceId,omitempty"` // either a single resource...
+	Selector       *Selector   `json:"selector,omitempty"`   // ...or a smart-group selector
+	GranteeKind    GranteeKind `json:"granteeKind"`
+	GranteeID      string      `json:"granteeId,omitempty"`
+	// GranteeEmail names the user it is for, to the admins who gave it. A new
+	// grant may give it in place of GranteeID.
+	GranteeEmail string       `json:"granteeEmail,omitempty"`
+	Permissions  []Permission `json:"permissions"`
+	Streams      []string     `json:"streams,omitempty"` // empty means all streams
+	DataFrom     *time.Time   `json:"dataFrom,omitempty"`
+	ExpiresAt    *time.Time   `json:"expiresAt,omitempty"`
+	RevokedAt    *time.Time   `json:"revokedAt,omitempty"`
+	Reshare      bool         `json:"reshare"`
 	// LinkToken opens a public grant without signing in. Only admins of the
 	// workspace that shared it ever see it.
 	LinkToken string `json:"linkToken,omitempty"`

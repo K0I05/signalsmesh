@@ -24,6 +24,7 @@ const form = ref({
   labels: '',
   granteeKind: 'workspace' as Grant['granteeKind'],
   granteeId: '',
+  granteeEmail: '',
   permissions: ['read_data'] as string[],
   streams: '',
   dataFrom: '',
@@ -99,14 +100,15 @@ async function share() {
       ownerWorkspace: owner.value,
       selector: { kind: f.kind, labels: parseLabels(f.labels) },
       granteeKind: f.granteeKind,
-      granteeId: f.granteeKind === 'public' ? undefined : f.granteeId,
+      granteeId: f.granteeKind === 'workspace' ? f.granteeId : undefined,
+      granteeEmail: f.granteeKind === 'user' ? f.granteeEmail : undefined,
       permissions: f.permissions,
       streams: splitList(f.streams),
       dataFrom: f.dataFrom ? new Date(f.dataFrom).toISOString() : undefined,
       expiresAt: f.expiresAt ? new Date(f.expiresAt).toISOString() : undefined,
       reshare: f.reshare,
     })
-    f.granteeId = ''
+    f.granteeId = f.granteeEmail = ''
     f.reshare = false
     f.labels = f.streams = f.dataFrom = f.expiresAt = ''
     sharing.value = false
@@ -128,7 +130,7 @@ async function revoke(g: Grant) {
 }
 
 const target = (g: Grant) => (g.resourceId ? (dashboards.value[g.resourceId] ?? `device ${g.resourceId.slice(0, 8)}`) : `${g.selector?.kind ? g.selector.kind + 's' : 'devices and assets'} with ${formatLabels(g.selector?.labels)}`)
-const grantee = (g: Grant) => (g.granteeKind === 'public' ? 'anyone with the link' : g.granteeKind === 'workspace' ? wsName(g.granteeId) : `${g.granteeKind} ${g.granteeId}`)
+const grantee = (g: Grant) => (g.granteeKind === 'public' ? 'anyone with the link' : g.granteeKind === 'workspace' ? wsName(g.granteeId) : (g.granteeEmail ?? `${g.granteeKind} ${g.granteeId}`))
 const day = (s?: string) => (s ? new Date(s).toLocaleDateString() : '')
 
 onMounted(load)
@@ -159,7 +161,7 @@ onMounted(load)
         Share with
         <select v-model="form.granteeKind">
           <option value="workspace">Workspace</option>
-          <option value="user">User (ID)</option>
+          <option value="user">One person</option>
           <option v-if="form.kind === 'device'" value="public">Public link</option>
         </select>
       </label>
@@ -167,7 +169,7 @@ onMounted(load)
         Workspace
         <WorkspacePicker v-model="form.granteeId" :mine="workspaces" :exclude="owner" />
       </label>
-      <label v-else-if="form.granteeKind === 'user'">User ID <input v-model="form.granteeId" required /></label>
+      <label v-else-if="form.granteeKind === 'user'" class="wide">Email of their account <input v-model="form.granteeEmail" type="email" required placeholder="sam@example.com" /></label>
       <fieldset>
         <legend>Allow</legend>
         <label v-for="p in perms" :key="p" class="check"><input v-model="form.permissions" type="checkbox" :value="p" /> {{ PERM[p] ?? p }}</label>
@@ -182,7 +184,7 @@ onMounted(load)
         Anyone who has the link can see these devices without signing in, until the end date or until you revoke it. To
         share a whole dashboard this way, open it and choose Share.
       </p>
-      <div class="modal-foot"><button type="button" class="secondary" @click="sharing = false">Cancel</button><button type="submit" :disabled="form.granteeKind !== 'public' && !form.granteeId">Share</button></div>
+      <div class="modal-foot"><button type="button" class="secondary" @click="sharing = false">Cancel</button><button type="submit" :disabled="form.granteeKind === 'workspace' && !form.granteeId">Share</button></div>
     </form>
     </Modal>
 

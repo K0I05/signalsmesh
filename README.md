@@ -905,7 +905,7 @@ token or a sign-in session).
 | POST | `/api/v1/workspaces/{id}/apply` | Create or update them from YAML or JSON by name (`?dryRun=true` previews) |
 | GET, POST | `/api/v1/devices` | List owned and shared devices (`?label=site=hangar-7`; `?activity=true` adds the last data time and open alarms of owned devices), create a device |
 | GET, PATCH, DELETE | `/api/v1/devices/{id}` | Read, rename or relabel, delete; also an asset |
-| POST | `/api/v1/devices/{id}/move` | Give a device and its history to another workspace (`{"workspaceId"}`; admins of both) |
+| POST | `/api/v1/devices/{id}/move` | Give a device and its history to another workspace (`{"workspaceId", "newToken"}`; admins of both). With `newToken` it gets a new access token, and the old one stops working |
 | POST | `/api/v1/devices/{id}/token` | Rotate the device access token |
 | GET | `/api/v1/devices/{id}/latest` | Latest value of each stream you may read |
 | GET | `/api/v1/devices/{id}/streams/{stream}` | History (`from`, `to`, `limit`; `bucket=5m&fn=avg` downsamples, `tz=America/Halifax` starts days at local midnight), clamped to your grant |

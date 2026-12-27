@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
@@ -288,7 +289,8 @@ func (s *Server) deleteWorkspace(w http.ResponseWriter, r *http.Request, c *call
 }
 
 // moveDevice gives a device and its history to another workspace. The caller
-// must be an admin of both.
+// must be an admin of both. With newToken it gets a new access token, so that
+// those who know the old one can no longer send in its name.
 func (s *Server) moveDevice(w http.ResponseWriter, r *http.Request, c *caller) {
 	d, _, ok := s.loadResource(w, r, c, "view", "")
 	if !ok {
@@ -296,6 +298,7 @@ func (s *Server) moveDevice(w http.ResponseWriter, r *http.Request, c *caller) {
 	}
 	var in struct {
 		WorkspaceID string `json:"workspaceId"`
+		NewToken    bool   `json:"newToken"`
 	}
 	if !decode(w, r, &in) {
 		return
@@ -344,5 +347,13 @@ func (s *Server) moveDevice(w http.ResponseWriter, r *http.Request, c *caller) {
 	detail := map[string]any{"name": d.Name, "from": from, "to": in.WorkspaceID}
 	s.audit(r, c, from, "device.move", "device:"+d.ID, nil, detail)
 	s.audit(r, c, in.WorkspaceID, "device.move", "device:"+d.ID, nil, detail)
-	writeJSON(w, http.StatusOK, map[string]any{"device": out, "typeCleared": !keepType})
+	answer := map[string]any{"device": out, "typeCleared": !keepType}
+	if in.NewToken {
+		if answer["token"], err = s.db.RotateDeviceToken(ctx, d.ID); err != nil {
+			s.fail(w, r, fmt.Errorf("the device was moved, but got no new token: %w", err))
+			return
+		}
+		s.audit(r, c, in.WorkspaceID, "device.token_rotate", "device:"+d.ID, nil, nil)
+	}
+	writeJSON(w, http.StatusOK, answer)
 }
