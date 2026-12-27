@@ -487,7 +487,13 @@ func (s *Store) endActions(ctx context.Context, id string, ids []string, user, u
 			ttl = min(ttl, max(time.Minute, a.LastsUntil.Sub(now)))
 		}
 		c, err := s.CreateCommand(ctx, Command{ResourceID: *a.DeviceID, Name: a.Command, Params: a.Undo, CreatedBy: &userID}, ttl)
-		if err != nil {
+		if IsBlocked(err) {
+			// The incident lets go of it all the same; who tagged it decides.
+			if err := s.log(ctx, id, now, user, LogAction, fmt.Sprintf("%s: not taken back on %s. %s", a.Title, a.DeviceName, err)); err != nil {
+				return nil, err
+			}
+			continue
+		} else if err != nil {
 			return nil, err
 		}
 		if _, err := s.db.Exec(ctx, `UPDATE incident_actions SET end_command_id = $2::uuid WHERE id = $1::uuid`, a.ID, c.ID); err != nil {
@@ -628,7 +634,7 @@ func (s *Store) KeepUp(ctx context.Context, now time.Time, unattended time.Durat
 		return err
 	}
 	for _, a := range due {
-		if err := s.renew(ctx, a, now); err != nil && !errors.Is(err, ErrNotFound) {
+		if err := s.renew(ctx, a, now); err != nil && !errors.Is(err, ErrNotFound) && !IsBlocked(err) {
 			return err
 		}
 	}

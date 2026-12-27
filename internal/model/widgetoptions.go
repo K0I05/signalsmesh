@@ -53,6 +53,8 @@ type Control struct {
 	Step    *float64        `json:"step"`
 	Unit    string          `json:"unit"`
 	Confirm bool            `json:"confirm"`
+	Reason  bool            `json:"reason"` // ask why, for the operator log
+	TTL     string          `json:"ttl"`    // how long the device has to collect the command, 1h unless given
 }
 
 type widgetOptions struct {
@@ -69,10 +71,9 @@ type widgetOptions struct {
 	Controls   []Control        `json:"controls"`
 	GroupBy    string           `json:"groupBy"` // table: one row per value of this label
 	Fn         string           `json:"fn"`
-	Assets     bool             `json:"assets"`     // map: also show assets with the labels
-	Incidents  bool             `json:"incidents"`  // map: also show open incidents
-	StaleAfter string           `json:"staleAfter"` // map: older readings have no color
-	Live       bool             `json:"live"`       // camera: live video rather than the newest picture
+	Assets     bool             `json:"assets"`    // map: also show assets with the labels
+	Incidents  bool             `json:"incidents"` // map: also show open incidents
+	Live       bool             `json:"live"`      // camera: live video rather than the newest picture
 }
 
 var (
@@ -83,6 +84,11 @@ var (
 // validateOptions checks the options of the tile types that have
 // structured ones. Unknown options are kept as they are.
 func validateOptions(kind string, opts map[string]any) error {
+	if v, set := opts["staleAfter"]; set && v != nil {
+		if age, ok := v.(string); !ok || (age != "" && !bucketRe.MatchString(age)) {
+			return errors.New("staleAfter looks like 90s, 15m or 24h")
+		}
+	}
 	switch kind {
 	case WidgetChart, WidgetGauge, WidgetStatus, WidgetMap, WidgetControl, WidgetTable, WidgetCamera:
 	default:
@@ -144,9 +150,6 @@ func validateOptions(kind string, opts map[string]any) error {
 		if (o.Lat == "") != (o.Lon == "") {
 			return errors.New("give both the latitude and the longitude stream, or neither")
 		}
-		if o.StaleAfter != "" && !bucketRe.MatchString(o.StaleAfter) {
-			return errors.New("staleAfter looks like 90s, 15m or 24h")
-		}
 	case WidgetControl:
 		if len(o.Controls) == 0 || len(o.Controls) > 12 {
 			return errors.New("a control tile has 1 to 12 controls")
@@ -176,6 +179,9 @@ func (c Control) validate() error {
 	if c.Step != nil && *c.Step <= 0 {
 		return errors.New("step must be above zero")
 	}
+	if err := validTTL(c.TTL); err != nil {
+		return err
+	}
 	hasParams := len(c.Params) > 0 && string(c.Params) != "null"
 	switch c.Target {
 	case "", "command":
@@ -195,6 +201,17 @@ func (c Control) validate() error {
 		}
 	default:
 		return errors.New("target is command or attribute")
+	}
+	return nil
+}
+
+// validTTL checks how long a tile's command may wait for the device.
+func validTTL(s string) error {
+	if s == "" {
+		return nil
+	}
+	if d, err := time.ParseDuration(s); err != nil || d < 10*time.Second || d > 7*24*time.Hour {
+		return errors.New("ttl is a duration from 10s to 168h")
 	}
 	return nil
 }

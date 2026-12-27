@@ -23,15 +23,16 @@ type Command struct {
 	ExpiresAt  time.Time       `json:"expiresAt"`
 	Result     json.RawMessage `json:"result,omitempty"`
 	Error      string          `json:"error,omitempty"`
+	Reason     string          `json:"reason,omitempty"` // why, in the words of who sent it
 }
 
 const commandCols = `id::text, resource_id::text, name, params, status, created_by::text, rollout_id::text,
-	created_at, sent_at, done_at, expires_at, result, error`
+	created_at, sent_at, done_at, expires_at, result, error, reason`
 
 func scanCommand(r pgx.Row) (Command, error) {
 	var c Command
 	err := r.Scan(&c.ID, &c.ResourceID, &c.Name, &c.Params, &c.Status, &c.CreatedBy, &c.RolloutID,
-		&c.CreatedAt, &c.SentAt, &c.DoneAt, &c.ExpiresAt, &c.Result, &c.Error)
+		&c.CreatedAt, &c.SentAt, &c.DoneAt, &c.ExpiresAt, &c.Result, &c.Error, &c.Reason)
 	return c, mapErr(err)
 }
 
@@ -42,16 +43,26 @@ func collectCommands(rows pgx.Rows, err error) ([]Command, error) {
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Command, error) { return scanCommand(r) })
 }
 
-// CreateCommand queues a command for a device.
+// CreateCommand queues a command for a device. Whoever or whatever sends it:
+// a tag on the device or an interlock of its type can stop it, with a
+// BlockedError.
 func (s *Store) CreateCommand(ctx context.Context, c Command, ttl time.Duration) (Command, error) {
 	if len(c.Params) == 0 {
 		c.Params = json.RawMessage(`{}`)
 	}
 	defer s.touch(ChangeCommand, c.ResourceID)
-	return scanCommand(s.db.QueryRow(ctx, `
-		INSERT INTO device_commands (resource_id, name, params, created_by, rollout_id, expires_at)
-		VALUES ($1, $2, $3, $4, $5, now() + $6::interval) RETURNING `+commandCols,
-		c.ResourceID, c.Name, c.Params, c.CreatedBy, c.RolloutID, ttl.String()))
+	err := s.InTx(ctx, func(tx *Store) error {
+		wait, err := tx.guard(ctx, c.ResourceID, c.Name, c.Params, ttl)
+		if err != nil {
+			return err
+		}
+		c, err = scanCommand(tx.db.QueryRow(ctx, `
+			INSERT INTO device_commands (resource_id, name, params, created_by, rollout_id, expires_at, reason)
+			VALUES ($1, $2, $3, $4, $5, now() + $6::interval, $7) RETURNING `+commandCols,
+			c.ResourceID, c.Name, c.Params, c.CreatedBy, c.RolloutID, wait.String(), c.Reason))
+		return err
+	})
+	return c, err
 }
 
 // Commands lists a device's newest commands.

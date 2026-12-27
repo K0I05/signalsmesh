@@ -652,6 +652,12 @@ func (s *Server) proposeResponse(w http.ResponseWriter, r *http.Request, c *call
 			q.Problem = "you may not send commands to it"
 			continue
 		}
+		if q.Problem == "" {
+			if q.Problem, err = s.db.Blocked(ctx, a.Device.ID, a.Command, a.Params); err != nil {
+				s.fail(w, r, err)
+				return
+			}
+		}
 		if h := holds[a.Device.ID].Incident; h != nil && h.ID != i.ID {
 			q.InUse = c.seen(h)
 		}

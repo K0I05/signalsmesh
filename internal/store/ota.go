@@ -223,6 +223,13 @@ func (s *Store) StartWave(ctx context.Context, id string, wave int, commands map
 	})
 }
 
+// SkipTarget marks a device that a rollout could not go to.
+func (s *Store) SkipTarget(ctx context.Context, id, deviceID, why string) error {
+	_, err := s.db.Exec(ctx, `UPDATE rollout_targets SET status = 'failed', error = $3, updated_at = now()
+		WHERE rollout_id = $1::uuid AND resource_id = $2::uuid`, uid(id), uid(deviceID), why)
+	return err
+}
+
 // ResumeRollout accepts the current wave's failures, so the rollout goes on
 // to the next wave instead of pausing again.
 func (s *Store) ResumeRollout(ctx context.Context, id string) error {
