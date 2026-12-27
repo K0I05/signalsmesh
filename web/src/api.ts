@@ -979,6 +979,7 @@ export type LoginResult = { token: string; user: User } | { challenge: string; m
 export interface Point {
   ts: string
   value: unknown
+  scope?: string // of an attribute
 }
 
 const TOKEN_KEY = 'signalsmesh.token'
@@ -1137,6 +1138,7 @@ export interface SystemPart {
   labels?: Record<string, string>
   streams?: string[]
   open?: string // a tab of the device page
+  follows?: boolean // its assets show the state of the system
 }
 export interface StateRule { op: 'eq' | 'ne' | 'gt' | 'gte' | 'lt' | 'lte'; value: number | string | boolean; level: Level; label: string }
 export interface SystemSetting {

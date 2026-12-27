@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, watchEffect } from 'vue'
 import type { StateRule, SystemDesign, SystemPart } from '../api'
 import { LEVELS, OPENS } from '../systems'
 import LabelsInput from './LabelsInput.vue'
@@ -29,6 +29,10 @@ const told = computed({
   get: () => !!d.value.state,
   set: (on) => (d.value.state = on ? { parts: d.value.parts[0] ? [d.value.parts[0].key] : [], stream: '', rules: [{ op: 'gte', value: 1, level: 'warning', label: 'Warning' }] } : undefined),
 })
+// A part that tells the state cannot follow it.
+watchEffect(() => {
+  for (const p of d.value.parts) if (p.follows && (!d.value.state || d.value.state.parts.includes(p.key))) p.follows = undefined
+})
 const OPS: Record<StateRule['op'], string> = { eq: 'is', ne: 'is not', gt: 'is above', gte: 'is at least', lt: 'is below', lte: 'is at most' }
 const setValue = (r: StateRule, text: string) => (r.value = text.trim() !== '' && Number.isFinite(Number(text)) ? Number(text) : text === 'true' ? true : text === 'false' ? false : text)
 const setStreams = (p: SystemPart, text: string) => (p.streams = text.split(/[\s,]+/).filter(Boolean))
@@ -49,6 +53,7 @@ const addSetting = () => (d.value.settings ??= []).push({ key: '', name: '', par
       <label class="grow">Labels of this equipment <LabelsInput v-model="p.labels" placeholder="kind=gust-sign" /></label>
       <label class="grow">Readings to show <input :value="p.streams?.join(', ')" placeholder="message, minutes_left" @change="setStreams(p, ($event.target as HTMLInputElement).value)" /></label>
       <label>A click opens <select v-model="p.open"><option v-for="(n, k) in OPENS" :key="k" :value="k || undefined">{{ n }}</option></select></label>
+      <label v-if="d.state && !d.state.parts.includes(p.key)" class="check"><input v-model="p.follows" type="checkbox" /> Assets of this part, such as a road, show the state of the system</label>
     </div>
   </div>
   <button type="button" class="secondary small" @click="addPart">Add a part</button>

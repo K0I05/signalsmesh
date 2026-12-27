@@ -174,3 +174,27 @@ func TestQuietDevicesNeedSomeone(t *testing.T) {
 		t.Error(needs)
 	}
 }
+
+// Set by a person, a position counts before the reported one: on tiles, on the
+// map and for incidents.
+func TestSetPositionWins(t *testing.T) {
+	e := newEnvWith(t, "api_set_position", Options{LookEvery: -1})
+	ws := e.workspace("Roads", "roads")
+	id, token := e.device(ws, "unit", map[string]string{"kind": "rsu"}, "")
+	e.root.must(200, "PUT", "/api/v1/resources/"+id+"/attributes/server", map[string]any{"latitude": 44.0, "longitude": -63.0})
+	e.ingest(token, obj{"latitude": 10, "longitude": 10})
+	e.as("Device "+token).must(204, "POST", "/api/v1/device/attributes", obj{"latitude": 20, "longitude": 20})
+	row := e.root.must(200, "GET", "/api/v1/latest?label=kind%3Drsu&stream=attr:latitude", nil)["items"].([]any)[0].(map[string]any)
+	p := row["streams"].(map[string]any)["attr:latitude"].(map[string]any)
+	if p["value"] != 44.0 || p["scope"] != "server" {
+		t.Errorf("tile: %v", p)
+	}
+	o := e.root.must(200, "GET", "/api/v1/overview?workspace="+ws, nil)["totals"].(map[string]any)
+	if b := o["bounds"].([]any); b[0] != 44.0 || b[1] != -63.0 {
+		t.Errorf("map: %v", b)
+	}
+	i := e.root.must(201, "POST", "/api/v1/workspaces/"+ws+"/incidents", map[string]any{"title": "Crash", "kind": "crash", "severity": "major", "resourceId": id})
+	if i["lat"] != 44.0 || i["lon"] != -63.0 {
+		t.Errorf("incident: %v", i)
+	}
+}

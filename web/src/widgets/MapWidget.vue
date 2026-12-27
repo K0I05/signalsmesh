@@ -9,7 +9,7 @@ import { reading, timeCells, timeHead, type Csv } from './csv'
 import { useReader } from '../reader'
 import { useStale } from '../stale'
 import { bucketSeconds, type TimeWindow } from './timerange'
-import { PATH, onEarth, parsePath, startMap, type LatLon } from '../map'
+import { PATH, PLACE_STREAMS, onEarth, parsePath, placeOf, startMap, type LatLon } from '../map'
 
 const reader = useReader()
 const router = useRouter()
@@ -22,11 +22,11 @@ const L = shallowRef<typeof Leaflet | null>(null)
 let map: Leaflet.Map | null = null
 let layer: Leaflet.LayerGroup | null = null
 let fitted = '' // the devices the view was last fitted to
-const PAIRS = [['latitude', 'longitude'], ['lat', 'lon'], ['lat', 'lng'], ['attr:latitude', 'attr:longitude'], ['attr:lat', 'attr:lon'], ['attr:lat', 'attr:lng']]
 
-const pairs = computed(() => {
+// The streams the tile names for the position, if it does.
+const own = computed(() => {
   const o = props.widget.options
-  return o?.lat && o.lon ? [[o.lat, o.lon]] : PAIRS
+  return o?.lat && o.lon ? ([o.lat, o.lon] as [string, string]) : null
 })
 const rules = computed<Rule[]>(() => {
   try {
@@ -36,12 +36,9 @@ const rules = computed<Rule[]>(() => {
   }
 })
 function place(r: LatestRow) {
-  for (const [a, b] of pairs.value) {
-    const lat = toNumber(r.streams[a!]?.value)
-    const lon = toNumber(r.streams[b!]?.value)
-    if (lat !== null && lon !== null && onEarth(lat, lon)) return { lat, lon, by: [a!, b!] as const }
-  }
-  return null
+  if (!own.value) return placeOf(r.streams, props.widget.options?.trail)
+  const [lat, lon] = own.value.map((k) => toNumber(r.streams[k]?.value))
+  return lat !== null && lon !== null && onEarth(lat, lon) ? { lat: lat!, lon: lon!, by: own.value } : null
 }
 
 // How a point or line looks: by the first rule that fits its first stream,
@@ -88,7 +85,7 @@ async function load() {
     const shownStreams = props.widget.streams ?? []
     const rows = await reader.latestMany({
       ...(src.labels ? { labels: src.labels } : { devices: [props.deviceId] }),
-      streams: [...new Set([...shownStreams, ...pairs.value.flat(), ...(props.widget.options?.assets ? [`attr:${PATH}`] : [])])] as string[],
+      streams: [...new Set([...shownStreams, ...(own.value ?? PLACE_STREAMS), ...(props.widget.options?.assets ? [`attr:${PATH}`] : [])])] as string[],
       assets: props.widget.options?.assets && !!src.labels,
     })
     const all = rows

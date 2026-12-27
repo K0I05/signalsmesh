@@ -33,6 +33,8 @@ From far away you see only the systems. Their devices come up as you zoom in.
 Something is missing? Give it the server attributes `latitude` and `longitude` on its [Attributes](devices.md#attributes) tab, or have it
 send them. The page says how many have no position.
 
+Is one far away from where it stands? Some equipment reports a wrong position. The attributes you set count before it.
+
 **Summary** at the top right has counts, open alarms and dashboards instead of the map. Your browser remembers which one you use.
 
 ## Show only a part
@@ -81,6 +83,7 @@ label, or pick it by hand.
 **Templates**, **Add template**. It says:
 
 - **Parts:** the sorts of equipment, each found by its labels, and which readings to show. A part without labels takes what is left.
+  Tick **show the state of the system** for assets such as the road that a warning is for.
 - **State:** a reading that tells how the system is doing and what its values mean, such as `wind_state` *is* `high_wind`: say "High
   wind", a warning. Alarms and quiet devices count without this.
 - **Limits:** numbers that people may set for a whole part, such as a wind speed.

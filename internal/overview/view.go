@@ -86,24 +86,39 @@ func (x *Index) See(r Rights) *View {
 // ItemFor returns an item as someone sees it, if they do.
 func (it *Item) ItemFor(r Rights) (Shown, bool) {
 	if r.Full[it.OwnerWorkspace] {
-		return it.whole(), true
+		return it.whole(r), true
 	}
 	return it.see(r)
 }
 
-func (it *Item) whole() Shown {
-	return Shown{Item: it, Status: it.Status, Seen: it.Seen, Alarms: it.Alarms, Level: it.Level, Label: it.Label, at: it.at, path: it.path}
+// follow adds the state of the systems that it shows, as far as the person
+// may know them.
+func (s Shown) follow(r Rights) Shown {
+	for _, y := range s.follows {
+		if sy, ok := y.SystemFor(r); !ok || !sy.Told {
+			continue
+		}
+		if slices.Index(model.StateLevels, y.Level) > slices.Index(model.StateLevels, s.Level) {
+			s.Level, s.Label = y.Level, y.Label
+			s.Status = worse(s.Status, ofLevel(y.Level))
+		}
+	}
+	return s
+}
+
+func (it *Item) whole(r Rights) Shown {
+	return Shown{Item: it, Status: it.Status, Seen: it.Seen, Alarms: it.Alarms, Level: it.Level, Label: it.Label, at: it.at, path: it.path}.follow(r)
 }
 
 func (it *Item) see(r Rights) (Shown, bool) {
 	if r.Scope[it.OwnerWorkspace] {
-		return it.whole(), true
+		return it.whole(r), true
 	}
 	if !r.Shared[it.OwnerWorkspace] || !r.See(it.Resource) {
 		return Shown{}, false
 	}
 	if r.Full[it.OwnerWorkspace] {
-		s := it.whole()
+		s := it.whole(r)
 		s.Shared = true
 		return s, true
 	}
@@ -123,14 +138,12 @@ func (it *Item) see(r Rights) (Shown, bool) {
 			s.Status = worse(s.Status, ofLevel(it.Level))
 		}
 	}
-	readable := len(it.streams) == 0 && r.Read(it.Resource, "", time.Time{})
-	if len(it.streams) > 0 {
-		readable = r.Read(it.Resource, it.streams[0], it.atTime) && r.Read(it.Resource, it.streams[1], it.atTime)
-	}
-	if readable {
+	if it.at != it.sent && r.Read(it.Resource, "", time.Time{}) {
 		s.at, s.path = it.at, it.path
+	} else if it.sent != nil && r.Read(it.Resource, it.streams[0], it.sentAt) && r.Read(it.Resource, it.streams[1], it.sentAt) {
+		s.at = it.sent
 	}
-	return s, true
+	return s.follow(r), true
 }
 
 // SystemFor returns a system as someone sees it, if they do.

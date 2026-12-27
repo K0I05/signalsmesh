@@ -53,6 +53,9 @@ It has been tried with simulators only. The place, Kestrel Flats, is made up.
 
    ![The wind warning as one system](images/system.png)
 
+   To colour the road as well, add it under **Assets** with the label `kind=road-segment` and draw its line on the tab **Position**. It is
+   red while the warning is.
+
    With many sites in one workspace, give the equipment of each site a label such as `site=km-12` instead, the warning device
    included, and make one system for each site.
 

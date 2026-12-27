@@ -3,7 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import type * as Leaflet from 'leaflet'
 import { api, type Attribute } from '../api'
 import { say } from '../dialogs'
-import { PATH, onEarth, parsePath, startMap, type LatLon } from '../map'
+import { PATH, PLACE_STREAMS, onEarth, parsePath, placeOf, startMap, type LatLon } from '../map'
 
 // Where an asset is: a point, or a line such as a stretch of road. Kept in
 // its server attributes latitude and longitude, or path.
@@ -93,13 +93,12 @@ function textBox(text: string) {
 async function neighbours(): Promise<{ name: string; at: LatLon }[]> {
   const shared = Object.entries(props.labels).filter(([k]) => k !== 'kind')
   const lists = await Promise.all(
-    shared.map(([k, v]) => api.latestMany({ labels: { [k]: v }, streams: ['attr:latitude', 'attr:longitude', 'latitude', 'longitude'] }).catch(() => [])),
+    shared.map(([k, v]) => api.latestMany({ labels: { [k]: v }, streams: PLACE_STREAMS }).catch(() => [])),
   )
   const found = new Map<string, { name: string; at: LatLon }>()
   for (const { device, streams } of lists.flat()) {
-    const lat = streams.latitude?.value ?? streams['attr:latitude']?.value
-    const lon = streams.longitude?.value ?? streams['attr:longitude']?.value
-    if (onEarth(lat, lon)) found.set(device.id, { name: device.name, at: [lat as number, lon as number] })
+    const at = placeOf(streams)
+    if (at) found.set(device.id, { name: device.name, at: [at.lat, at.lon] })
   }
   return [...found.values()]
 }

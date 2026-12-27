@@ -142,7 +142,7 @@ func TestPlaces(t *testing.T) {
 	note("a", "server", "longitude", "3")
 	note("road", "server", "path", "[[1,2],[3,4],[5,6]]")
 	x := Build(w.Glance, now)
-	if p := x.Item("a").at; p == nil || *p != (Place{2, 3}) {
+	if p := x.Item("a").at; p == nil || *p != (Place{1, 3}) {
 		t.Errorf("attributes: %v", p)
 	}
 	if r := x.Item("road"); len(r.path) != 3 || *r.at != (Place{3, 4}) {
@@ -325,4 +325,87 @@ func BenchmarkMap(b *testing.B) {
 			v.Needs()
 		}
 	})
+}
+
+// A position that someone set counts before the one a device reports.
+func TestPlace(t *testing.T) {
+	point := func(lat, lon float64) map[string]store.Point {
+		return map[string]store.Point{"latitude": {TS: now, Value: lat}, "longitude": {TS: now, Value: lon}}
+	}
+	note := func(scope string, lat, lon any) map[string]store.Attribute {
+		a, _ := json.Marshal(lat)
+		o, _ := json.Marshal(lon)
+		return map[string]store.Attribute{scope + "/latitude": {Value: a}, scope + "/longitude": {Value: o}}
+	}
+	for name, c := range map[string]struct {
+		streams map[string]store.Point
+		notes   map[string]store.Attribute
+		want    *Place
+	}{
+		"reported":              {point(45, -75), nil, &Place{45, -75}},
+		"set":                   {point(45, -75), note("server", 44, -63), &Place{44, -63}},
+		"sent to the device":    {point(45, -75), note("shared", 44, -63), &Place{44, -63}},
+		"said by the device":    {point(45, -75), note("client", 44, -63), &Place{45, -75}},
+		"only said":             {nil, note("client", 44, -63), &Place{44, -63}},
+		"set to nonsense":       {point(45, -75), note("server", 244, "x"), &Place{45, -75}},
+		"half set":              {point(45, -75), note("server", 44, nil), &Place{45, -75}},
+		"nothing":               {nil, nil, nil},
+		"reported in one value": {map[string]store.Point{"latitude": {Value: 45.0}}, nil, nil},
+	} {
+		if got := PlaceOf(c.streams, c.notes); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: %v, want %v", name, got, c.want)
+		}
+	}
+}
+
+// A share of only the position streams shows where the device says it is, not
+// what the owner noted.
+func TestPlaceShared(t *testing.T) {
+	w := newWorld()
+	w.add("device", "d", "other", nil, 0, 45, -75)
+	w.Notes["d"] = map[string]store.Attribute{"server/lat": {Value: json.RawMessage("44")}, "server/lng": {Value: json.RawMessage("-63")}}
+	r := everything("top")
+	r.Shared = map[string]bool{"other": true}
+	r.See = func(model.Resource) bool { return true }
+	r.Read = func(_ model.Resource, stream string, _ time.Time) bool { return stream == "lat" || stream == "lng" }
+	x := Build(w.Glance, now)
+	if got := x.See(r).Items[0].at; got == nil || *got != (Place{45, -75}) {
+		t.Error("shared streams:", got)
+	}
+	if got := x.See(everything("other")).Items[0].at; got == nil || *got != (Place{44, -63}) {
+		t.Error("owner:", got)
+	}
+}
+
+// The road that a warning is for shows its state, to those who may know it.
+func TestFollows(t *testing.T) {
+	w := newWorld()
+	w.add("device", "r1", "top", map[string]string{"site": "a", "kind": "rule"}, 0, 45, -63)
+	w.add("asset", "road", "site", map[string]string{"site": "a", "kind": "road"}, -1, 0, 0)
+	w.add("asset", "hut", "top", map[string]string{"site": "a", "kind": "hut"}, -1, 0, 0)
+	w.system("A", "top", "a")
+	d := *w.Systems[0].Spec.Design
+	d.Parts = append([]model.SystemPart{{Key: "road", Name: "Road", Labels: map[string]string{"kind": "road"}, Follows: true}}, d.Parts...)
+	w.Systems[0].Spec.Design = &d
+	road := func(value string, r Rights) (Status, string) {
+		w.States["r1"] = map[string]store.Point{"state": {TS: now, Value: value}}
+		x := Build(w.Glance, now)
+		if s, _ := x.Item("hut").ItemFor(everything("top")); s.Status != OK {
+			t.Error("the hut follows too:", s.Status)
+		}
+		s, ok := x.Item("road").ItemFor(r)
+		if !ok {
+			t.Fatal("the road is hidden")
+		}
+		return s.Status, s.Label
+	}
+	if s, l := road("high", everything("top", "site")); s != Urgent || l != "High wind" {
+		t.Error("high wind:", s, l)
+	}
+	if s, l := road("clear", everything("top", "site")); s != OK || l != "Normal" {
+		t.Error("calm:", s, l)
+	}
+	if s, l := road("high", everything("site")); s != OK || l != "" {
+		t.Error("someone who may not see the system:", s, l)
+	}
 }
