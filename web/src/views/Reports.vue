@@ -60,6 +60,14 @@ async function openPDF(r: Report) {
   })
 }
 
+// The CSV keeps every digit; on screen three decimals are enough, as in the PDF.
+function rounded(cell: string): string {
+  if (!/^-?\d+\.\d{4,}$/.test(cell)) return cell
+  const v = Number(cell)
+  const a = Math.abs(v)
+  return String(Number(a >= 100 ? v.toFixed(1) : a < 0.001 ? v.toPrecision(4) : v.toFixed(3)))
+}
+
 const preview = ref<{ name: string; text: string; rows: string[][] } | null>(null)
 async function show(r: Report) {
   await attempt(async () => {
@@ -163,7 +171,7 @@ const schedule = (s: ReportSpec) =>
     <table>
       <thead><tr><th v-for="h in preview.rows[0]" :key="h">{{ h }}</th></tr></thead>
       <tbody>
-        <tr v-for="(row, i) in preview.rows.slice(1)" :key="i"><td v-for="(c, j) in row" :key="j">{{ c }}</td></tr>
+        <tr v-for="(row, i) in preview.rows.slice(1)" :key="i"><td v-for="(c, j) in row" :key="j">{{ rounded(c) }}</td></tr>
       </tbody>
     </table>
   </Modal>

@@ -14,8 +14,8 @@ sh deploy/init-env.sh
 ```
 
 The last line writes `deploy/.env` with a new database password and secret key. Open that file and choose the password for
-your first sign-in before you go on. It needs at least 10 characters; with a shorter one the server stops, and the account is
-left without a password:
+your first sign-in before you go on. It needs at least 10 characters; with a shorter one the server does
+not start, and its log says so:
 
 ```sh
 SIGNALSMESH_ADMIN_EMAIL=you@example.com

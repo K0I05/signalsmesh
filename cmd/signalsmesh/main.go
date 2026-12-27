@@ -183,18 +183,22 @@ func bootstrapAdmin(ctx context.Context, db *store.Store, email, password string
 	if err != nil || n > 0 {
 		return err
 	}
-	u, err := db.CreateUser(ctx, store.User{Email: email, Name: "Administrator", IsAdmin: true})
-	if err != nil {
-		return err
-	}
+	// Before the account exists: with one, the next start would not come here again,
+	// and nobody could sign in.
+	var hash string
 	if password != "" {
 		if err := auth.CheckPasswordRules(password); err != nil {
 			return fmt.Errorf("SIGNALSMESH_ADMIN_PASSWORD: %w", err)
 		}
-		hash, err := auth.HashPassword(password)
-		if err != nil {
+		if hash, err = auth.HashPassword(password); err != nil {
 			return err
 		}
+	}
+	u, err := db.CreateUser(ctx, store.User{Email: email, Name: "Administrator", IsAdmin: true})
+	if err != nil {
+		return err
+	}
+	if hash != "" {
 		if err := db.SetPassword(ctx, u.ID, hash); err != nil {
 			return err
 		}
