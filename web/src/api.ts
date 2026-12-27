@@ -1126,7 +1126,186 @@ const processors = <S>(kind: 'calculations' | 'automations') => ({
   test: (ws: string, spec: S, resourceId: string) => post<Trial>(`/api/v1/workspaces/${ws}/${kind}/test`, { spec, resourceId }),
 })
 
+// ---- systems and the map of everything ----
+
+export type Status = 'hidden' | 'ok' | 'none' | 'quiet' | 'attention' | 'urgent'
+export type Level = 'normal' | 'advisory' | 'fault' | 'warning'
+
+export interface SystemPart {
+  key: string
+  name: string
+  labels?: Record<string, string>
+  streams?: string[]
+  open?: string // a tab of the device page
+}
+export interface StateRule { op: 'eq' | 'ne' | 'gt' | 'gte' | 'lt' | 'lte'; value: number | string | boolean; level: Level; label: string }
+export interface SystemSetting {
+  key: string
+  name: string
+  part: string
+  unit?: string
+  min?: number
+  max?: number
+  default?: number
+  stream?: string // written with a command; otherwise it is an attribute
+  shown?: string
+}
+export interface SystemDesign {
+  type: string
+  about?: string
+  by?: string
+  parts: SystemPart[]
+  state?: { parts: string[]; stream: string; rules: StateRule[]; maxAge?: string }
+  settings?: SystemSetting[]
+}
+export interface SystemSpec {
+  design?: SystemDesign
+  site?: Record<string, string>
+  whole?: boolean
+  members?: Record<string, string[]>
+  position?: number[]
+}
+export interface SystemRow {
+  id: string
+  ownerWorkspace: string
+  name: string
+  labels: Record<string, string>
+  type: string
+  templateId?: string
+  access: 'owner' | 'shared'
+  status: Status
+  level?: Level | 'unknown'
+  label?: string
+  stateAt?: string
+  equipment: number
+  alarms: number
+  silent: number
+  since?: string
+  lat?: number
+  lon?: number
+}
+export interface SystemItem {
+  id: string
+  kind: 'device' | 'asset'
+  name: string
+  workspaceId: string
+  type?: string
+  status: Status
+  level?: Level
+  label?: string
+  lastSeen?: string
+  alarms?: number
+  streams: Record<string, Point>
+  settings?: Record<string, unknown>
+}
+export interface SystemDetail extends SystemRow {
+  spec?: SystemSpec
+  design?: SystemDesign
+  templateName?: string
+  canEdit: boolean
+  parts: (SystemPart & { count: number; statuses: Partial<Record<Status, number>>; items: SystemItem[] })[]
+  openAlarms: { id: string; workspaceId: string; rule?: string; severity: string; raisedAt: string; acked?: boolean; deviceId: string; deviceName: string }[]
+}
+export interface SystemInput { workspaceId: string; name: string; labels: Record<string, string>; templateId?: string; spec: SystemSpec }
+export interface SystemTemplate { id: string; ownerWorkspace: string; name: string; design: SystemDesign; updatedAt: string; systems: number }
+export interface Site { value: string; parts: Record<string, number>; system?: string }
+
+// What the map and the lists beside it can be narrowed by.
+export interface MapFilter {
+  labels?: Record<string, string>
+  deviceType?: string
+  systemType?: string
+  statuses?: Status[]
+  q?: string
+}
+export interface MapView { id: string; name: string; shared: boolean; spec: MapFilter & { center?: number[]; zoom?: number } }
+export interface Need {
+  kind: 'system' | 'device' | 'asset' | 'quiet' | 'approval' | 'incident'
+  id?: string
+  name: string
+  workspaceId: string
+  status: Status
+  type?: string
+  level?: Level | 'unknown'
+  label?: string
+  alarm?: string
+  alarms?: number
+  acked?: boolean
+  silent?: number
+  count?: number
+  since?: string
+  lat?: number
+  lon?: number
+}
+export interface Overview {
+  at: string
+  totals: {
+    systems: Partial<Record<Status, number>>
+    devices: Partial<Record<Status, number>>
+    assets: Partial<Record<Status, number>>
+    unplaced: { systems: number; devices: number }
+    placed: number
+    bounds: [number, number, number, number] | null // south, west, north, east
+  }
+  facets: { labels: { key: string; values: { value: string; count: number }[] }[]; deviceTypes: { value: string; count: number }[]; systemTypes: { value: string; count: number }[] }
+  needs: Need[]
+  needsCount: number
+}
+export interface Marker {
+  kind: 'system' | 'device' | 'asset'
+  lat: number
+  lon: number
+  status: Status
+  id?: string
+  name?: string
+  type?: string
+  level?: string
+  label?: string
+  count?: number // of a group
+  statuses?: Partial<Record<Status, number>>
+  bounds?: [number, number, number, number]
+  items?: Marker[]
+}
+export interface MapPart {
+  markers: Marker[]
+  lines: { id: string; name: string; status: Status; level?: Level; label?: string; points: [number, number][] }[]
+  more?: boolean
+}
+const filterQuery = (ws: string, f: MapFilter) => {
+  const q = new URLSearchParams({ workspace: ws })
+  for (const [k, v] of Object.entries(f.labels ?? {})) q.append('label', `${k}=${v}`)
+  for (const s of f.statuses ?? []) q.append('status', s)
+  if (f.deviceType) q.set('deviceType', f.deviceType)
+  if (f.systemType) q.set('systemType', f.systemType)
+  if (f.q) q.set('q', f.q)
+  return q
+}
+
 export const api = {
+  overview: (ws: string, f: MapFilter = {}) => request<Overview>(`/api/v1/overview?${filterQuery(ws, f)}`),
+  overviewMap: (ws: string, f: MapFilter, bbox: number[], zoom: number) => {
+    const q = filterQuery(ws, f)
+    q.set('bbox', bbox.map((n) => n.toFixed(5)).join(','))
+    q.set('zoom', String(zoom))
+    return request<MapPart>(`/api/v1/overview/map?${q}`)
+  },
+  systems: (ws: string, f: MapFilter = {}) => items<SystemRow>(`/api/v1/systems?${filterQuery(ws, f)}`),
+  system: (id: string) => request<SystemDetail>(`/api/v1/systems/${id}`),
+  systemEvents: (id: string) => items<LogLine>(`/api/v1/systems/${id}/events`),
+  createSystem: (y: SystemInput) => post<{ id: string }>('/api/v1/systems', y),
+  updateSystem: (id: string, y: SystemInput) => put<{ id: string }>(`/api/v1/systems/${id}`, y),
+  deleteSystem: (id: string) => del(`/api/v1/systems/${id}`),
+  systemTemplates: (ws: string) => items<SystemTemplate>(`/api/v1/workspaces/${ws}/system-templates`),
+  createSystemTemplate: (ws: string, t: { name: string; design: SystemDesign }) => post<SystemTemplate>(`/api/v1/workspaces/${ws}/system-templates`, t),
+  updateSystemTemplate: (id: string, t: { name: string; design: SystemDesign }) => put<SystemTemplate>(`/api/v1/system-templates/${id}`, t),
+  deleteSystemTemplate: (id: string) => del(`/api/v1/system-templates/${id}`),
+  sites: (template: string, ws: string, by: string) => items<Site>(`/api/v1/system-templates/${template}/sites?${new URLSearchParams({ workspace: ws, by })}`),
+  createSites: (template: string, b: { workspaceId: string; by: string; values: string[]; name: string }) =>
+    post<{ created: string[]; skipped: string[] }>(`/api/v1/system-templates/${template}/systems`, b),
+  mapViews: (ws: string) => items<MapView>(`/api/v1/workspaces/${ws}/map-views`),
+  saveMapView: (ws: string, v: Omit<MapView, 'id'>) => post<MapView>(`/api/v1/workspaces/${ws}/map-views`, v),
+  deleteMapView: (id: string) => del(`/api/v1/map-views/${id}`),
+
   health: () => request<{ status: string; version: string }>('/healthz'),
   me: () => request<{ user: User }>('/api/v1/me'),
 

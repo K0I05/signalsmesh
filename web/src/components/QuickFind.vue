@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { api, formatLabels, type Dashboard, type Device } from '../api'
+import { api, formatLabels, type Dashboard, type Device, type SystemRow } from '../api'
 import { MENU } from '../menu'
 import { starred } from '../attention'
-import { nameOf, pick, workspaces } from '../workspace'
+import { current, nameOf, pick, workspaces } from '../workspace'
 import Icon from './Icon.vue'
 
-// Finds a page, dashboard, device or workspace by typing part of its name.
+// Finds a page, dashboard, system, device or workspace by typing part of its name.
 const props = defineProps<{ admin: boolean }>()
 const emit = defineEmits<{ close: [] }>()
 const router = useRouter()
@@ -16,11 +16,13 @@ const text = ref('')
 const at = ref(0)
 const devices = ref<Device[]>([])
 const dashboards = ref<Dashboard[]>([])
+const systems = ref<SystemRow[]>([])
 const loading = ref(true)
 onMounted(async () => {
   el.value!.showModal()
   await Promise.all([
     api.dashboards().then((d) => (dashboards.value = d)).catch(() => {}),
+    current.value && api.systems(current.value).then((d) => (systems.value = d)).catch(() => {}),
     api.listDevices().then((d) => (devices.value = d)).catch(() => {}),
   ])
   loading.value = false
@@ -42,6 +44,10 @@ const all = computed<Hit[]>(() => [
   ...dashboards.value.map((d) => ({
     key: d.id, icon: 'dashboards', name: d.name, hint: `Dashboard, ${nameOf(d.ownerWorkspace) || 'shared with you'}`, words: formatLabels(d.labels),
     first: starred.value.includes(d.id), go: () => router.push(`/dashboards/${d.id}`),
+  })),
+  ...systems.value.map((d) => ({
+    key: d.id, icon: 'systems', name: d.name, hint: `${d.type || 'System'}, ${nameOf(d.ownerWorkspace) || 'shared with you'}`, words: formatLabels(d.labels),
+    first: false, go: () => router.push(`/systems/${d.id}`),
   })),
   ...workspaces.value.map((w) => ({
     key: w.id, icon: 'workspaces', name: w.name, hint: 'Switch to this workspace', words: w.slug, first: false, go: () => pick(w.id),
@@ -84,7 +90,7 @@ function go(h?: Hit) {
       <label class="finder-box">
         <Icon name="search" />
         <input
-          v-model="text" autofocus placeholder="Find a page, dashboard, device or workspace" aria-label="Find a page, dashboard, device or workspace" role="combobox" aria-expanded="true"
+          v-model="text" autofocus placeholder="Find a page, dashboard, system, device or workspace" aria-label="Find a page, dashboard, system, device or workspace" role="combobox" aria-expanded="true"
           aria-controls="finder-list" :aria-activedescendant="hits[at] && 'hit-' + at"
           @keydown.down.prevent="move(1)" @keydown.up.prevent="move(-1)" @keydown.enter.prevent="go(hits[at])"
         />

@@ -756,7 +756,7 @@ func (s *Server) createSites(w http.ResponseWriter, r *http.Request, c *caller) 
 	case !labelKeyRe(in.By):
 		writeError(w, http.StatusBadRequest, "by is the label that tells the sites apart")
 		return
-	case !strings.Contains(in.Name, "{site}"):
+	case len(in.Values) > 1 && !strings.Contains(in.Name, "{site}"):
 		writeError(w, http.StatusBadRequest, "the name needs {site} in it, so that each is different")
 		return
 	case len(in.Values) == 0 || len(in.Values) > maxSites:

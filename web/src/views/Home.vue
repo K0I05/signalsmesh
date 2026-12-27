@@ -1,199 +1,242 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
-import { api, type Alarm, type Approval, type Dashboard, type Device } from '../api'
-import { PULSE, countAlarms, openIncidents, waitingApprovals, pulseOf, starred } from '../attention'
-import { useWorkspace, when } from '../composables'
-import { SEVERITIES } from '../flows/alarm'
-import { hasChildren, hasRole, pick, scope, tree } from '../workspace'
-import { ago } from '../widgets/format'
-import { mapsOf } from '../overview'
-import PageHead from '../components/PageHead.vue'
-import OverviewMap from '../components/OverviewMap.vue'
-import OverviewMapsForm from '../components/OverviewMapsForm.vue'
+import { useRoute, useRouter } from 'vue-router'
+import { api, type Device, type MapFilter, type MapView, type Marker, type Need, type Overview, type Status, type SystemDetail, type SystemRow } from '../api'
+import { useWorkspace } from '../composables'
+import { STATUS, STATUSES, filterOf, isFiltered, queryOf, type Query } from '../systems'
+import { currentWorkspace, hasRole, nameOf, pick, scope } from '../workspace'
+import AssetPanel from '../components/AssetPanel.vue'
+import DevicePanel from '../components/DevicePanel.vue'
+import LandingMap from '../components/LandingMap.vue'
+import NeedsList from '../components/NeedsList.vue'
+import OverviewSummary from '../components/OverviewSummary.vue'
+import StatusDot from '../components/StatusDot.vue'
+import SystemView from '../components/SystemView.vue'
+import ViewsMenu from '../components/ViewsMenu.vue'
 
-const devices = ref<Device[]>([])
-const alarms = ref<Alarm[]>([])
-const dashboards = ref<Dashboard[]>([])
-const live = ref<Approval[]>([]) // what automations did that is in effect
-const { workspaces, current, error, ready, canEdit, attempt, reload } = useWorkspace(async (ws) => {
-  const [d, a, b, l] = await Promise.all([api.listDevices({}, true), api.alarms(ws, { open: true, below: true, limit: 1000 }), api.dashboards(),
-    api.approvals(ws, { live: true, below: true }).catch(() => [])])
-  if (ws !== current.value) return
-  ;[devices.value, alarms.value, dashboards.value, live.value] = [d, a, b, l]
+// The page people start on: a map of all systems and devices, and beside it
+// what needs someone. The summary has the counts and lists without a map.
+const route = useRoute()
+const router = useRouter()
+
+const over = ref<Overview>()
+const systems = ref<SystemRow[]>([])
+const tick = ref(0)
+const filter = computed<MapFilter>(() => filterOf(route.query))
+const filtered = computed(() => isFiltered(filter.value))
+let run = 0
+const { current, error, ready, reload } = useWorkspace(async (ws) => {
+  const mine = ++run
+  const [o, l] = await Promise.all([api.overview(ws, filter.value), side.value === 'systems' ? api.systems(ws, filter.value) : null])
+  if (mine !== run) return
+  over.value = o
+  if (l) systems.value = l
+  tick.value++
 })
-const timer = setInterval(() => !document.hidden && reload(), 60000)
+const timer = setInterval(() => !document.hidden && shown.value === 'map' && reload(), 10000)
 onUnmounted(() => clearInterval(timer))
+function setFilter(f: MapFilter, more: Query = {}) {
+  router.replace({ query: { ...queryOf(f), ...more } as never })
+}
+watch(() => JSON.stringify(filter.value), () => ready.value && reload())
 
-const mine = computed(() => devices.value.filter((d) => scope.value.has(d.ownerWorkspace)))
-const shared = computed(() => devices.value.filter((d) => d.access === 'shared').length)
-const by = (list: Device[]) => {
-  const n = { live: 0, quiet: 0, never: 0 }
-  for (const d of list) n[pulseOf(d)]++
-  return n
+// ---- map or summary ----
+const KEY = 'signalsmesh.overview'
+const wanted = ref(localStorage.getItem(KEY) ?? '')
+function choose(v: 'map' | 'summary') {
+  wanted.value = v
+  localStorage.setItem(KEY, v)
+  if (v === 'map') reload()
 }
-const pulse = computed(() => by(mine.value))
-const quiet = computed(() =>
-  mine.value.filter((d) => pulseOf(d) === 'quiet').sort((a, b) => b.lastSeen!.localeCompare(a.lastSeen!)),
-)
-const worstFirst = computed(() =>
-  [...alarms.value].sort((a, b) => SEVERITIES.indexOf(b.severity) - SEVERITIES.indexOf(a.severity) || b.raisedAt.localeCompare(a.raisedAt)),
-)
-const bySeverity = computed(() =>
-  [...SEVERITIES].reverse().map((s) => ({ s, n: alarms.value.filter((a) => a.severity === s).length })).filter((x) => x.n),
-)
-const boards = computed(() => {
-  const list = dashboards.value.filter((d) => scope.value.has(d.ownerWorkspace) || starred.value.includes(d.id))
-  return [...list].sort((a, b) => Number(starred.value.includes(b.id)) - Number(starred.value.includes(a.id)) || b.updatedAt.localeCompare(a.updatedAt))
+const sum = (n?: Partial<Record<Status, number>>) => Object.values(n ?? {}).reduce((a, b) => a + b, 0)
+const anything = computed(() => over.value && (sum(over.value.totals.systems) + sum(over.value.totals.devices) + sum(over.value.totals.assets) > 0 || filtered.value))
+// Without anything that has a place, a map says nothing.
+const shown = computed(() => (!over.value ? '' : !anything.value ? 'summary' : wanted.value || (over.value.totals.placed || filtered.value ? 'map' : 'summary')))
+
+// ---- where the map looks ----
+const mapEl = ref<InstanceType<typeof LandingMap>>()
+const view = ref<{ center?: number[]; zoom?: number; bounds?: number[] | null }>({})
+let fitted = '' // what the map was last fitted to
+watch(over, (o) => {
+  // A label or a type picks a part of the map; a status or a word does not.
+  const what = JSON.stringify([current.value, filter.value.labels, filter.value.systemType, filter.value.deviceType])
+  if (!o || what === fitted) return
+  fitted = what
+  if (saved) {
+    view.value = saved
+    saved = null
+  } else if (o.totals.bounds) view.value = { bounds: o.totals.bounds }
 })
-const inside = computed(() =>
-  tree.value
-    .filter((t) => t.ws.id !== current.value && scope.value.has(t.ws.id))
-    .map(({ ws }) => {
-      const list = mine.value.filter((d) => d.ownerWorkspace === ws.id)
-      return { ws, total: list.length, ...by(list), alarms: alarms.value.filter((a) => a.workspaceId === ws.id).length }
-    }),
-)
-async function ack(a: Alarm) {
-  await attempt(() => api.ackAlarm(a.id), 'Alarm acknowledged')
-  countAlarms()
+let saved: { center: number[]; zoom?: number } | null = null
+function showView(v: MapView | null, first: boolean) {
+  if (first && (!v || filtered.value)) return // an address with a filter says what to show
+  const { center, zoom, ...f } = v?.spec ?? {}
+  saved = center ? { center, zoom } : null
+  fitted = ''
+  if (JSON.stringify(filterOf(queryOf(f))) === JSON.stringify(filter.value)) {
+    // Only the place differs, so nothing else makes the map move.
+    if (over.value) reload()
+  } else setFilter(f)
 }
-// Someone in no workspace can still have devices shared with them.
-watch(ready, async () => {
-  if (!current.value) devices.value = await api.listDevices().catch(() => [])
+const viewNow = () => ({ ...filter.value, ...mapEl.value?.where() })
+
+// ---- filters ----
+const FIRST = 2
+const allLabels = ref(false)
+const facets = computed(() => {
+  const list = over.value?.facets.labels ?? []
+  const used = filter.value.labels ?? {}
+  return allLabels.value ? list : list.filter((f, i) => i < FIRST || used[f.key] !== undefined)
 })
-// Maps that dashboards of this workspace put here. The first one is shown
-// until another is picked.
-const maps = computed(() => mapsOf(dashboards.value, current.value))
-const chosen = computed(() => maps.value.filter((m) => m.widget.options?.overview))
-const mapKey = ref('')
-const map = computed(() => chosen.value.find((m) => m.key === mapKey.value) ?? chosen.value[0])
-const canChoose = computed(() => maps.value.some((m) => m.board.canEdit))
-const choosing = ref(false)
-const parts = computed(() => (['live', 'quiet', 'never'] as const).filter((k) => pulse.value[k]))
+function setLabel(key: string, value: string) {
+  const labels = { ...filter.value.labels }
+  if (value) labels[key] = value
+  else delete labels[key]
+  setFilter({ ...filter.value, labels: Object.keys(labels).length ? labels : undefined })
+}
+const type = computed(() => (filter.value.systemType ? `s:${filter.value.systemType}` : filter.value.deviceType ? `d:${filter.value.deviceType}` : ''))
+const setType = (v: string) => setFilter({ ...filter.value, systemType: v.startsWith('s:') ? v.slice(2) : undefined, deviceType: v.startsWith('d:') ? v.slice(2) : undefined })
+function toggle(s: Status) {
+  const now = filter.value.statuses ?? []
+  setFilter({ ...filter.value, statuses: now.includes(s) ? now.filter((x) => x !== s) : [...now, s] })
+}
+const words = ref('')
+watch(() => filter.value.q, (q) => (words.value = q ?? ''), { immediate: true })
+const counts = computed(() =>
+  STATUSES.map((s) => ({ s, systems: over.value?.totals.systems[s] ?? 0, devices: over.value?.totals.devices[s] ?? 0, on: filter.value.statuses?.includes(s) })).filter((x) => x.systems || x.devices || x.on),
+)
+
+// ---- beside the map ----
+const side = ref<'needs' | 'systems'>('needs')
+watch(side, () => reload())
+const RANK = (y: SystemRow) => STATUSES.indexOf(y.status)
+const listed = computed(() => [...systems.value].sort((a, b) => RANK(a) - RANK(b) || a.name.localeCompare(b.name, undefined, { numeric: true })))
+const group = ref<Marker[] | null>(null)
+const systemId = computed(() => (typeof route.query.system === 'string' ? route.query.system : ''))
+const system = ref<SystemDetail>()
+const showSystem = (id: string) => router.push({ query: { ...route.query, system: id } })
+function back() {
+  const { system: _, ...query } = route.query
+  router.replace({ query })
+}
+const opened = ref<Device | null>(null)
+async function openThing(kind: string, id: string) {
+  if (kind === 'system') return showSystem(id)
+  error.value = ''
+  try {
+    opened.value = await api.getResource(id)
+  } catch (e) {
+    error.value = (e as Error).message
+  }
+}
+function pickMarker(m: Marker) {
+  if (m.id) openThing(m.kind, m.id)
+}
+function pickNeed(n: Need) {
+  if (n.kind === 'approval') return router.push('/approvals')
+  if (n.kind === 'incident') return router.push(`/incidents/${n.id}`)
+  if (n.kind === 'quiet') {
+    if (n.workspaceId !== current.value && nameOf(n.workspaceId)) pick(n.workspaceId)
+    return router.push({ path: '/devices', query: { status: 'quiet' } })
+  }
+  mapEl.value?.go(n.lat, n.lon)
+  openThing(n.kind, n.id!)
+}
+const unplaced = computed(() => (over.value?.totals.unplaced.devices ?? 0) + (over.value?.totals.unplaced.systems ?? 0))
+const mayAdd = computed(() => [...scope.value].some((id) => hasRole(id, 'editor')))
 </script>
 
 <template>
-  <PageHead title="Overview" scoped>
-    <template v-if="ready && mine.length && !map && canChoose" #actions><button class="secondary" @click="choosing = true">Show a map here</button></template>
-  </PageHead>
-  <OverviewMapsForm v-if="choosing" :boards="dashboards" @close="choosing = false" @saved="reload" />
-  <p v-if="error" class="error">{{ error }}</p>
+  <div v-if="shown !== 'map'" class="landing-summary">
+    <header class="page-head">
+      <div>
+        <p v-if="currentWorkspace" class="page-scope">{{ currentWorkspace.name }}</p>
+        <h1>Overview</h1>
+      </div>
+      <div v-if="anything" class="page-actions">
+        <span class="segmented" role="group" aria-label="Show"><button type="button" aria-pressed="false" @click="choose('map')">Map</button><button type="button" aria-pressed="true">Summary</button></span>
+      </div>
+    </header>
+    <p v-if="error" class="error">{{ error }}</p>
+    <OverviewSummary v-if="shown || (ready && !error)" />
+  </div>
 
-  <section v-if="ready && !error && !mine.length" class="card start">
-    <h2>{{ workspaces.length ? 'Connect your first device' : 'Start with a workspace' }}</h2>
-    <ol>
-      <li :class="{ done: workspaces.length }">
-        <strong>Create a workspace</strong> for your company, a client or a site.
-        <RouterLink v-if="!workspaces.length" class="button small" :to="{ path: '/workspaces', query: { new: '1' } }">Create a workspace</RouterLink>
-      </li>
-      <li>
-        <strong>Add a device.</strong> You get a token that it sends its readings with, over HTTP or MQTT.
-        <RouterLink v-if="canEdit" class="button small" :to="{ path: '/devices', query: { new: '1' } }">Add a device</RouterLink>
-      </li>
-      <li>
-        <strong>Or bring in data you already have</strong> from The Things Stack, ChirpStack or any webhook, with an
-        <RouterLink to="/integrations">integration</RouterLink>.
-      </li>
-      <li>
-        <strong>Install a <RouterLink to="/packs">starter pack</RouterLink></strong> to get dashboards and alarm rules for common jobs.
-      </li>
-    </ol>
-    <p v-if="shared" class="hint">
-      {{ shared }} device{{ shared === 1 ? ' is' : 's are' }} shared with you: <RouterLink :to="{ path: '/devices', query: { scope: 'shared' } }">see them</RouterLink>.
-    </p>
-  </section>
-
-  <template v-else-if="ready && mine.length">
-    <p v-if="openIncidents" class="card notice">
-      <strong>{{ openIncidents === 1 ? 'One incident is' : `${openIncidents} incidents are` }} open.</strong>{{ ' ' }}
-      <RouterLink to="/incidents">See {{ openIncidents === 1 ? 'it' : 'them' }}</RouterLink>
-    </p>
-    <p v-if="waitingApprovals" class="card notice">
-      <strong>{{ waitingApprovals === 1 ? 'One action waits' : `${waitingApprovals} actions wait` }} for approval.</strong>{{ ' ' }}
-      <RouterLink to="/approvals">Review {{ waitingApprovals === 1 ? 'it' : 'them' }}</RouterLink>
-    </p>
-    <p v-if="live.length" class="card notice">
-      <strong>{{ live.length === 1 ? 'One automatic action is' : `${live.length} automatic actions are` }} in effect.</strong>{{ ' ' }}
-      <RouterLink :to="{ path: '/approvals', query: { view: 'live' } }">See {{ live.length === 1 ? 'it' : 'them' }}</RouterLink>
-    </p>
-    <OverviewMap v-if="map" :key="map.key" :board="map.board" :widget="map.widget" :devices="devices">
-      <select v-if="chosen.length > 1" aria-label="Map" :value="map.key" @change="mapKey = ($event.target as HTMLSelectElement).value">
-        <option v-for="m in chosen" :key="m.key" :value="m.key">{{ m.name }}</option>
-      </select>
-      <h2 v-else>{{ map.widget.title || map.board.name }}</h2>
-      <template #actions><button v-if="canChoose" class="link" @click="choosing = true">Choose maps</button></template>
-    </OverviewMap>
-    <div class="stats">
-      <RouterLink to="/devices" class="card stat">
-        <span>Devices</span><b>{{ mine.length.toLocaleString() }}</b>
-        <span class="pulsebar" role="img" :aria-label="parts.map((k) => `${pulse[k]}: ${PULSE[k]}`).join('; ')">
-          <i v-for="k in parts" :key="k" :class="k" :style="{ flex: pulse[k] }"></i>
-        </span>
-        <small>{{ pulse.live }} sending data</small>
-      </RouterLink>
-      <RouterLink :to="{ path: '/devices', query: { status: 'quiet' } }" class="card stat">
-        <span title="No data for an hour, or for what the label quiet_after of a device says">Quiet</span><b>{{ pulse.quiet }}</b>
-        <small>{{ pulse.never ? `and ${pulse.never} never sent data` : 'every device has sent data at least once' }}</small>
-      </RouterLink>
-      <RouterLink to="/alarms" class="card stat" :class="{ bad: alarms.length }">
-        <span>Open alarms</span><b>{{ alarms.length }}</b>
-        <small v-if="alarms.length"><span v-for="x in bySeverity" :key="x.s" class="pill" :class="'sev-' + x.s">{{ x.n }} {{ x.s }}</span></small>
-        <small v-else>Nothing needs attention</small>
-      </RouterLink>
-    </div>
-
-    <div class="cols">
-      <section>
-        <div class="section-head"><h2>Open alarms</h2><RouterLink to="/alarms">All alarms</RouterLink></div>
-        <div class="card list">
-          <div v-for="a in worstFirst.slice(0, 8)" :key="a.id" class="list-row">
-            <span class="pill" :class="'sev-' + a.severity">{{ a.severity }}</span>
-            <RouterLink class="grow-name" :to="{ path: '/devices', query: { device: a.resourceId } }">
-              <strong>{{ a.resourceName }}</strong>
-              <small>{{ a.ruleName }}<template v-if="hasChildren">, {{ a.workspaceName }}</template></small>
-            </RouterLink>
-            <small :title="when(a.raisedAt)">{{ ago(a.raisedAt) }}</small>
-            <small v-if="a.ackedAt" class="muted">acknowledged</small>
-            <button v-else-if="hasRole(a.workspaceId, 'editor')" class="secondary small" @click="ack(a)">Acknowledge</button>
+  <div v-else class="landing">
+    <header class="landing-bar">
+      <h1>Overview</h1>
+      <div class="landing-filters">
+        <select :value="type" aria-label="What to show" @change="setType(($event.target as HTMLSelectElement).value)">
+          <option value="">Systems and devices</option>
+          <optgroup v-if="over?.facets.systemTypes.length" label="Systems">
+            <option v-for="t in over.facets.systemTypes" :key="t.value" :value="`s:${t.value}`">{{ t.value }} ({{ t.count }})</option>
+          </optgroup>
+          <optgroup v-if="over?.facets.deviceTypes.length" label="Devices">
+            <option v-for="t in over.facets.deviceTypes" :key="t.value" :value="`d:${t.value}`">{{ t.value }} ({{ t.count }})</option>
+          </optgroup>
+        </select>
+        <select v-for="f in facets" :key="f.key" :value="filter.labels?.[f.key] ?? ''" :aria-label="f.key" @change="setLabel(f.key, ($event.target as HTMLSelectElement).value)">
+          <option value="">Any {{ f.key.replace(/[._-]/g, ' ') }}</option>
+          <option v-for="v in f.values" :key="v.value" :value="v.value">{{ v.value }} ({{ v.count }})</option>
+        </select>
+        <button v-if="(over?.facets.labels.length ?? 0) > FIRST" type="button" class="link" @click="allLabels = !allLabels">{{ allLabels ? 'Fewer' : 'More' }} filters</button>
+        <input v-model="words" type="search" placeholder="Name" aria-label="Only with this in the name" @change="setFilter({ ...filter, q: words.trim() || undefined })" />
+        <button v-if="filtered" type="button" class="link" @click="setFilter({})">Clear</button>
+      </div>
+      <ViewsMenu :workspace="current" :now="viewNow" @show="showView" />
+      <span class="segmented" role="group" aria-label="Show"><button type="button" aria-pressed="true">Map</button><button type="button" aria-pressed="false" @click="choose('summary')">Summary</button></span>
+    </header>
+    <p v-if="error" class="error landing-error" role="alert">{{ error }}</p>
+    <div class="landing-body">
+      <div class="landing-main">
+        <LandingMap ref="mapEl" :workspace="current" :filter="filter" :tick="tick" :picked="systemId" :view="view" @pick="pickMarker" @group="(l) => ((group = l), systemId && back())" @error="(m) => (error = m)" />
+        <div class="landing-counts" role="group" aria-label="Only with this status">
+          <button v-for="c in counts" :key="c.s" type="button" :aria-pressed="!!c.on" :title="STATUS[c.s].about" @click="toggle(c.s)">
+            <StatusDot :status="c.s" /><b>{{ STATUS[c.s].name }}</b>
+            <span v-if="c.systems">{{ c.systems.toLocaleString() }} system{{ c.systems === 1 ? '' : 's' }}</span>
+            <span v-if="c.devices || !c.systems">{{ c.devices.toLocaleString() }} device{{ c.devices === 1 ? '' : 's' }}</span>
+          </button>
+        </div>
+      </div>
+      <aside class="landing-side" aria-label="Beside the map">
+        <template v-if="systemId">
+          <div class="landing-side-head">
+            <button type="button" class="link" @click="back">‹ Back</button>
+            <RouterLink :to="`/systems/${systemId}`">Full page</RouterLink>
           </div>
-          <p v-if="!alarms.length" class="empty pad">No open alarms.</p>
-        </div>
-      </section>
-
-      <section>
-        <div class="section-head"><h2>Dashboards</h2><RouterLink to="/dashboards">All dashboards</RouterLink></div>
-        <div class="card list">
-          <RouterLink v-for="d in boards.slice(0, 8)" :key="d.id" class="list-row" :to="`/dashboards/${d.id}`">
-            <span class="grow-name"><strong>{{ d.name }}</strong><small>{{ workspaces.find((w) => w.id === d.ownerWorkspace)?.name ?? 'shared with you' }}</small></span>
-            <span v-if="starred.includes(d.id)" class="starred" title="Starred">★</span>
-          </RouterLink>
-          <p v-if="!boards.length" class="empty pad">No dashboards yet.</p>
-        </div>
-      </section>
-
-      <section v-if="quiet.length">
-        <div class="section-head"><h2>Recently gone quiet</h2><RouterLink :to="{ path: '/devices', query: { status: 'quiet' } }">All quiet devices</RouterLink></div>
-        <div class="card list">
-          <RouterLink v-for="d in quiet.slice(0, 6)" :key="d.id" class="list-row" :to="{ path: '/devices', query: { device: d.id } }">
-            <i class="dot quiet"></i><span class="grow-name"><strong>{{ d.name }}</strong></span>
-            <small :title="when(d.lastSeen)">last data {{ ago(d.lastSeen) }}</small>
-          </RouterLink>
-        </div>
-      </section>
-
-      <section v-if="inside.length">
-        <h2>Workspaces inside</h2>
-        <table class="card">
-          <thead><tr><th>Workspace</th><th class="n">Devices</th><th class="n">Quiet</th><th class="n">Open alarms</th></tr></thead>
-          <tbody>
-            <tr v-for="w in inside" :key="w.ws.id">
-              <td><button class="link" @click="pick(w.ws.id)">{{ w.ws.name }}</button></td>
-              <td class="n">{{ w.total }}</td><td class="n">{{ w.quiet + w.never }}</td>
-              <td class="n"><span :class="{ 'pill sev-major': w.alarms }">{{ w.alarms }}</span></td>
-            </tr>
-          </tbody>
-        </table>
-      </section>
+          <h2>{{ system?.id === systemId ? system.name : '' }}</h2>
+          <SystemView :id="systemId" @loaded="(y) => (system = y)" @changed="reload" />
+        </template>
+        <template v-else-if="group">
+          <div class="landing-side-head"><button type="button" class="link" @click="group = null">‹ Back</button></div>
+          <h2>At this place</h2>
+          <ul class="needs">
+            <li v-for="m in group" :key="m.id">
+              <button type="button" @click="pickMarker(m)"><StatusDot :status="m.status" /><span class="grow-name"><strong>{{ m.name }}</strong><span>{{ [m.type, m.label].filter(Boolean).join(' · ') }}</span></span></button>
+            </li>
+          </ul>
+        </template>
+        <template v-else>
+          <div class="tabs" role="tablist">
+            <button type="button" role="tab" :aria-selected="side === 'needs'" @click="side = 'needs'">Needs attention <small>{{ over?.needsCount || '' }}</small></button>
+            <button type="button" role="tab" :aria-selected="side === 'systems'" @click="side = 'systems'">Systems <small>{{ sum(over?.totals.systems) || '' }}</small></button>
+          </div>
+          <NeedsList v-if="side === 'needs'" :needs="over?.needs ?? []" :count="over?.needsCount ?? 0" :ready="!!over" :filtered="filtered" @pick="pickNeed" />
+          <ul v-else class="needs">
+            <li v-for="y in listed.slice(0, 300)" :key="y.id">
+              <button type="button" @click="(mapEl?.go(y.lat, y.lon), showSystem(y.id))">
+                <StatusDot :status="y.status" />
+                <span class="grow-name"><strong>{{ y.name }}</strong><span>{{ [y.label || STATUS[y.status].name, y.type].filter(Boolean).join(' · ') }}</span></span>
+              </button>
+            </li>
+            <li v-if="listed.length > 300" class="empty pad">and {{ listed.length - 300 }} more. Filter to see them.</li>
+            <li v-if="!listed.length" class="empty pad">{{ filtered ? 'No system fits the filter.' : 'No systems yet. A system is equipment that does one job, such as a high wind warning, shown as one item.' }}
+              <RouterLink v-if="mayAdd && !filtered" to="/systems">Set one up</RouterLink></li>
+          </ul>
+          <p v-if="unplaced" class="hint pad">{{ unplaced.toLocaleString() }} not on the map: nothing says where {{ unplaced === 1 ? 'it is' : 'they are' }}. Give a device a position under Attributes, or let it send latitude and longitude.</p>
+        </template>
+      </aside>
     </div>
-  </template>
+    <AssetPanel v-if="opened?.kind === 'asset'" :key="opened.id" :asset="opened" @close="opened = null" @changed="reload" />
+    <DevicePanel v-else-if="opened" :key="opened.id" :device="opened" @close="opened = null" @changed="reload" />
+  </div>
 </template>
