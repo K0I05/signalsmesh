@@ -234,7 +234,8 @@ curl -X POST http://localhost:8080/api/v1/device/attributes -H "Authorization: D
 
 Send a device a command from its page (or `POST /api/v1/devices/{id}/commands` with
 `{"name": "reboot", "params": {...}, "ttl": "1h"}`). If the device has a type that declares commands,
-only those names are accepted. Devices pick commands up either way:
+only those names are accepted, and its [interlocks](#working-with-equipment) must allow them. A `reason` goes in the
+operator log. Devices pick commands up either way:
 
 ```sh
 # MQTT: subscribe to your own topic; commands arrive as {"id", "name", "params", "expiresAt"}
@@ -934,7 +935,13 @@ token or a sign-in session).
 | POST | `/api/v1/workspaces/{id}/alarm-rules/preview` | When an unsaved `spec` would have raised alarms over the last `hours`; writes nothing |
 | GET, PUT, DELETE | `/api/v1/alarm-rules/{id}` | Read, change, delete an alarm rule |
 | GET | `/api/v1/workspaces/{id}/alarms` | Alarms, newest first (`?open=true` for open ones, `&below=true` to include the workspaces inside) |
-| POST | `/api/v1/alarms/{id}/ack` | Acknowledge an alarm |
+| POST | `/api/v1/alarms/{id}/ack` | Acknowledge an alarm, with an optional `{"note"}` |
+| POST | `/api/v1/alarms/{id}/shelve` | Set an open alarm aside: `{"for": "8h", "reason": "..."}`, up to 168h |
+| GET | `/api/v1/workspaces/{id}/shelves` | What is shelved now (`?below=true`); `DELETE /api/v1/shelves/{id}` ends one early |
+| GET | `/api/v1/devices/{id}/control` | What stands in the way of commands to a device: tags and interlocks |
+| POST | `/api/v1/devices/{id}/tags` | Tag a device: `{"kind": "stop"\|"caution", "note"}`; `POST /api/v1/tags/{id}/remove` takes it off |
+| GET | `/api/v1/workspaces/{id}/tags` | Tags on the workspace's devices (`?below=true`) |
+| GET, POST | `/api/v1/workspaces/{id}/log` | Operator log, newest first (`from`, `to`, `kind`, `device`, `q`, `below`, `limit`, `after`; `/log.csv` for a file); write `{"text", "handover", "deviceId"}` |
 | GET, POST | `/api/v1/workspaces/{id}/incidents` | Open incidents (`?closed=true` for closed ones, `?below=true`, `limit`); open one, also with an `alarmId` |
 | GET, PATCH | `/api/v1/incidents/{id}` | One with its actions, tasks and log; correct its details, `position` (`[lat, lon]`) and `times` (`confirmed`, `responded`, `lanesOpen`, `cleared`; null takes one back) |
 | POST | `/api/v1/incidents/{id}/notes`, `.../tasks`, `.../close`, `.../reopen` | Write in the log, add a task, close, open again; `PUT .../tasks/{task}` ticks one off |
@@ -1086,8 +1093,7 @@ the first match wins: `> 80 red "Too hot", > 60 orange "Warm", default green "Fi
 or names you give) and can draw where the first ten have been in the chosen range. With `assets` they
 also show the assets that match the labels: at a point, or as a line when the asset has the server
 attribute `path`, a list of `[latitude, longitude]` corners. The first stream of the tile gives the
-colour, rules with a label make the legend, and `staleAfter: 15m` turns what has not reported for that
-long gray. Click a marker, a line, a light or a table row to pick that device, or, on a map where nothing
+colour, rules with a label make the legend, and what has not reported for the tile's `staleAfter` is gray. Click a marker, a line, a light or a table row to pick that device, or, on a map where nothing
 follows the pick, to open the device or asset itself. Map backgrounds come from OpenStreetMap, straight to the
 viewer's browser, unless `SIGNALSMESH_MAP_TILES` says otherwise. With `incidents` a map also marks the open
 incidents, for people who may see them.
@@ -1096,8 +1102,18 @@ incidents, for people who may see them.
 picture to open it and step back through the older ones.
 
 **Controls** (`control`) are buttons, switches and number fields. Each sends a command or sets a shared
-attribute of the device, shows the present state from a stream or attribute, can ask first, and reports
-the device's answer. The usual `command` and `write_attributes` permissions apply.
+attribute of the device, shows the present state from a stream or attribute, and reports
+the device's answer. It can ask first, naming the device and what changes, and ask why (`reason`), for the operator log.
+A command that the device has not collected after `ttl` is dropped, so that it does nothing by surprise later: 1 minute on
+new controls, 1 hour where none is set. Once the device has answered, the tile watches the reading that shows the
+state for half a minute and says so when nothing changed: a device can answer and still not move. A switch whose
+state is unknown or old has an On and an Off button instead. The usual `command` and `write_attributes` permissions apply.
+
+**Old readings.** Set `staleAfter: 15m` on a dashboard, or on one of its tiles, and readings older than that are
+shown as old: muted, with their age, and in a diagram nothing spins or flows on them. Attributes never grow old, except on a
+map with an age of its own. On a public link it takes at least 90 seconds,
+because visitors get fresh values once a minute. Without the setting only the age is shown. When the server itself cannot be reached, a red bar on
+every page says since when.
 
 **Assets** are things that are not devices: a site, a building, a stretch of road. The Assets page adds
 them, draws their point or line on a map, and shows what calculations keep on them.
@@ -1111,7 +1127,7 @@ A **diagram** tile shows an SVG picture (drawn in Inkscape, draw.io or any edito
 found by their `id`, follow live data: show a value with its unit, change fill or outline colour by
 rules (`> 80 red, < 10 #36c, default gray`), appear only when a rule holds, fill like a tank between a
 minimum and maximum, spin while a pump runs, or show flow in a pipe. Elements can also send a device
-command when clicked, with an optional confirmation (the usual `command` permission applies), or open
+command when clicked, with an optional confirmation (the usual `command` permission applies), and show its answer, or open
 another page of the dashboard. **Start from a sample** loads a
 small tank, pump and valve picture. Pictures are sanitized in the browser (no scripts, event handlers,
 external links or remote images) and the server refuses SVG that carries script.
@@ -1381,6 +1397,14 @@ workspace, as long as the share includes `read_data` on that stream. Such a flow
 result to a resource of its own (`across: "group"`), and it never reads data from before the share's
 `dataFrom`; when the share is revoked or expires, those devices drop out of the next run. A client
 can, for example, total the energy of every meter their installers share with them.
+
+### Acknowledging and shelving
+
+The Alarms page lists what nobody has acknowledged first, then the worst, then the newest. An editor can acknowledge
+an alarm, with a note if that helps, or **shelve** it for up to a week with a reason: a known fault, a sensor that is being
+replaced. A shelf holds for that rule on that device. While it lasts its alarms are not counted, no webhook or email goes out,
+also when it clears and comes back, and they are listed under **Shelved**. When the time is up, or somebody takes it off the
+shelf, an alarm that came up meanwhile and is still on is sent to people after all. Automations that run on alarms run as always.
 
 ### Wind
 
@@ -1670,6 +1694,39 @@ nothing is taken down early either. Without `when`, `params` only lets an operat
 Kafka, SQS and other brokers are reached through a webhook. Calculations and automations read devices of
 their own workspace and its children; use a flow for devices shared by others. A change on another device
 or asset read with `from` is used the next time the source itself changes.
+
+## Working with equipment
+
+**Tags.** Whoever may send a device commands can hang a tag on it. *Do not operate* stops every command and shared attribute,
+whoever or whatever sends it: people, automations, incidents and firmware updates. What the device has not answered yet is
+cancelled. *Caution* shows its note and asks before anything is sent from a dashboard. The person who hung a tag takes it off,
+or an admin of the workspace that owns the device. Taking it off sends nothing: an automation that skipped the device does
+not catch up, and what it shows is not changed until something new is sent.
+
+**Interlocks** belong to a command of a device type, and say when it may be sent:
+
+```yaml
+commands:
+  - name: run
+    interlocks:
+      - allow: level > 20 && door == 0      # the device's own readings
+        when: params.value == true           # only for starting it; optional
+        message: The tank is too low to pump
+        maxAge: 2m                           # older readings do not count; 5m unless given
+```
+
+`inputs` gives a short name to a stream that cannot be written in an expression, or to an attribute: `{"mode": "attr:mode"}`.
+A reading that is missing or old counts as no. The command also waits no longer than `maxAge` to be collected, because
+what was true then may not be later. To look at other equipment, have a calculation write what matters to this device.
+
+Both are checked on the server and help against mistakes from here. They do **not** replace a lock on the equipment, an
+emergency stop or the protection in a controller: somebody can still operate it on site, a command that is already being
+carried out goes on, and rules in an edge node work without the server.
+
+**Operator log.** Alarms raised, acknowledged and cleared, commands with who sent them, why and how they went, tags and
+shelving, and what people write themselves, for a workspace and what is inside it. A handover note stays on top for the
+next shift until there is a newer one, for a week at most. It can be searched and downloaded, and looks back up to 31 days at a time.
+Firmware updates are on their own page.
 
 ## Incidents
 

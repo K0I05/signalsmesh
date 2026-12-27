@@ -628,6 +628,19 @@ func (x *executor) command(ctx context.Context, s Step) (string, error) {
 		}
 		detail = fmt.Sprintf("%s %s to %s; not sent: %s", s.Command, raw, names(rs), heldText(holds))
 	}
+	rs, blocked, err := x.unblocked(ctx, s, raw, rs)
+	if err != nil {
+		return "", err
+	}
+	if blocked != "" {
+		if len(rs) == 0 {
+			return "nothing sent: " + blocked, nil
+		}
+		detail = fmt.Sprintf("%s %s to %s; not sent: %s", s.Command, raw, names(rs), blocked)
+		if len(holds) > 0 {
+			detail += "; " + heldText(holds)
+		}
+	}
 	// All devices get the command, or none and the step is tried again.
 	return detail, x.e.db.InTx(ctx, func(tx *store.Store) error {
 		for _, r := range rs {

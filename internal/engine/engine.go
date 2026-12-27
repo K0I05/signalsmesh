@@ -115,6 +115,9 @@ func (e *Engine) RunOnce(ctx context.Context) error {
 	if err := e.RunSignals(ctx); err != nil {
 		return err
 	}
+	if err := e.EndShelves(ctx); err != nil {
+		return err
+	}
 	if err := e.RunAlarms(ctx); err != nil {
 		return err
 	}

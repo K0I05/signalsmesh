@@ -35,6 +35,7 @@ func (s *Server) sendCommand(w http.ResponseWriter, r *http.Request, c *caller) 
 		Name   string          `json:"name"`
 		Params json.RawMessage `json:"params"`
 		TTL    string          `json:"ttl"`
+		Reason string          `json:"reason"`
 	}
 	if !decode(w, r, &in) {
 		return
@@ -44,8 +45,12 @@ func (s *Server) sendCommand(w http.ResponseWriter, r *http.Request, c *caller) 
 	if !s.valid(w, r, err) {
 		return
 	}
+	reason, err := note("the reason", in.Reason, false)
+	if !s.valid(w, r, err) {
+		return
+	}
 	uid := c.user.ID
-	cmd, err := s.db.CreateCommand(r.Context(), store.Command{ResourceID: d.ID, Name: in.Name, Params: in.Params, CreatedBy: &uid}, ttl)
+	cmd, err := s.db.CreateCommand(r.Context(), store.Command{ResourceID: d.ID, Name: in.Name, Params: in.Params, CreatedBy: &uid, Reason: reason}, ttl)
 	if err != nil {
 		s.fail(w, r, err)
 		return

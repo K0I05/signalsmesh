@@ -93,6 +93,16 @@ func (x *executor) route(ctx context.Context, n int, s Step, now time.Time) erro
 	if err != nil {
 		return err
 	}
+	all, blocked, err := x.unblocked(ctx, s, raw, all)
+	if err != nil {
+		return err
+	}
+	if blocked != "" {
+		x.note("not sent: " + blocked)
+		if len(all) == 0 {
+			return x.unanswered(ctx, n)
+		}
+	}
 	for range 3 {
 		auto, err := x.e.db.IsAutomatic(ctx, x.a.ID, x.res.ID)
 		if err != nil {
@@ -144,6 +154,26 @@ func (x *executor) route(ctx context.Context, n int, s Step, now time.Time) erro
 		return err
 	}
 	return errors.New("what may be sent without asking keeps changing")
+}
+
+// unblocked leaves out the devices that take no such command now, because of a
+// tag or an interlock, and says why. Nothing is sent to them later either: a
+// tag that comes off must not start anything by itself.
+func (x *executor) unblocked(ctx context.Context, s Step, raw json.RawMessage, rs []model.Resource) ([]model.Resource, string, error) {
+	var free []model.Resource
+	var whys []string
+	for _, r := range rs {
+		why, err := x.e.db.Blocked(ctx, r.ID, s.Command, raw)
+		if err != nil {
+			return nil, "", err
+		}
+		if why == "" {
+			free = append(free, r)
+		} else {
+			whys = append(whys, why)
+		}
+	}
+	return free, strings.Join(whys, "; "), nil
 }
 
 // sendNow sends the command without asking.
@@ -228,7 +258,10 @@ func (b *batch) endLive(ctx context.Context, a *automation, r *model.Resource, i
 		if !expr.Truthy(v) {
 			continue
 		}
-		if _, err := b.e.db.End(ctx, l.ID, store.Override{Reason: "no longer needed"}, b.now); err != nil && !errors.Is(err, store.ErrNotFound) {
+		if _, err := b.e.db.End(ctx, l.ID, store.Override{Reason: "no longer needed"}, b.now); store.IsBlocked(err) {
+			// It stays in effect, and is tried again with the next reading.
+			b.count(store.Automations, a.ID, 0, fmt.Errorf("not taken back: %w", err))
+		} else if err != nil && !errors.Is(err, store.ErrNotFound) {
 			return err
 		}
 	}

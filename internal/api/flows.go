@@ -410,29 +410,6 @@ func (s *Server) listAlarms(w http.ResponseWriter, r *http.Request, c *caller) {
 	writeJSON(w, http.StatusOK, map[string]any{"items": nonNil(as)})
 }
 
-// ackAlarm needs the editor role; viewers can see alarms but not ack them.
-func (s *Server) ackAlarm(w http.ResponseWriter, r *http.Request, c *caller) {
-	a, err := s.db.GetAlarm(r.Context(), r.PathValue("id"))
-	if errors.Is(err, store.ErrNotFound) || (err == nil && !c.visibleWorkspace(a.WorkspaceID)) {
-		writeError(w, http.StatusNotFound, "alarm not found")
-		return
-	} else if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	if !c.can(a.WorkspaceID, "editor") {
-		writeError(w, http.StatusForbidden, "you need the editor role on this workspace")
-		return
-	}
-	out, err := s.db.AckAlarm(r.Context(), a.ID, c.user.ID, s.now())
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	s.audit(r, c, a.WorkspaceID, "alarm.ack", "alarm:"+a.ID, nil, nil)
-	writeJSON(w, http.StatusOK, out)
-}
-
 // usesSecrets reports whether a rule's notification names a secret. Only
 // admins may save such rules: otherwise an editor could point the webhook
 // somewhere else and receive the secret.

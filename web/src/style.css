@@ -600,6 +600,10 @@ html:has(dialog[open]) { overflow: hidden; }
   .segmented { overflow-x: auto; max-width: 100%; }
   .segmented button { white-space: nowrap; }
   .list-row { flex-wrap: wrap; }
+  .log, .log tbody { display: block; }
+  .log tr { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; padding: 8px 12px; border-top: 1px solid var(--line-soft); }
+  .log tr > * { padding: 0; border: 0; }
+  .log .log-text { flex-basis: 100%; width: auto; }
   .grow-name { flex-basis: 55%; }
   .modal-body { padding: 14px 16px 20px; }
   .modal table { display: table; }
@@ -807,3 +811,35 @@ html:has(dialog[open]) { overflow: hidden; }
 .signal-how { padding: 14px 16px; line-height: 1.5; }
 .signal-how summary, .signal-chart summary { cursor: pointer; }
 .signal-period > * { margin: 0; }
+
+/* Old readings, tags on equipment and a lost connection. */
+.lost { position: sticky; top: 0; z-index: 1500; margin: 0; padding: 8px 16px; background: var(--bad-fill); color: #fff; }
+.w-value.old .w-big, .w-light.old b, td.old { color: var(--faint-2); }
+.w-value.old .w-big, .w-light.old > span > b { font-weight: 400; text-decoration: underline dotted; text-underline-offset: 4px; }
+.w-value.old .hint b, .w-light.old small b, td.old small { color: var(--warn-text); }
+.w-light.old i { box-shadow: inset 0 0 0 2px var(--off); }
+.w-dial.old .big, .w-gbar.old b { opacity: 0.55; }
+.w-dial.old figcaption, .w-gbar.old .hint { color: var(--warn-text); }
+.w-stop, .w-caution { margin: 0; padding: 6px 10px; border-radius: 6px; font-size: 14px; background: var(--bad-bg); color: var(--bad-text); overflow-wrap: anywhere; }
+.w-caution { background: var(--warn-bg); color: var(--warn-text); }
+.w-stop b, .w-caution b { margin-right: 4px; }
+.w-onoff { display: inline-flex; gap: 6px; }
+.device-tags { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 0 0 12px; }
+.device-tags p { align-self: stretch; }
+.device-tags p .link { color: inherit; margin-left: 8px; }
+.alarm-note { display: block; }
+.type-command { padding: 12px; box-shadow: none; border: 1px solid var(--line); }
+.type-command .actions { align-items: end; justify-content: flex-start; }
+.type-lock { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-top: 10px; }
+.type-lock label { flex: 1 1 180px; min-width: 0; }
+.type-lock input { width: 100%; box-sizing: border-box; }
+.log-day th { padding-top: 16px; color: var(--text-3); }
+.log td { vertical-align: top; }
+.log .pill { margin: 0 6px 0 0; }
+.log-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.log-what { color: var(--muted); }
+.log-handover { margin-bottom: 16px; padding: 12px 16px; border-left: 4px solid var(--accent); }
+.log-handover h2 { margin: 0 0 6px; font-size: 16px; }
+.log-handover p { margin: 0 0 4px; }
+.log-handover .note { white-space: pre-wrap; }
+.log-text { width: 50%; }

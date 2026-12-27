@@ -1,3 +1,5 @@
+import { doubt, reached } from './connection'
+
 export interface Workspace {
   id: string
   parentId?: string
@@ -72,8 +74,82 @@ export interface DeviceType {
   workspaceId: string
   name: string
   description: string
-  spec: { streams: StreamSpec[]; attributes?: unknown[]; commands?: unknown[]; strict: boolean }
+  spec: { streams: StreamSpec[]; attributes?: unknown[]; commands?: CommandSpec[]; strict: boolean }
   createdAt: string
+}
+// A condition for sending a command, checked when it is sent.
+export interface Interlock {
+  allow: string
+  when?: string
+  message?: string
+  inputs?: Record<string, string>
+  maxAge?: string
+}
+export interface CommandSpec {
+  name: string
+  params?: unknown[]
+  interlocks?: Interlock[]
+  [other: string]: unknown
+}
+
+// A note hung on a device. stop: nothing may be sent to it.
+export interface Tag {
+  id: string
+  deviceId: string
+  deviceName: string
+  kind: 'stop' | 'caution'
+  note: string
+  setBy: string
+  setAt: string
+  canRemove?: boolean
+}
+export interface InterlockState {
+  command: string
+  allow: string
+  when?: string
+  ok: boolean
+  why?: string
+  depends?: boolean // on what is sent
+}
+export interface DeviceControl {
+  canCommand: boolean
+  tags: Tag[]
+  interlocks: InterlockState[]
+}
+
+// An alarm that is set aside for a while.
+export interface Shelf {
+  id: string
+  ruleName: string
+  workspaceId: string
+  workspaceName: string
+  resourceId: string
+  resourceName: string
+  until: string
+  reason: string
+  setBy: string
+  setAt: string
+  open: boolean
+}
+
+export type LogKind = 'alarm' | 'command' | 'tag' | 'shelf' | 'note' | 'handover'
+export interface LogLine {
+  id: string
+  at: string
+  kind: LogKind
+  workspaceId: string
+  workspaceName: string
+  deviceId?: string
+  deviceName?: string
+  by?: string
+  text: string
+  severity?: string
+  status?: string
+}
+export interface LogPage {
+  items: LogLine[]
+  next: string
+  handover: LogLine | null
 }
 
 export interface Source {
@@ -388,6 +464,8 @@ export interface Control {
   step?: number
   unit?: string
   confirm?: boolean
+  reason?: boolean // ask why, for the operator log
+  ttl?: string // how long the device has to collect it
 }
 export interface WidgetOptions {
   unit?: string
@@ -412,7 +490,7 @@ export interface WidgetOptions {
   trail?: boolean
   assets?: boolean // map: assets with the labels too
   incidents?: boolean // map: also show open incidents
-  staleAfter?: string // map: older readings are drawn gray
+  staleAfter?: string // older readings are shown as old
   controls?: Control[]
   groupBy?: string
   live?: boolean
@@ -449,6 +527,7 @@ export interface DashboardVariable {
 }
 export interface DashboardSpec {
   range?: string
+  staleAfter?: string // for tiles without their own
   timezone?: string
   pages?: DashboardPage[]
   variables?: DashboardVariable[]
@@ -506,6 +585,9 @@ export interface Alarm {
   raiseValue?: number
   clearedAt?: string
   ackedAt?: string
+  ackedByName?: string
+  ackNote?: string
+  shelved?: { id: string; until: string; reason: string; setBy: string }
 }
 
 export interface Member {
@@ -654,6 +736,7 @@ export interface Command {
   expiresAt: string
   result?: unknown
   error?: string
+  reason?: string
 }
 export interface ApprovalCommand {
   id: string
@@ -1010,7 +1093,13 @@ export async function requestText(path: string, init?: RequestInit): Promise<str
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
   if (auth.token) headers.Authorization = `Bearer ${auth.token}`
-  const res = await fetch(path, { ...init, headers: { ...headers, ...(init?.headers ?? {}) } })
+  const res = await fetch(path, { ...init, headers: { ...headers, ...(init?.headers ?? {}) } }).catch((e) => {
+    doubt()
+    throw new Error('The server cannot be reached.', { cause: e })
+  })
+  // A proxy in front of the server answers for it when it is down.
+  if ([502, 503, 504].includes(res.status)) doubt()
+  else reached()
   if (res.status === 204) return undefined as T
   const body = await res.json().catch(() => ({}))
   // The sign-in ran out: the app shell sends the user to sign in again.
@@ -1187,6 +1276,8 @@ export const api = {
   deviceTypes: (ws: string) => items<DeviceType>(`/api/v1/workspaces/${ws}/device-types`),
   createDeviceType: (ws: string, t: Pick<DeviceType, 'name' | 'description' | 'spec'>) =>
     post<DeviceType>(`/api/v1/workspaces/${ws}/device-types`, t),
+  updateDeviceType: (t: Pick<DeviceType, 'id' | 'name' | 'description' | 'spec'>) =>
+    put<DeviceType>(`/api/v1/device-types/${t.id}`, { name: t.name, description: t.description, spec: t.spec }),
   deleteDeviceType: (id: string) => del(`/api/v1/device-types/${id}`),
 
   flows: (ws: string) => items<Flow>(`/api/v1/workspaces/${ws}/flows`),
@@ -1218,7 +1309,17 @@ export const api = {
   // below also lists the alarms of the workspaces inside ws.
   alarms: (ws: string, q: { open?: boolean; below?: boolean; limit?: number } = {}) =>
     items<Alarm>(`/api/v1/workspaces/${ws}/alarms?` + new URLSearchParams({ open: String(!!q.open), below: String(!!q.below), limit: String(q.limit ?? 200) })),
-  ackAlarm: (id: string) => post<Alarm>(`/api/v1/alarms/${id}/ack`),
+  ackAlarm: (id: string, note = '') => post<Alarm>(`/api/v1/alarms/${id}/ack`, note ? { note } : undefined),
+  shelveAlarm: (id: string, s: { for: string; reason: string }) => post<Alarm>(`/api/v1/alarms/${id}/shelve`, s),
+  shelves: (ws: string) => items<Shelf>(`/api/v1/workspaces/${ws}/shelves?below=true`),
+  unshelve: (id: string) => del(`/api/v1/shelves/${id}`),
+  control: (device: string) => request<DeviceControl>(`/api/v1/devices/${device}/control`),
+  addTag: (device: string, t: { kind: Tag['kind']; note: string }) => post<{ tag: Tag; cancelled: number }>(`/api/v1/devices/${device}/tags`, t),
+  removeTag: (id: string, note = '') => post<void>(`/api/v1/tags/${id}/remove`, { note }),
+  tags: (ws: string) => items<Tag>(`/api/v1/workspaces/${ws}/tags?below=true`),
+  log: (ws: string, q: Record<string, string>) => request<LogPage>(`/api/v1/workspaces/${ws}/log?${new URLSearchParams({ below: 'true', ...q })}`),
+  logCsv: (ws: string, q: Record<string, string>) => requestText(`/api/v1/workspaces/${ws}/log.csv?${new URLSearchParams({ below: 'true', ...q })}`),
+  writeLog: (ws: string, n: { text: string; handover: boolean }) => post<void>(`/api/v1/workspaces/${ws}/log`, n),
 
   approvals: (ws: string, q: { pending?: boolean; live?: boolean; below?: boolean; limit?: number } = {}) =>
     items<Approval>(`/api/v1/workspaces/${ws}/approvals?` + new URLSearchParams({ pending: String(!!q.pending), live: String(!!q.live), below: String(!!q.below), limit: String(q.limit ?? 100) })),
@@ -1269,7 +1370,7 @@ export const api = {
 
   // Device commands and firmware updates
   commands: (device: string) => items<Command>(`/api/v1/devices/${device}/commands`),
-  sendCommand: (device: string, c: { name: string; params?: unknown; ttl?: string }) =>
+  sendCommand: (device: string, c: { name: string; params?: unknown; ttl?: string; reason?: string }) =>
     post<Command>(`/api/v1/devices/${device}/commands`, c),
   cancelCommand: (id: string) => post<Command>(`/api/v1/commands/${id}/cancel`),
   // Attributes

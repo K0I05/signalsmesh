@@ -30,6 +30,8 @@ import { matches, provideReader, visitorReader } from '../reader'
 import TimeRange from '../components/TimeRange.vue'
 import { browserZone, fixedRange, isFixed, isRange, resolveRange } from '../widgets/timerange'
 import { readingName } from '../widgets/format'
+import { regained } from '../connection'
+import { provideStaleAfter } from '../stale'
 import { debounce, useLive } from '../live'
 import { confirm } from '../dialogs'
 
@@ -87,6 +89,8 @@ const allDevices = ref<Dev[]>([])
 const allAssets = ref<Dev[]>([]) // only when a map shows them
 const names = computed(() => Object.fromEntries(allDevices.value.map((d) => [d.id, d.name])))
 const vars = computed(() => dash.value?.spec.variables ?? [])
+provideStaleAfter(computed(() => dash.value?.spec.staleAfter))
+watch(regained, () => !editing.value && tick.value++)
 // With several pages, only the pickers this page needs.
 const pickers = computed(() => {
   if (pages.value.length < 2) return vars.value
@@ -379,7 +383,7 @@ const DEFAULTS: Record<WidgetType, Partial<Widget>> = {
   status: { w: 4, h: 2, streams: [] },
   map: { w: 6, h: 6, streams: [], source: { labels: {} } },
   camera: { w: 4, h: 4 },
-  control: { w: 4, h: 3, options: { controls: [{ label: '', kind: 'button', target: 'command', name: '' }] } },
+  control: { w: 4, h: 3, options: { controls: [{ label: '', kind: 'button', target: 'command', name: '', confirm: true, ttl: '1m' }] } },
 }
 const ONE_DEVICE: WidgetType[] = ['value', 'chart', 'diagram', 'gauge', 'status', 'control', 'camera']
 const BY_LABELS: WidgetType[] = ['chart', 'status', 'map', 'camera'] // may also show every device with labels
@@ -456,6 +460,10 @@ const timezoneText = computed({
     }
   },
 })
+const setStale = (v: string) => {
+  dash.value!.spec.staleAfter = v.trim() || undefined
+  dirty.value = true
+}
 const unitText = opt('unit')
 const fnText = opt('fn')
 const noteText = opt('text')
@@ -490,7 +498,7 @@ function addBinding() {
   diagramChanged()
 }
 function addClick() {
-  ;(dOpts().clicks ??= []).push({ element: diagramIds[selected.value!.id]?.[0] ?? '', command: '', confirm: true })
+  ;(dOpts().clicks ??= []).push({ element: diagramIds[selected.value!.id]?.[0] ?? '', command: '', confirm: true, ttl: '1m' })
   diagramChanged()
 }
 function addPageClick() {
@@ -676,6 +684,10 @@ async function cancel() {
         <input v-model="timezoneText" list="zones" placeholder="each viewer's own" size="18" />
         <datalist id="zones"><option v-for="z in zones" :key="z" :value="z" /></datalist>
       </label>
+      <label class="inline" title="Tiles show an older reading as old, unless they give an age of their own">
+        Readings are old after
+        <input :value="dash.spec.staleAfter" size="6" placeholder="never" @change="setStale(($event.target as HTMLInputElement).value)" />
+      </label>
     </div>
     <div v-if="editing" class="card form editbar">
       <strong>Pickers</strong>
@@ -728,7 +740,7 @@ async function cancel() {
           <StatusWidget v-else-if="w.type === 'status'" :ref="keep(w.id)" :widget="shownTiles[w.id]!" :device-id="single(w)" :timezone="zone" :tick="tick" @pick="(id) => go(w.open, id)" />
           <MapWidget v-else-if="w.type === 'map'" :ref="keep(w.id)" :workspace="dash.ownerWorkspace" :widget="shownTiles[w.id]!" :device-id="single(w)" :window="timeWindow" :timezone="zone" :tick="tick" @pick="(r) => goMap(w, r)" />
           <p v-else-if="w.type === 'control' && shared" class="muted">Controls are only for people who sign in.</p>
-          <ControlWidget v-else-if="w.type === 'control'" :widget="w" :device-id="single(w)" :tick="tick" :editing="editing" />
+          <ControlWidget v-else-if="w.type === 'control'" :widget="w" :device-id="single(w)" :name="names[single(w)] ?? ''" :tick="tick" :editing="editing" />
           <CameraWidget v-else-if="w.type === 'camera'" :device-ids="devicesOf(w)" :names="names" :many="!!w.source.labels" :live="!!w.options?.live" :timezone="zone" :tick="tick" :editing="editing" />
           <TableWidget v-else-if="w.type === 'table'" :ref="keep(w.id)" :widget="shownTiles[w.id]!" :timezone="zone" :tick="tick" @pick="(id) => go(w.open, id)" @group="(label, value) => goGroup(w, label, value)" />
           <AlarmsWidget v-else-if="w.type === 'alarms'" :ref="keep(w.id)" :workspace="dash.ownerWorkspace" :timezone="zone" :tick="tick" />
@@ -864,12 +876,13 @@ async function cancel() {
             :pages="pages.filter((p) => p.id !== page)"
             :variables="vars"
             from="as picked"
-            @change="(l) => ((dOpts().clicks[i] = l ? { element: c.element, ...l } : { element: c.element, command: '', confirm: true }), diagramChanged())"
+            @change="(l) => ((dOpts().clicks[i] = l ? { element: c.element, ...l } : { element: c.element, command: '', confirm: true, ttl: '1m' }), diagramChanged())"
           />
           <template v-else>
             <input v-model="c.command" placeholder="command" size="10" @input="diagramChanged" />
             <input v-model="paramsText(c).value" placeholder='{"state": "on"}' size="14" />
             <label class="check"><input v-model="c.confirm" type="checkbox" @change="diagramChanged" /> ask first</label>
+            <label class="inline" title="A command that the device has not collected by then is dropped">give up after <input v-model="c.ttl" size="4" placeholder="1h" @input="c.ttl ||= undefined, diagramChanged()" /></label>
           </template>
           <button class="link" @click="dOpts().clicks.splice(i, 1), diagramChanged()">Remove</button>
         </div>

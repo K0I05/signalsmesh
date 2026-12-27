@@ -1,7 +1,8 @@
 import { onUnmounted, watch, type Ref } from 'vue'
 import { auth } from './api'
+import { doubt, reached } from './connection'
 
-export type ChangeKind = 'data' | 'alarm' | 'attributes' | 'command' | 'approval' | 'incident'
+export type ChangeKind = 'data' | 'alarm' | 'attributes' | 'command' | 'tag' | 'approval' | 'incident'
 export interface Change {
   k: ChangeKind
   id: string
@@ -22,19 +23,31 @@ export function useLive(ids: Ref<string[]>, onChange: (c: Change) => void, onRes
     if (!list.length || !auth.token) return
     const mine = new AbortController()
     ctrl = mine
+    // The server says something every 25 seconds. If it goes silent the
+    // connection is dead, though the browser may not know for minutes.
+    let silent = 0
+    const heard = () => {
+      clearTimeout(silent)
+      silent = window.setTimeout(() => dead.abort(), 60_000)
+    }
+    const dead = new AbortController()
+    mine.signal.addEventListener('abort', () => dead.abort())
     try {
       const res = await fetch(`/api/v1/live?ids=${encodeURIComponent(list.join(','))}`, {
         headers: { Authorization: `Bearer ${auth.token}` },
-        signal: mine.signal,
+        signal: dead.signal,
       })
       if (res.status === 501 || res.status === 400) return // live updates off, or nothing to follow
       if (!res.ok || !res.body) throw new Error(`live: ${res.status}`)
       const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
       let buf = ''
+      heard()
+      reached()
       let event = ''
       for (;;) {
         const { value, done } = await reader.read()
         if (done) break
+        heard()
         buf += value
         let nl: number
         while ((nl = buf.indexOf('\n')) >= 0) {
@@ -53,7 +66,10 @@ export function useLive(ids: Ref<string[]>, onChange: (c: Change) => void, onRes
       }
     } catch {
       if (mine.signal.aborted) return
+    } finally {
+      clearTimeout(silent)
     }
+    doubt()
     if (ctrl !== mine) return
     // The stream ended or failed: try again, waiting longer each time.
     const wait = Math.min(30000, 1000 * 2 ** retry++)

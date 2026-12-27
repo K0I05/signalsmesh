@@ -278,6 +278,41 @@ func (e *Engine) notify(ctx context.Context, spec AlarmSpec, ev Event) {
 	if err := e.db.QueueAlarm(ctx, ev.Alarm.ResourceID, e.Now().UTC(), vals); err != nil {
 		slog.Warn("alarm not passed to automations", "alarm", ev.Alarm.ID, "err", err)
 	}
+	// Automations still run: setting an alarm aside only keeps it quiet.
+	if hushed, err := e.db.Hushed(ctx, ev.Alarm); err != nil {
+		slog.Warn("alarm shelves not read", "alarm", ev.Alarm.ID, "err", err)
+	} else if hushed {
+		return
+	}
+	e.tell(ctx, spec, ev)
+}
+
+// EndShelves takes alarms off the shelf when their time is over. People hear
+// about those that came up meanwhile and are still on.
+func (e *Engine) EndShelves(ctx context.Context) error {
+	list, err := e.db.EndShelves(ctx, e.Now().UTC())
+	if err != nil {
+		return err
+	}
+	for _, a := range list {
+		r, err := e.db.GetAlarmRule(ctx, a.RuleID)
+		if errors.Is(err, store.ErrNotFound) {
+			continue
+		} else if err != nil {
+			return err
+		}
+		spec, err := DecodeAlarmSpec(r.Spec)
+		if err != nil {
+			slog.Warn("alarm rule failed", "rule", r.ID, "err", err)
+			continue
+		}
+		e.tell(ctx, spec, Event{Kind: "raised", Alarm: a})
+	}
+	return nil
+}
+
+// tell sends an alarm event to people.
+func (e *Engine) tell(ctx context.Context, spec AlarmSpec, ev Event) {
 	if e.Notify == nil {
 		return
 	}
