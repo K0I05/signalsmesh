@@ -45,6 +45,7 @@ type Agent struct {
 	rules   []*rule        // fixed after New, like the next
 	boards  []*board
 	winds   []*windRule
+	windMu  sync.Mutex // held while their settings change
 }
 
 type queueState struct {
@@ -471,36 +472,49 @@ func (a *Agent) describe(ps *pollState, attrs map[string]any) {
 	}
 }
 
-// ForwardAttributes sends what sources say about themselves, one attribute
-// at a time and the longest names first: the parts before the whole that
-// names them.
+// ForwardAttributes sends what sources and rules say about themselves.
 func (a *Agent) ForwardAttributes(ctx context.Context) {
 	for _, ps := range a.polls {
-		a.mu.Lock()
-		pending := maps.Clone(ps.attrs)
-		a.mu.Unlock()
-		keys := slices.SortedFunc(maps.Keys(pending), func(x, y string) int { return cmp.Or(len(y)-len(x), strings.Compare(x, y)) })
-		for _, k := range keys {
-			body, _ := json.Marshal(map[string]json.RawMessage{k: pending[k]})
-			status, msg, err := a.post(ctx, "/api/v1/device/attributes", ps.src.Token(), body)
-			if err != nil {
-				return // offline; try again next round
-			}
-			if status != http.StatusNoContent && status != http.StatusBadRequest {
-				a.log.Warn("could not report attributes", "device", ps.src.Name(), "status", status, "err", msg)
-				break
-			}
-			if status == http.StatusBadRequest { // it never will be taken
-				a.log.Warn("server refused an attribute", "device", ps.src.Name(), "attribute", k, "err", msg)
-			}
-			a.mu.Lock()
-			ps.told[k] = pending[k]
-			if bytes.Equal(ps.attrs[k], pending[k]) {
-				delete(ps.attrs, k)
-			}
-			a.mu.Unlock()
+		if !a.forwardAttributes(ctx, ps, ps.src.Name(), ps.src.Token()) {
+			return // offline; try again next round
 		}
 	}
+	for _, w := range a.winds {
+		if !a.forwardAttributes(ctx, w.info, w.file.Name, w.file.Token) {
+			return
+		}
+	}
+}
+
+// forwardAttributes sends those of one device, one at a time and the longest
+// names first: the parts before the whole that names them. It is false when
+// the server can't be reached.
+func (a *Agent) forwardAttributes(ctx context.Context, ps *pollState, name, token string) bool {
+	a.mu.Lock()
+	pending := maps.Clone(ps.attrs)
+	a.mu.Unlock()
+	keys := slices.SortedFunc(maps.Keys(pending), func(x, y string) int { return cmp.Or(len(y)-len(x), strings.Compare(x, y)) })
+	for _, k := range keys {
+		body, _ := json.Marshal(map[string]json.RawMessage{k: pending[k]})
+		status, msg, err := a.post(ctx, "/api/v1/device/attributes", token, body)
+		if err != nil {
+			return false
+		}
+		if status != http.StatusNoContent && status != http.StatusBadRequest {
+			a.log.Warn("could not report attributes", "device", name, "status", status, "err", msg)
+			break
+		}
+		if status == http.StatusBadRequest { // it never will be taken
+			a.log.Warn("server refused an attribute", "device", name, "attribute", k, "err", msg)
+		}
+		a.mu.Lock()
+		ps.told[k] = pending[k]
+		if bytes.Equal(ps.attrs[k], pending[k]) {
+			delete(ps.attrs, k)
+		}
+		a.mu.Unlock()
+	}
+	return true
 }
 
 // record buffers a reading (from a poll or a subscription) and notes errors.
@@ -696,7 +710,7 @@ func (a *Agent) Commands(ctx context.Context) {
 		targets = append(targets, target{r.cfg.Name, r.cfg.Token, r.execute})
 	}
 	for _, w := range a.winds {
-		targets = append(targets, target{w.cfg.Name, w.cfg.Token, w.execute})
+		targets = append(targets, target{w.file.Name, w.file.Token, w.execute})
 	}
 	for _, tg := range targets {
 		if !a.commandsFor(ctx, tg) {

@@ -52,24 +52,20 @@ alarmRules:
     condition: {op: gt, value: 0}
     for: 2m
     severity: major
-- name: Station 1 may be frozen
+- name: Wind station may be frozen
   spec:
-    # It says 0 while the wind blows at another. It still counts, until someone switches it off.
-    source: {labels: {kind: wind-warning}, stream: station1.suspect}
-    condition: {op: eq, value: 1}
-    severity: warning
-- name: Station 2 may be frozen
-  spec:
-    source: {labels: {kind: wind-warning}, stream: station2.suspect}
-    condition: {op: eq, value: 1}
+    # It says 0 while the wind blows at another. Whether it still counts is a setting of the rule.
+    source: {labels: {kind: wind-warning}, stream: suspect_stations}
+    condition: {op: gt, value: 0}
     severity: warning
 - name: Wind warning silent
   spec:
     # The edge node stopped or has no connection. Without a connection it goes on by itself; when
-    # it stopped, signs and beacons went dark by themselves.
-    source: {labels: {kind: wind-warning}, stream: wind_state}
+    # it stopped, signs and beacons went dark by themselves. This stream comes every minute,
+    # whatever the period is.
+    source: {labels: {kind: wind-warning}, stream: signs_confirmed}
     condition: {op: silent}
-    for: 12m
+    for: 10m
     severity: critical
 dashboards:
 - name: High wind warning

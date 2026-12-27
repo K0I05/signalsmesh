@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -286,7 +285,7 @@ func (a *Agent) openRules() error {
 
 // path is a file next to the rule's buffer, for what must survive a restart.
 func (r *rule) path(name string) string {
-	return filepath.Join(QueueDir(r.agent.cfg.DataDir, r.cfg.Token), name)
+	return r.agent.cfg.rulePath(r.cfg.Token, name)
 }
 
 func readTime(path string) time.Time {
@@ -650,8 +649,8 @@ func CheckSigns(cfg *Config, report func(rule, sign string, err error)) {
 			report(b.Name, s.sign, err)
 		}
 	}
-	for i := range cfg.WindWarnings {
-		w := &cfg.WindWarnings[i]
+	for _, s := range cfg.windSettings() { // with those from the server
+		w := s.cfg
 		if w.WatchOnly {
 			continue
 		}

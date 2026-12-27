@@ -740,11 +740,21 @@ windWarnings:
 | `blankAfter` | 5 | periods in a row without any valid station until everything goes dark |
 | `minutes` | 20 | what is sent ends by itself after this, unless renewed; one period less than `blankAfter` |
 | `stuckAfter` | 0 | leaves out a station with the same gust, other than 0, for more than so many periods; 0 never does |
-| `priority` | 100 | a message that a person sends with `write` has 128 and stays, unless it says otherwise |
+| `priority` | 100 | a message that a person sends with `write` has 128 and stays, unless it says otherwise; go above 128 to have the gust replace it |
+| `needDirection` | false | leaves out a gust without a wind direction |
+| `leaveOutFrozen` | false | leaves out a station that reads 0 for 6 periods while another has 20 km/h or more, until it reads something else. Otherwise it still counts, with an alarm |
+
+**All of these, and the stations, signs and beacons, can be changed in the app**, on the page of the rule's device under **Wind
+warning**, or with `write` and `{"stream": "settings", "value": {"threshold": 60, "signs": ["gust-sign-1"]}}`. The edge node checks
+them, refuses what can't be, uses them at once and keeps them over a restart. They go before the file; `null` for a setting, or as the
+whole value, goes back to it. A sign or beacon that is taken out goes dark, and only then can another rule have it.
+
+**For another site**, add a device and an entry with only a `name` and its `token`, and set up the rest in the app. The equipment has to be in the
+configuration file of the same edge node, with `writable: true` for signs and beacons: what may be written to is decided there.
 
 The highest valid gust counts, and the signs show it in km/h, set to the right: ` 29`. A station's gust is left out when the
 station doesn't answer after three attempts, reports an error or a missing value (65535), or gives a gust under its own average
-or above 350 km/h. A missing wind direction does not matter. Then:
+or above 350 km/h. Then:
 
 | | Signs | Beacons |
 | --- | --- | --- |
@@ -758,10 +768,10 @@ or above 350 km/h. A missing wind direction does not matter. Then:
 A sign that keeps failing for `blankAfter` periods is told to go blank, since an old number is worse than none. State survives a
 restart of `smedge`: an event goes on where it was.
 
-The rule's device gets, every period, `wind_state` (`clear`, `high_wind`, `no_data`, `blanked`, `off`), `high_wind`, `gust`,
+The rule's device gets, every period, `wind_state` (`clear`, `high_wind`, `no_data`, `blanked`, `off`, `not_set_up`), `high_wind`, `gust`,
 `governing_station`, `display`, `beacons_on`, `valid_stations`, `degraded`, `system_error`, `blanked` and, for each station,
 `station1.gust`, `.valid`, `.reason`, `.direction` and more. `station1.suspect` is on when it has read 0 for 6 periods while another
-has 20 km/h or more; it may be frozen, but still counts. At the end of an event come `event.start`, `event.minutes`, `event.max_gust`,
+has 20 km/h or more; it may be frozen. At the end of an event come `event.start`, `event.minutes`, `event.max_gust`,
 `event.stations` and `event.result`. `signs_unconfirmed` and `beacons_unconfirmed` count what did not do as told.
 
 Send that device `write` with `{"stream": "station1.enabled", "value": false}` to leave a station out for maintenance, or `true` to

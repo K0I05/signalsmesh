@@ -1,6 +1,7 @@
 package edge
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -8,7 +9,9 @@ import (
 	"log/slog"
 	"net"
 	"net/http/httptest"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -222,6 +225,33 @@ func TestWindStuck(t *testing.T) {
 	s.next(gustOf(101), gustOf(0), " 36", false)
 }
 
+func TestWindChoices(t *testing.T) {
+	s := newWindSteps(t)
+	s.cfg.LeaveOutFrozen = true
+	for range 6 {
+		s.next(gustOf(100), gustOf(0), " 36", false)
+	}
+	s.want("station2.suspect", true)
+	s.want("station2.valid", false)
+	s.want("degraded", true)
+	s.want("suspect_stations", 1)
+	s.next(silent, gustOf(0), "---", false) // a frozen 0 is no reading
+	s.next(gustOf(10), gustOf(0), "  4", false)
+	s.want("station2.valid", true) // calm everywhere
+	for range 6 {
+		s.next(gustOf(100), gustOf(0), " 36", false)
+	}
+	s.next(silent, gustOf(3), "  1", false) // it moves again
+
+	s = newWindSteps(t)
+	s.cfg.NeedDirection = true
+	none, north := int64(ntcip.NoHeading), int64(0)
+	a, b := gustOf(300), gustOf(100)
+	a.GustDirection, b.GustDirection = &none, &north
+	s.next(a, b, " 36", false)
+	s.want("station1.valid", false)
+}
+
 // ---- with simulated equipment ----
 
 type windSite struct {
@@ -344,7 +374,7 @@ func (s *windSite) period() {
 }
 
 func (s *windSite) tend() {
-	for _, d := range s.agent.winds[0].devices {
+	for _, d := range slices.Clone(s.agent.winds[0].devices) {
 		s.agent.winds[0].tend(d)
 	}
 }
@@ -543,6 +573,7 @@ windWarnings:
 		"stations: [a], signs: [ro], watchOnly: true":                  "",
 		"stations: [a], signs: [s], every: 1m":                         "",
 		"stations: [a]":                                                "needs signs",
+		"threshold: 80":                                                "", // the rest comes from the server
 		"stations: [], signs: [s]":                                     "stations",
 		"stations: [s], signs: [s]":                                    "no ntcip weather station",
 		"stations: [a, a], signs: [s]":                                 "twice",
@@ -579,4 +610,185 @@ func TestExampleConfigs(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
+}
+
+// told returns what the rule tells the server about itself.
+func (s *windSite) told(rule int) (info struct {
+	Settings                 map[string]any
+	Changed                  []string
+	Problem                  string
+	Stations, Signs, Beacons []struct{ Name, UsedBy string }
+}) {
+	s.t.Helper()
+	s.agent.mu.Lock()
+	defer s.agent.mu.Unlock()
+	if err := json.Unmarshal(s.agent.winds[rule].info.attrs["wind"], &info); err != nil {
+		s.t.Fatal(err)
+	}
+	return info
+}
+
+func TestWindSettings(t *testing.T) {
+	s := newWindSite(t)
+	s.gust(0, 150) // 54
+	s.period()
+	s.expect("[jl4] 54", false)
+
+	// A lower limit works at once.
+	if err := s.command("settings", `{"threshold": 50, "every": "2m", "hold": "10m"}`); err != nil {
+		t.Fatal(err)
+	}
+	w := s.agent.winds[0]
+	if !w.due(s.now) {
+		t.Fatal("new settings must start a period")
+	}
+	w.evaluate(t.Context())
+	s.tend()
+	s.expect("[jl4] 54", true)
+	if left := s.signs[0].State().MinutesLeft; left != 8 {
+		t.Errorf("the message lasts %d minutes, want 4 periods of 2", left)
+	}
+	info := s.told(0)
+	if info.Settings["threshold"] != 50.0 || info.Settings["every"] != "2m" || info.Settings["token"] != nil || !slices.Equal(info.Changed, []string{"every", "hold", "threshold"}) {
+		t.Errorf("told: %+v", info)
+	}
+
+	// What can't be is refused as a whole.
+	for value, want := range map[string]string{
+		`{"threshold": 60, "every": "1h"}`: "every", `{"signs": ["sign-9"]}`: "sign-9", `{"token": "x"}`: "no setting", `{"threshold": "x"}`: "can't be",
+		`{"minutes": 60}`: "minutes", `{"stations": []}`: "stations", `7`: "object", `{}`: "object", `{"signs": ["sign-1", "sign-1"]}`: "twice",
+	} {
+		if err := s.command("settings", value); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want %q", value, err, want)
+		}
+	}
+	if w.cfg.Threshold != 50 {
+		t.Error("a refused change was used")
+	}
+
+	// A sign and a beacon that are taken out go dark; the others go on.
+	if err := s.command("settings", `{"signs": ["sign-2"], "beacons": ["beacon-1"], "stations": ["ess-1"]}`); err != nil {
+		t.Fatal(err)
+	}
+	w.evaluate(t.Context())
+	s.tend()
+	if a, b := s.signs[0].State().Multi, s.signs[1].State().Multi; a != "" || b != "[jl4] 54" {
+		t.Errorf("signs show %q and %q", a, b)
+	}
+	if a, b := s.beacons[0].State().Flashing, s.beacons[1].State().Flashing; !a || b {
+		t.Errorf("beacons flash: %v %v", a, b)
+	}
+	if len(w.devices) != 2 || s.last()["signs_confirmed"] != 1.0 {
+		t.Errorf("%d devices, %v signs", len(w.devices), s.last()["signs_confirmed"])
+	}
+
+	// They survive a restart, and the file comes back with null.
+	s.agent.Close()
+	s.start()
+	w = s.agent.winds[0]
+	if w.cfg.Threshold != 50 || len(w.devices) != 2 || w.st.Event == nil {
+		t.Errorf("after a restart: %+v", w.cfg)
+	}
+	if err := s.command("settings", `{"threshold": null}`); err != nil || w.cfg.Threshold != 70 || len(w.cfg.Signs) != 1 {
+		t.Errorf("threshold %d, %v", w.cfg.Threshold, err)
+	}
+	if err := s.command("settings", "null"); err != nil || len(w.devices) != 4 || time.Duration(w.cfg.Every) != 5*time.Minute {
+		t.Errorf("%v: %+v", err, w.cfg)
+	}
+}
+
+func TestWindSecondSite(t *testing.T) {
+	s := newWindSite(t)
+	s.agent.Close()
+	// Only a name and a token in the file.
+	s.cfg.WindWarnings = nil
+	s.cfg.windFile = append(s.cfg.windFile, WindWarning{RuleBase: RuleBase{Name: "bridge", Token: "w2"}})
+	s.start()
+	first, second := s.agent.winds[0], s.agent.winds[1]
+	second.pause = 0
+	second.evaluate(t.Context())
+	if got := second.status(s.now).State; got != "not_set_up" {
+		t.Errorf("state %s", got)
+	}
+	set := func(w *windRule, value string) error { return s.agent.changeWind(w, json.RawMessage(value)) }
+	const want = `{"stations": ["ess-2"], "signs": ["sign-2"], "beacons": ["beacon-2"], "threshold": 40}`
+	if err := set(second, want); err == nil || !strings.Contains(err.Error(), "test-road") {
+		t.Errorf("a sign of the first site: %v", err)
+	}
+	s.gust(0, 100)
+	s.gust(1, 150)
+	s.period()
+	if err := set(first, `{"stations": ["ess-1"], "signs": ["sign-1"], "beacons": ["beacon-1"]}`); err != nil {
+		t.Fatal(err)
+	}
+	if err := set(second, want); err == nil {
+		t.Error("the sign was given away before the first site let go of it")
+	}
+	first.evaluate(t.Context())
+	s.tend()
+	if err := set(second, want); err != nil {
+		t.Fatal(err)
+	}
+	if u := s.told(0).Signs[1]; u.UsedBy != "bridge" {
+		t.Errorf("the first site is told %+v", u)
+	}
+	second.evaluate(t.Context())
+	for _, d := range slices.Clone(second.devices) {
+		second.tend(d)
+	}
+	if a, b := s.signs[0].State().Multi, s.signs[1].State().Multi; a != "[jl4] 36" || b != "[jl4] 54" {
+		t.Errorf("signs show %q and %q", a, b)
+	}
+	if a, b := s.beacons[0].State().Flashing, s.beacons[1].State().Flashing; a || !b {
+		t.Errorf("beacons flash: %v %v", a, b)
+	}
+
+	// A sign that has gone from the file: the file's settings, and a word about it.
+	s.agent.Close()
+	s.cfg.NTCIP = slices.DeleteFunc(s.cfg.NTCIP, func(d NTCIPDevice) bool { return d.Name == "sign-1" })
+	s.cfg.windFile[0].Signs = []string{"sign-2"}
+	s.start()
+	if p := s.told(0).Problem; !strings.Contains(p, "sign-1") || !s.agent.winds[0].cfg.WatchOnly {
+		t.Errorf("problem %q", p)
+	}
+	if s.agent.winds[1].cfg.Threshold != 40 {
+		t.Error("the second site lost its settings")
+	}
+}
+
+// The rule runs with its workers while its settings change.
+func TestWindSettingsRunning(t *testing.T) {
+	s := newWindSite(t)
+	s.gust(0, 200)
+	ctx, cancel := context.WithCancel(t.Context())
+	var wg sync.WaitGroup
+	s.agent.winds[0].run(ctx, &wg)
+	wait := func(what string, ok func() bool) {
+		t.Helper()
+		for range 200 {
+			if ok() {
+				return
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		t.Fatal("timed out: " + what)
+	}
+	shows := func(a, b string) func() bool {
+		return func() bool { return s.signs[0].State().Multi == a && s.signs[1].State().Multi == b }
+	}
+	wait("both signs", shows("[jl4] 72", "[jl4] 72"))
+	for _, c := range []struct{ value, a, b string }{
+		{`{"signs": ["sign-1"]}`, "[jl4] 72", ""},
+		{`{"signs": ["sign-2"]}`, "", "[jl4] 72"},
+		{`null`, "[jl4] 72", "[jl4] 72"},
+		{`{"watchOnly": true}`, "", ""},
+	} {
+		if err := s.command("settings", c.value); err != nil {
+			t.Fatal(err)
+		}
+		wait(c.value, shows(c.a, c.b))
+	}
+	wait("the beacons", func() bool { return !s.beacons[0].State().Flashing && !s.beacons[1].State().Flashing })
+	cancel()
+	wg.Wait()
 }

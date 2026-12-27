@@ -220,8 +220,9 @@ func (l *windLog) trouble(r windRow) (key, what string) {
 		return "", ""
 	}
 	var names, reasons []string
-	for i, name := range l.stations {
+	for i := range l.stations {
 		s := fmt.Sprintf(windStation, i+1)
+		name := r.text(s + "name") // the settings may have changed since
 		if r.on(s+"enabled") && !r.on(s+"valid") {
 			names, reasons = append(names, name), append(reasons, name+": "+r.text(s+"reason"))
 		}
@@ -309,7 +310,7 @@ func (e *Engine) buildWindReport(ctx context.Context, r store.Report, spec Repor
 					row = append(row, "", "", "", "", "")
 					continue
 				}
-				row = append(row, csvSafe(l.stations[n]), p.text(s+"gust"), p.text(s+"direction"), yes(p.on(s+"valid")), csvSafe(p.text(s+"reason")))
+				row = append(row, csvSafe(p.text(s+"name")), p.text(s+"gust"), p.text(s+"direction"), yes(p.on(s+"valid")), csvSafe(p.text(s+"reason")))
 			}
 			_ = cw.Write(row)
 		}

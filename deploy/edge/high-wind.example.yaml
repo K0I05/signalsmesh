@@ -47,4 +47,7 @@ windWarnings:
     threshold: 70
     hold: 30m
     blankAfter: 5
-    minutes: 20
+  # Another site needs only a name and a token. Choose its stations, signs and
+  # beacons in SignalsMesh, on the page of its device, under Wind warning. The
+  # settings of the one above can be changed there too.
+  # - {name: another-road-wind, token: smd_…}
