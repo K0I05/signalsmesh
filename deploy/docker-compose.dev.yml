@@ -1,0 +1,17 @@
+# The database alone, for a server that runs outside Docker (make db, make run).
+# Only this computer can reach it.
+services:
+  db:
+    image: timescale/timescaledb:latest-pg17
+    environment:
+      POSTGRES_USER: signalsmesh
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-signalsmesh}
+      POSTGRES_DB: signalsmesh
+    ports: ["127.0.0.1:5432:5432"]
+    volumes: [db-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U signalsmesh"]
+      interval: 2s
+      retries: 30
+volumes:
+  db-data:

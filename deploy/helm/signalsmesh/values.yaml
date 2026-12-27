@@ -58,6 +58,10 @@ oidc:
   existingSecret: ""        # or a Secret holding the JSON array
   existingSecretKey: oidc.json
 
+# Sites that may show the app inside a page of theirs, separated by spaces,
+# like "https://intranet.example.com". Empty is none.
+frameAncestors: ""
+
 # Whether webhooks and integration downlinks may go to private addresses.
 # Turn this off when other organizations use the server.
 webhooksPrivate: true
@@ -70,6 +74,15 @@ smtp:
 
 mqtt:
   enabled: true
+  # Encrypted MQTT on its own port. Name a Secret of type kubernetes.io/tls,
+  # for example one that cert-manager keeps up to date; a renewed certificate
+  # is picked up without a restart.
+  tls:
+    existingSecret: ""
+    port: 8883
+  # Whether devices may also connect without encryption, where their tokens
+  # can be read on the way. Turn this off once all use the encrypted port.
+  plain: true
   # Devices connect to MQTT from outside the cluster, so it usually needs its
   # own LoadBalancer (an Ingress only carries HTTP).
   service:

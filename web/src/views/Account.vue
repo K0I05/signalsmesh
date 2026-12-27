@@ -18,6 +18,8 @@ const recovery = ref<string[]>([])
 const disable = ref({ code: '', password: '' })
 const newToken = ref('')
 const tokenName = ref('')
+const tokenDays = ref(365)
+const endsSoon = (t: TokenRow) => !!t.expiresAt && Date.parse(t.expiresAt) - Date.now() < 14 * 86400_000
 
 const tokens = ref<TokenRow[]>([])
 const apiTokens = computed(() => tokens.value.filter((t) => t.kind === 'api'))
@@ -71,7 +73,7 @@ const regenerate = () =>
 
 const makeToken = () =>
   attempt(async () => {
-    newToken.value = (await api.createToken(tokenName.value.trim() || 'token')).token
+    newToken.value = (await api.createToken(tokenName.value.trim() || 'token', tokenDays.value)).token
     tokenName.value = ''
   })
 
@@ -157,23 +159,32 @@ onMounted(() => attempt(load))
   <h2>API tokens</h2>
   <form class="card form" @submit.prevent="makeToken">
     <label class="wide">Name <input v-model="tokenName" placeholder="CI pipeline" /></label>
+    <label>Lasts
+      <select v-model.number="tokenDays">
+        <option :value="30">30 days</option>
+        <option :value="90">90 days</option>
+        <option :value="365">1 year</option>
+        <option :value="0">Until revoked</option>
+      </select>
+    </label>
     <button type="submit">Create token</button>
-    <p class="hint wide">For smctl, scripts and GitOps. Tokens act as you and do not expire until revoked.</p>
+    <p class="hint wide">For smctl, scripts and GitOps. Tokens act as you. Make a new one before the old one ends, or what uses it stops.</p>
     <div v-if="newToken" class="notice card wide">
       Copy it now, it is not shown again: <code class="token">{{ newToken }}</code>
       <button type="button" class="small" @click="copyText(newToken)">Copy</button>
     </div>
   </form>
   <table class="card">
-    <thead><tr><th>Name</th><th>Last used</th><th class="opt">Created</th><th></th></tr></thead>
+    <thead><tr><th>Name</th><th>Last used</th><th class="opt">Created</th><th>Ends</th><th></th></tr></thead>
     <tbody>
       <tr v-for="t in apiTokens" :key="t.id">
         <td>{{ t.name || 'no name' }} <span v-if="t.current" class="pill">in use here</span></td>
         <td :title="when(t.lastUsedAt ?? '')">{{ ago(t.lastUsedAt ?? '') || 'never' }}</td>
         <td class="opt">{{ when(t.createdAt) }}</td>
+        <td><template v-if="t.expiresAt">{{ when(t.expiresAt) }} <span v-if="endsSoon(t)" class="pill failed">ends soon</span></template><template v-else>when revoked</template></td>
         <td><button class="danger small" @click="revoke(t)">Revoke</button></td>
       </tr>
-      <tr v-if="!apiTokens.length"><td colspan="4" class="empty">No tokens.</td></tr>
+      <tr v-if="!apiTokens.length"><td colspan="5" class="empty">No tokens.</td></tr>
     </tbody>
   </table>
 </template>

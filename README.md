@@ -35,8 +35,12 @@ make run       # build and start the server on http://localhost:8080
 Or everything in containers:
 
 ```sh
-make up
+make up        # writes deploy/.env with a new password and key the first time
 ```
+
+Without `make`, run `sh deploy/init-env.sh` or fill in a copy of `deploy/.env.example` as `deploy/.env`, and then
+`docker compose -f deploy/docker-compose.yml up --build`. Read [Running it safely](#running-it-safely) before others
+can reach the server.
 
 Web development with hot reload: run the server, then `cd web && npm run dev` (proxies `/api` to :8080).
 
@@ -55,7 +59,7 @@ People sign in with:
 - **Single sign-on** with any OpenID Connect provider (Google, Microsoft Entra ID, Okta, Keycloak,
   Authentik ...). New users can be created on first sign-in, join a workspace with a role, and get
   roles from the provider's groups (`groupRoles`, raised on every sign-in, never lowered).
-- **API tokens** for scripts, `smctl` and GitOps.
+- **API tokens** for scripts, `smctl` and GitOps. They last a year unless you choose 30 or 90 days, or no end.
 
 Web sign-ins are sessions that end after `SIGNALSMESH_SESSION_TTL` or on sign-out; changing a
 password ends the others. **Your account** lists them and your API tokens, and can end each. Ten wrong
@@ -85,7 +89,7 @@ Each device gets an access token when it is created.
 curl -X POST http://localhost:8080/api/v1/ingest \
   -H "Authorization: Device <device-token>" -d '{"temperature": 21.5, "door": true}'
 
-# MQTT: username = device token, topic sm/v1/streams
+# MQTT: username = device token, topic sm/v1/streams (port 8883 with encryption, see "Running it safely")
 mosquitto_pub -h localhost -u <device-token> -t sm/v1/streams -m '{"ts": 1798772645000, "values": {"kwh": 12.4}}'
 ```
 
@@ -849,7 +853,9 @@ and regions other than US915 and EU868.
 | Variable | Default |
 | --- | --- |
 | `SIGNALSMESH_HTTP_ADDR` | `:8080` |
-| `SIGNALSMESH_MQTT_ADDR` | `:1883` (`off` disables the broker) |
+| `SIGNALSMESH_MQTT_ADDR` | `:1883`, MQTT without encryption (`off` for none) |
+| `SIGNALSMESH_MQTT_TLS_CERT`, `SIGNALSMESH_MQTT_TLS_KEY` | unset; PEM files with a certificate (and its chain) and its key. They turn on encrypted MQTT, and are read again when they change |
+| `SIGNALSMESH_MQTT_TLS_ADDR` | `:8883`, encrypted MQTT, when there is a certificate |
 | `SIGNALSMESH_DATABASE_URL` | `postgres://signalsmesh:signalsmesh@localhost:5432/signalsmesh?sslmode=disable`; a server opens up to 20 connections, or more on many processors; add `&pool_max_conns=N` to change that |
 | `SIGNALSMESH_ADMIN_EMAIL` | `admin@localhost` |
 | `SIGNALSMESH_ENGINE_EVERY` | `10s` (how often flows and alarm rules run) |
@@ -859,6 +865,7 @@ and regions other than US915 and EU868.
 | `SIGNALSMESH_ADMIN_PASSWORD` | unset; password for the first admin |
 | `SIGNALSMESH_SECRET_KEY` | unset; `openssl rand -base64 32`. Turns on workspace secrets and encrypts two-factor keys |
 | `SIGNALSMESH_PUBLIC_URL` | unset; like `https://iot.example.com`, used for SSO redirects and integration URLs |
+| `SIGNALSMESH_FRAME_ANCESTORS` | unset; sites that may show the app inside a page of theirs, separated by spaces, like `https://intranet.example.com` |
 | `SIGNALSMESH_SESSION_TTL` | `12h` (how long a web sign-in lasts) |
 | `SIGNALSMESH_OIDC`, `SIGNALSMESH_OIDC_FILE` | unset; single sign-on providers (see above) |
 | `SIGNALSMESH_LORAWAN_ADDR` | unset (off); like `:1700`, the UDP address gateways send to |
@@ -873,6 +880,31 @@ and regions other than US915 and EU868.
 | `SIGNALSMESH_AI_MODEL` | `claude-opus-5-5` for the assistant, `claude-opus-5-6` for automations; sets both |
 | `SIGNALSMESH_ANTHROPIC_BASE_URL` | unset; a different API endpoint or proxy for the assistant |
 
+## Running it safely
+
+Before anyone else can reach the server:
+
+1. **Encrypt the web side.** Put a reverse proxy with a certificate (Caddy, nginx, Traefik, your cloud's load
+   balancer) in front of port 8080, let nothing else reach that port, and set `SIGNALSMESH_PUBLIC_URL` to its `https://`
+   address. Devices, `smedge` and `smctl` then use that address too.
+2. **Encrypt MQTT.** Set `SIGNALSMESH_MQTT_TLS_CERT` and `SIGNALSMESH_MQTT_TLS_KEY`, move the devices to port 8883
+   (`mqtts://`), and then set `SIGNALSMESH_MQTT_ADDR=off`. Without encryption anyone on the way can read a device's token
+   and send data as that device. In Helm: `mqtt.tls.existingSecret` and `mqtt.plain: false`.
+3. **Set `SIGNALSMESH_SECRET_KEY`,** and keep a copy of it apart from the database backups. Set it before anyone turns on
+   two-factor sign-in: keys that were stored without it stay as they are.
+4. **Keep the database to the server alone.** `deploy/docker-compose.yml` does not publish its port. To change the
+   password of a database that has the old one (`signalsmesh`), run
+   `docker compose -f deploy/docker-compose.yml exec db psql -U signalsmesh -c "ALTER USER signalsmesh PASSWORD '<new>'"`,
+   put the same one in `deploy/.env`, and start again.
+5. **Turn on two-factor sign-in** for every install admin, and give people the lowest role that does.
+6. **Back up the database** every day, and restore a copy somewhere now and then to see that it works.
+7. **Keep roadside and plant equipment on its own network** that only `smedge` reaches. `smedge` calls the server, so
+   that network needs no way in.
+
+Browsers are told to run only the app's own scripts and not to show it inside other sites; allow a site with
+`SIGNALSMESH_FRAME_ANCESTORS`. When other organizations have accounts on the server, also set
+`SIGNALSMESH_WEBHOOKS_PRIVATE=false`. [SECURITY.md](SECURITY.md) says how to report a problem and check a release.
+
 ## API
 
 All `/api/v1` routes except ingest, hooks, public links and sign-in need `Authorization: Bearer <token>` (an API
@@ -883,7 +915,7 @@ token or a sign-in session).
 | GET | `/healthz` | Server and database health |
 | GET | `/api/v1/live?ids=` | Server-Sent Events: changes to up to 500 resources you can see |
 | GET | `/api/v1/me` | Current user and memberships |
-| GET, POST | `/api/v1/me/tokens` | Your API tokens and sign-ins (never their secrets); issue another API token |
+| GET, POST | `/api/v1/me/tokens` | Your API tokens and sign-ins (never their secrets); issue another API token (`{"name": "CI", "days": 90}`; 365 days without `days`, `0` for no end) |
 | DELETE | `/api/v1/me/tokens/{id}` | Revoke a token or end a sign-in |
 | POST | `/api/v1/users` | Create a user and their first token (install admins) |
 | GET, POST | `/api/v1/workspaces` | List visible workspaces, create one |
@@ -1334,6 +1366,9 @@ ignore repeats. An alarm notification that fails is tried again after 10 s, 30 s
 `/healthz` tells whether a server takes part (`engine`) and how many do (`servers`). Keep the clocks of
 the servers in step, for example with NTP: a server that is more than 2 seconds off the database's clock logs a
 warning. Each server opens up to 20 database connections, so check `max_connections` of Postgres.
+
+The servers never talk to each other, only to the database. When that is on another computer, encrypt the
+way there with `sslmode=verify-full` in `SIGNALSMESH_DATABASE_URL`, and let only the servers reach its port.
 
 To update, replace the servers one by one. Servers of the version before this one ran everything on a
 single leader; while one of those leads, new ones serve pages and devices but leave the engine's work to it.
@@ -1813,6 +1848,7 @@ internal/expr        the expression language of calculations and automations
 internal/ai          the AI step of automations (Claude Messages API)
 internal/access      grant evaluation: who may do what, on which stream, from when
 internal/ingest      device payload parsing shared by HTTP and MQTT
+internal/tlscert     certificates from files, read again when renewed
 internal/mqtt        embedded MQTT broker for device ingest and commands
 internal/edge        edge node agent (buffer, pollers, forwarding)
 internal/images      camera picture checks and previews

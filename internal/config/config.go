@@ -10,7 +10,10 @@ import (
 // Config holds runtime settings.
 type Config struct {
 	HTTPAddr    string        // SIGNALSMESH_HTTP_ADDR, default ":8080"
-	MQTTAddr    string        // SIGNALSMESH_MQTT_ADDR, default ":1883"; "off" disables the broker
+	MQTTAddr    string        // SIGNALSMESH_MQTT_ADDR, default ":1883"; "off" for none without encryption
+	MQTTTLSAddr string        // SIGNALSMESH_MQTT_TLS_ADDR, default ":8883"; used when a certificate is set
+	MQTTCert    string        // SIGNALSMESH_MQTT_TLS_CERT, PEM file with the certificate and its chain
+	MQTTKey     string        // SIGNALSMESH_MQTT_TLS_KEY, PEM file with its key
 	DatabaseURL string        // SIGNALSMESH_DATABASE_URL
 	AdminEmail  string        // SIGNALSMESH_ADMIN_EMAIL, the first admin created on an empty install
 	EngineEvery time.Duration // SIGNALSMESH_ENGINE_EVERY, how often flows and alarms run, default 10s
@@ -34,6 +37,7 @@ type Config struct {
 	KeepImages     int           // SIGNALSMESH_IMAGE_KEEP_DAYS, days camera pictures are kept unless a camera says otherwise, default 30; 0 keeps them
 	MailPerHour    int           // SIGNALSMESH_MAIL_PER_HOUR, most emails of automations and reports a workspace sends in an hour, default 1000; 0 is any number
 	LoRaWANSubBand int           // SIGNALSMESH_LORAWAN_SUBBAND, US915 sub-band 1-8 for Basic Station gateways (default 2)
+	FrameAncestors string        // SIGNALSMESH_FRAME_ANCESTORS, sites that may show the app inside a page of theirs, default none
 	PrivateHooks   bool          // SIGNALSMESH_WEBHOOKS_PRIVATE, whether webhooks may go to private addresses, default true
 }
 
@@ -42,6 +46,9 @@ func FromEnv() Config {
 	return Config{
 		HTTPAddr:    env("SIGNALSMESH_HTTP_ADDR", ":8080"),
 		MQTTAddr:    env("SIGNALSMESH_MQTT_ADDR", ":1883"),
+		MQTTTLSAddr: env("SIGNALSMESH_MQTT_TLS_ADDR", ":8883"),
+		MQTTCert:    os.Getenv("SIGNALSMESH_MQTT_TLS_CERT"),
+		MQTTKey:     os.Getenv("SIGNALSMESH_MQTT_TLS_KEY"),
 		DatabaseURL: env("SIGNALSMESH_DATABASE_URL", "postgres://signalsmesh:signalsmesh@localhost:5432/signalsmesh?sslmode=disable"),
 		AdminEmail:  env("SIGNALSMESH_ADMIN_EMAIL", "admin@localhost"),
 		EngineEvery: duration("SIGNALSMESH_ENGINE_EVERY", 10*time.Second),
@@ -64,6 +71,7 @@ func FromEnv() Config {
 		KeepImages:     max(0, envInt("SIGNALSMESH_IMAGE_KEEP_DAYS", 30)),
 		MailPerHour:    max(0, envInt("SIGNALSMESH_MAIL_PER_HOUR", 1000)),
 		LoRaWANSubBand: envInt("SIGNALSMESH_LORAWAN_SUBBAND", 2),
+		FrameAncestors: os.Getenv("SIGNALSMESH_FRAME_ANCESTORS"),
 		PrivateHooks:   env("SIGNALSMESH_WEBHOOKS_PRIVATE", "true") != "false",
 	}
 }

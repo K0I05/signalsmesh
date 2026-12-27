@@ -17,6 +17,7 @@ package mqtt
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -79,13 +80,30 @@ type Broker struct {
 
 // Start listens on addr (for example ":1883") and serves until Close.
 func Start(addr string, db Store) (*Broker, error) {
+	return StartTLS(addr, "", nil, db)
+}
+
+// StartTLS listens on addr without encryption, on tlsAddr with it, or on both.
+// An empty address leaves that one out.
+func StartTLS(addr, tlsAddr string, cfg *tls.Config, db Store) (*Broker, error) {
 	srv := mochi.New(&mochi.Options{InlineClient: true, Logger: slog.Default().With("component", "mqtt")})
 	h := &hook{db: db, clients: map[*mochi.Client]*session{}, attrSent: map[string]time.Time{}}
 	if err := srv.AddHook(h, nil); err != nil {
 		return nil, err
 	}
-	if err := srv.AddListener(listeners.NewTCP(listeners.Config{Type: "tcp", ID: "tcp", Address: addr})); err != nil {
-		return nil, err
+	if addr != "" {
+		if err := srv.AddListener(listeners.NewTCP(listeners.Config{Type: "tcp", ID: "tcp", Address: addr})); err != nil {
+			return nil, err
+		}
+	}
+	if tlsAddr != "" {
+		if cfg == nil {
+			return nil, errors.New("mqtt: encryption needs a certificate")
+		}
+		if err := srv.AddListener(listeners.NewTCP(listeners.Config{Type: "tcp", ID: "tls", Address: tlsAddr, TLSConfig: cfg})); err != nil {
+			_ = srv.Close() // frees the other address
+			return nil, err
+		}
 	}
 	go func() {
 		if err := srv.Serve(); err != nil {

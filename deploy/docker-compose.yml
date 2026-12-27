@@ -1,14 +1,18 @@
-# Local stack: TimescaleDB plus the SignalsMesh server.
+# TimescaleDB plus the SignalsMesh server.
+#   make up
+# or, with your own deploy/.env (see .env.example):
 #   docker compose -f deploy/docker-compose.yml up --build
+# The database is only reachable from the server. For development with the
+# database alone, use docker-compose.dev.yml.
 services:
   db:
     image: timescale/timescaledb:latest-pg17
     environment:
       POSTGRES_USER: signalsmesh
-      POSTGRES_PASSWORD: signalsmesh
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?make deploy/.env first, with "sh deploy/init-env.sh" or from deploy/.env.example}
       POSTGRES_DB: signalsmesh
-    ports: ["5432:5432"]
     volumes: [db-data:/var/lib/postgresql/data]
+    restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U signalsmesh"]
       interval: 2s
@@ -16,8 +20,16 @@ services:
   signalsmesh:
     build: { context: .., dockerfile: deploy/Dockerfile }
     environment:
-      SIGNALSMESH_DATABASE_URL: postgres://signalsmesh:signalsmesh@db:5432/signalsmesh?sslmode=disable
+      SIGNALSMESH_DATABASE_URL: postgres://signalsmesh:${POSTGRES_PASSWORD}@db:5432/signalsmesh?sslmode=disable
+      SIGNALSMESH_SECRET_KEY: ${SIGNALSMESH_SECRET_KEY:-}
+      SIGNALSMESH_PUBLIC_URL: ${SIGNALSMESH_PUBLIC_URL:-}
+      SIGNALSMESH_ADMIN_EMAIL: ${SIGNALSMESH_ADMIN_EMAIL:-admin@localhost}
+      SIGNALSMESH_ADMIN_PASSWORD: ${SIGNALSMESH_ADMIN_PASSWORD:-}
     ports: ["8080:8080", "1883:1883"]
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       db: { condition: service_healthy }
 volumes:

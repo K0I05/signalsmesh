@@ -28,7 +28,19 @@ spec:
             - name: SIGNALSMESH_HTTP_ADDR
               value: ":8080"
             - name: SIGNALSMESH_MQTT_ADDR
-              value: {{ if .Values.mqtt.enabled }}":1883"{{ else }}"off"{{ end }}
+              value: {{ if and .Values.mqtt.enabled .Values.mqtt.plain }}":1883"{{ else }}"off"{{ end }}
+            {{- if and .Values.mqtt.enabled .Values.mqtt.tls.existingSecret }}
+            - name: SIGNALSMESH_MQTT_TLS_ADDR
+              value: ":8883"
+            - name: SIGNALSMESH_MQTT_TLS_CERT
+              value: /etc/signalsmesh/mqtt-tls/tls.crt
+            - name: SIGNALSMESH_MQTT_TLS_KEY
+              value: /etc/signalsmesh/mqtt-tls/tls.key
+            {{- end }}
+            {{- with .Values.frameAncestors }}
+            - name: SIGNALSMESH_FRAME_ANCESTORS
+              value: {{ . | quote }}
+            {{- end }}
             {{- if .Values.lorawan.enabled }}
             - name: SIGNALSMESH_LORAWAN_ADDR
               value: ":1700"
@@ -80,8 +92,11 @@ spec:
             {{- with .Values.extraEnv }}{{ toYaml . | nindent 12 }}{{ end }}
           ports:
             - { name: http, containerPort: 8080 }
-            {{- if .Values.mqtt.enabled }}
+            {{- if and .Values.mqtt.enabled .Values.mqtt.plain }}
             - { name: mqtt, containerPort: 1883 }
+            {{- end }}
+            {{- if and .Values.mqtt.enabled .Values.mqtt.tls.existingSecret }}
+            - { name: mqtts, containerPort: 8883 }
             {{- end }}
             {{- if .Values.lorawan.enabled }}
             - { name: lorawan, containerPort: 1700, protocol: UDP }
@@ -99,6 +114,13 @@ spec:
             readOnlyRootFilesystem: true
             capabilities: { drop: [ALL] }
           resources: {{- toYaml .Values.resources | nindent 12 }}
+          {{- if and .Values.mqtt.enabled .Values.mqtt.tls.existingSecret }}
+          volumeMounts:
+            - { name: mqtt-tls, mountPath: /etc/signalsmesh/mqtt-tls, readOnly: true }
+      volumes:
+        - name: mqtt-tls
+          secret: { secretName: {{ .Values.mqtt.tls.existingSecret | quote }} }
+          {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector: {{- toYaml . | nindent 8 }}
       {{- end }}
