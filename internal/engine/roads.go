@@ -17,7 +17,10 @@ import (
 )
 
 const (
-	roadBatch = 40 // stations in one round
+	roadBatch = 40 // stations read at once
+	// roadRound is how long one round may go on, so that other jobs get their
+	// turn. The next round goes on with the rest.
+	roadRound = 5 * time.Second
 	// roadWait is how long after the hour its forecast is made, so that the
 	// readings of the hour are in.
 	roadWait = 2 * time.Minute
@@ -31,7 +34,7 @@ const (
 
 	weatherEvery = time.Minute      // how often the public weather is looked after
 	weatherCheck = 10 * time.Minute // how often the service is asked for something newer
-	weatherRound = 45 * time.Second // how long one round may go on
+	weatherRound = 30 * time.Second // like roadRound; one area takes about 20 s
 	// weatherPerDay is the most requests in a day for the whole install. The
 	// service wants to hear from whoever makes 86,400.
 	weatherPerDay = 60000
@@ -225,6 +228,7 @@ func (e *Engine) runRoadWeather(ctx context.Context) error {
 func (e *Engine) runRoads(ctx context.Context, part, parts int) error {
 	now := e.Now().UTC()
 	hour := now.Add(-roadWait).Truncate(time.Hour)
+	began := time.Now()
 	for done := map[string]bool{}; ; {
 		list, err := e.db.DueRoadStations(ctx, hour, part, parts, roadBatch)
 		if err != nil {
@@ -239,6 +243,9 @@ func (e *Engine) runRoads(ctx context.Context, part, parts int) error {
 			return err
 		}
 		for _, x := range sites {
+			if time.Since(began) > roadRound {
+				return nil
+			}
 			done[x.ID] = true
 			if err := e.runRoad(ctx, x, hour, now); taken(err) || ctx.Err() != nil {
 				return err
