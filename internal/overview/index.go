@@ -55,8 +55,9 @@ var (
 	PositionNotes   = append(slices.Clone(PositionStreams), model.PathAttribute)
 )
 
-// noteScopes are the scopes of attributes, the one that counts most first.
-var noteScopes = []string{store.ScopeClient, store.ScopeShared, store.ScopeServer}
+// setScopes are the scopes of attributes that people set, the one that counts
+// most first. What a device says about itself is in the client scope.
+var setScopes = []string{store.ScopeServer, store.ScopeShared}
 
 // Place is a point on the map.
 type Place struct{ Lat, Lon float64 }
@@ -73,11 +74,13 @@ type Item struct {
 	// Of the state of a system it tells.
 	Level, Label string
 
-	at      *Place
+	at      *Place // where it is on the map
 	path    []Place
-	streams []string // what the position was read from; empty for attributes
-	atTime  time.Time
-	stateIn string // the stream that Level was read from
+	sent    *Place   // where it says it is, in streams
+	streams []string // those
+	sentAt  time.Time
+	stateIn string    // the stream that Level was read from
+	follows []*System // whose state it shows, see model.SystemPart.Follows
 }
 
 // System is a system with its equipment.
@@ -188,52 +191,71 @@ func QuietAfter(labels map[string]string) time.Duration {
 	return time.Hour
 }
 
-// place reads where it is: from its streams, or else from its attributes.
+// place reads where it is. A position that people set counts before the one a
+// device reports, which may be wrong.
 func (it *Item) place(streams map[string]store.Point, notes map[string]store.Attribute) {
-	note := func(key string) json.RawMessage {
-		for _, scope := range noteScopes {
-			if a, ok := notes[scope+"/"+key]; ok {
-				return a.Value
-			}
+	for _, scope := range append(slices.Clone(setScopes), store.ScopeClient) {
+		if a, ok := notes[scope+"/"+model.PathAttribute]; ok && it.path == nil {
+			it.path = line(a.Value)
 		}
-		return nil
 	}
-	if len(notes) > 0 {
-		var corners [][]float64
-		if json.Unmarshal(note(model.PathAttribute), &corners) == nil && len(corners) > 1 {
-			for _, c := range corners {
-				if len(c) != 2 || !model.OnEarth(c[0], c[1]) {
-					it.path = nil
-					break
-				}
-				it.path = append(it.path, Place{c[0], c[1]})
-			}
-			if it.path != nil {
-				middle := it.path[len(it.path)/2]
-				it.at = &middle
-				return
-			}
-		}
+	if it.path != nil {
+		middle := it.path[len(it.path)/2]
+		it.at = &middle
+		return
 	}
 	for _, p := range positions {
 		lat, ok1 := streams[p[0]].Value.(float64)
 		lon, ok2 := streams[p[1]].Value.(float64)
 		if ok1 && ok2 && model.OnEarth(lat, lon) {
-			it.at, it.streams = &Place{lat, lon}, p[:]
-			it.atTime = streams[p[0]].TS
+			it.sent, it.streams, it.sentAt = &Place{lat, lon}, p[:], streams[p[0]].TS
+			break
+		}
+	}
+	for _, scope := range setScopes {
+		if it.at = noted(notes, scope); it.at != nil {
 			return
 		}
 	}
-	if len(notes) == 0 {
-		return
+	if it.at = it.sent; it.at == nil {
+		it.at = noted(notes, store.ScopeClient)
 	}
+}
+
+// PlaceOf returns where something with these streams and attributes, by
+// "scope/key", is on a map. It is nil if nothing tells.
+func PlaceOf(streams map[string]store.Point, notes map[string]store.Attribute) *Place {
+	var it Item
+	it.place(streams, notes)
+	return it.at
+}
+
+// noted reads a position from the attributes of one scope.
+func noted(notes map[string]store.Attribute, scope string) *Place {
 	for _, p := range positions {
 		var lat, lon *float64
-		if json.Unmarshal(note(p[0]), &lat) == nil && json.Unmarshal(note(p[1]), &lon) == nil && lat != nil && lon != nil && model.OnEarth(*lat, *lon) {
-			it.at = &Place{*lat, *lon}
-			return
+		if json.Unmarshal(notes[scope+"/"+p[0]].Value, &lat) == nil && json.Unmarshal(notes[scope+"/"+p[1]].Value, &lon) == nil &&
+			lat != nil && lon != nil && model.OnEarth(*lat, *lon) {
+			return &Place{*lat, *lon}
 		}
 	}
+	return nil
+}
+
+// line reads the corners of a line, nil if it is none.
+func line(v json.RawMessage) []Place {
+	var corners [][]float64
+	if json.Unmarshal(v, &corners) != nil || len(corners) < 2 {
+		return nil
+	}
+	out := make([]Place, len(corners))
+	for i, c := range corners {
+		if len(c) != 2 || !model.OnEarth(c[0], c[1]) {
+			return nil
+		}
+		out[i] = Place{c[0], c[1]}
+	}
+	return out
 }
 
 // sites finds what has a label without looking at everything each time.
@@ -429,6 +451,16 @@ func (y *System) tell(states map[string]map[string]store.Point, now time.Time) {
 		y.Status = worse(y.Status, Attention)
 	default:
 		y.Level, y.Label = LevelUnknown, "No data yet"
+	}
+	for i, p := range y.Design.Parts {
+		if !p.Follows {
+			continue
+		}
+		for _, it := range y.Parts[i] {
+			if it.Kind == model.KindAsset {
+				it.follows = append(it.follows, y)
+			}
+		}
 	}
 }
 

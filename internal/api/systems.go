@@ -377,8 +377,12 @@ func (s *Server) getSystem(w http.ResponseWriter, r *http.Request, c *caller) {
 		}
 		for _, it := range all {
 			part.Count++
-			part.Statuses[it.Status]++
 			v, ok := it.ItemFor(rights)
+			if ok && v.Status != overview.Hidden {
+				part.Statuses[v.Status]++
+			} else {
+				part.Statuses[it.Status]++
+			}
 			if !ok {
 				continue // the share of a system does not show its equipment
 			}

@@ -28,6 +28,9 @@ type SystemPart struct {
 	Labels  map[string]string `json:"labels,omitempty"`
 	Streams []string          `json:"streams,omitempty"` // readings to show of each
 	Open    string            `json:"open,omitempty"`    // the tab of the device page that controls it
+	// Follows has the assets of this part, such as the road that a warning is
+	// for, show the state of the system. They need no reading of their own.
+	Follows bool `json:"follows,omitempty"`
 }
 
 // Levels of a system's state, the least urgent first.
@@ -201,6 +204,9 @@ func (d *SystemDesign) Validate() error {
 		}
 		if !openTab.MatchString(p.Open) {
 			return fmt.Errorf("part %s: open is the name of a tab", p.Key)
+		}
+		if p.Follows && (d.State == nil || slices.Contains(d.State.Parts, p.Key)) {
+			return fmt.Errorf("part %s: only a part that does not tell the state can follow it", p.Key)
 		}
 	}
 	if s := d.State; s != nil {

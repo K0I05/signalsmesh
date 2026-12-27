@@ -58,7 +58,8 @@ Attributes hold what does not change with every reading.
 
 ![The attributes of a freezer](images/attributes.png)
 
-- **Server** attributes are notes for SignalsMesh. `latitude` and `longitude` put the device on maps.
+- **Server** attributes are notes for SignalsMesh. `latitude` and `longitude` put the device on maps. They count
+  before a position that the device reports, so set them when that is wrong, and remove them for something that moves.
 - **Shared** attributes go to the device, such as how often it should report.
 - **Client** attributes come from the device, such as its firmware version.
 

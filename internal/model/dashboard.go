@@ -322,6 +322,10 @@ func LabelRefs(labels map[string]string, vars []DashboardVariable) []string {
 var positionStreams = []string{"latitude", "longitude", "lat", "lon", "lng",
 	"attr:latitude", "attr:longitude", "attr:lat", "attr:lon", "attr:lng"}
 
+// IsPosition reports whether an attribute says where something is. There, what
+// people set counts before what a device reports.
+func IsPosition(key string) bool { return slices.Contains(positionStreams, AttrPrefix+key) }
+
 // PathAttribute holds the line an asset is drawn as on a map, such as a
 // stretch of road: a list of [latitude, longitude] corners.
 const PathAttribute = "path"

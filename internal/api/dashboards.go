@@ -399,7 +399,8 @@ func (s *Server) latestMany(w http.ResponseWriter, r *http.Request, c *caller) {
 // addAttributes puts the named attributes of d, which noted holds by
 // "scope/key", into out as attr:<key>, as far as the caller may read them.
 // When a key exists in several scopes, what the device reports wins over what
-// it was told (shared), and that over what people noted (server).
+// it was told (shared), and that over what people noted (server). A position is
+// the other way around, see model.IsPosition.
 func (g *streamGate) addAttributes(ctx context.Context, d model.Resource, keys []string, noted map[string]store.Attribute, out map[string]store.Point) error {
 	if g.c.link != nil { // a visitor only gets the attributes a tile shows
 		keys = slices.DeleteFunc(slices.Clone(keys), func(k string) bool { return g.c.board == nil || !g.c.board.attrs[d.ID][k] })
@@ -414,7 +415,10 @@ func (g *streamGate) addAttributes(ctx context.Context, d model.Resource, keys [
 	for _, scope := range scopes { // the last one wins
 		for _, k := range keys {
 			if a, ok := noted[scope+"/"+k]; ok {
-				out[model.AttrPrefix+k] = store.Point{TS: a.UpdatedAt, Value: a.Value}
+				if _, set := out[model.AttrPrefix+k]; set && model.IsPosition(k) {
+					continue
+				}
+				out[model.AttrPrefix+k] = store.Point{TS: a.UpdatedAt, Value: a.Value, Scope: scope}
 			}
 		}
 	}

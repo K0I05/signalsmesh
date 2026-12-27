@@ -520,7 +520,8 @@ to 4 without being told which. It reports what the station has:
 
 A second sensor of a kind adds `_2` to its streams, such as `temperature_2`. The **Station** tab of the device shows
 all this with the station's sensors, where they are and what is wrong. `smedge` keeps that in the attribute `station`,
-and the position in `latitude` and `longitude`, so that the station appears on maps.
+and the position in `latitude` and `longitude`, so that the station appears on maps. Where the station has it wrong, set the
+server attributes `latitude` and `longitude`: they count first.
 
 A station with a fixed sprayer lets you set its mode or spray from the Station tab once it has `writable: true`, or
 with a `write` command. Spraying puts de-icing chemical on the road at once:
@@ -1151,7 +1152,8 @@ word for one device or every device with labels. Both, and what is on a map, are
 the first match wins: `> 80 red "Too hot", > 60 orange "Warm", default green "Fine"`.
 
 **Maps** (`map`) place devices by streams or attributes named `latitude`/`longitude` (or `lat`/`lon`,
-or names you give) and can draw where the first ten have been in the chosen range. With `assets` they
+or names you give) and can draw where the first ten have been in the chosen range. A position that you set as a server or
+shared attribute counts before the one a device reports, except on a map that draws where they have been. With `assets` they
 also show the assets that match the labels: at a point, or as a line when the asset has the server
 attribute `path`, a list of `[latitude, longitude]` corners. The first stream of the tile gives the
 colour, rules with a label make the legend, and what has not reported for the tile's `staleAfter` is gray. Click a marker, a line, a light or a table row to pick that device, or, on a map where nothing
@@ -1185,7 +1187,7 @@ exists in more than one scope, client wins over shared, and shared over server.
 ### The map and systems
 
 The Overview page is a map of every device, asset and system with a position, and a list of what needs someone. The
-[guide](docs/systems.md) shows how to use it. The position is the stream or server attribute `latitude`/`longitude` (or `lat`/`lon`), and an
+[guide](docs/systems.md) shows how to use it. The position is in `latitude`/`longitude` (or `lat`/`lon`): the attributes that you set, or else what the device reports. An
 asset can have a line in `path`. A system without a position of its own is in the middle of its equipment.
 
 The server keeps the state of everything in memory for a few seconds, groups what is close together and sends only what the
@@ -1203,6 +1205,7 @@ systemTemplates:
       parts:
         - {key: warning, name: Warning, labels: {kind: wind-warning}, streams: [gust, display], open: wind}
         - {key: stations, name: Weather stations, labels: {kind: wind-station}, streams: [wind_gust], open: station}
+        - {key: road, name: Road, labels: {kind: road-segment}, follows: true}   # assets that show the state
         - {key: others, name: Others}   # no labels: takes the rest
       state:
         parts: [warning]        # the worst of these counts
@@ -1221,6 +1224,8 @@ systems:
 
 - **`level`** is `normal`, `advisory`, `fault` or `warning`. A warning is urgent. An advisory or a fault needs a look. A critical or
   major alarm is urgent too, a smaller one needs a look, and one that was acknowledged still counts.
+- **`follows`** has the assets of a part, such as the road that a warning is for, show the state of the system on the map. They need
+  no reading of their own.
 - **`settings`** write a server attribute of that name to every device of the part. With `stream` they go out as a `write` command
   instead, and `shown` is the attribute that reports the present value. The person needs the permission to do that on each device.
 - **Equipment** may be in the system's workspace or in one inside it. A template can be used in its workspace and all inside it.

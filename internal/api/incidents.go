@@ -15,6 +15,7 @@ import (
 	"github.com/K0I05/signalsmesh/internal/access"
 	"github.com/K0I05/signalsmesh/internal/engine"
 	"github.com/K0I05/signalsmesh/internal/model"
+	"github.com/K0I05/signalsmesh/internal/overview"
 	"github.com/K0I05/signalsmesh/internal/store"
 )
 
@@ -253,28 +254,19 @@ func (s *Server) placeAt(ctx context.Context, c *caller, i *store.Incident, id s
 	if err != nil {
 		return err
 	}
-	at := map[string]any{}
+	notes, streams := map[string]store.Attribute{}, map[string]store.Point{}
 	for _, a := range attrs {
-		var v any
-		_ = json.Unmarshal(a.Value, &v)
-		at[a.Key] = v
+		notes[a.Scope+"/"+a.Key] = a
 	}
-	latest, err := s.db.LatestOf(ctx, []string{res.ID}, []string{"latitude", "longitude"})
+	latest, err := s.db.LatestOf(ctx, []string{res.ID}, overview.PositionStreams)
 	if err != nil {
 		return err
 	}
 	for k, p := range latest[res.ID] {
-		at[k] = p.Value()
+		streams[k] = store.Point{TS: p.TS, Value: p.Value()}
 	}
-	if path, _ := at[model.PathAttribute].([]any); len(path) > 0 {
-		if p, _ := path[len(path)/2].([]any); len(p) == 2 {
-			at["latitude"], at["longitude"] = p[0], p[1]
-		}
-	}
-	lat, ok1 := at["latitude"].(float64)
-	lon, ok2 := at["longitude"].(float64)
-	if ok1 && ok2 && lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180 {
-		i.Lat, i.Lon = &lat, &lon
+	if at := overview.PlaceOf(streams, notes); at != nil {
+		i.Lat, i.Lon = &at.Lat, &at.Lon
 	}
 	return nil
 }

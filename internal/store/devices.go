@@ -263,6 +263,7 @@ func scanGroup(r pgx.Row) (SmartGroup, error) {
 type Point struct {
 	TS    time.Time `json:"ts"`
 	Value any       `json:"value"`
+	Scope string    `json:"scope,omitempty"` // of an attribute
 }
 
 // WritePoints stores samples for a device and updates latest values.
