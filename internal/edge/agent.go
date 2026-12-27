@@ -33,13 +33,10 @@ type Agent struct {
 	log  *slog.Logger
 	now  func() time.Time
 
-	mu     sync.Mutex
-	queues map[string]*queueState // by device token, and "events <token>" for the log of a signal
-	polls  map[string]*pollState  // by source name
-	// Results of commands that the server could not be told about. It gives
-	// such a command again, but it must not be carried out twice: by then
-	// something else may have been asked.
-	unreported map[string][]byte
+	mu         sync.Mutex
+	queues     map[string]*queueState // by device token, and "events <token>" for the log of a signal
+	polls      map[string]*pollState  // by source name
+	unreported *journal
 
 	cameras   []*cameraState // fixed after New
 	recorders []*recorder    // fixed after New
@@ -83,7 +80,11 @@ func New(cfg *Config, log *slog.Logger) (*Agent, error) {
 		log = slog.Default()
 	}
 	a := &Agent{cfg: cfg, http: &http.Client{Timeout: 30 * time.Second}, log: log, now: time.Now,
-		queues: map[string]*queueState{}, polls: map[string]*pollState{}, unreported: map[string][]byte{}}
+		queues: map[string]*queueState{}, polls: map[string]*pollState{}}
+	var err error
+	if a.unreported, err = openJournal(filepath.Join(cfg.DataDir, "commands.json"), a.now()); err != nil {
+		log.Warn("could not read which commands were carried out; starting without", "err", err)
+	}
 	for _, src := range OpenSources(cfg) {
 		if _, err := a.queue(src.Token(), src.Name()); err != nil {
 			return nil, err
@@ -776,26 +777,25 @@ func (a *Agent) commandsFor(ctx context.Context, tg target) bool {
 		return true
 	}
 	for _, c := range out.Items {
-		a.mu.Lock()
-		b, done := a.unreported[c.ID]
-		a.mu.Unlock()
+		b, done := a.unreported.get(c.ID)
 		if !done {
+			if err := a.unreported.put(c.ID, interrupted, a.now()); err != nil {
+				a.log.Warn("could not note a command before carrying it out", "device", tg.name, "err", err)
+			}
 			result := map[string]any{"ok": true}
 			if err := tg.execute(c); err != nil {
 				result = map[string]any{"ok": false, "error": err.Error()}
 			}
 			b, _ = json.Marshal(result)
+			if err := a.unreported.put(c.ID, b, a.now()); err != nil {
+				a.log.Warn("could not note a command result", "device", tg.name, "err", err)
+			}
 		}
 		status, msg, err := a.post(ctx, "/api/v1/device/commands/"+c.ID, tg.token, b)
-		a.mu.Lock()
-		if err != nil || status >= 500 {
-			a.unreported[c.ID] = b
-		} else {
-			delete(a.unreported, c.ID)
-		}
-		a.mu.Unlock()
 		if err != nil || status >= 500 {
 			a.log.Warn("could not report a command result", "device", tg.name, "status", status, "err", err, "msg", msg)
+		} else if err := a.unreported.done(c.ID); err != nil {
+			a.log.Warn("could not note that a command result was reported", "device", tg.name, "err", err)
 		}
 	}
 	return true

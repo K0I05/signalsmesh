@@ -250,7 +250,8 @@ by its `ttl` (10 s to 7 days) expires; one sent but not answered is sent again a
 `ttl` it is an hour, but 5 minutes for what an edge node carries out (`write`, `ptz` and `snapshot`), so that
 a sign or a valve does not follow an old order when a connection comes back. For the same reason a `write` is
 not sent again once a later one for the same stream went out. Cancelling stops a command that still waits;
-one that the device already has may be carried out all the same, and then shows how it ended.
+one that the device already has may be carried out all the same, and then shows how it ended. An edge node
+keeps on disk what it carried out until the server knows, so that a restart does not repeat a command.
 
 A device that gets a new token, or is deleted, loses its MQTT connection within half a minute. MQTT client IDs
 only need to be unique for one device.
