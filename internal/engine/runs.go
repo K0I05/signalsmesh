@@ -183,18 +183,21 @@ type logEntry struct {
 // hands each run to one of them.
 func (e *Engine) runLoop(ctx context.Context) {
 	slots := make(chan struct{}, runSlots)
+	var wg sync.WaitGroup
+	defer wg.Wait()
 	for ctx.Err() == nil {
-		if free := runSlots - len(slots); free > 0 {
-			runs, err := e.db.TakeRuns(ctx, e.Now().UTC(), runLease, free)
+		if free := runSlots - len(slots); free > 0 && e.member.id.Load() != 0 {
+			runs, err := e.db.TakeRuns(ctx, e.member.id.Load(), e.Now().UTC(), runLease, free)
 			if err != nil && ctx.Err() == nil {
 				slog.Error("automation runs not loaded", "err", err)
+				e.member.renew.Store(true)
 			}
 			for _, r := range runs {
 				slots <- struct{}{}
-				go func() {
+				wg.Go(func() {
 					defer func() { <-slots }()
 					e.run(ctx, r)
-				}()
+				})
 			}
 		}
 		select {
@@ -206,7 +209,7 @@ func (e *Engine) runLoop(ctx context.Context) {
 
 // RunDue carries out every automation run that is due and waits for them.
 func (e *Engine) RunDue(ctx context.Context) (int, error) {
-	runs, err := e.db.TakeRuns(ctx, e.Now().UTC(), runLease, 1000)
+	runs, err := e.db.TakeRuns(ctx, e.member.id.Load(), e.Now().UTC(), runLease, 1000)
 	if err != nil {
 		return 0, err
 	}
@@ -242,8 +245,8 @@ type executor struct {
 func (e *Engine) run(ctx context.Context, r store.Run) {
 	x := &executor{e: e, run: &r}
 	err := x.resume(ctx)
-	if ctx.Err() != nil {
-		return // shutting down; the claim ends and another server goes on
+	if ctx.Err() != nil || taken(err) {
+		return // shutting down, or given up; another server goes on
 	}
 	now := e.Now().UTC()
 	switch {
@@ -264,8 +267,14 @@ func (e *Engine) run(ctx context.Context, r store.Run) {
 		}
 	}
 	x.pack()
-	if err := e.db.SaveRun(ctx, r); err != nil && ctx.Err() == nil {
+	if err = e.db.SaveRun(ctx, r); store.Unavailable(err) {
+		err = e.db.SaveRun(ctx, r)
+	}
+	if taken(err) {
+		return
+	} else if err != nil && ctx.Err() == nil {
 		slog.Error("automation run not saved", "run", r.ID, "err", err)
+		e.member.renew.Store(true)
 	}
 	if r.Status == "failed" {
 		if err := e.db.CountRuns(ctx, store.Automations, r.AutomationID, 0, now, r.ResourceName+": "+r.Error); err != nil {
@@ -387,6 +396,12 @@ func (x *executor) steps(ctx context.Context, steps []Step) error {
 			}
 			continue
 		}
+		if s.Type == StepCommand && !x.dry {
+			if err := x.command(ctx, n, s); err != nil {
+				return err
+			}
+			continue
+		}
 		detail, err := x.step(ctx, s)
 		waiting := errors.Is(err, errWaiting)
 		if err != nil && !waiting {
@@ -478,7 +493,7 @@ func (x *executor) step(ctx context.Context, s Step) (string, error) {
 	case StepWrite:
 		return x.write(ctx, s)
 	case StepCommand:
-		return x.command(ctx, s)
+		return x.tryCommand(ctx, s)
 	case StepWebhook:
 		return x.webhook(ctx, s)
 	case StepEmail:
@@ -605,38 +620,57 @@ func (x *executor) prepare(ctx context.Context, s Step) (json.RawMessage, []mode
 	return raw, rs, nil
 }
 
-func (x *executor) command(ctx context.Context, s Step) (string, error) {
+// tryCommand says what a command step would do.
+func (x *executor) tryCommand(ctx context.Context, s Step) (string, error) {
 	raw, rs, err := x.prepare(ctx, s)
 	if err != nil {
 		return "", err
 	}
 	detail := fmt.Sprintf("%s %s to %s", s.Command, raw, names(rs))
-	if x.dry && s.Approval != nil {
+	if s.Approval != nil {
 		return "would ask for approval to send " + detail, nil
 	}
-	if x.dry {
-		return "would send " + detail, nil
+	return "would send " + detail, nil
+}
+
+// command carries out a command step. All devices get the command, or none
+// and the step is tried again. That the step is done is saved together with
+// the commands, so that they are not sent twice when this server stops here.
+func (x *executor) command(ctx context.Context, n int, s Step) error {
+	ctx, cancel := context.WithTimeout(ctx, stepTimeout)
+	defer cancel()
+	raw, rs, err := x.prepare(ctx, s)
+	if err != nil {
+		return err
 	}
+	detail := fmt.Sprintf("%s %s to %s", s.Command, raw, names(rs))
 	holds, err := x.e.db.Holds(ctx, resourceIDs(rs), x.e.Now().UTC())
 	if err != nil {
-		return "", err
+		return err
 	}
 	if len(holds) > 0 {
 		rs = slices.DeleteFunc(rs, func(r model.Resource) bool { _, held := holds[r.ID]; return held })
-		if len(rs) == 0 {
-			return "nothing sent: " + heldText(holds), nil
+		if detail = "nothing sent: " + heldText(holds); len(rs) > 0 {
+			detail = fmt.Sprintf("%s %s to %s; not sent: %s", s.Command, raw, names(rs), heldText(holds))
 		}
-		detail = fmt.Sprintf("%s %s to %s; not sent: %s", s.Command, raw, names(rs), heldText(holds))
 	}
-	// All devices get the command, or none and the step is tried again.
-	return detail, x.e.db.InTx(ctx, func(tx *store.Store) error {
+	done, lines := x.st.Done, len(x.log)
+	x.st.Done = n + 1
+	x.note(detail)
+	x.run.NextAt = x.e.Now().UTC().Add(runLease)
+	x.pack()
+	err = x.e.db.InTx(ctx, func(tx *store.Store) error {
 		for _, r := range rs {
 			if _, err := tx.CreateCommand(ctx, store.Command{ResourceID: r.ID, Name: s.Command, Params: raw}, s.TTL.D()); err != nil {
 				return err
 			}
 		}
-		return nil
+		return tx.SaveRun(ctx, *x.run)
 	})
+	if err != nil {
+		x.st.Done, x.log = done, x.log[:lines]
+	}
+	return err
 }
 
 func (x *executor) webhook(ctx context.Context, s Step) (string, error) {

@@ -161,9 +161,11 @@ func (s ReportSpec) Span(at time.Time) (time.Time, time.Time) {
 }
 
 // RunReports sends every report that is due.
-func (e *Engine) RunReports(ctx context.Context) error {
+func (e *Engine) RunReports(ctx context.Context) error { return e.runReports(ctx, 0, 1) }
+
+func (e *Engine) runReports(ctx context.Context, part, parts int) error {
 	now := e.Now()
-	due, err := e.db.DueReports(ctx, now, 50)
+	due, err := e.db.DueReports(ctx, now, part, parts, 50)
 	if err != nil {
 		return err
 	}

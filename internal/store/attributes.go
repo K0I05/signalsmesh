@@ -67,7 +67,8 @@ func (s *Store) SetAttributes(ctx context.Context, deviceID, scope string, value
 	// A device that describes itself as a camera is listed with the cameras
 	// before its first picture.
 	isCamera := scope == ScopeClient && bytes.HasPrefix(bytes.TrimSpace(values["camera"]), []byte("{"))
-	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+	return s.InTx(ctx, func(st *Store) error {
+		tx := st.db
 		// Lock the device row so concurrent writers count consistently.
 		var n int
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM device_attributes WHERE resource_id = (

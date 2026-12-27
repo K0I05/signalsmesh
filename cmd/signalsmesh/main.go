@@ -113,7 +113,17 @@ func run() error {
 	eng.AI = &ai.Client{Secrets: eng.Secrets, Key: cfg.AIKey, Model: cfg.AIModel, BaseURL: cfg.AIBaseURL}
 	eng.KeepImages = cfg.KeepImages
 	eng.KeepSignals = cfg.KeepSignals
-	go eng.Run(ctx, cfg.EngineEvery)
+	eng.Version = api.Version
+	engineDone := make(chan struct{})
+	go func() { eng.Run(ctx, cfg.EngineEvery); close(engineDone) }()
+	// Let it hand its work to the other servers before the database closes.
+	defer func() {
+		stop()
+		select {
+		case <-engineDone:
+		case <-time.After(10 * time.Second):
+		}
+	}()
 	go (&outbound.Dispatcher{DB: db, Secrets: eng.Secrets}).Run(ctx, 2*time.Second)
 	slog.Info("flow and alarm engine started", "every", cfg.EngineEvery)
 

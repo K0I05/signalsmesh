@@ -6,7 +6,10 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
+	"net"
+	"slices"
 	"sort"
 	"strings"
 
@@ -29,6 +32,18 @@ var ErrConflict = errors.New("already exists")
 // ErrStale reports an update based on an outdated copy.
 var ErrStale = errors.New("changed since it was loaded")
 
+// Unavailable reports whether err is about the database or the connection to
+// it, and not about what it was asked: the same may work a moment later.
+func Unavailable(err error) bool {
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) {
+		// 08 connection, 53 resources, 57 shut down or cancelled, 40 deadlock.
+		return slices.Contains([]string{"08", "40", "53", "57"}, pg.Code[:2])
+	}
+	var ne net.Error
+	return errors.As(err, &ne) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || pgconn.SafeToRetry(err)
+}
+
 // dbtx is what queries run on: the pool, or a transaction inside InTx.
 type dbtx interface {
 	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
@@ -49,9 +64,15 @@ type Store struct {
 
 // InTx runs fn with a Store whose every call is part of one transaction,
 // committed when fn returns nil and rolled back otherwise. Inside another
-// InTx it uses a savepoint.
+// InTx it uses a savepoint. When ctx carries work of the engine (see
+// WithWork), it fails with ErrTaken if another server has taken that over.
 func (s *Store) InTx(ctx context.Context, fn func(tx *Store) error) error {
 	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		if s.ingest != nil { // not inside another InTx, which has checked
+			if err := holds(ctx, tx); err != nil {
+				return err
+			}
+		}
 		return fn(&Store{db: tx, pool: s.pool, quotaCache: s.quotaCache, typeCache: s.typeCache, live: s.live})
 	})
 }
@@ -59,9 +80,15 @@ func (s *Store) InTx(ctx context.Context, fn func(tx *Store) error) error {
 // minPool is the least number of database connections a server may use when
 // its address does not set pool_max_conns. pgx's own default follows the
 // number of processors, but these connections mostly wait for the database,
-// and two of them are always taken: one holds the engine lock and one
-// listens for live changes.
+// and two of them are always taken: one tells the other servers that this
+// one is there and one listens for live changes.
 const minPool = 20
+
+// sessionSettings make Postgres notice a server that is gone without closing
+// its connections, for example when its computer loses power, or that hangs
+// inside a transaction. Otherwise its locks could stay for hours.
+const sessionSettings = `SET idle_in_transaction_session_timeout = '30s'; SET tcp_keepalives_idle = 10;
+	SET tcp_keepalives_interval = 5; SET tcp_keepalives_count = 3; SET tcp_user_timeout = '30s'`
 
 // Open connects to Postgres and checks the connection.
 func Open(ctx context.Context, url string) (*Store, error) {
@@ -71,6 +98,10 @@ func Open(ctx context.Context, url string) (*Store, error) {
 	}
 	if !strings.Contains(url, "pool_max_conns") {
 		cfg.MaxConns = max(cfg.MaxConns, minPool)
+	}
+	cfg.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
+		_, err := conn.Exec(ctx, sessionSettings)
+		return err
 	}
 	db, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
@@ -184,44 +215,6 @@ func (s *Store) WorkspaceBySlug(ctx context.Context, slug string) (model.Workspa
 		return w, ErrNotFound
 	}
 	return w, err
-}
-
-// engineLockKey is the advisory lock that makes one server the engine leader.
-const engineLockKey = 0x5349474e414c53 // "SIGNALS"
-
-// Leader holds the engine lock on its own connection. Postgres releases the
-// lock by itself if this server dies or loses its connection.
-type Leader struct {
-	conn interface {
-		Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
-		Release()
-	}
-}
-
-// TryLeader takes the engine lock if no other server holds it.
-func (s *Store) TryLeader(ctx context.Context) (*Leader, error) {
-	conn, err := s.pool.Acquire(ctx)
-	if err != nil {
-		return nil, err
-	}
-	var ok bool
-	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, engineLockKey).Scan(&ok); err != nil || !ok {
-		conn.Release()
-		return nil, err
-	}
-	return &Leader{conn: conn}, nil
-}
-
-// Alive checks that the lock's connection still works.
-func (l *Leader) Alive(ctx context.Context) bool {
-	_, err := l.conn.Exec(ctx, `SELECT 1`)
-	return err == nil
-}
-
-// Release gives the lock up.
-func (l *Leader) Release(ctx context.Context) {
-	_, _ = l.conn.Exec(ctx, `SELECT pg_advisory_unlock($1)`, engineLockKey)
-	l.conn.Release()
 }
 
 // setupLockKey serializes start-up work (migrations, the first admin)

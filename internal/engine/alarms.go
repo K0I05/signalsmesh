@@ -9,6 +9,7 @@ import (
 	"net/mail"
 	"net/url"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/K0I05/signalsmesh/internal/ingest"
@@ -133,7 +134,7 @@ func (e *Engine) alarmSources(ctx context.Context, ws string, spec AlarmSpec) ([
 	return slices.DeleteFunc(devs, func(d model.Resource) bool { return labelsMatch(d.Labels, spec.Except) }), nil
 }
 
-// RunAlarms evaluates every enabled rule once.
+// RunAlarms evaluates every enabled rule once and sends what is to be told.
 func (e *Engine) RunAlarms(ctx context.Context) error {
 	rules, err := e.db.EnabledAlarmRules(ctx)
 	if err != nil {
@@ -144,7 +145,8 @@ func (e *Engine) RunAlarms(ctx context.Context) error {
 			slog.Warn("alarm rule failed", "rule", r.ID, "err", err)
 		}
 	}
-	return nil
+	_, err = e.SendNotices(ctx)
+	return err
 }
 
 // RunAlarmRule checks the latest value of each matching device. A condition
@@ -185,30 +187,6 @@ func (e *Engine) RunAlarmRule(ctx context.Context, r store.AlarmRule) error {
 		}
 		return err == nil && !(labelsMatch(d.Labels, spec.Source.Labels) && (len(spec.Except) == 0 || !labelsMatch(d.Labels, spec.Except))), err
 	}
-	for id := range pending {
-		gone, err := dropped(id)
-		if err != nil {
-			return err
-		}
-		if gone {
-			if err := e.db.ClearPending(ctx, r.ID, id); err != nil {
-				return err
-			}
-		}
-	}
-	for id, a := range open {
-		gone, err := dropped(id)
-		if err != nil {
-			return err
-		}
-		if gone {
-			cleared, err := e.db.ClearAlarm(ctx, a.ID, now)
-			if err != nil {
-				return err
-			}
-			e.notify(ctx, spec, Event{Kind: "cleared", Alarm: cleared})
-		}
-	}
 	ids := make([]string, len(devs))
 	for i, d := range devs {
 		ids[i] = d.ID
@@ -216,6 +194,35 @@ func (e *Engine) RunAlarmRule(ctx context.Context, r store.AlarmRule) error {
 	latest, err := e.db.LatestOf(ctx, ids, []string{spec.Source.Stream})
 	if err != nil {
 		return err
+	}
+	var forget, clear []string // devices whose condition or alarm is over
+	type begin struct {
+		device string
+		since  time.Time
+	}
+	var begins []begin
+	type raise struct {
+		device string
+		value  *float64
+	}
+	var raises []raise
+	for id := range pending {
+		gone, err := dropped(id)
+		if err != nil {
+			return err
+		}
+		if gone {
+			forget = append(forget, id)
+		}
+	}
+	for id := range open {
+		gone, err := dropped(id)
+		if err != nil {
+			return err
+		}
+		if gone {
+			clear = append(clear, id)
+		}
 	}
 	for _, d := range devs {
 		p, ok := latest[d.ID][spec.Source.Stream]
@@ -225,31 +232,23 @@ func (e *Engine) RunAlarmRule(ctx context.Context, r store.AlarmRule) error {
 			// One that never sent anything is not silent but not set up yet.
 			holds, isNum = ok && now.Sub(p.TS) >= spec.For.D(), false
 		}
-		a, isOpen := open[d.ID]
+		_, isOpen := open[d.ID]
+		since, isPending := pending[d.ID]
 		if !holds {
-			if _, ok := pending[d.ID]; ok {
-				if err := e.db.ClearPending(ctx, r.ID, d.ID); err != nil {
-					return err
-				}
+			if isPending {
+				forget = append(forget, d.ID)
 			}
 			if isOpen {
-				cleared, err := e.db.ClearAlarm(ctx, a.ID, now)
-				if err != nil {
-					return err
-				}
-				e.notify(ctx, spec, Event{Kind: "cleared", Alarm: cleared})
+				clear = append(clear, d.ID)
 			}
 			continue
 		}
-		since, ok := pending[d.ID]
-		if !ok {
+		if !isPending {
 			since = p.TS
 			if since.After(now) {
 				since = now
 			}
-			if err := e.db.SetPending(ctx, r.ID, d.ID, since); err != nil {
-				return err
-			}
+			begins = append(begins, begin{d.ID, since})
 		}
 		if isOpen || now.Sub(since) < spec.For.D() {
 			continue
@@ -258,42 +257,164 @@ func (e *Engine) RunAlarmRule(ctx context.Context, r store.AlarmRule) error {
 		if !isNum {
 			value = nil
 		}
-		raised, err := e.db.RaiseAlarm(ctx, r, d.ID, spec.Severity, now, value)
-		if errors.Is(err, store.ErrConflict) {
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		e.notify(ctx, spec, Event{Kind: "raised", Alarm: raised})
+		raises = append(raises, raise{d.ID, value})
 	}
-	return nil
+	if len(forget)+len(clear)+len(begins)+len(raises) == 0 {
+		return nil
+	}
+	// All of it or nothing: an alarm, what it tells people and what it starts
+	// are saved together, so none is lost or doubled when a server stops.
+	return e.db.InTx(ctx, func(tx *store.Store) error {
+		for _, id := range forget {
+			if err := tx.ClearPending(ctx, r.ID, id); err != nil {
+				return err
+			}
+		}
+		for _, b := range begins {
+			if err := tx.SetPending(ctx, r.ID, b.device, b.since); err != nil {
+				return err
+			}
+		}
+		for _, id := range clear {
+			cleared, err := tx.ClearAlarm(ctx, open[id].ID, now)
+			if errors.Is(err, store.ErrConflict) {
+				continue
+			} else if err != nil {
+				return err
+			}
+			if err := e.tell(ctx, tx, spec, Event{Kind: "cleared", Alarm: cleared}); err != nil {
+				return err
+			}
+		}
+		for _, x := range raises {
+			raised, err := tx.RaiseAlarm(ctx, r, x.device, spec.Severity, now, x.value)
+			if errors.Is(err, store.ErrConflict) {
+				continue
+			} else if err != nil {
+				return err
+			}
+			if err := e.tell(ctx, tx, spec, Event{Kind: "raised", Alarm: raised}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
-func (e *Engine) notify(ctx context.Context, spec AlarmSpec, ev Event) {
+// tell queues an alarm event for the automations and for the people and
+// systems that the rule notifies.
+func (e *Engine) tell(ctx context.Context, tx *store.Store, spec AlarmSpec, ev Event) error {
+	now := e.Now().UTC()
 	vals := map[string]any{"kind": ev.Kind, "alarm": ev.Alarm.RuleName, "severity": ev.Alarm.Severity, "value": nil}
 	if ev.Alarm.RaiseValue != nil {
 		vals["value"] = *ev.Alarm.RaiseValue
 	}
-	if err := e.db.QueueAlarm(ctx, ev.Alarm.ResourceID, e.Now().UTC(), vals); err != nil {
-		slog.Warn("alarm not passed to automations", "alarm", ev.Alarm.ID, "err", err)
+	if err := tx.QueueAlarm(ctx, ev.Alarm.ResourceID, now, vals); err != nil {
+		return err
 	}
-	if e.Notify == nil {
-		return
-	}
-	to, err := e.expandNotify(ctx, ev.Alarm.WorkspaceID, spec.Notify)
+	event, err := json.Marshal(ev)
 	if err != nil {
-		slog.Warn("alarm notification not sent", "alarm", ev.Alarm.ID, "err", err)
-		return
+		return err
 	}
-	if err := e.Notify.Notify(ctx, to, ev); err != nil {
-		slog.Warn("alarm notification failed", "alarm", ev.Alarm.ID, "err", err)
+	// One for each way, so that trying one again does not repeat the other.
+	ways := map[string]AlarmNotify{}
+	if spec.Notify.Webhook != "" {
+		ways["webhook"] = AlarmNotify{Webhook: spec.Notify.Webhook, Headers: spec.Notify.Headers}
 	}
-	if to.Webhook != "" || len(to.Emails) > 0 {
-		if err := e.db.CountNotification(ctx, ev.Alarm.WorkspaceID); err != nil {
-			slog.Warn("notification metering failed", "err", err)
+	if len(spec.Notify.Emails) > 0 {
+		ways["email"] = AlarmNotify{Emails: spec.Notify.Emails}
+	}
+	for channel, to := range ways {
+		target, err := json.Marshal(to)
+		if err != nil {
+			return err
+		}
+		if err := tx.QueueNotice(ctx, store.Notice{AlarmID: ev.Alarm.ID, Channel: channel, Target: target, Event: event}, now); err != nil {
+			return err
 		}
 	}
+	return nil
+}
+
+// noticeLease is how long sending one notification may take before another
+// server tries.
+const noticeLease = time.Minute
+
+// noticeLoop sends alarm notifications as they come.
+func (e *Engine) noticeLoop(ctx context.Context) {
+	for ctx.Err() == nil {
+		n := 0
+		if e.member.id.Load() != 0 {
+			var err error
+			if n, err = e.SendNotices(ctx); err != nil && ctx.Err() == nil {
+				slog.Error("alarm notifications not sent", "err", err)
+				n = 0
+			}
+		}
+		if n == 0 {
+			pause(ctx, queueIdle)
+		}
+	}
+}
+
+// SendNotices sends the alarm notifications that are due and returns how
+// many it tried.
+func (e *Engine) SendNotices(ctx context.Context) (int, error) {
+	total := 0
+	for {
+		// A few at a time: what is taken waits for this server.
+		ns, err := e.db.TakeNotices(ctx, e.Now().UTC(), noticeLease, noticeSlots)
+		if err != nil || len(ns) == 0 {
+			return total, err
+		}
+		total += len(ns)
+		var wg sync.WaitGroup
+		errs := make([]error, len(ns))
+		for i, n := range ns {
+			wg.Go(func() { errs[i] = e.sendNotice(ctx, n) })
+		}
+		wg.Wait()
+		if err := errors.Join(errs...); err != nil {
+			return total, err
+		}
+	}
+}
+
+// sendNotice sends one notification. A failure is tried again a few times;
+// only database problems are returned.
+func (e *Engine) sendNotice(ctx context.Context, n store.Notice) error {
+	// One that is being sent is finished also when this server stops.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), noticeLease)
+	defer cancel()
+	var to AlarmNotify
+	var ev Event
+	err := errors.Join(json.Unmarshal(n.Target, &to), json.Unmarshal(n.Event, &ev))
+	if err == nil {
+		// The same for every attempt, so receivers can ignore repeats.
+		ev.Key = fmt.Sprintf("%s-%s-%d", n.AlarmID, ev.Kind, n.ID)
+		if to, err = e.expandNotify(ctx, n.WorkspaceID, to); err == nil && e.Notify != nil {
+			if err = e.Notify.Notify(ctx, to, ev); err == nil {
+				if merr := e.db.CountNotification(ctx, n.WorkspaceID); merr != nil {
+					slog.Warn("notification metering failed", "err", merr)
+				}
+			}
+		}
+	}
+	if err == nil {
+		// Not noting that it was sent would send it again, so try harder.
+		for range 3 {
+			if err = e.db.FinishNotice(ctx, n.ID); err == nil {
+				break
+			}
+		}
+		return err
+	}
+	if n.Attempts > len(runRetries) {
+		slog.Error("alarm notification given up", "alarm", n.AlarmID, "channel", n.Channel, "attempts", n.Attempts, "err", err)
+		return e.db.FinishNotice(ctx, n.ID)
+	}
+	slog.Warn("alarm notification failed; it is tried again", "alarm", n.AlarmID, "channel", n.Channel, "err", err)
+	return e.db.RetryNotice(ctx, n.ID, e.Now().UTC().Add(runRetries[n.Attempts-1]))
 }
 
 // expandNotify fills in ${secret:NAME} references from the rule's workspace.

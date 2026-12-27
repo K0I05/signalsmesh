@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/K0I05/signalsmesh/internal/access"
@@ -31,9 +30,8 @@ type Engine struct {
 	HTTP        *http.Client   // sends webhooks of automations; nil uses a client with a 15s timeout
 	KeepImages  int            // days pictures of cameras without their own setting are kept; 0 is for good
 	KeepSignals int            // days the logs of traffic signals are kept; 0 is for good
-	leading     atomic.Bool
-	pruned      time.Time            // when old automation runs were last deleted
-	partials    map[string]time.Time // when each flow last refreshed its open window
+	Version     string         // shown to the other servers
+	member      membership
 }
 
 // DefaultKeepImages is how many days pictures are kept unless set otherwise.
@@ -44,65 +42,22 @@ const DefaultKeepSignals = 90
 
 // New returns an engine using the wall clock.
 func New(db *store.Store) *Engine {
-	return &Engine{db: db, Now: time.Now, MaxWindows: 2000, KeepImages: DefaultKeepImages, KeepSignals: DefaultKeepSignals, partials: map[string]time.Time{}, Notify: &DefaultNotifier{}, Mail: SMTPMailer{}}
+	return &Engine{db: db, Now: time.Now, MaxWindows: 2000, KeepImages: DefaultKeepImages, KeepSignals: DefaultKeepSignals, Notify: &DefaultNotifier{}, Mail: SMTPMailer{}}
 }
 
-// Run calls RunOnce every interval until ctx ends. With several servers on
-// one database, only the one holding the engine lock runs flows and alarms;
-// the others check every interval and take over if the leader goes away.
-func (e *Engine) Run(ctx context.Context, every time.Duration) {
-	t := time.NewTicker(every)
-	defer t.Stop()
-	go e.processLoop(ctx)
-	go e.runLoop(ctx)
-	var lead *store.Leader
-	defer func() {
-		if lead != nil {
-			lead.Release(context.Background())
-		}
-	}()
-	for {
-		if lead != nil && !lead.Alive(ctx) {
-			slog.Warn("engine lock lost; another server may take over")
-			lead.Release(ctx)
-			lead = nil
-			e.leading.Store(false)
-		}
-		if lead == nil {
-			l, err := e.db.TryLeader(ctx)
-			if err != nil && ctx.Err() == nil {
-				slog.Error("engine lock check failed", "err", err)
-			}
-			if l != nil {
-				slog.Info("this server now runs flows and alarms")
-				lead = l
-				e.leading.Store(true)
-			}
-		}
-		if lead != nil {
-			if err := e.RunOnce(ctx); err != nil && ctx.Err() == nil {
-				slog.Error("engine run failed", "err", err)
-			}
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-		}
-	}
-}
-
-// Leading reports whether this server currently runs flows and alarms.
-func (e *Engine) Leading() bool { return e.leading.Load() }
-
-// RunOnce runs every enabled flow, then every enabled alarm rule.
+// RunOnce runs every enabled flow, one after another, then every enabled
+// alarm rule, and then everything else that is due.
 func (e *Engine) RunOnce(ctx context.Context) error {
 	flows, err := e.db.EnabledFlows(ctx)
 	if err != nil {
 		return err
 	}
 	for _, f := range flows {
-		if err := e.runFlow(ctx, f, false); err != nil {
+		w, err := e.takeFlow(ctx, f.ID)
+		if err == nil {
+			err = e.runFlow(store.WithWork(ctx, w), f, w, 0, false)
+		}
+		if err != nil {
 			slog.Warn("flow run failed", "flow", f.ID, "err", err)
 		}
 	}
@@ -113,25 +68,10 @@ func (e *Engine) RunOnce(ctx context.Context) error {
 	if err := e.RunAlarms(ctx); err != nil {
 		return err
 	}
-	if err := e.RunRollouts(ctx); err != nil {
-		return err
-	}
-	if err := e.db.KeepUp(ctx, e.Now().UTC(), Unattended); err != nil {
-		return err
-	}
-	if now := e.Now(); now.Sub(e.pruned) > time.Hour {
-		if err := e.db.PruneRuns(ctx, now.Add(-runRetention)); err != nil {
+	for _, name := range []string{"rollouts", "incidents", "cleanup"} {
+		if err := e.job(ctx, name); err != nil {
 			return err
 		}
-		if n, err := e.db.PruneImages(ctx, now, e.KeepImages); err != nil {
-			return err
-		} else if n > 0 {
-			slog.Info("old pictures deleted", "count", n)
-		}
-		if err := e.db.PruneSignalEvents(ctx, now, e.KeepSignals); err != nil {
-			return err
-		}
-		e.pruned = now
 	}
 	return e.RunReports(ctx)
 }
@@ -306,13 +246,44 @@ func rawSample(p store.RawPoint) Sample {
 // RunFlow computes every closed window since the flow's watermark, plus the
 // windows still inside the grace period so late data is picked up. For flows
 // with partial results it refreshes the window in progress too.
-func (e *Engine) RunFlow(ctx context.Context, f store.Flow) error { return e.runFlow(ctx, f, true) }
+func (e *Engine) RunFlow(ctx context.Context, f store.Flow) error {
+	w, err := e.takeFlow(ctx, f.ID)
+	if err != nil {
+		return err
+	}
+	// It may have run while this waited.
+	if f, err = e.db.GetFlow(ctx, f.ID); err != nil {
+		return err
+	}
+	return e.runFlow(store.WithWork(ctx, w), f, w, 0, true)
+}
 
-func (e *Engine) runFlow(ctx context.Context, f store.Flow, force bool) error {
+// runFlow runs a flow as work w, which ctx carries, and gives w back: due
+// again after every, or sooner if there is more to do. With an interval, it
+// lets flows whose results it reads finish first.
+func (e *Engine) runFlow(ctx context.Context, f store.Flow, w store.Work, every time.Duration, force bool) error {
 	now := e.Now().UTC()
+	run := store.FlowRun{From: f.Watermark, At: now, Due: now.Add(every)}
+	err := e.computeFlow(ctx, f, w, &run, every > 0, force)
+	if taken(err) || ctx.Err() != nil {
+		return err // another server goes on with it
+	}
+	if err != nil {
+		run.Error, run.Watermark, run.Settled, run.Partial = err.Error(), nil, nil, nil
+	}
+	if ferr := e.db.FinishFlow(ctx, f.ID, run); ferr != nil {
+		if !taken(ferr) {
+			e.finish(ctx, run.Due, w)
+		}
+		return ferr
+	}
+	return err
+}
+
+func (e *Engine) computeFlow(ctx context.Context, f store.Flow, w store.Work, run *store.FlowRun, wait, force bool) error {
+	now := run.At
 	spec, err := DecodeFlowSpec(f.Spec)
 	if err != nil {
-		_ = e.db.SetFlowProgress(ctx, f.ID, nil, now, err.Error())
 		return err
 	}
 	win, err := newWindows(spec.Aggregate)
@@ -329,31 +300,67 @@ func (e *Engine) runFlow(ctx context.Context, f store.Flow, force bool) error {
 		start = win.start(wm) // too long to read again on every run
 	}
 	due := win.start(now.Add(-grace))
-	end := win.limit(start, due, e.MaxWindows)
-	partial := spec.Aggregate.Partial && !end.Before(due) && (force || now.Sub(e.partials[f.ID]) >= win.partialEvery())
-	if !end.After(start) && !partial {
-		return e.db.SetFlowProgress(ctx, f.ID, nil, now, "")
-	}
-	if end.After(start) {
-		err = e.computeWindows(ctx, f, spec, win, start, end)
-	}
-	if err == nil && partial {
-		if err = e.computeWindows(ctx, f, spec, win, due, now); err == nil && !force {
-			e.partials[f.ID] = now
+	settled := now
+	if wait && due.After(wm) {
+		// There are new windows. If they read what another flow writes, they
+		// may only go as far as that one has come.
+		until, err := e.settledUntil(ctx, f, spec, now)
+		if err != nil {
+			return err
+		}
+		if !until.IsZero() && win.start(until.Add(-grace)).Before(due) {
+			due, settled = win.start(until.Add(-grace)), until
+			run.Due = now.Add(min(run.Due.Sub(now), time.Second))
 		}
 	}
-	msg := ""
-	if err != nil {
-		msg = err.Error()
+	end := win.limit(start, due, e.MaxWindows)
+	partial := settled.Equal(now) && spec.Aggregate.Partial && !end.Before(due) &&
+		(force || w.PartialAt == nil || now.Sub(*w.PartialAt) >= win.partialEvery())
+	if end.After(start) {
+		if err := e.computeWindows(ctx, f, spec, win, start, end); err != nil {
+			return err
+		}
 	}
-	var newWM *time.Time
-	if err == nil && end.After(wm) {
-		newWM = &end
+	if partial {
+		if err := e.computeWindows(ctx, f, spec, win, due, now); err != nil {
+			return err
+		}
+		if !force {
+			run.Partial = &now
+		}
 	}
-	if perr := e.db.SetFlowProgress(ctx, f.ID, newWM, now, msg); perr != nil {
-		return perr
+	if end.After(wm) {
+		run.Watermark = &end
 	}
-	return err
+	if end.After(wm) || partial {
+		run.Wrote = spec.Output.Stream
+	}
+	if end.Before(due) {
+		run.Due = now // more windows than one run may do
+	} else {
+		run.Settled = &settled
+	}
+	return nil
+}
+
+// settledUntil returns until when what a flow reads is complete, if other
+// flows write it; the zero time when there is nothing to wait for. A flow
+// that is more than settleWait behind, because it fails or catches up, is not
+// waited for.
+func (e *Engine) settledUntil(ctx context.Context, f store.Flow, spec FlowSpec, now time.Time) (time.Time, error) {
+	var related []string
+	if !spec.Source.Shared {
+		// Flows of a workspace write to devices and assets in it and below.
+		parents, err := e.db.WorkspaceParents(ctx)
+		if err != nil {
+			return time.Time{}, err
+		}
+		if related, err = e.workspaceTree(ctx, f.WorkspaceID); err != nil {
+			return time.Time{}, err
+		}
+		related = append(related, access.Ancestors(f.WorkspaceID, func(c string) (string, bool) { p, ok := parents[c]; return p, ok })...)
+	}
+	return e.db.SettledSince(ctx, f.ID, related, spec.Source.streams(), now.Add(-settleWait))
 }
 
 // series is one device's samples of a stream, read window by window.

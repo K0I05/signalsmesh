@@ -38,6 +38,7 @@ type write struct {
 	resource string
 	samples  []ingest.Sample
 	trail    Trail
+	work     Work // refused with ErrTaken once another server has taken it over
 	// Device data counts toward the daily use of the top-level workspace
 	// top; limit is its quota. Results the server works out have no top.
 	top    string
@@ -185,7 +186,11 @@ func (s *Store) save(ctx context.Context, group []*write) {
 }
 
 func saveGroup(ctx context.Context, tx pgx.Tx, group []*write, lock bool) error {
-	accepted, use, err := withinQuota(ctx, tx, group, lock)
+	held, err := ofWorkHeld(ctx, tx, group)
+	if err != nil || len(held) == 0 {
+		return err
+	}
+	accepted, use, err := withinQuota(ctx, tx, held, lock)
 	if err != nil || len(accepted) == 0 {
 		return err
 	}
@@ -198,6 +203,43 @@ func saveGroup(ctx context.Context, tx pgx.Tx, group []*write, lock bool) error 
 	return meter(ctx, tx, accepted, use)
 }
 
+// ofWorkHeld returns the writes whose work is still this server's, and marks
+// the others as refused. The work stays this server's until tx ends.
+func ofWorkHeld(ctx context.Context, tx pgx.Tx, group []*write) ([]*write, error) {
+	var works []Work
+	for _, w := range group {
+		w.err = nil
+		if w.work.Kind != "" && !slices.Contains(works, w.work) {
+			works = append(works, w.work)
+		}
+	}
+	if len(works) == 0 {
+		return group, nil
+	}
+	kinds, ids, epochs := workColumns(works)
+	rows, err := tx.Query(ctx, `SELECT w.epoch FROM engine_work w JOIN unnest($1::text[], $2::text[], $3::bigint[]) AS x(kind, id, epoch)
+		ON w.kind = x.kind AND w.id = x.id AND w.epoch = x.epoch FOR SHARE OF w`, kinds, ids, epochs)
+	if err != nil {
+		return nil, err
+	}
+	held, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return nil, err
+	}
+	if len(held) == len(works) {
+		return group, nil
+	}
+	out := make([]*write, 0, len(group))
+	for _, w := range group {
+		if w.work.Kind != "" && !slices.Contains(held, w.work.Epoch) {
+			w.err = ErrTaken
+			continue
+		}
+		out = append(out, w)
+	}
+	return out, nil
+}
+
 // withinQuota returns the writes that fit their tenant's daily quota, with
 // the points they add for each tenant, and marks the others as refused. With
 // lock, it first locks today's row of every tenant in the group, so that no
@@ -205,7 +247,6 @@ func saveGroup(ctx context.Context, tx pgx.Tx, group []*write, lock bool) error 
 func withinQuota(ctx context.Context, tx pgx.Tx, group []*write, lock bool) ([]*write, map[string]int64, error) {
 	var limited, tops []string
 	for _, w := range group {
-		w.err = nil
 		if w.limit != nil && !slices.Contains(limited, w.top) {
 			limited = append(limited, w.top)
 		}
@@ -448,7 +489,7 @@ func (s *Store) WriteMany(ctx context.Context, results []ResourceValues) error {
 	for part := range slices.Chunk(results, groupWrites) {
 		group := make([]*write, len(part))
 		for i, r := range part {
-			group[i] = &write{resource: r.ResourceID, samples: []ingest.Sample{{TS: r.TS, Values: r.Values}}, trail: trailOf(ctx), points: len(r.Values)}
+			group[i] = &write{resource: r.ResourceID, samples: []ingest.Sample{{TS: r.TS, Values: r.Values}}, trail: trailOf(ctx), work: workOf(ctx), points: len(r.Values)}
 		}
 		s.save(ctx, group)
 		var failed error

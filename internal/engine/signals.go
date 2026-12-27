@@ -16,13 +16,17 @@ const signalBatch = 200
 // RunSignals works out the hours of signal logs that are over, and writes
 // the measures to the signals' streams at the start of the hour, as flows
 // do. An hour that gets more events later is worked out again.
-func (e *Engine) RunSignals(ctx context.Context) error {
-	hours, err := e.db.DueSignalHours(ctx, e.Now().UTC(), signalBatch)
+func (e *Engine) RunSignals(ctx context.Context) error { return e.runSignals(ctx, 0, 1) }
+
+func (e *Engine) runSignals(ctx context.Context, part, parts int) error {
+	hours, err := e.db.DueSignalHours(ctx, e.Now().UTC(), part, parts, signalBatch)
 	if err != nil {
 		return err
 	}
 	for _, h := range hours {
-		if err := e.runSignalHour(ctx, h); err != nil {
+		if err := e.runSignalHour(ctx, h); taken(err) || ctx.Err() != nil {
+			return err
+		} else if err != nil {
 			slog.Warn("signal performance failed", "device", h.DeviceID, "hour", h.Hour, "err", err)
 		}
 	}

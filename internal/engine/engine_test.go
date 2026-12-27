@@ -26,9 +26,11 @@ type fixture struct {
 	ws  string
 }
 
-func newFixture(t *testing.T, name string) *fixture {
+func newFixture(t *testing.T, name string) *fixture { return fixtureAt(t, testdb.URL(t, name), name) }
+
+func fixtureAt(t *testing.T, url, name string) *fixture {
 	ctx := context.Background()
-	db, err := store.Open(ctx, testdb.URL(t, name))
+	db, err := store.Open(ctx, url)
 	if err != nil {
 		t.Fatal(err)
 	}
