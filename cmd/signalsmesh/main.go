@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -28,6 +29,7 @@ import (
 	"github.com/K0I05/signalsmesh/internal/outbound"
 	"github.com/K0I05/signalsmesh/internal/secrets"
 	"github.com/K0I05/signalsmesh/internal/store"
+	"github.com/K0I05/signalsmesh/internal/tlscert"
 	"github.com/K0I05/signalsmesh/web"
 )
 
@@ -77,13 +79,28 @@ func run() error {
 	}); err != nil {
 		return err
 	}
-	if cfg.MQTTAddr != "off" {
-		broker, err := mqtt.Start(cfg.MQTTAddr, db)
+	if cfg.MQTTAddr == "off" {
+		cfg.MQTTAddr = ""
+	}
+	var mqttTLS *tls.Config
+	if (cfg.MQTTCert == "") != (cfg.MQTTKey == "") {
+		return errors.New("SIGNALSMESH_MQTT_TLS_CERT and SIGNALSMESH_MQTT_TLS_KEY go together")
+	}
+	if cfg.MQTTCert == "" || cfg.MQTTTLSAddr == "off" {
+		cfg.MQTTTLSAddr = ""
+	} else if mqttTLS, err = tlscert.Config(cfg.MQTTCert, cfg.MQTTKey); err != nil {
+		return fmt.Errorf("SIGNALSMESH_MQTT_TLS_CERT: %w", err)
+	}
+	if cfg.MQTTAddr != "" || cfg.MQTTTLSAddr != "" {
+		broker, err := mqtt.StartTLS(cfg.MQTTAddr, cfg.MQTTTLSAddr, mqttTLS, db)
 		if err != nil {
 			return err
 		}
 		defer broker.Close()
-		slog.Info("mqtt broker listening", "addr", cfg.MQTTAddr, "topic", mqtt.StreamsTopic)
+		slog.Info("mqtt broker listening", "addr", cfg.MQTTAddr, "encrypted", cfg.MQTTTLSAddr, "topic", mqtt.StreamsTopic)
+		if cfg.MQTTAddr != "" {
+			slog.Warn("mqtt without encryption is on: device tokens can be read on the network; see \"Running it safely\" in the README")
+		}
 	}
 
 	var lora *api.LoRaWANInfo
@@ -132,7 +149,8 @@ func run() error {
 		Sealer: sealer, SessionTTL: cfg.SessionTTL, PublicURL: cfg.PublicURL, SSO: sso,
 		AIKey: cfg.AIKey, AIModel: cfg.AIModel, AIBaseURL: cfg.AIBaseURL, LoRaWAN: lora,
 		MapTiles: cfg.MapTiles, MapAttribution: cfg.MapAttribution,
-		Live: live.Start(ctx, db.Pool()),
+		FrameAncestors: cfg.FrameAncestors,
+		Live:           live.Start(ctx, db.Pool()),
 	}), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		<-ctx.Done()

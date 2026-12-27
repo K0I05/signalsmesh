@@ -9,6 +9,10 @@ Web app and API:
 {{- else }}
   kubectl port-forward -n {{ .Release.Namespace }} svc/{{ include "signalsmesh.fullname" . }} 8080:{{ .Values.service.port }}
 {{- end }}
-{{- if .Values.mqtt.enabled }}
-MQTT for devices: service {{ include "signalsmesh.fullname" . }}-mqtt, port {{ .Values.mqtt.service.port }}
+{{- if and .Values.mqtt.enabled .Values.mqtt.tls.existingSecret }}
+MQTT for devices, encrypted: service {{ include "signalsmesh.fullname" . }}-mqtt, port {{ .Values.mqtt.tls.port }}
+{{- end }}
+{{- if and .Values.mqtt.enabled .Values.mqtt.plain }}
+MQTT for devices, NOT encrypted: service {{ include "signalsmesh.fullname" . }}-mqtt, port {{ .Values.mqtt.service.port }}.
+Set mqtt.tls.existingSecret, and mqtt.plain=false once all devices use it.
 {{- end }}
