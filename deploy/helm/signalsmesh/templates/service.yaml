@@ -8,7 +8,7 @@ spec:
   selector: {{- include "signalsmesh.selector" . | nindent 4 }}
   ports:
     - { name: http, port: {{ .Values.service.port }}, targetPort: http }
-{{- if .Values.mqtt.enabled }}
+{{- if and .Values.mqtt.enabled (or .Values.mqtt.plain .Values.mqtt.tls.existingSecret) }}
 ---
 apiVersion: v1
 kind: Service
@@ -22,7 +22,12 @@ spec:
   type: {{ .Values.mqtt.service.type }}
   selector: {{- include "signalsmesh.selector" . | nindent 4 }}
   ports:
+    {{- if .Values.mqtt.plain }}
     - { name: mqtt, port: {{ .Values.mqtt.service.port }}, targetPort: mqtt }
+    {{- end }}
+    {{- if .Values.mqtt.tls.existingSecret }}
+    - { name: mqtts, port: {{ .Values.mqtt.tls.port }}, targetPort: mqtts }
+    {{- end }}
 {{- end }}
 {{- if .Values.lorawan.enabled }}
 ---

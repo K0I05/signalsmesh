@@ -1,0 +1,20 @@
+version: 2
+# One pull request a week for each kind, so updates are quick to look through.
+# Fixes for known vulnerabilities come at once, when Dependabot security
+# updates are on in the repository's settings.
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule: { interval: weekly }
+    groups: { go: { patterns: ["*"] } }
+  - package-ecosystem: npm
+    directory: /web
+    schedule: { interval: weekly }
+    groups: { npm: { patterns: ["*"], update-types: [minor, patch] } }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    groups: { actions: { patterns: ["*"] } }
+  - package-ecosystem: docker
+    directory: /deploy
+    schedule: { interval: weekly }

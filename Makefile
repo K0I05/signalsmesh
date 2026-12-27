@@ -17,12 +17,15 @@ test:
 	go test ./...
 
 db:
-	docker compose -f deploy/docker-compose.yml up -d db
+	docker compose -f deploy/docker-compose.dev.yml up -d db
 
 run: build
-	./bin/signalsmesh
+	@if [ -f deploy/.env ]; then set -a; . ./deploy/.env; set +a; fi; \
+	export SIGNALSMESH_DATABASE_URL="$${SIGNALSMESH_DATABASE_URL:-postgres://signalsmesh:$${POSTGRES_PASSWORD:-signalsmesh}@localhost:5432/signalsmesh?sslmode=disable}"; \
+	exec ./bin/signalsmesh
 
 up:
+	sh deploy/init-env.sh
 	docker compose -f deploy/docker-compose.yml up --build
 
 down:

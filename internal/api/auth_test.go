@@ -1,6 +1,7 @@
 package api
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -145,4 +146,36 @@ func TestTokens(t *testing.T) {
 	ci.must(401, "GET", "/api/v1/me", nil)
 	sess.must(404, "DELETE", "/api/v1/me/tokens/"+id, nil)
 	e.as("Bearer "+u["token"].(string)).must(200, "GET", "/api/v1/me", nil) // the others work on
+}
+
+// API tokens last a year, or as long as the person says.
+func TestTokensEnd(t *testing.T) {
+	e := newEnv(t, "api_tokens_end")
+	u := e.root.must(201, "POST", "/api/v1/users", map[string]any{"email": "ada@example.com"})
+	ada := e.as("Bearer " + u["token"].(string))
+	lasts := func(body map[string]any, days float64) string {
+		t.Helper()
+		out := ada.must(201, "POST", "/api/v1/me/tokens", body)
+		if days == 0 {
+			if out["expiresAt"] != nil {
+				t.Errorf("%v ends at %v", body, out["expiresAt"])
+			}
+		} else if at, err := time.Parse(time.RFC3339, out["expiresAt"].(string)); err != nil || math.Abs(time.Until(at).Hours()/24-days) > 0.1 {
+			t.Errorf("%v ends at %v", body, out["expiresAt"])
+		}
+		return out["token"].(string)
+	}
+	lasts(map[string]any{"name": "usual"}, 365)
+	lasts(map[string]any{"name": "for good", "days": 0}, 0)
+	short := e.as("Bearer " + lasts(map[string]any{"name": "short", "days": 30}, 30))
+	ada.must(400, "POST", "/api/v1/me/tokens", map[string]any{"name": "x", "days": -1})
+	ada.must(400, "POST", "/api/v1/me/tokens", map[string]any{"name": "x", "days": 3651})
+	short.must(200, "GET", "/api/v1/me", nil)
+	if _, err := e.db.Pool().Exec(t.Context(), `UPDATE api_tokens SET expires_at = now() - interval '1 minute' WHERE name = 'short'`); err != nil {
+		t.Fatal(err)
+	}
+	short.must(401, "GET", "/api/v1/me", nil)
+	if n := len(items(ada.must(200, "GET", "/api/v1/me/tokens", nil))); n != 3 {
+		t.Errorf("%d tokens listed", n)
+	}
 }

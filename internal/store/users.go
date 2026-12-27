@@ -84,11 +84,24 @@ func (s *Store) UserByEmail(ctx context.Context, email string) (User, error) {
 	return u, mapErr(err)
 }
 
-// CreateAPIToken issues a new token for a user and returns the secret once.
+// TokenDays is how long an API token lasts when nobody says otherwise.
+const TokenDays = 365
+
+// CreateAPIToken issues a new token for a user, good for TokenDays, and
+// returns the secret once.
 func (s *Store) CreateAPIToken(ctx context.Context, userID, name string) (string, error) {
+	token, _, err := s.CreateAPITokenFor(ctx, userID, name, TokenDays)
+	return token, err
+}
+
+// CreateAPITokenFor is CreateAPIToken for a number of days; 0 is until it is
+// revoked.
+func (s *Store) CreateAPITokenFor(ctx context.Context, userID, name string, days int) (token string, expires *time.Time, err error) {
 	token, hash := NewToken("smu_")
-	_, err := s.db.Exec(ctx, `INSERT INTO api_tokens (user_id, name, token_hash) VALUES ($1, $2, $3)`, userID, name, hash)
-	return token, mapErr(err)
+	err = s.db.QueryRow(ctx, `INSERT INTO api_tokens (user_id, name, token_hash, expires_at)
+		VALUES ($1, $2, $3, CASE WHEN $4::int > 0 THEN now() + make_interval(days => $4::int) END) RETURNING expires_at`,
+		userID, name, hash, days).Scan(&expires)
+	return token, expires, mapErr(err)
 }
 
 // UserByToken resolves a live API token to its user.

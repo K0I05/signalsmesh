@@ -53,6 +53,9 @@ type Options struct {
 	// https://tile.example.com/{z}/{x}/{y}.png; empty draws maps without a
 	// background. MapAttribution is the credit shown on them, as HTML.
 	MapTiles, MapAttribution string
+	// FrameAncestors are the sites that may show the app inside a page of
+	// theirs, separated by spaces; empty is none.
+	FrameAncestors string
 }
 
 type ctxKey struct{}
@@ -297,7 +300,7 @@ func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options
 		mux.Handle("/", spa(web))
 	}
 	s.handler = mux
-	return mux
+	return secureHeaders(mux, web, opts.MapTiles, opts.FrameAncestors)
 }
 
 // brandName is the product name shown to users, which install admins may change.

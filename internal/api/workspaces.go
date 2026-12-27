@@ -27,17 +27,26 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request, c *caller) {
 func (s *Server) createMyToken(w http.ResponseWriter, r *http.Request, c *caller) {
 	var in struct {
 		Name string `json:"name"`
+		Days *int   `json:"days"` // how long it lasts; 0 is until it is revoked
 	}
 	if !decode(w, r, &in) {
 		return
 	}
-	token, err := s.db.CreateAPIToken(r.Context(), c.user.ID, strings.TrimSpace(in.Name))
+	days := store.TokenDays
+	if in.Days != nil {
+		days = *in.Days
+	}
+	if days < 0 || days > 3650 {
+		writeError(w, http.StatusBadRequest, "days is from 1 to 3650, or 0 for a token without an end")
+		return
+	}
+	token, expires, err := s.db.CreateAPITokenFor(r.Context(), c.user.ID, strings.TrimSpace(in.Name), days)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	s.audit(r, c, "", "token.create", "user:"+c.user.ID, nil, map[string]any{"name": strings.TrimSpace(in.Name)})
-	writeJSON(w, http.StatusCreated, map[string]string{"token": token})
+	s.audit(r, c, "", "token.create", "user:"+c.user.ID, nil, map[string]any{"name": strings.TrimSpace(in.Name), "days": days})
+	writeJSON(w, http.StatusCreated, map[string]any{"token": token, "expiresAt": expires})
 }
 
 // listMyTokens lists the caller's API tokens and where they are signed in.
