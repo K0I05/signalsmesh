@@ -165,37 +165,65 @@ type QueueItem struct {
 	Trail      Trail
 	OnlyID     string
 	Attempts   int
+	Bucket     int // changes of one resource share a bucket
 }
 
-// NextQueued returns the oldest waiting changes; live ones go before
-// backfills.
-func (s *Store) NextQueued(ctx context.Context, limit int) ([]QueueItem, error) {
-	rows, err := s.db.Query(ctx, `SELECT id, resource_id::text, kind, ts, vals, trail, backfill, COALESCE(only_id::text, ''), attempts
-		FROM data_queue ORDER BY backfill, id LIMIT $1`, limit)
+const queueCols = `id, resource_id::text, kind, ts, vals, trail, backfill, COALESCE(only_id::text, ''), attempts, bucket`
+
+func collectQueue(rows pgx.Rows, err error) ([]QueueItem, error) {
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (QueueItem, error) {
 		var q QueueItem
-		err := r.Scan(&q.ID, &q.ResourceID, &q.Kind, &q.TS, &q.Values, &q.Trail.IDs, &q.Trail.Backfill, &q.OnlyID, &q.Attempts)
+		err := r.Scan(&q.ID, &q.ResourceID, &q.Kind, &q.TS, &q.Values, &q.Trail.IDs, &q.Trail.Backfill, &q.OnlyID, &q.Attempts, &q.Bucket)
 		return q, err
 	})
 }
 
-// FinishQueued removes processed changes.
-func (s *Store) FinishQueued(ctx context.Context, ids []int64) error {
-	_, err := s.db.Exec(ctx, `DELETE FROM data_queue WHERE id = ANY($1)`, ids)
-	return err
+// NextQueued returns the oldest waiting changes; live ones go before
+// backfills.
+func (s *Store) NextQueued(ctx context.Context, limit int) ([]QueueItem, error) {
+	return collectQueue(s.db.Query(ctx, `SELECT `+queueCols+` FROM data_queue ORDER BY backfill, id LIMIT $1`, limit))
+}
+
+// QueuedIn returns up to limit of the oldest waiting changes of each of the
+// buckets; live ones go before backfills.
+func (s *Store) QueuedIn(ctx context.Context, buckets []Work, limit int) ([]QueueItem, error) {
+	_, ids, _ := workColumns(buckets)
+	return collectQueue(s.db.Query(ctx, `SELECT q.* FROM unnest($1::text[]) AS b(id) CROSS JOIN LATERAL (
+		SELECT `+queueCols+` FROM data_queue WHERE bucket = b.id::smallint ORDER BY backfill, id LIMIT $2) q ORDER BY q.backfill, q.id`, ids, limit))
 }
 
 // MaxQueueAttempts is how often a change is tried before it is given up.
 const MaxQueueAttempts = 5
 
-// RetryQueued counts a failed attempt and drops changes that failed too often.
-func (s *Store) RetryQueued(ctx context.Context, ids []int64) error {
-	_, err := s.db.Exec(ctx, `WITH gone AS (DELETE FROM data_queue WHERE id = ANY($1) AND attempts + 1 >= $2)
-		UPDATE data_queue SET attempts = attempts + 1 WHERE id = ANY($1) AND attempts + 1 < $2`, ids, MaxQueueAttempts)
-	return err
+// FinishQueued removes the processed changes of each bucket and counts a
+// failed attempt of others, dropping those that failed too often. Buckets
+// that another server has taken over are left alone.
+func (s *Store) FinishQueued(ctx context.Context, buckets []Work, done, failed map[int][]int64) error {
+	return s.InTx(ctx, func(tx *Store) error {
+		kinds, ids, epochs := workColumns(buckets)
+		rows, err := tx.db.Query(ctx, `SELECT w.id::int FROM engine_work w JOIN unnest($1::text[], $2::text[], $3::bigint[]) AS x(kind, id, epoch)
+			ON w.kind = x.kind AND w.id = x.id AND w.epoch = x.epoch FOR SHARE OF w`, kinds, ids, epochs)
+		if err != nil {
+			return err
+		}
+		held, err := pgx.CollectRows(rows, pgx.RowTo[int])
+		if err != nil {
+			return err
+		}
+		var ok, bad []int64
+		for _, b := range held {
+			ok, bad = append(ok, done[b]...), append(bad, failed[b]...)
+		}
+		if _, err := tx.db.Exec(ctx, `DELETE FROM data_queue WHERE id = ANY($1)`, ok); err != nil || len(bad) == 0 {
+			return err
+		}
+		_, err = tx.db.Exec(ctx, `WITH gone AS (DELETE FROM data_queue WHERE id = ANY($1) AND attempts + 1 >= $2)
+			UPDATE data_queue SET attempts = attempts + 1 WHERE id = ANY($1) AND attempts + 1 < $2`, bad, MaxQueueAttempts)
+		return err
+	})
 }
 
 // QueueAlarm lets automations react to an alarm event.
@@ -340,6 +368,7 @@ type Rollup struct {
 	CalculationID string
 	TargetID      string
 	Trail         []string
+	takenUntil    time.Time
 }
 
 // MarkRollup asks for a group result to be worked out again, now or when
@@ -352,20 +381,36 @@ func (s *Store) MarkRollup(ctx context.Context, calcID, targetID string, every t
 	return mapErr(err)
 }
 
-// TakeRollups returns the due group results and marks them done, so that
-// changes arriving from now on ask for them again.
-func (s *Store) TakeRollups(ctx context.Context, now time.Time, limit int) ([]Rollup, error) {
-	rows, err := s.db.Query(ctx, `UPDATE rollup_state SET due_at = NULL, last_run_at = $1
+// TakeRollups returns the due group results and claims them for lease.
+// Changes arriving from now on ask for them again. One that is not finished
+// by the end of the lease, because its server stopped, is returned again.
+func (s *Store) TakeRollups(ctx context.Context, now time.Time, lease time.Duration, limit int) ([]Rollup, error) {
+	rows, err := s.db.Query(ctx, `UPDATE rollup_state SET due_at = NULL, last_run_at = $1, taken_until = $2
 		WHERE (calculation_id, target_id) IN (SELECT calculation_id, target_id FROM rollup_state
-			WHERE due_at <= $1 ORDER BY due_at LIMIT $2 FOR UPDATE SKIP LOCKED)
-		RETURNING calculation_id::text, target_id::text, trail`, now, limit)
+			WHERE due_at <= $1 AND (taken_until IS NULL OR taken_until <= $1) OR taken_until <= $1
+			ORDER BY due_at LIMIT $3 FOR UPDATE SKIP LOCKED)
+		RETURNING calculation_id::text, target_id::text, trail, taken_until`, now, now.Add(lease), limit)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Rollup, error) {
 		var x Rollup
-		return x, r.Scan(&x.CalculationID, &x.TargetID, &x.Trail)
+		return x, r.Scan(&x.CalculationID, &x.TargetID, &x.Trail, &x.takenUntil)
 	})
+}
+
+// FinishRollups ends the claims of group results that are written.
+func (s *Store) FinishRollups(ctx context.Context, rs []Rollup) error {
+	if len(rs) == 0 {
+		return nil
+	}
+	calcs, targets, until := make([]string, len(rs)), make([]string, len(rs)), make([]time.Time, len(rs))
+	for i, r := range rs {
+		calcs[i], targets[i], until[i] = r.CalculationID, r.TargetID, r.takenUntil
+	}
+	_, err := s.db.Exec(ctx, `UPDATE rollup_state r SET taken_until = NULL FROM unnest($1::uuid[], $2::uuid[], $3::timestamptz[]) AS x(c, t, u)
+		WHERE r.calculation_id = x.c AND r.target_id = x.t AND r.taken_until = x.u`, calcs, targets, until)
+	return err
 }
 
 // ---- Levels ----
@@ -390,8 +435,11 @@ func (s *Store) SetLevelState(ctx context.Context, calcID, resourceID string, st
 	if err != nil {
 		return err
 	}
-	_, err = s.db.Exec(ctx, `INSERT INTO level_state (calculation_id, resource_id, state) VALUES ($1, $2, $3)
-		ON CONFLICT (calculation_id, resource_id) DO UPDATE SET state = EXCLUDED.state`, calcID, resourceID, raw)
+	err = s.InTx(ctx, func(tx *Store) error {
+		_, err := tx.db.Exec(ctx, `INSERT INTO level_state (calculation_id, resource_id, state) VALUES ($1, $2, $3)
+			ON CONFLICT (calculation_id, resource_id) DO UPDATE SET state = EXCLUDED.state`, calcID, resourceID, raw)
+		return err
+	})
 	if err = mapErr(err); errors.Is(err, ErrNotFound) {
 		return nil
 	}
@@ -417,10 +465,11 @@ type Run struct {
 	Error        string          `json:"error"`
 	CreatedAt    time.Time       `json:"createdAt"`
 	FinishedAt   *time.Time      `json:"finishedAt"`
+	epoch        int64           // the claim of the server that carries it out
 }
 
 const runCols = `r.id::text, r.automation_id::text, r.resource_id::text, d.name, r.ts, r.spec, r.state, r.trail, r.status,
-	r.attempts, r.next_at, r.log, r.error, r.created_at, r.finished_at`
+	r.attempts, r.next_at, r.log, r.error, r.created_at, r.finished_at, r.epoch`
 
 func collectRuns(rows pgx.Rows, err error) ([]Run, error) {
 	if err != nil {
@@ -429,7 +478,7 @@ func collectRuns(rows pgx.Rows, err error) ([]Run, error) {
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Run, error) {
 		var r Run
 		err := row.Scan(&r.ID, &r.AutomationID, &r.ResourceID, &r.ResourceName, &r.TS, &r.Spec, &r.State, &r.Trail, &r.Status,
-			&r.Attempts, &r.NextAt, &r.Log, &r.Error, &r.CreatedAt, &r.FinishedAt)
+			&r.Attempts, &r.NextAt, &r.Log, &r.Error, &r.CreatedAt, &r.FinishedAt, &r.epoch)
 		return r, err
 	})
 }
@@ -463,7 +512,8 @@ func (s *Store) RunsSince(ctx context.Context, automationID string, since time.T
 // CreateRun queues a run and remembers that the automation fired. The same
 // change never starts an automation twice.
 func (s *Store) CreateRun(ctx context.Context, r Run, queueID int64, now time.Time) error {
-	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+	return s.InTx(ctx, func(st *Store) error {
+		tx := st.db
 		if _, err := tx.Exec(ctx, `INSERT INTO automation_runs (automation_id, resource_id, queue_id, ts, spec, state, trail, next_at, created_at)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8) ON CONFLICT (automation_id, queue_id) DO NOTHING`,
 			r.AutomationID, r.ResourceID, queueID, r.TS, r.Spec, r.State, r.Trail, now); err != nil {
@@ -476,19 +526,24 @@ func (s *Store) CreateRun(ctx context.Context, r Run, queueID int64, now time.Ti
 }
 
 // TakeRuns claims due runs for lease. A run whose server died is claimed
-// again when its lease ends, and goes on where it stopped.
-func (s *Store) TakeRuns(ctx context.Context, now time.Time, lease time.Duration, limit int) ([]Run, error) {
+// again when the others notice, or at the latest when its lease ends, and
+// goes on where it stopped.
+func (s *Store) TakeRuns(ctx context.Context, server int64, now time.Time, lease time.Duration, limit int) ([]Run, error) {
 	return collectRuns(s.db.Query(ctx, `WITH due AS (
 			SELECT id FROM automation_runs WHERE status IN ('queued', 'running', 'waiting') AND next_at <= $1
 			ORDER BY next_at LIMIT $3 FOR UPDATE SKIP LOCKED), r AS (
-			UPDATE automation_runs SET status = 'running', next_at = $2 WHERE id IN (SELECT id FROM due) RETURNING *)
-		SELECT `+runCols+` FROM r JOIN resources d ON d.id = r.resource_id`, now, now.Add(lease), limit))
+			UPDATE automation_runs SET status = 'running', next_at = $2, server = $4, epoch = nextval('engine_epoch') WHERE id IN (SELECT id FROM due) RETURNING *)
+		SELECT `+runCols+` FROM r JOIN resources d ON d.id = r.resource_id`, now, now.Add(lease), limit, server))
 }
 
-// SaveRun stores a run's progress.
+// SaveRun stores a run's progress. It returns ErrTaken when another server
+// carries the run out now.
 func (s *Store) SaveRun(ctx context.Context, r Run) error {
-	_, err := s.db.Exec(ctx, `UPDATE automation_runs SET status = $2, state = $3, log = $4, error = $5, attempts = $6, next_at = $7,
-		finished_at = $8 WHERE id::text = $1`, r.ID, r.Status, r.State, r.Log, r.Error, r.Attempts, r.NextAt, r.FinishedAt)
+	tag, err := s.db.Exec(ctx, `UPDATE automation_runs SET status = $2, state = $3, log = $4, error = $5, attempts = $6, next_at = $7,
+		finished_at = $8 WHERE id = $1::uuid AND epoch = $9`, r.ID, r.Status, r.State, r.Log, r.Error, r.Attempts, r.NextAt, r.FinishedAt, r.epoch)
+	if err == nil && tag.RowsAffected() == 0 {
+		return ErrTaken // or it was deleted with its automation
+	}
 	return err
 }
 

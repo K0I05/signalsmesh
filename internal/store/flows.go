@@ -74,13 +74,6 @@ func (s *Store) EnabledFlows(ctx context.Context) ([]Flow, error) {
 	return collectFlows(s.db.Query(ctx, `SELECT `+flowCols+` FROM flows WHERE enabled ORDER BY created_at`))
 }
 
-// SetFlowProgress records a run.
-func (s *Store) SetFlowProgress(ctx context.Context, id string, watermark *time.Time, ranAt time.Time, runErr string) error {
-	_, err := s.db.Exec(ctx, `UPDATE flows SET watermark = COALESCE($2, watermark), last_run_at = $3, last_error = $4 WHERE id::text = $1`,
-		id, watermark, ranAt, runErr)
-	return err
-}
-
 // SetFlowWatermark moves a flow's watermark, for backfills.
 func (s *Store) SetFlowWatermark(ctx context.Context, id string, watermark time.Time) error {
 	_, err := s.db.Exec(ctx, `UPDATE flows SET watermark = $2 WHERE id::text = $1`, id, watermark)

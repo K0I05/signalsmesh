@@ -18,6 +18,7 @@ import (
 type Event struct {
 	Kind  string      `json:"kind"` // raised, cleared
 	Alarm store.Alarm `json:"alarm"`
+	Key   string      `json:"-"` // the same when it is sent again
 }
 
 // Notifier delivers alarm events.
@@ -59,6 +60,9 @@ func (n *DefaultNotifier) webhook(ctx context.Context, target string, headers ma
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "SignalsMesh")
+	if ev.Key != "" {
+		req.Header.Set("Idempotency-Key", ev.Key)
+	}
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}

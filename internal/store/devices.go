@@ -277,7 +277,7 @@ func (s *Store) WriteSamples(ctx context.Context, resourceID string, samples []i
 	for _, sm := range samples {
 		n += len(sm.Values)
 	}
-	err := s.store(ctx, &write{resource: resourceID, samples: samples, trail: trailOf(ctx), points: n})
+	err := s.store(ctx, &write{resource: resourceID, samples: samples, trail: trailOf(ctx), work: workOf(ctx), points: n})
 	if err == nil {
 		s.touch(ChangeData, resourceID)
 	}

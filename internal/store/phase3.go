@@ -253,10 +253,11 @@ func (s *Store) Reports(ctx context.Context, ws string) ([]Report, error) {
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Report, error) { return scanReport(r) })
 }
 
-// DueReports returns enabled reports whose next run has come.
-func (s *Store) DueReports(ctx context.Context, now time.Time, limit int) ([]Report, error) {
+// DueReports returns enabled reports whose next run has come. Of parts, it
+// looks at the reports of one, so that servers can share them.
+func (s *Store) DueReports(ctx context.Context, now time.Time, part, parts, limit int) ([]Report, error) {
 	rows, err := s.db.Query(ctx, `SELECT `+reportCols+` FROM reports WHERE enabled AND next_run_at <= $1
-		ORDER BY next_run_at LIMIT $2`, now, limit)
+		AND get_byte(uuid_send(id), 15) % $3 = $4 ORDER BY next_run_at LIMIT $2`, now, limit, parts, part)
 	if err != nil {
 		return nil, err
 	}

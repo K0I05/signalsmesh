@@ -293,7 +293,7 @@ func (s *Store) Interlocks(ctx context.Context, d model.Resource) ([]InterlockSt
 }
 
 // stopped fails with a BlockedError when a device is tagged do not operate.
-func stopped(ctx context.Context, tx pgx.Tx, deviceID string) error {
+func stopped(ctx context.Context, tx dbtx, deviceID string) error {
 	var name, by, note string
 	err := tx.QueryRow(ctx, `SELECT r.name, t.set_by_name, t.note FROM device_tags t JOIN resources r ON r.id = t.resource_id
 		WHERE t.resource_id = $1::uuid AND t.kind = 'stop' ORDER BY t.set_at LIMIT 1`, uid(deviceID)).Scan(&name, &by, &note)

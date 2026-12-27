@@ -86,22 +86,26 @@ func (e *Engine) startWave(ctx context.Context, r store.Rollout, wave int) error
 		"firmwareId": fw.ID, "name": fw.Name, "version": fw.Version, "size": fw.Size, "sha256": fw.SHA256,
 		"url": "/api/v1/device/firmware/" + fw.ID,
 	})
-	cmds := map[string]string{}
-	for _, t := range targets {
-		if t.Status != "pending" {
-			continue
-		}
-		rid := r.ID
-		c, err := e.db.CreateCommand(ctx, store.Command{ResourceID: t.DeviceID, Name: OTACommand, Params: params, RolloutID: &rid}, OTACommandTTL)
-		if store.IsBlocked(err) {
-			if err := e.db.SkipTarget(ctx, r.ID, t.DeviceID, err.Error()); err != nil {
+	// The commands and that they were sent are saved together, so that a
+	// server that stops here does not send the wave twice.
+	return e.db.InTx(ctx, func(tx *store.Store) error {
+		cmds := map[string]string{}
+		for _, t := range targets {
+			if t.Status != "pending" {
+				continue
+			}
+			rid := r.ID
+			c, err := tx.CreateCommand(ctx, store.Command{ResourceID: t.DeviceID, Name: OTACommand, Params: params, RolloutID: &rid}, OTACommandTTL)
+			if store.IsBlocked(err) {
+				if err := tx.SkipTarget(ctx, r.ID, t.DeviceID, err.Error()); err != nil {
+					return err
+				}
+				continue
+			} else if err != nil {
 				return err
 			}
-			continue
-		} else if err != nil {
-			return err
+			cmds[t.DeviceID] = c.ID
 		}
-		cmds[t.DeviceID] = c.ID
-	}
-	return e.db.StartWave(ctx, r.ID, wave, cmds)
+		return tx.StartWave(ctx, r.ID, wave, cmds)
+	})
 }

@@ -134,7 +134,17 @@ func run() error {
 	eng.MailPerHour = cfg.MailPerHour
 	hooks := egress.Client(15*time.Second, cfg.PrivateHooks)
 	eng.HTTP, eng.Notify = hooks, &engine.DefaultNotifier{Client: hooks}
-	go eng.Run(ctx, cfg.EngineEvery)
+	eng.Version = api.Version
+	engineDone := make(chan struct{})
+	go func() { eng.Run(ctx, cfg.EngineEvery); close(engineDone) }()
+	// Let it hand its work to the other servers before the database closes.
+	defer func() {
+		stop()
+		select {
+		case <-engineDone:
+		case <-time.After(10 * time.Second):
+		}
+	}()
 	go (&outbound.Dispatcher{DB: db, Secrets: eng.Secrets, HTTP: hooks}).Run(ctx, 2*time.Second)
 	slog.Info("flow and alarm engine started", "every", cfg.EngineEvery)
 

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"math"
 	"slices"
+	"strconv"
 	"sync"
 	"time"
 
@@ -21,29 +22,34 @@ const (
 	queueBatch   = 500
 	queueWorkers = 8
 	queueIdle    = 500 * time.Millisecond
+	queueBehind  = 100 // live changes in one batch that make other work give way
 	// automationMaxLag is how old data may be and still start automations:
 	// a device catching up after an outage must not send last night's alerts.
 	automationMaxLag = time.Hour
 )
 
-// processLoop works through the queue while this server is the leader. One
-// server does it, so that each device's changes are handled in order.
+// rollupLease is how long a group result may take before another server
+// works it out again.
+const rollupLease = 30 * time.Second
+
+// queueBuckets is how many buckets the queue has (see migration 19).
+const queueBuckets = 64
+
+// processLoop works through the queue. The changes of one device are always
+// in the same bucket, and one server at a time has a bucket, so that they are
+// handled in order.
 func (e *Engine) processLoop(ctx context.Context) {
 	for ctx.Err() == nil {
 		n := 0
-		if e.leading.Load() {
+		if e.member.id.Load() != 0 {
 			var err error
 			if n, err = e.ProcessQueue(ctx); err != nil && ctx.Err() == nil {
 				slog.Error("processing failed", "err", err)
 				n = 0
 			}
 		}
-		if n > 0 {
-			continue
-		}
-		select {
-		case <-ctx.Done():
-		case <-time.After(queueIdle):
+		if n == 0 {
+			pause(ctx, queueIdle)
 		}
 	}
 }
@@ -220,11 +226,31 @@ func (b *batch) targets(ctx context.Context, ws string, t *Target, r *model.Reso
 // returns how many there were. Changes of different devices are handled
 // side by side, those of one device in order.
 func (e *Engine) ProcessQueue(ctx context.Context) (int, error) {
-	items, err := e.db.NextQueued(ctx, queueBatch)
+	buckets, err := e.db.TakeBuckets(ctx, e.member.id.Load(), e.share(queueBuckets))
 	if err != nil {
+		e.member.renew.Store(true)
 		return 0, err
 	}
-	rollups, err := e.db.TakeRollups(ctx, e.Now().UTC(), queueBatch)
+	var items []store.QueueItem
+	if len(buckets) > 0 {
+		defer func() { e.finish(ctx, e.Now().UTC(), buckets...) }()
+		if items, err = e.db.QueuedIn(ctx, buckets, max(1, queueBatch/len(buckets))); err != nil {
+			return 0, err
+		}
+	}
+	live := 0
+	for _, it := range items {
+		if !it.Trail.Backfill {
+			live++
+		}
+	}
+	e.member.behind.Store(live >= queueBehind)
+	work := map[int]store.Work{}
+	for _, w := range buckets {
+		n, _ := strconv.Atoi(w.ID)
+		work[n] = w
+	}
+	rollups, err := e.db.TakeRollups(ctx, e.Now().UTC(), rollupLease, e.share(queueBatch))
 	if err != nil || len(items)+len(rollups) == 0 {
 		return 0, err
 	}
@@ -237,7 +263,8 @@ func (e *Engine) ProcessQueue(ctx context.Context) (int, error) {
 		groups[it.ResourceID] = append(groups[it.ResourceID], it)
 	}
 	var mu sync.Mutex
-	var done, failed []int64
+	done, failed := map[int][]int64{}, map[int][]int64{} // by bucket
+	finished := 0
 	var wg sync.WaitGroup
 	slots := make(chan struct{}, queueWorkers)
 	for _, g := range groups {
@@ -245,17 +272,27 @@ func (e *Engine) ProcessQueue(ctx context.Context) (int, error) {
 		wg.Add(1)
 		go func() {
 			defer func() { <-slots; wg.Done() }()
+			ctx := store.WithWork(ctx, work[g[0].Bucket])
 			for _, it := range g {
 				err := b.item(ctx, it)
+				if taken(err) {
+					return // the server that has them now goes on
+				}
 				mu.Lock()
 				if err != nil {
-					failed = append(failed, it.ID)
+					if !store.Unavailable(err) { // the change is not to blame for that
+						failed[it.Bucket] = append(failed[it.Bucket], it.ID)
+					}
 				} else {
-					done = append(done, it.ID)
+					done[it.Bucket] = append(done[it.Bucket], it.ID)
+					finished++
 				}
 				mu.Unlock()
 				if err != nil && ctx.Err() == nil {
 					slog.Warn("change not processed", "resource", it.ResourceID, "attempt", it.Attempts+1, "err", err)
+				}
+				if err != nil {
+					return // the device's later changes wait for this one
 				}
 			}
 		}()
@@ -276,16 +313,15 @@ func (e *Engine) ProcessQueue(ctx context.Context) (int, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err // nothing is marked done or failed; it runs again after a restart
 	}
-	if err := e.db.FinishQueued(ctx, done); err != nil {
+	// A bucket that was taken over meanwhile stays as it is.
+	if err := e.db.FinishQueued(ctx, buckets, done, failed); err != nil {
 		return 0, err
 	}
-	if len(failed) > 0 {
-		if err := e.db.RetryQueued(ctx, failed); err != nil {
-			return 0, err
-		}
+	if err := e.db.FinishRollups(ctx, rollups); err != nil {
+		return 0, err
 	}
 	// Failed changes alone do not count, so the loop pauses before a retry.
-	return len(done) + len(rollups), b.flushStats(ctx)
+	return finished + len(rollups), b.flushStats(ctx)
 }
 
 // item runs every calculation and automation that a change starts. Only

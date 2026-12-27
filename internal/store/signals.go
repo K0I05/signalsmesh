@@ -165,10 +165,12 @@ type SignalHour struct {
 
 // DueSignalHours returns hours that are over and changed since they were
 // worked out, oldest first. One that is still changing waits.
-func (s *Store) DueSignalHours(ctx context.Context, now time.Time, limit int) ([]SignalHour, error) {
+// Of parts, it looks at the signals of one, so that servers can share them.
+func (s *Store) DueSignalHours(ctx context.Context, now time.Time, part, parts, limit int) ([]SignalHour, error) {
 	rows, err := s.db.Query(ctx, `SELECT resource_id::text, hour, changed_at FROM signal_hours
-		WHERE changed_at IS NOT NULL AND hour <= $1 AND changed_at <= $2 ORDER BY hour LIMIT $3`,
-		now.Add(-time.Hour-signalSettle-time.Minute), now.Add(-20*time.Second), limit)
+		WHERE changed_at IS NOT NULL AND hour <= $1 AND changed_at <= $2
+			AND get_byte(uuid_send(resource_id), 15) % $4 = $5 ORDER BY hour LIMIT $3`,
+		now.Add(-time.Hour-signalSettle-time.Minute), now.Add(-20*time.Second), limit, parts, part)
 	if err != nil {
 		return nil, err
 	}
@@ -185,10 +187,12 @@ func (s *Store) SetSignalHour(ctx context.Context, h SignalHour, r signalperf.Re
 	if err != nil {
 		return err
 	}
-	_, err = s.db.Exec(ctx, `UPDATE signal_hours SET recorded = $3, phases = $4,
-		changed_at = CASE WHEN changed_at = $5 THEN NULL ELSE changed_at END
-		WHERE resource_id = $1::uuid AND hour = $2`, h.DeviceID, h.Hour, r.Recorded, phases, h.ChangedAt)
-	return err
+	return s.InTx(ctx, func(tx *Store) error {
+		_, err := tx.db.Exec(ctx, `UPDATE signal_hours SET recorded = $3, phases = $4,
+			changed_at = CASE WHEN changed_at = $5 THEN NULL ELSE changed_at END
+			WHERE resource_id = $1::uuid AND hour = $2`, h.DeviceID, h.Hour, r.Recorded, phases, h.ChangedAt)
+		return err
+	})
 }
 
 // Signal is a traffic signal that has a log, summed up over a period.

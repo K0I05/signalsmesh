@@ -96,12 +96,12 @@ func (s *Store) Unshelve(ctx context.Context, x Shelf, by string, now time.Time)
 }
 
 // Hushed reports whether people are not told about an alarm: it was raised
-// while its rule was shelved for the device.
+// while its rule was shelved for the device. Inside a transaction, the shelf
+// stays until that is over, so that EndShelves sees the alarm.
 func (s *Store) Hushed(ctx context.Context, a Alarm) (bool, error) {
-	var yes bool
-	err := s.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM alarm_shelves WHERE rule_id = $1::uuid AND resource_id = $2::uuid AND since < $3)`,
-		a.RuleID, a.ResourceID, a.RaisedAt).Scan(&yes)
-	return yes, err
+	tag, err := s.db.Exec(ctx, `SELECT 1 FROM alarm_shelves WHERE rule_id = $1::uuid AND resource_id = $2::uuid AND since < $3 FOR SHARE`,
+		a.RuleID, a.ResourceID, a.RaisedAt)
+	return tag.RowsAffected() > 0, err
 }
 
 // EndShelves removes the shelves whose time is over, and returns the alarms

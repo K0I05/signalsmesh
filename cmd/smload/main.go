@@ -26,23 +26,31 @@ import (
 
 const usage = `smload: load test a SignalsMesh server you can throw away.
 
-  smload setup --server URL --token TOKEN [--workspaces 1] [--devices 1000] [--prefix load] [-o load.json]
-      create workspaces and devices (label load=<prefix>) and save their tokens
-  smload run -f load.json [--mqtt host:1883] [--rates 250,500,1000] [--step 15s] [--streams 3] [--subscribe]
+  smload setup --server URL --token TOKEN [--workspaces 1] [--devices 1000] [--groups 100] [--prefix load] [-o load.json]
+      create workspaces and devices (labels load=<prefix> and group=1, 2, ...) and save their tokens
+  smload run -f load.json [--mqtt host:1883,...] [--rates 250,500,1000] [--step 15s] [--streams 3] [--subscribe]
       connect every device, then send at each rate (messages per second) in turn
       and stop after the first one the server cannot keep up with
+  smload engine -f load.json --token TOKEN [--mqtt host:1883,...] [--flows 100] [--rules 100] [--changes 20000]
+      create flows, alarm rules and a calculation, and measure how often each flow runs,
+      how long an alarm takes and how many changes per second are worked out
+
+With several servers on one database, --mqtt lists the address of each one.
 `
 
 // state is what setup leaves for run.
 type state struct {
 	Server     string   `json:"server"`
+	Prefix     string   `json:"prefix"`
 	Workspaces []string `json:"workspaces"`
 	Devices    []device `json:"devices"`
 }
 
 type device struct {
-	ID    string `json:"id"`
-	Token string `json:"token"`
+	ID        string `json:"id"`
+	Token     string `json:"token"`
+	Workspace string `json:"workspace,omitempty"`
+	Group     int    `json:"group,omitempty"`
 }
 
 func main() {
@@ -56,6 +64,8 @@ func main() {
 		err = setup(os.Args[2:])
 	case "run":
 		err = run(os.Args[2:])
+	case "engine":
+		err = engine(os.Args[2:])
 	default:
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)
@@ -94,13 +104,14 @@ func setup(args []string) error {
 	token := fs.String("token", os.Getenv("SIGNALSMESH_TOKEN"), "API token of an install admin")
 	workspaces := fs.Int("workspaces", 1, "top-level workspaces to spread the devices over")
 	devices := fs.Int("devices", 1000, "devices in all")
+	groups := fs.Int("groups", 100, "groups the devices of each workspace are divided into, by the label group")
 	prefix := fs.String("prefix", "load", "start of every name")
 	out := fs.String("o", "load.json", "file for the device tokens")
 	_ = fs.Parse(args)
-	if *workspaces < 1 || *devices < *workspaces {
-		return errors.New("need at least one workspace and one device in each")
+	if *workspaces < 1 || *devices < *workspaces || *groups < 1 {
+		return errors.New("need at least one workspace, one group and one device in each workspace")
 	}
-	st := state{Server: strings.TrimRight(*server, "/")}
+	st := state{Server: strings.TrimRight(*server, "/"), Prefix: *prefix}
 	for w := range *workspaces {
 		slug := fmt.Sprintf("%s-%d", *prefix, w+1)
 		var ws struct{ ID string }
@@ -115,15 +126,18 @@ func setup(args []string) error {
 		}
 		for from := 0; from < n; from += 5000 { // the most one import takes
 			var csv bytes.Buffer
-			csv.WriteString("name,label:load\n")
+			csv.WriteString("name,label:load,label:group\n")
 			for i := from; i < min(from+5000, n); i++ {
-				fmt.Fprintf(&csv, "%s-%05d,%s\n", slug, i+1, *prefix)
+				fmt.Fprintf(&csv, "%s-%05d,%s,%d\n", slug, i+1, *prefix, i%*groups+1)
 			}
 			var res struct{ Created []device }
 			if err := post(st.Server+"/api/v1/devices/import?workspace="+ws.ID, *token, "text/csv", csv.Bytes(), &res); err != nil {
 				return fmt.Errorf("devices of %s: %w", slug, err)
 			}
-			st.Devices = append(st.Devices, res.Created...)
+			for i, d := range res.Created {
+				d.Workspace, d.Group = ws.ID, (from+i)%*groups+1
+				st.Devices = append(st.Devices, d)
+			}
 		}
 	}
 	b, err := json.Marshal(st)
@@ -168,7 +182,7 @@ func percentile(sorted []time.Duration, p float64) time.Duration {
 func run(args []string) error {
 	fs := flag.NewFlagSet("run", flag.ExitOnError)
 	file := fs.String("f", "load.json", "file written by setup")
-	addr := fs.String("mqtt", "localhost:1883", "MQTT address")
+	addr := fs.String("mqtt", "localhost:1883", "MQTT address, or one for each server with commas between")
 	rates := fs.String("rates", "250,500,1000,2000,4000,8000", "messages per second, one step each")
 	step := fs.Duration("step", 15*time.Second, "length of a step")
 	streams := fs.Int("streams", 3, "values in each message")
@@ -184,51 +198,16 @@ func run(args []string) error {
 		}
 		steps = append(steps, n)
 	}
-	var st state
-	b, err := os.ReadFile(*file)
+	st, err := load(*file)
 	if err != nil {
 		return err
 	}
-	if err := json.Unmarshal(b, &st); err != nil {
+	res := &results{}
+	conns, err := connect(st, strings.Split(*addr, ","), *sources, *subscribe, res)
+	if err != nil {
 		return err
 	}
-	if len(st.Devices) == 0 {
-		return errors.New("no devices in " + *file)
-	}
-
-	res := &results{}
-	conns := make([]*conn, len(st.Devices))
-	began := time.Now()
-	var failed atomic.Int64
-	var firstErr atomic.Value
-	each(len(conns), 64, func(i int) {
-		d := &net.Dialer{Timeout: 30 * time.Second}
-		if *sources > 1 {
-			d.LocalAddr = &net.TCPAddr{IP: net.IPv4(127, 0, 0, byte(1+i%*sources))}
-		}
-		c, r, err := dial(d, *addr, st.Devices[i].ID, st.Devices[i].Token)
-		if err == nil && *subscribe {
-			if err = c.subscribe("sm/v1/commands/" + st.Devices[i].ID); err == nil {
-				err = c.subscribe("sm/v1/attributes/" + st.Devices[i].ID)
-			}
-		}
-		if err != nil {
-			failed.Add(1)
-			firstErr.CompareAndSwap(nil, err.Error())
-			return
-		}
-		conns[i] = c
-		go c.read(r, res.add)
-	})
 	conns = slices.DeleteFunc(conns, func(c *conn) bool { return c == nil })
-	took := time.Since(began)
-	fmt.Printf("%d devices connected in %s (%.0f per second)\n", len(conns), took.Round(100*time.Millisecond), float64(len(conns))/took.Seconds())
-	if n := failed.Load(); n > 0 {
-		fmt.Printf("%d devices could not connect: %v\n", n, firstErr.Load())
-	}
-	if len(conns) == 0 {
-		return errors.New("nothing connected")
-	}
 	rand.Shuffle(len(conns), func(i, j int) { conns[i], conns[j] = conns[j], conns[i] })
 
 	fmt.Printf("%10s %10s %10s %9s %9s %9s %10s\n", "sent/s", "stored/s", "values/s", "p50", "p95", "p99", "no answer")
@@ -264,6 +243,59 @@ func run(args []string) error {
 		}
 	}
 	return nil
+}
+
+func load(file string) (state, error) {
+	var st state
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return st, err
+	}
+	if err := json.Unmarshal(b, &st); err != nil {
+		return st, err
+	}
+	if len(st.Devices) == 0 {
+		return st, errors.New("no devices in " + file)
+	}
+	return st, nil
+}
+
+// connect opens a connection for every device, spread over the servers. One
+// that could not be opened is nil.
+func connect(st state, addrs []string, sources int, subscribe bool, res *results) ([]*conn, error) {
+	conns := make([]*conn, len(st.Devices))
+	began := time.Now()
+	var failed atomic.Int64
+	var firstErr atomic.Value
+	each(len(conns), 64, func(i int) {
+		d := &net.Dialer{Timeout: 30 * time.Second}
+		if sources > 1 {
+			d.LocalAddr = &net.TCPAddr{IP: net.IPv4(127, 0, 0, byte(1+i%sources))}
+		}
+		c, r, err := dial(d, addrs[i%len(addrs)], st.Devices[i].ID, st.Devices[i].Token)
+		if err == nil && subscribe {
+			if err = c.subscribe("sm/v1/commands/" + st.Devices[i].ID); err == nil {
+				err = c.subscribe("sm/v1/attributes/" + st.Devices[i].ID)
+			}
+		}
+		if err != nil {
+			failed.Add(1)
+			firstErr.CompareAndSwap(nil, err.Error())
+			return
+		}
+		conns[i] = c
+		go c.read(r, res.add)
+	})
+	n := len(conns) - int(failed.Load())
+	took := time.Since(began)
+	fmt.Printf("%d devices connected in %s (%.0f per second)\n", n, took.Round(100*time.Millisecond), float64(n)/took.Seconds())
+	if n := failed.Load(); n > 0 {
+		fmt.Printf("%d devices could not connect: %v\n", n, firstErr.Load())
+	}
+	if n == 0 {
+		return nil, errors.New("nothing connected")
+	}
+	return conns, nil
 }
 
 // each calls f for 0 to n-1 from a number of workers.

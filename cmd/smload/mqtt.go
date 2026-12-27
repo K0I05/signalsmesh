@@ -147,3 +147,10 @@ func (c *conn) forget() int {
 	clear(c.sent)
 	return n
 }
+
+// waiting counts messages without an answer yet.
+func (c *conn) waiting() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.sent)
+}

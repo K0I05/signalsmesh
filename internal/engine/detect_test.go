@@ -85,7 +85,7 @@ func TestFlowAnomalyDetection(t *testing.T) {
 
 	// A second run (as the engine does every few seconds) reads the
 	// baseline back from storage and gets the same answer for the spike.
-	f.db.SetFlowProgress(f.ctx, fl.ID, &spike, f.now, "")
+	f.db.SetFlowWatermark(f.ctx, fl.ID, spike)
 	f.run(fl.ID)
 	if again := f.points(dev, "power_1h.score"); again[spike] != score[spike] {
 		t.Errorf("rerun changed the score: %v -> %v", score[spike], again[spike])

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -102,7 +103,7 @@ func (s *Store) SetPending(ctx context.Context, ruleID, resourceID string, since
 
 // ClearPending forgets a pending condition.
 func (s *Store) ClearPending(ctx context.Context, ruleID, resourceID string) error {
-	_, err := s.db.Exec(ctx, `DELETE FROM alarm_pending WHERE rule_id::text = $1 AND resource_id::text = $2`, ruleID, resourceID)
+	_, err := s.db.Exec(ctx, `DELETE FROM alarm_pending WHERE rule_id = $1::uuid AND resource_id = $2::uuid`, ruleID, resourceID)
 	return err
 }
 
@@ -173,8 +174,11 @@ func (s *Store) OpenAlarms(ctx context.Context, ruleID string) (map[string]Alarm
 func (s *Store) RaiseAlarm(ctx context.Context, rule AlarmRule, resourceID, severity string, at time.Time, value *float64) (Alarm, error) {
 	var id string
 	err := s.db.QueryRow(ctx, `INSERT INTO alarms (rule_id, workspace_id, resource_id, severity, raised_at, raise_value)
-		VALUES ($1, $2, $3, $4, $5, $6) RETURNING id::text`, rule.ID, rule.WorkspaceID, resourceID, severity, at, value).Scan(&id)
-	if err != nil {
+		VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (rule_id, resource_id) WHERE cleared_at IS NULL DO NOTHING
+		RETURNING id::text`, rule.ID, rule.WorkspaceID, resourceID, severity, at, value).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Alarm{}, ErrConflict
+	} else if err != nil {
 		return Alarm{}, mapErr(err)
 	}
 	return s.alarmChanged(ctx, id)
@@ -189,10 +193,14 @@ func (s *Store) alarmChanged(ctx context.Context, id string) (Alarm, error) {
 	return a, err
 }
 
-// ClearAlarm closes an alarm.
+// ClearAlarm closes an alarm; ErrConflict if it was closed already.
 func (s *Store) ClearAlarm(ctx context.Context, id string, at time.Time) (Alarm, error) {
-	if _, err := s.db.Exec(ctx, `UPDATE alarms SET cleared_at = $2 WHERE id::text = $1 AND cleared_at IS NULL`, id, at); err != nil {
+	tag, err := s.db.Exec(ctx, `UPDATE alarms SET cleared_at = $2 WHERE id = $1::uuid AND cleared_at IS NULL`, id, at)
+	if err != nil {
 		return Alarm{}, err
+	}
+	if tag.RowsAffected() == 0 {
+		return Alarm{}, ErrConflict
 	}
 	return s.alarmChanged(ctx, id)
 }
@@ -208,7 +216,7 @@ func (s *Store) AckAlarm(ctx context.Context, id, userID, note string, at time.T
 
 // GetAlarm returns one alarm.
 func (s *Store) GetAlarm(ctx context.Context, id string) (Alarm, error) {
-	return scanAlarm(s.db.QueryRow(ctx, alarmSelect+`WHERE a.id::text = $1`, id))
+	return scanAlarm(s.db.QueryRow(ctx, alarmSelect+`WHERE a.id = $1::uuid`, uid(id)))
 }
 
 // AlarmFilter narrows an alarm listing.

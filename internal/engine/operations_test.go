@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -124,4 +125,53 @@ func TestShelvedAlarmIsQuiet(t *testing.T) {
 	want("raised cleared raised")
 	step(-5)
 	want("raised cleared raised")
+}
+
+// An alarm that comes just when its shelf ends is told to people once, also
+// when several servers look.
+func TestShelfEndsAsAnAlarmComes(t *testing.T) {
+	f := newFixture(t, "engine_shelf_end")
+	id := f.device("freezer", nil)
+	rule, err := f.db.CreateAlarmRule(f.ctx, store.AlarmRule{WorkspaceID: f.ws, Name: "Warm", Enabled: true,
+		Spec: []byte(`{"source":{"labels":{"kind":"freezer"},"stream":"temp"},"condition":{"op":"gt","value":-15},"severity":"major","notify":{"webhook":"https://example.com/x"}}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := f.db.RaiseAlarm(f.ctx, rule, id, "major", f.now, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.ShelveAlarm(f.ctx, first, f.now.Add(time.Minute), "Known", "op@example.com", f.now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.ClearAlarm(f.ctx, first.ID, f.now); err != nil {
+		t.Fatal(err)
+	}
+	f.now = f.now.Add(2 * time.Minute)
+	err = f.db.InTx(f.ctx, func(tx *store.Store) error {
+		a, err := tx.RaiseAlarm(f.ctx, rule, id, "major", f.now, nil)
+		if err != nil {
+			return err
+		}
+		if hushed, err := tx.Hushed(f.ctx, a); err != nil || !hushed {
+			t.Errorf("hushed %v, %v", hushed, err)
+		}
+		return f.eng.EndShelves(f.ctx) // of another server, which can't see the alarm yet
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			if err := f.eng.EndShelves(f.ctx); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	ns, err := f.db.TakeNotices(f.ctx, f.now, time.Minute, 10)
+	if err != nil || len(ns) != 1 {
+		t.Errorf("%d notices, %v; want 1", len(ns), err)
+	}
 }
