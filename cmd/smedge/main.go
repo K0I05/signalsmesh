@@ -118,7 +118,7 @@ func run(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	slog.Info("smedge started", "server", cfg.Server, "modbus", len(cfg.Modbus), "opcua", len(cfg.OPCUA),
-		"bacnet", len(cfg.BACnet), "ntcip", len(cfg.NTCIP), "cameras", len(cfg.Cameras), "beacons", len(cfg.Beacons), "rules", len(cfg.QueueWarnings)+len(cfg.StoppedVehicles)+len(cfg.WrongWay), "buffer", cfg.DataDir)
+		"bacnet", len(cfg.BACnet), "ntcip", len(cfg.NTCIP), "cameras", len(cfg.Cameras), "beacons", len(cfg.Beacons), "rules", len(cfg.QueueWarnings)+len(cfg.StoppedVehicles)+len(cfg.WrongWay)+len(cfg.WindWarnings), "buffer", cfg.DataDir)
 	return a.Run(ctx)
 }
 

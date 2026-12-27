@@ -4,7 +4,7 @@ import { api, parseLabels, formatLabels, type Alarm, type AlarmRule, type AlarmS
 import { countAlarms } from '../attention'
 import { useWorkspace, when } from '../composables'
 import { confirm, say } from '../dialogs'
-import { OPS, SEVERITIES, describeAlarm } from '../flows/alarm'
+import { OPS, SEVERITIES, SILENT, describeAlarm } from '../flows/alarm'
 import { debounce, useLive } from '../live'
 import { ago } from '../widgets/format'
 import { hasChildren, hasRole, scope } from '../workspace'
@@ -172,8 +172,8 @@ async function remove(r: AlarmRule) {
       <label class="wide">Devices with labels <input v-model="form.labels" required placeholder="room=cold" /></label>
       <label>Stream <input v-model="form.stream" required placeholder="temperature" /></label>
       <label>When <select v-model="form.op"><option v-for="[v, l] in OPS" :key="v" :value="v">{{ l }}</option></select></label>
-      <label>Value <input v-model.number="form.value" type="number" step="any" required /></label>
-      <label>For <input v-model="form.for" size="6" placeholder="5m" /></label>
+      <label v-if="form.op !== SILENT">Value <input v-model.number="form.value" type="number" step="any" required /></label>
+      <label>For <input v-model="form.for" size="6" placeholder="5m" :required="form.op === SILENT" /></label>
       <label>Severity <select v-model="form.severity"><option v-for="s in SEVERITIES" :key="s">{{ s }}</option></select></label>
       <label class="wide">Webhook URL <input v-model="form.webhook" type="url" placeholder="https://hooks.example.com/alarms" /></label>
       <label class="wide">Email to <input v-model="form.emails" placeholder="ops@example.com, oncall@example.com" /></label>

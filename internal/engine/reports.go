@@ -19,6 +19,7 @@ import (
 
 // ReportSpec is what a scheduled report covers and when it is sent.
 type ReportSpec struct {
+	Kind       string            `json:"kind,omitempty"`     // empty for statistics, or wind: the log of the edge node's wind warnings
 	DeviceID   string            `json:"deviceId,omitempty"` // one device, or
 	Labels     map[string]string `json:"labels,omitempty"`   // every device in the workspace tree with these labels
 	Streams    []string          `json:"streams,omitempty"`  // empty means all streams
@@ -44,6 +45,12 @@ func DecodeReportSpec(raw json.RawMessage) (ReportSpec, error) {
 
 // Validate checks a spec.
 func (s ReportSpec) Validate() error {
+	if s.Kind != "" && s.Kind != reportWind {
+		return errors.New("kind is wind, or left out")
+	}
+	if s.Kind == reportWind && len(s.Streams) > 0 {
+		return errors.New("a wind report has its own streams")
+	}
 	switch s.Period {
 	case "day", "week", "month":
 	default:
@@ -197,6 +204,13 @@ func (e *Engine) SendReport(ctx context.Context, r store.Report, spec ReportSpec
 		subject += " to " + to.Add(-time.Second).Format("2006-01-02")
 	}
 	var files []Attachment
+	if spec.Kind == reportWind && spec.Format != "pdf" {
+		events, err := e.windEventsCSV(ctx, r, spec, from, to)
+		if err != nil {
+			return err
+		}
+		files = append(files, Attachment{Name: fileName(r.Name, from) + "-events.csv", ContentType: "text/csv; charset=utf-8", Data: events})
+	}
 	if spec.Format != "pdf" {
 		files = append(files, Attachment{Name: fileName(r.Name, from) + ".csv", ContentType: "text/csv; charset=utf-8", Data: attachment})
 	}
@@ -207,6 +221,7 @@ func (e *Engine) SendReport(ctx context.Context, r store.Report, spec ReportSpec
 		}
 		files = append(files, Attachment{Name: fileName(r.Name, from) + ".pdf", ContentType: "application/pdf", Data: doc})
 		if spec.Format == "pdf" {
+			body = strings.Replace(body, windCSVNote, "", 1)
 			body = strings.Replace(body, "The attached CSV has", "The attached PDF has a chart per stream and", 1)
 		}
 	}
@@ -234,6 +249,9 @@ func fileName(name string, from time.Time) string {
 // BuildReport returns the email text and a CSV with count, min, average,
 // max and last value of each stream of each device in [from, to).
 func (e *Engine) BuildReport(ctx context.Context, r store.Report, spec ReportSpec, from, to time.Time) (string, []byte, error) {
+	if spec.Kind == reportWind {
+		return e.buildWindReport(ctx, r, spec, from, to)
+	}
 	devs, err := e.sources(ctx, r.WorkspaceID, spec.DeviceID, spec.Labels)
 	if err != nil {
 		return "", nil, err
