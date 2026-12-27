@@ -11,6 +11,7 @@ import (
 )
 
 var inlineScript = regexp.MustCompile(`(?s)<script>(.*?)</script>`)
+var newlines = regexp.MustCompile(`\r\n?`)
 
 // pagePolicy is the Content-Security-Policy of the web app: scripts only from
 // its own files, plus the one in index.html that sets the theme. Pictures may
@@ -20,7 +21,8 @@ func pagePolicy(web fs.FS, tiles, frames string) string {
 	if web != nil {
 		if b, err := fs.ReadFile(web, "index.html"); err == nil {
 			for _, m := range inlineScript.FindAllSubmatch(b, -1) {
-				sum := sha256.Sum256(m[1])
+				// Browsers turn Windows line endings into \n before they hash.
+				sum := sha256.Sum256(newlines.ReplaceAll(m[1], []byte("\n")))
 				scripts += " 'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
 			}
 		}
