@@ -279,3 +279,24 @@ func TestIncidentSharedDevice(t *testing.T) {
 		t.Error(s)
 	}
 }
+
+// A plan of a workspace inside another does not name what is only shared
+// with the outer one to those who can't see it.
+func TestIncidentSharedAbove(t *testing.T) {
+	e := newEnv(t, "api_incident_above")
+	region, other := e.workspace("Region", "region"), e.workspace("Other", "other")
+	town := e.root.must(201, "POST", "/api/v1/workspaces", obj{"name": "Town", "slug": "town", "parentId": region})["id"].(string)
+	theirs, _ := e.device(other, "their sign", map[string]string{"kind": "sign", "corridor": "102"}, "")
+	e.root.must(201, "POST", "/api/v1/grants", obj{"ownerWorkspace": other, "resourceId": theirs, "granteeKind": "workspace", "granteeId": region, "permissions": []any{"view", "command"}})
+	base := "/api/v1/workspaces/" + town
+	plan := e.root.must(201, "POST", base+"/response-plans", obj{"name": "Warn", "spec": obj{"actions": []any{obj{"title": "Warn", "command": "write",
+		"to": obj{"label": "corridor", "labels": obj{"kind": "sign"}}, "params": obj{"stream": "message", "value": "CRASH"}}}}})["id"].(string)
+	i := e.root.must(201, "POST", base+"/incidents", obj{"title": "Crash", "labels": obj{"corridor": "102"}})["id"].(string)
+	path := "/api/v1/incidents/" + i + "/plans/" + plan
+	if s := stringify(e.member(town, "editor").must(200, "GET", path, nil)); strings.Contains(s, "their sign") || strings.Contains(s, theirs) {
+		t.Error(s)
+	}
+	if s := stringify(e.member(region, "editor").must(200, "GET", path, nil)); !strings.Contains(s, "their sign") {
+		t.Error(s)
+	}
+}

@@ -103,7 +103,7 @@ func TestIngestGroupLeavesOutBadWrites(t *testing.T) {
 	for i, d := range devs {
 		v := any(1.0)
 		if i == 6 {
-			v = "a\x00b" // Postgres cannot store this
+			v = "a\xffb" // Postgres cannot store this
 		}
 		group = append(group, &write{resource: d.ID, samples: sampleAt(0, map[string]any{"a": v}), points: 1})
 	}

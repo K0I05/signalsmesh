@@ -18,16 +18,30 @@ export interface Device {
   createdAt: string
   access?: 'owner' | 'shared'
   grantId?: string
+  canCommand?: boolean // only when asked for one device
   deviceTypeId?: string
   // Only on owned devices, and in lists only when asked for with activity.
   lastSeen?: string
   openAlarms?: number
 }
 
+// An API token or a sign-in, without its secret.
+export interface TokenRow {
+  id: string
+  name: string
+  kind: 'api' | 'session'
+  createdAt: string
+  lastUsedAt?: string | null
+  expiresAt?: string | null
+  current: boolean
+}
+
 export interface Selector {
   kind?: string
   labels: Record<string, string>
 }
+
+export type LatestRows = LatestRow[] & { more?: boolean }
 
 export interface Grant {
   id: string
@@ -36,6 +50,7 @@ export interface Grant {
   selector?: Selector
   granteeKind: 'workspace' | 'team' | 'user' | 'public'
   granteeId?: string
+  granteeEmail?: string // of a user
   permissions: string[]
   streams?: string[]
   dataFrom?: string
@@ -1132,6 +1147,8 @@ export const api = {
   totpEnable: (code: string) => post<{ recoveryCodes: string[] }>('/api/v1/me/totp/enable', { code }),
   totpDisable: (b: { code?: string; password?: string }) => post<void>('/api/v1/me/totp/disable', b),
   newRecoveryCodes: () => post<{ recoveryCodes: string[] }>('/api/v1/me/recovery-codes'),
+  tokens: () => items<TokenRow>('/api/v1/me/tokens'),
+  revokeToken: (id: string) => del(`/api/v1/me/tokens/${id}`),
   createToken: (name: string) => post<{ token: string }>('/api/v1/me/tokens', { name }),
 
   // Install admin
@@ -1242,8 +1259,8 @@ export const api = {
     request<Device>(`/api/v1/devices/${id}`, { method: 'PATCH', body: JSON.stringify(d) }),
   newDeviceToken: (id: string) => post<{ token: string }>(`/api/v1/devices/${id}/token`),
   deleteDevice: (id: string) => request<void>(`/api/v1/devices/${id}`, { method: 'DELETE' }),
-  moveDevice: (id: string, workspaceId: string) =>
-    post<{ device: Device; typeCleared: boolean }>(`/api/v1/devices/${id}/move`, { workspaceId }),
+  moveDevice: (id: string, workspaceId: string, newToken: boolean) =>
+    post<{ device: Device; typeCleared: boolean; token?: string }>(`/api/v1/devices/${id}/move`, { workspaceId, newToken }),
   latest: (id: string) =>
     request<{ streams: Record<string, Point> }>(`/api/v1/devices/${id}/latest`).then((r) => r.streams),
 
@@ -1395,14 +1412,14 @@ export const api = {
       { messages, timeZone },
     ),
 
-  // base is /api/v1, or a public link's address.
+  // base is /api/v1, or a public link's address. The list says when there were more than one answer holds.
   latestMany: (q: { labels?: Record<string, string>; devices?: string[]; streams?: string[]; assets?: boolean }, base = '/api/v1') => {
     const p = new URLSearchParams()
     for (const [k, v] of Object.entries(q.labels ?? {})) p.append('label', `${k}=${v}`)
     for (const d of q.devices ?? []) p.append('device', d)
     for (const s of q.streams ?? []) p.append('stream', s)
     if (q.assets) p.set('assets', 'true')
-    return items<LatestRow>(`${base}/latest?${p}`)
+    return request<{ items: LatestRow[]; more: boolean }>(`${base}/latest?${p}`).then((r): LatestRows => Object.assign(r.items, { more: r.more }))
   },
   mapSettings: () => request<{ tiles: string; attribution: string }>('/api/v1/map'),
   // History in buckets that start at local midnight in tz.

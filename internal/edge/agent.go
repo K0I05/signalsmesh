@@ -33,13 +33,10 @@ type Agent struct {
 	log  *slog.Logger
 	now  func() time.Time
 
-	mu     sync.Mutex
-	queues map[string]*queueState // by device token, and "events <token>" for the log of a signal
-	polls  map[string]*pollState  // by source name
-	// Results of commands that the server could not be told about. It gives
-	// such a command again, but it must not be carried out twice: by then
-	// something else may have been asked.
-	unreported map[string][]byte
+	mu         sync.Mutex
+	queues     map[string]*queueState // by device token, and "events <token>" for the log of a signal
+	polls      map[string]*pollState  // by source name
+	unreported *journal
 
 	cameras   []*cameraState // fixed after New
 	recorders []*recorder    // fixed after New
@@ -83,7 +80,11 @@ func New(cfg *Config, log *slog.Logger) (*Agent, error) {
 		log = slog.Default()
 	}
 	a := &Agent{cfg: cfg, http: &http.Client{Timeout: 30 * time.Second}, log: log, now: time.Now,
-		queues: map[string]*queueState{}, polls: map[string]*pollState{}, unreported: map[string][]byte{}}
+		queues: map[string]*queueState{}, polls: map[string]*pollState{}}
+	var err error
+	if a.unreported, err = openJournal(filepath.Join(cfg.DataDir, "commands.json"), a.now()); err != nil {
+		log.Warn("could not read which commands were carried out; starting without", "err", err)
+	}
 	for _, src := range OpenSources(cfg) {
 		if _, err := a.queue(src.Token(), src.Name()); err != nil {
 			return nil, err
@@ -592,8 +593,9 @@ func (a *Agent) forwardOne(ctx context.Context, key string) {
 	if wait {
 		return
 	}
+	size := forwardBatch
 	for i := 0; i < 50 && ctx.Err() == nil; i++ { // at most 50 batches a round per device
-		lines, mark, err := qs.q.Peek(forwardBatch)
+		lines, mark, err := qs.q.Peek(size)
 		if err != nil || len(lines) == 0 {
 			return
 		}
@@ -604,18 +606,25 @@ func (a *Agent) forwardOne(ctx context.Context, key string) {
 			path, body = qs.path, bytes.Join(lines, []byte{'\n'})
 		}
 		status, msg, err := a.post(ctx, path, qs.token, body)
+		refused := status == http.StatusBadRequest || status == http.StatusRequestEntityTooLarge
+		if err == nil && refused && len(lines) > 1 {
+			size = len(lines) / 2 // find the reading it refuses, to lose no other
+			continue
+		}
+		size = min(2*size, forwardBatch)
 		a.mu.Lock()
 		switch {
 		case err == nil && status == http.StatusAccepted:
 			qs.q.Ack(mark)
 			qs.sent += int64(len(lines))
 			qs.lastForward, qs.lastError = a.now(), ""
-		case err == nil && status == http.StatusBadRequest:
-			// The server will never take this batch; keeping it would block
+		case err == nil && refused:
+			// The server will never take this reading; keeping it would block
 			// everything behind it.
+			size = 1 // the next may be no better
 			qs.q.Ack(mark)
 			qs.dropped += int64(len(lines))
-			qs.lastError = "dropped a batch the server refused: " + msg
+			qs.lastError = "dropped a reading the server refused: " + msg
 			a.log.Warn("server refused buffered data; dropped", "device", qs.name, "samples", len(lines), "err", msg)
 		default:
 			if err != nil {
@@ -776,26 +785,25 @@ func (a *Agent) commandsFor(ctx context.Context, tg target) bool {
 		return true
 	}
 	for _, c := range out.Items {
-		a.mu.Lock()
-		b, done := a.unreported[c.ID]
-		a.mu.Unlock()
+		b, done := a.unreported.get(c.ID)
 		if !done {
+			if err := a.unreported.put(c.ID, interrupted, a.now()); err != nil {
+				a.log.Warn("could not note a command before carrying it out", "device", tg.name, "err", err)
+			}
 			result := map[string]any{"ok": true}
 			if err := tg.execute(c); err != nil {
 				result = map[string]any{"ok": false, "error": err.Error()}
 			}
 			b, _ = json.Marshal(result)
+			if err := a.unreported.put(c.ID, b, a.now()); err != nil {
+				a.log.Warn("could not note a command result", "device", tg.name, "err", err)
+			}
 		}
 		status, msg, err := a.post(ctx, "/api/v1/device/commands/"+c.ID, tg.token, b)
-		a.mu.Lock()
-		if err != nil || status >= 500 {
-			a.unreported[c.ID] = b
-		} else {
-			delete(a.unreported, c.ID)
-		}
-		a.mu.Unlock()
 		if err != nil || status >= 500 {
 			a.log.Warn("could not report a command result", "device", tg.name, "status", status, "err", err, "msg", msg)
+		} else if err := a.unreported.done(c.ID); err != nil {
+			a.log.Warn("could not note that a command result was reported", "device", tg.name, "err", err)
 		}
 	}
 	return true

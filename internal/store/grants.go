@@ -108,8 +108,37 @@ func (s *Store) RevokeGrant(ctx context.Context, id string) (access.Grant, error
 // GrantsByOwner lists grants on a workspace's resources plus grants the
 // workspace passed on from shares it received, newest first.
 func (s *Store) GrantsByOwner(ctx context.Context, workspaceID string) ([]access.Grant, error) {
-	return collectGrants(s.db.Query(ctx, `SELECT `+grantCols+` FROM grants
+	gs, err := collectGrants(s.db.Query(ctx, `SELECT `+grantCols+` FROM grants
 		WHERE owner_workspace::text = $1 OR granted_by_workspace::text = $1 ORDER BY created_at DESC`, workspaceID))
+	if err != nil {
+		return nil, err
+	}
+	var users []string
+	for _, g := range gs {
+		if g.GranteeKind == access.GranteeUser {
+			users = append(users, g.GranteeID)
+		}
+	}
+	if len(users) == 0 {
+		return gs, nil
+	}
+	rows, err := s.db.Query(ctx, `SELECT id::text, email FROM users WHERE id::text = ANY($1)`, users)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	emails := map[string]string{}
+	for rows.Next() {
+		var id, email string
+		if err := rows.Scan(&id, &email); err != nil {
+			return nil, err
+		}
+		emails[id] = email
+	}
+	for i := range gs {
+		gs[i].GranteeEmail = emails[gs[i].GranteeID]
+	}
+	return gs, rows.Err()
 }
 
 // GrantsFor returns the live grants a principal can use, optionally limited

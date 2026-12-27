@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/K0I05/signalsmesh/internal/convert"
+	"github.com/K0I05/signalsmesh/internal/egress"
 	"github.com/K0I05/signalsmesh/internal/lns"
 	"github.com/K0I05/signalsmesh/internal/store"
 )
@@ -34,6 +35,8 @@ type Dispatcher struct {
 	Secrets Secrets
 	HTTP    *http.Client
 }
+
+var defaultHTTP = egress.Client(15*time.Second, true)
 
 // Run checks for queued downlinks every interval until ctx ends.
 func (d *Dispatcher) Run(ctx context.Context, every time.Duration) {
@@ -133,7 +136,7 @@ func (d *Dispatcher) send(ctx context.Context, l store.IntegrationLink, params j
 	req.Header = header
 	client := d.HTTP
 	if client == nil {
-		client = &http.Client{Timeout: 15 * time.Second}
+		client = defaultHTTP
 	}
 	res, err := client.Do(req)
 	if err != nil {

@@ -32,6 +32,8 @@ type Engine struct {
 	KeepSignals int            // days the logs of traffic signals are kept; 0 is for good
 	Version     string         // shown to the other servers
 	member      membership
+	MailPerHour int // most emails of automations and reports a workspace sends in an hour; 0 is any number
+	mailed      mailCount
 }
 
 // DefaultKeepImages is how many days pictures are kept unless set otherwise.
@@ -40,9 +42,12 @@ const DefaultKeepImages = 30
 // DefaultKeepSignals is how many days logs of traffic signals are kept unless set otherwise.
 const DefaultKeepSignals = 90
 
+// DefaultMailPerHour is how many emails a workspace may send unless set otherwise.
+const DefaultMailPerHour = 1000
+
 // New returns an engine using the wall clock.
 func New(db *store.Store) *Engine {
-	return &Engine{db: db, Now: time.Now, MaxWindows: 2000, KeepImages: DefaultKeepImages, KeepSignals: DefaultKeepSignals, Notify: &DefaultNotifier{}, Mail: SMTPMailer{}}
+	return &Engine{db: db, Now: time.Now, MaxWindows: 2000, KeepImages: DefaultKeepImages, KeepSignals: DefaultKeepSignals, MailPerHour: DefaultMailPerHour, Notify: &DefaultNotifier{}, Mail: SMTPMailer{}}
 }
 
 // RunOnce runs every enabled flow, one after another, then every enabled

@@ -55,6 +55,8 @@ spec:
                   name: {{ .Values.smtp.existingSecret | default (include "signalsmesh.fullname" .) }}
                   key: {{ .Values.smtp.existingSecretKey }}
             {{- end }}
+            - name: SIGNALSMESH_WEBHOOKS_PRIVATE
+              value: {{ .Values.webhooksPrivate | quote }}
             - name: SIGNALSMESH_SESSION_TTL
               value: {{ .Values.sessionTTL | quote }}
             {{- with .Values.publicUrl }}

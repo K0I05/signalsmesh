@@ -58,6 +58,10 @@ oidc:
   existingSecret: ""        # or a Secret holding the JSON array
   existingSecretKey: oidc.json
 
+# Whether webhooks and integration downlinks may go to private addresses.
+# Turn this off when other organizations use the server.
+webhooksPrivate: true
+
 # Optional SMTP URL for alarm and report emails, like smtp://user:pass@host:587?from=alerts@example.com
 smtp:
   url: ""

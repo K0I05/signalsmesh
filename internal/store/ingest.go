@@ -410,10 +410,11 @@ func queueSamples(batch *pgx.Batch, writes []*write) {
 		last = append(last, v)
 	}
 	c := columnsOf(last)
+	// A value from a clock that ran ahead does not hold up what comes after.
 	batch.Queue(`INSERT INTO stream_latest (resource_id, stream, ts, num, txt)
 		SELECT * FROM unnest($1::uuid[], $2::text[], $3::timestamptz[], $4::float8[], $5::text[])
 		ON CONFLICT (resource_id, stream) DO UPDATE SET ts = EXCLUDED.ts, num = EXCLUDED.num, txt = EXCLUDED.txt
-		WHERE stream_latest.ts <= EXCLUDED.ts`, c.resources, c.streams, c.times, c.nums, c.txts)
+		WHERE stream_latest.ts <= EXCLUDED.ts OR stream_latest.ts > now() + interval '5 minutes'`, c.resources, c.streams, c.times, c.nums, c.txts)
 }
 
 // anyProcessor is true while something would read the queue. Being

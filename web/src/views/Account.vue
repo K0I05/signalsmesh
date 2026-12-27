@@ -1,7 +1,10 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import QRCode from 'qrcode'
-import { api } from '../api'
+import { api, type TokenRow } from '../api'
+import { when } from '../composables'
+import { confirm, copyText } from '../dialogs'
+import { ago } from '../widgets/format'
 import PageHead from '../components/PageHead.vue'
 import { theme, THEMES } from '../theme'
 
@@ -16,8 +19,12 @@ const disable = ref({ code: '', password: '' })
 const newToken = ref('')
 const tokenName = ref('')
 
+const tokens = ref<TokenRow[]>([])
+const apiTokens = computed(() => tokens.value.filter((t) => t.kind === 'api'))
+const sessions = computed(() => tokens.value.filter((t) => t.kind === 'session'))
+
 async function load() {
-  acct.value = await api.account()
+  ;[acct.value, tokens.value] = await Promise.all([api.account(), api.tokens()])
 }
 async function attempt(fn: () => Promise<unknown>, ok = '') {
   error.value = ''
@@ -67,6 +74,13 @@ const makeToken = () =>
     newToken.value = (await api.createToken(tokenName.value.trim() || 'token')).token
     tokenName.value = ''
   })
+
+async function revoke(t: TokenRow) {
+  const token = t.kind === 'api'
+  const text = token ? 'Whatever uses it stops working at once.' : 'That browser has to sign in again.'
+  if (!(await confirm(token ? `Revoke the token ${t.name || 'without a name'}?` : 'End this sign-in?', { text, action: token ? 'Revoke' : 'End' }))) return
+  await attempt(() => api.revokeToken(t.id), token ? 'Token revoked.' : 'Sign-in ended.')
+}
 
 onMounted(() => attempt(load))
 </script>
@@ -126,11 +140,40 @@ onMounted(() => attempt(load))
     </div>
   </div>
 
+  <h2>Where you are signed in</h2>
+  <table class="card">
+    <thead><tr><th>Signed in</th><th>Last used</th><th class="opt">Ends</th><th></th></tr></thead>
+    <tbody>
+      <tr v-for="t in sessions" :key="t.id">
+        <td>{{ when(t.createdAt) }} <span v-if="t.current" class="pill">this browser</span></td>
+        <td :title="when(t.lastUsedAt ?? '')">{{ ago(t.lastUsedAt ?? '') || 'never' }}</td>
+        <td class="opt">{{ when(t.expiresAt ?? '') }}</td>
+        <td><button v-if="!t.current" class="danger small" @click="revoke(t)">End</button></td>
+      </tr>
+      <tr v-if="!sessions.length"><td colspan="4" class="empty">Nowhere with a password. You are using an API token.</td></tr>
+    </tbody>
+  </table>
+
   <h2>API tokens</h2>
   <form class="card form" @submit.prevent="makeToken">
     <label class="wide">Name <input v-model="tokenName" placeholder="CI pipeline" /></label>
     <button type="submit">Create token</button>
     <p class="hint wide">For smctl, scripts and GitOps. Tokens act as you and do not expire until revoked.</p>
-    <div v-if="newToken" class="notice card wide">Copy it now, it is not shown again: <code class="token">{{ newToken }}</code></div>
+    <div v-if="newToken" class="notice card wide">
+      Copy it now, it is not shown again: <code class="token">{{ newToken }}</code>
+      <button type="button" class="small" @click="copyText(newToken)">Copy</button>
+    </div>
   </form>
+  <table class="card">
+    <thead><tr><th>Name</th><th>Last used</th><th class="opt">Created</th><th></th></tr></thead>
+    <tbody>
+      <tr v-for="t in apiTokens" :key="t.id">
+        <td>{{ t.name || 'no name' }} <span v-if="t.current" class="pill">in use here</span></td>
+        <td :title="when(t.lastUsedAt ?? '')">{{ ago(t.lastUsedAt ?? '') || 'never' }}</td>
+        <td class="opt">{{ when(t.createdAt) }}</td>
+        <td><button class="danger small" @click="revoke(t)">Revoke</button></td>
+      </tr>
+      <tr v-if="!apiTokens.length"><td colspan="4" class="empty">No tokens.</td></tr>
+    </tbody>
+  </table>
 </template>

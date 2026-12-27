@@ -38,6 +38,7 @@ const tab = ref<Tab>(props.start ?? 'readings')
 // Tabs that only some devices have.
 const has: Partial<Record<Tab, () => boolean>> = {
   settings: () => canEdit.value,
+  commands: () => owned.value || !!canCommand.value,
   sign: () => !!latest.value.message_multi,
   beacon: () => (!!latest.value.wanted && !!latest.value.reasons) || (!!latest.value.flashing && !!latest.value.answering),
   wind: () => !!latest.value.wind_state && !!latest.value.beacons_on,
@@ -49,6 +50,10 @@ const has: Partial<Record<Tab, () => boolean>> = {
   master: () => Object.keys(latest.value).some((k) => /^section\d+\.mode$/.test(k)),
 }
 const tabs = computed(() => (Object.keys(TABS) as Tab[]).filter((t) => has[t]?.() ?? true))
+// Whether this person may send commands. A share that does not include them
+// leaves out what was sent, too.
+const canCommand = ref<boolean>()
+const CONTROLS: Tab[] = ['sign', 'beacon', 'wind', 'ramp', 'station', 'lighting', 'roadside', 'signal', 'master']
 // A road weather station (NTCIP 1204).
 const isStation = computed(() => !!latest.value.fault_count && !!(latest.value.temperature || latest.value.wind_avg_speed || latest.value.road_surface_min))
 
@@ -71,6 +76,7 @@ onMounted(async () => {
   await Promise.all([
     run(async () => (latest.value = await api.latest(props.device.id))),
     refreshCommands(),
+    api.getResource(props.device.id).then((d) => (canCommand.value = d.canCommand)).catch(() => {}),
     loadControl(),
     owned.value && api.deviceTypes(props.device.ownerWorkspace).then((t) => (types.value = t)).catch(() => {}),
   ])
@@ -123,7 +129,10 @@ useLive(computed(() => [props.device.id]), onLive, () => {
 
 // ---- commands ----
 const commands = ref<Command[]>([])
-const cmd = ref({ name: '', params: '{}', ttl: '1h', reason: '' })
+const cmd = ref({ name: '', params: '{}', ttl: '', reason: '' })
+// What holds without a time limit. An interlock shortens any limit to the age it accepts of a reading.
+const giveUp = computed(() =>
+  locks.value.some((l) => l.command === cmd.value.name) ? 'by interlock' : /^(write|modbus_write|ptz|snapshot)$/.test(cmd.value.name) ? '5m' : '1h')
 async function refreshCommands() {
   commands.value = await api.commands(props.device.id).catch(() => commands.value)
 }
@@ -135,9 +144,10 @@ async function sendCommand() {
     error.value = 'Parameters must be a JSON object.'
     return
   }
-  if (await run(() => api.sendCommand(props.device.id, { name: cmd.value.name, params, ttl: cmd.value.ttl, reason: cmd.value.reason }), 'Command queued')) refreshCommands()
+  if (await run(() => api.sendCommand(props.device.id, { name: cmd.value.name, params, ttl: cmd.value.ttl.trim() || undefined, reason: cmd.value.reason }), 'Command queued')) refreshCommands()
 }
-const cancelCommand = async (c: Command) => (await run(() => api.cancelCommand(c.id))) && refreshCommands()
+const cancelCommand = async (c: Command) =>
+  (await run(() => api.cancelCommand(c.id), c.status === 'sent' ? 'Cancelled, but the device already has it and may still do it' : 'Cancelled')) && refreshCommands()
 const short = (v: unknown) => {
   const t = JSON.stringify(v)
   return t.length > 60 ? t.slice(0, 57) + '…' : t
@@ -158,16 +168,21 @@ async function newToken() {
     await run(async () => (token.value = (await api.newDeviceToken(props.device.id)).token))
 }
 const moveTo = ref('')
+const moveToken = ref(false)
 const moveTargets = computed(() =>
   hasRole(props.device.ownerWorkspace, 'admin') ? workspaces.value.filter((w) => w.id !== props.device.ownerWorkspace && hasRole(w.id, 'admin')) : [],
 )
 async function move() {
   const d = props.device
   const to = nameOf(moveTo.value)
-  if (!(await confirm(`Move ${d.name} to ${to}?`, { text: 'Its history moves too. Shares made for this device end.', action: 'Move', danger: false }))) return
+  if (!(await confirm(`Move ${d.name} to ${to}?`, {
+    text: 'Its history moves too. Shares made for this device end.' + (moveToken.value ? ' Its access token stops working right away, so it goes quiet until it has the new one.' : ''), action: 'Move', danger: false,
+  }))) return
   await run(async () => {
-    const res = await api.moveDevice(d.id, moveTo.value)
+    const res = await api.moveDevice(d.id, moveTo.value, moveToken.value)
     moveTo.value = ''
+    moveToken.value = false
+    if (res.token) token.value = res.token
     say(`${d.name} now belongs to ${to}.` + (res.typeCleared ? ' Its device type is not available there, so it was removed.' : ''))
     emit('changed')
   })
@@ -193,6 +208,8 @@ async function remove() {
     <div class="tabs" role="tablist">
       <button v-for="t in tabs" :key="t" type="button" role="tab" :aria-selected="tab === t" @click="tab = t">{{ TABS[t] }}</button>
     </div>
+
+    <p v-if="canCommand === false && CONTROLS.includes(tab)" class="hint">You can see this device, but not send commands to it.</p>
 
     <template v-if="tab === 'readings'">
       <template v-if="stream">
@@ -237,14 +254,15 @@ async function remove() {
     <MasterPanel v-else-if="tab === 'master'" :device="device.id" :latest="latest" :commands="commands" :bump="attrBump" @sent="refreshCommands" />
 
     <template v-else-if="tab === 'commands'">
-      <form class="form" @submit.prevent="sendCommand">
+      <p v-if="canCommand === false" class="hint">You can see what was sent, but not send commands.</p>
+      <form v-else class="form" @submit.prevent="sendCommand">
         <label>
           Command
           <input v-model="cmd.name" required list="cmd-names" placeholder="reboot" />
           <datalist id="cmd-names"><option v-for="n in cmdNames" :key="n" :value="n" /></datalist>
         </label>
         <label class="wide">Parameters (JSON) <input v-model="cmd.params" placeholder='{"delay": 5}' /></label>
-        <label>Give up after <input v-model="cmd.ttl" size="6" /></label>
+        <label>Give up after <input v-model="cmd.ttl" size="10" :placeholder="giveUp" /></label>
         <label class="wide">Why (optional) <input v-model="cmd.reason" maxlength="500" placeholder="for the operator log" /></label>
         <button type="submit" :disabled="stopped">Send</button>
       </form>
@@ -270,7 +288,7 @@ async function remove() {
             <td>{{ new Date(c.createdAt).toLocaleString() }}</td>
             <td :class="{ error: c.error }" :title="showResult(c)">{{ showResult(c).slice(0, 80) }}</td>
             <td class="actions">
-              <button v-if="c.status === 'queued' || c.status === 'sent'" class="small" @click="cancelCommand(c)">Cancel</button>
+              <button v-if="canCommand && (c.status === 'queued' || c.status === 'sent')" class="small" @click="cancelCommand(c)">Cancel</button>
             </td>
           </tr>
           <tr v-if="!commands.length"><td colspan="5" class="empty">No commands sent.</td></tr>
@@ -285,6 +303,7 @@ async function remove() {
           <select v-model="form.typeId"><option value="">None</option><option v-for="t in types" :key="t.id" :value="t.id">{{ t.name }}</option></select>
         </label>
         <label class="full">Labels <input v-model="form.labels" placeholder="site=hangar-7, model=th-200" /></label>
+        <p class="hint wide">It shows as quiet after an hour without data. The label <code>quiet_after</code> changes that, such as <code>quiet_after=10m</code> or <code>quiet_after=26h</code>.</p>
         <button type="submit">Save changes</button>
       </form>
       <h3>Access token</h3>
@@ -296,11 +315,13 @@ async function remove() {
       <button v-else class="secondary small" @click="newToken">Make a new token</button>
       <template v-if="moveTargets.length">
         <h3>Move to another workspace</h3>
+        <p class="hint">Its access token stays the same, so that it keeps sending. Whoever knows it can still send in its name, so make a new one if people of this workspace should not.</p>
         <form class="actions" @submit.prevent="move">
           <select v-model="moveTo" required aria-label="Workspace">
             <option value="" disabled>Choose</option>
             <option v-for="w in moveTargets" :key="w.id" :value="w.id">{{ w.name }}</option>
           </select>
+          <label class="check" style="align-self: center"><input v-model="moveToken" type="checkbox" /> Make a new token</label>
           <button type="submit" class="secondary" :disabled="!moveTo">Move</button>
         </form>
       </template>

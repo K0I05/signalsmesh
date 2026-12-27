@@ -1,9 +1,11 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -16,6 +18,10 @@ const maxLiveIDs = 500
 // LiveHeartbeat is how often an idle live stream sends a comment line, so
 // proxies keep it open and clients notice a dead connection.
 var LiveHeartbeat = 25 * time.Second
+
+// LiveRecheck is how often an open live stream checks that the caller may
+// still have what it sends.
+var LiveRecheck = time.Minute
 
 // liveStream sends Server-Sent Events while the request is open: one
 // "change" event ({"k": kind, "id": resource}) per change to the resources
@@ -38,25 +44,10 @@ func (s *Server) liveStream(w http.ResponseWriter, r *http.Request, c *caller) {
 		return
 	}
 	ctx := r.Context()
-	readable := map[string]bool{}
-	var follow []string
-	for _, id := range ids {
-		res, err := s.db.GetResource(ctx, id)
-		if err != nil {
-			// It may be an incident. Unknown IDs are ignored, like ones the
-			// caller cannot see.
-			if i, err := s.db.GetIncident(ctx, id); err == nil && c.visibleWorkspace(i.WorkspaceID) {
-				follow = append(follow, id)
-			}
-			continue
-		}
-		if d, err := s.decide(ctx, c, res, access.PermView, ""); err != nil || !d.Allowed {
-			continue
-		}
-		follow = append(follow, id)
-		if d, err := s.decide(ctx, c, res, access.PermReadData, ""); err == nil && d.Allowed {
-			readable[id] = true
-		}
+	follow, readable, err := s.liveAccess(ctx, c, ids)
+	if err != nil {
+		s.fail(w, r, err)
+		return
 	}
 	sub := s.opts.Live.Subscribe(follow)
 	defer sub.Close()
@@ -79,12 +70,24 @@ func (s *Server) liveStream(w http.ResponseWriter, r *http.Request, c *caller) {
 	}
 	beat := time.NewTicker(LiveHeartbeat)
 	defer beat.Stop()
+	check := time.NewTicker(LiveRecheck)
+	defer check.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-s.opts.Live.Done():
 			return
+		case <-check.C:
+			// Access may have ended since: a sign-out, a share taken back.
+			c, err := s.callerOf(ctx, c.token)
+			if err != nil {
+				return
+			}
+			var now []string
+			if now, readable, err = s.liveAccess(ctx, c, ids); err != nil || !slices.Equal(now, follow) {
+				return // the client comes back and follows what is left
+			}
 		case <-beat.C:
 			if _, err := fmt.Fprint(w, ": keep-alive\n\n"); err != nil || rc.Flush() != nil {
 				return
@@ -101,4 +104,40 @@ func (s *Server) liveStream(w http.ResponseWriter, r *http.Request, c *caller) {
 			}
 		}
 	}
+}
+
+// liveAccess returns which of the IDs the caller may follow, and of which
+// they may read the data.
+func (s *Server) liveAccess(ctx context.Context, c *caller, ids []string) (follow []string, readable map[string]bool, err error) {
+	found, err := s.db.Resources(ctx, ids)
+	if err != nil {
+		return nil, nil, err
+	}
+	readable = map[string]bool{}
+	gate := s.gate(c)
+	for _, id := range ids {
+		res, ok := found[id]
+		if !ok {
+			// It may be an incident. Unknown IDs are ignored, like ones the
+			// caller cannot see.
+			if i, err := s.db.GetIncident(ctx, id); err == nil && c.visibleWorkspace(i.WorkspaceID) {
+				follow = append(follow, id)
+			}
+			continue
+		}
+		see, err := gate.decide(ctx, access.Request{Resource: res, Permission: access.PermView})
+		if err != nil {
+			return nil, nil, err
+		}
+		if !see.Allowed {
+			continue
+		}
+		follow = append(follow, id)
+		read, err := gate.decide(ctx, access.Request{Resource: res, Permission: access.PermReadData})
+		if err != nil {
+			return nil, nil, err
+		}
+		readable[id] = read.Allowed
+	}
+	return follow, readable, nil
 }

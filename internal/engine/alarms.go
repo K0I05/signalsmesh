@@ -378,7 +378,7 @@ func (e *Engine) tellPeople(ctx context.Context, tx *store.Store, spec AlarmSpec
 
 // noticeLease is how long sending one notification may take before another
 // server tries.
-const noticeLease = time.Minute
+const noticeLease = 90 * time.Second
 
 // noticeLoop sends alarm notifications as they come.
 func (e *Engine) noticeLoop(ctx context.Context) {

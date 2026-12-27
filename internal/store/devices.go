@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -69,6 +70,20 @@ func (s *Store) GetResource(ctx context.Context, id string) (model.Resource, err
 	return scanResource(s.db.QueryRow(ctx, `SELECT `+resourceCols+` FROM resources WHERE id = $1::uuid`, uid(id)))
 }
 
+// Resources returns those of the resources that exist, by ID.
+func (s *Store) Resources(ctx context.Context, ids []string) (map[string]model.Resource, error) {
+	rows, err := s.db.Query(ctx, `SELECT `+resourceCols+` FROM resources WHERE id = ANY($1::uuid[])`, uids(ids))
+	if err != nil {
+		return nil, err
+	}
+	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (model.Resource, error) { return scanResource(r) })
+	out := make(map[string]model.Resource, len(list))
+	for _, r := range list {
+		out[r.ID] = r
+	}
+	return out, err
+}
+
 // UpdateResource changes a resource's name and labels.
 func (s *Store) UpdateResource(ctx context.Context, r model.Resource) (model.Resource, error) {
 	return scanResource(s.db.QueryRow(ctx, `
@@ -97,6 +112,7 @@ type DeviceFilter struct {
 	Workspaces []string          // owner workspaces to include; nil means all
 	Labels     map[string]string // every label must match
 	IDs        []string          // extra device IDs to include (shared with the caller)
+	Only       []string          // if set, no others than these
 	Max        int               // most devices to return, by name; 0 means all
 }
 
@@ -114,8 +130,8 @@ func (s *Store) ListDevices(ctx context.Context, f DeviceFilter) ([]model.Resour
 		SELECT `+resourceCols+` FROM resources
 		WHERE kind = $5
 		  AND ($1::uuid[] IS NULL OR owner_workspace = ANY($1::uuid[]) OR id = ANY($2::uuid[]))
-		  AND labels @> $3
-		ORDER BY name, id LIMIT $4`, uids(f.Workspaces), uids(f.IDs), labelsJSON(f.Labels), max, string(f.Kind))
+		  AND labels @> $3 AND ($6::uuid[] IS NULL OR id = ANY($6::uuid[]))
+		ORDER BY name, id LIMIT $4`, uids(f.Workspaces), uids(f.IDs), labelsJSON(f.Labels), max, string(f.Kind), uids(f.Only))
 	if err != nil {
 		return nil, err
 	}
@@ -158,6 +174,37 @@ func (s *Store) DeviceByToken(ctx context.Context, token string) (model.Resource
 		FROM device_credentials c JOIN resources r ON r.id = c.resource_id
 		WHERE c.token_hash = $1`, HashToken(token)))
 }
+
+// DevicesByTokenHash returns the devices whose tokens have these hashes, by
+// hash. Tokens that don't hold any more are left out.
+func (s *Store) DevicesByTokenHash(ctx context.Context, hashes [][]byte) (map[string]model.Resource, error) {
+	rows, err := s.db.Query(ctx, `
+		SELECT r.id::text, r.kind, r.owner_workspace::text, r.name, r.labels, r.device_type_id::text, r.created_at, c.token_hash
+		FROM device_credentials c JOIN resources r ON r.id = c.resource_id
+		WHERE c.token_hash = ANY($1)`, hashes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[string]model.Resource, len(hashes))
+	for rows.Next() {
+		var hash []byte
+		d, err := scanResource(andThen{rows, &hash})
+		if err != nil {
+			return nil, err
+		}
+		out[string(hash)] = d
+	}
+	return out, rows.Err()
+}
+
+// andThen scans a row that has one more column at the end.
+type andThen struct {
+	pgx.Row
+	last any
+}
+
+func (r andThen) Scan(dest ...any) error { return r.Row.Scan(append(dest, r.last)...) }
 
 // RotateDeviceToken replaces a device's token and returns the new one.
 func (s *Store) RotateDeviceToken(ctx context.Context, id string) (string, error) {
@@ -248,6 +295,7 @@ func splitValue(v any) (*float64, *string) {
 		}
 		return &f, nil
 	case string:
+		x = strings.ReplaceAll(x, "\x00", "") // Postgres has no such character
 		return nil, &x
 	default:
 		b, _ := json.Marshal(x)
@@ -268,22 +316,39 @@ func joinValue(num *float64, txt *string) any {
 
 // Latest returns the last value of every stream on a device.
 func (s *Store) Latest(ctx context.Context, resourceID string) (map[string]Point, error) {
-	rows, err := s.db.Query(ctx, `SELECT stream, ts, num, txt FROM stream_latest WHERE resource_id = $1::uuid`, uid(resourceID))
+	all, err := s.LatestMany(ctx, []string{resourceID}, nil)
+	if err != nil || all[resourceID] == nil {
+		return map[string]Point{}, err
+	}
+	return all[resourceID], nil
+}
+
+// LatestMany returns the last values of many devices, by device and stream:
+// of the given streams, or of all when there are none.
+func (s *Store) LatestMany(ctx context.Context, resourceIDs, streams []string) (map[string]map[string]Point, error) {
+	if len(streams) == 0 {
+		streams = nil
+	}
+	rows, err := s.db.Query(ctx, `SELECT resource_id::text, stream, ts, num, txt FROM stream_latest
+		WHERE resource_id = ANY($1::uuid[]) AND ($2::text[] IS NULL OR stream = ANY($2))`, uids(resourceIDs), streams)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := map[string]Point{}
+	out := map[string]map[string]Point{}
 	for rows.Next() {
-		var stream string
+		var id, stream string
 		var p Point
 		var num *float64
 		var txt *string
-		if err := rows.Scan(&stream, &p.TS, &num, &txt); err != nil {
+		if err := rows.Scan(&id, &stream, &p.TS, &num, &txt); err != nil {
 			return nil, err
 		}
 		p.Value = joinValue(num, txt)
-		out[stream] = p
+		if out[id] == nil {
+			out[id] = map[string]Point{}
+		}
+		out[id][stream] = p
 	}
 	return out, rows.Err()
 }

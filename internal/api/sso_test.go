@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
 	"strings"
@@ -26,11 +27,12 @@ type fakeIdP struct {
 	nonce  string
 	chal   string
 	claims map[string]any
+	http   *http.Client // the browser
 }
 
 func newFakeIdP(t *testing.T) *fakeIdP {
 	key, _ := rsa.GenerateKey(rand.Reader, 2048)
-	f := &fakeIdP{t: t, key: key}
+	f := &fakeIdP{t: t, key: key, http: newBrowser()}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{
@@ -67,13 +69,30 @@ func newFakeIdP(t *testing.T) *fakeIdP {
 	return f
 }
 
-var noRedirect = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+// newBrowser keeps cookies and does not follow redirects.
+func newBrowser() *http.Client {
+	jar, _ := cookiejar.New(nil)
+	return &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+}
+
+// exchange has the web app in a browser collect its session.
+func (f *fakeIdP) exchange(b *http.Client, base, code string) (int, map[string]any) {
+	f.t.Helper()
+	res, err := b.Post(base+"/api/v1/auth/sso/exchange", "application/json", strings.NewReader(stringify(map[string]any{"code": code})))
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	defer res.Body.Close()
+	out := map[string]any{}
+	_ = json.NewDecoder(res.Body).Decode(&out)
+	return res.StatusCode, out
+}
 
 // signIn runs the browser side of an SSO sign-in and returns where the
 // server finally sends the browser.
 func (f *fakeIdP) signIn(base string, claims map[string]any) *url.URL {
 	f.t.Helper()
-	res, err := noRedirect.Get(base + "/api/v1/auth/oidc/corp/start?returnTo=/devices")
+	res, err := f.http.Get(base + "/api/v1/auth/oidc/corp/start?returnTo=/devices")
 	if err != nil || res.StatusCode != 302 {
 		f.t.Fatalf("start: %v %v", res.StatusCode, err)
 	}
@@ -86,13 +105,17 @@ func (f *fakeIdP) signIn(base string, claims map[string]any) *url.URL {
 	f.nonce, f.chal, f.claims = q.Get("nonce"), q.Get("code_challenge"), claims
 	f.mu.Unlock()
 	cb := q.Get("redirect_uri") + "?code=good-code&state=" + url.QueryEscape(q.Get("state"))
-	res, err = noRedirect.Get(cb)
+	// Another browser can't finish what this one started.
+	if other, _ := newBrowser().Get(cb); !strings.Contains(other.Header.Get("Location"), "error=") {
+		f.t.Fatalf("callback in another browser: %s", other.Header.Get("Location"))
+	}
+	res, err = f.http.Get(cb)
 	if err != nil || res.StatusCode != 302 {
 		f.t.Fatalf("callback: %v %v", res.StatusCode, err)
 	}
 	loc, _ := url.Parse(res.Header.Get("Location"))
 	// Replaying the callback fails: state works once.
-	again, _ := noRedirect.Get(cb)
+	again, _ := f.http.Get(cb)
 	if l := again.Header.Get("Location"); !strings.Contains(l, "error=") {
 		f.t.Fatalf("replayed callback: %s", l)
 	}
@@ -119,8 +142,14 @@ func TestSingleSignOn(t *testing.T) {
 		t.Fatalf("redirect %s", loc)
 	}
 	anon := e.as("")
-	out := anon.must(200, "POST", "/api/v1/auth/sso/exchange", map[string]any{"code": code})
-	anon.must(401, "POST", "/api/v1/auth/sso/exchange", map[string]any{"code": code}) // one use
+	anon.must(401, "POST", "/api/v1/auth/sso/exchange", map[string]any{"code": code}) // another browser
+	n, out := idp.exchange(idp.http, e.srv.URL, code)
+	if n != 200 {
+		t.Fatalf("exchange: %d %v", n, out)
+	}
+	if n, _ := idp.exchange(idp.http, e.srv.URL, code); n != 401 { // one use
+		t.Fatalf("second exchange: %d", n)
+	}
 	// An SSO code is not a two-factor challenge and vice versa.
 	anon.must(401, "POST", "/api/v1/auth/login/verify", map[string]any{"challenge": code, "code": "123456"})
 	me := e.as("Bearer "+out["token"].(string)).must(200, "GET", "/api/v1/me", nil)
@@ -130,7 +159,9 @@ func TestSingleSignOn(t *testing.T) {
 
 	// Group mapping raises the role on a later sign-in, and never lowers it.
 	loc = idp.signIn(e.srv.URL, map[string]any{"sub": "u-1", "email": "eve@corp.example", "email_verified": true, "groups": []string{"plant-engineers"}})
-	out = anon.must(200, "POST", "/api/v1/auth/sso/exchange", map[string]any{"code": loc.Query().Get("sso")})
+	if n, out = idp.exchange(idp.http, e.srv.URL, loc.Query().Get("sso")); n != 200 {
+		t.Fatalf("exchange: %d %v", n, out)
+	}
 	ms := e.as("Bearer "+out["token"].(string)).must(200, "GET", "/api/v1/me", nil)["memberships"]
 	if !strings.Contains(stringify(ms), `"role":"editor"`) || !strings.Contains(stringify(ms), plant) {
 		t.Fatalf("memberships: %v", ms)
@@ -153,5 +184,27 @@ func TestSingleSignOn(t *testing.T) {
 	}
 	if safeReturn("//evil.example") != "/" || safeReturn("https://evil.example") != "/" || safeReturn("/ok") != "/ok" {
 		t.Fatal("safeReturn")
+	}
+}
+
+// TestSSOPublicAddress: someone who opened the server at another address is
+// sent to the public one first, where the cookie must be, and only once.
+func TestSSOPublicAddress(t *testing.T) {
+	idp := newFakeIdP(t)
+	e := newEnvWith(t, "api_sso_public", Options{PublicURL: "https://signals.example", SSO: []SSOProvider{{
+		ID: "corp", Issuer: idp.srv.URL, ClientID: "client-1"}}})
+	res, err := idp.http.Get(e.srv.URL + "/api/v1/auth/oidc/corp/start?returnTo=/devices")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l := res.Header.Get("Location"); l != "https://signals.example/api/v1/auth/oidc/corp/start?again=1&returnTo=%2Fdevices" {
+		t.Fatalf("location %s", l)
+	}
+	res, _ = idp.http.Get(e.srv.URL + "/api/v1/auth/oidc/corp/start?again=1&returnTo=/devices") // behind a proxy that hides the address
+	if l := res.Header.Get("Location"); !strings.HasPrefix(l, idp.srv.URL+"/authorize") {
+		t.Fatalf("location %s", l)
+	}
+	if c := res.Cookies(); len(c) != 1 || !c[0].Secure || !c[0].HttpOnly || c[0].SameSite != http.SameSiteLaxMode {
+		t.Fatalf("cookie %v", c)
 	}
 }

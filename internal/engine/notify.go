@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/K0I05/signalsmesh/internal/egress"
 	"github.com/K0I05/signalsmesh/internal/store"
 )
 
@@ -33,6 +34,9 @@ type DefaultNotifier struct {
 	Client  *http.Client
 	SMTPURL string
 }
+
+// defaultHTTP sends webhooks unless another client is set.
+var defaultHTTP = egress.Client(15*time.Second, true)
 
 // Notify sends to every configured target and joins the errors.
 func (n *DefaultNotifier) Notify(ctx context.Context, to AlarmNotify, ev Event) error {
@@ -64,7 +68,7 @@ func (n *DefaultNotifier) webhook(ctx context.Context, target string, headers ma
 	}
 	c := n.Client
 	if c == nil {
-		c = http.DefaultClient
+		c = defaultHTTP
 	}
 	res, err := c.Do(req)
 	if err != nil {

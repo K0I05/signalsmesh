@@ -64,8 +64,9 @@ type caller struct {
 	roles   map[string]string // workspace ID -> role, direct memberships only
 	parents map[string]string // workspace ID -> parent ID, whole install
 	teams   []string
-	link    *access.Grant // set for a visitor on a public link, who has no user or roles
-	board   *linkBoard    // set when that link shows a dashboard
+	who     *access.Principal // see principal
+	link    *access.Grant     // set for a visitor on a public link, who has no user or roles
+	board   *linkBoard        // set when that link shows a dashboard
 }
 
 // New returns the HTTP handler. web may be nil when the UI is not embedded.
@@ -124,7 +125,9 @@ func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options
 	auth("GET /api/v1/map", s.mapSettings)
 	auth("GET /api/v1/workspaces/{id}/assistant", s.assistantStatus)
 	auth("POST /api/v1/workspaces/{id}/assistant", s.assistant)
+	auth("GET /api/v1/me/tokens", s.listMyTokens)
 	auth("POST /api/v1/me/tokens", s.createMyToken)
+	auth("DELETE /api/v1/me/tokens/{id}", s.revokeMyToken)
 	auth("GET /api/v1/users", s.listUsers)
 	auth("POST /api/v1/users", s.createUser)
 	auth("POST /api/v1/users/{id}/password", s.adminSetPassword)
@@ -355,6 +358,8 @@ func (s *Server) callerOf(ctx context.Context, token string) (*caller, error) {
 	if c.teams, err = s.db.TeamIDs(ctx, u.ID); err != nil {
 		return nil, err
 	}
+	p := c.principal()
+	c.who = &p
 	return c, nil
 }
 
@@ -385,15 +390,32 @@ func (c *caller) can(ws, minRole string) bool { return roleRank[c.role(ws)] >= r
 // visibleWorkspace reports whether the caller is a member of ws or an ancestor.
 func (c *caller) visibleWorkspace(ws string) bool { return c.role(ws) != "" }
 
+// principal is the caller as the access rules see them. What is shared with a
+// workspace is also for the members of those it is inside of, like all else
+// in it.
 func (c *caller) principal() access.Principal {
+	if c.who != nil {
+		return *c.who
+	}
 	if c.link != nil {
 		return access.Principal{Public: true}
 	}
 	p := access.Principal{UserID: c.user.ID, Teams: c.teams}
-	for ws := range c.roles {
+	add := func(ws string) {
 		p.Workspaces = append(p.Workspaces, ws)
 		if c.can(ws, "editor") {
 			p.Editors = append(p.Editors, ws)
+		}
+	}
+	for ws := range c.roles {
+		add(ws)
+	}
+	if len(c.roles) == 0 || c.user.IsAdmin { // who may do all without a share
+		return p
+	}
+	for ws := range c.parents {
+		if _, direct := c.roles[ws]; !direct && c.visibleWorkspace(ws) {
+			add(ws)
 		}
 	}
 	return p
