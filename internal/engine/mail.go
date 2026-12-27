@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -88,6 +89,39 @@ func (s SMTPMailer) Send(m Mail) error {
 		}
 	}
 	return deliver(host, tlsFirst, auth, from, m.To, buildMIME(from, m, subject))
+}
+
+// mailCount counts the emails of each workspace in the current hour, one for
+// each recipient. Each server counts its own.
+type mailCount struct {
+	mu   sync.Mutex
+	hour time.Time
+	sent map[string]int
+}
+
+// sendMail sends an email of an automation or report, unless the workspace
+// has sent too many: anyone who can edit these can write to any address.
+// Alarms don't count and always go out.
+func (e *Engine) sendMail(workspace string, m Mail) error {
+	if e.Mail == nil {
+		return errors.New("no mailer configured")
+	}
+	if e.MailPerHour > 0 {
+		c := &e.mailed
+		c.mu.Lock()
+		if hour := e.Now().Truncate(time.Hour); !hour.Equal(c.hour) {
+			c.hour, c.sent = hour, map[string]int{}
+		}
+		over := c.sent[workspace]+len(m.To) > e.MailPerHour
+		if !over {
+			c.sent[workspace] += len(m.To)
+		}
+		c.mu.Unlock()
+		if over {
+			return fmt.Errorf("not sent: this workspace has reached the limit of %d emails an hour", e.MailPerHour)
+		}
+	}
+	return e.Mail.Send(m)
 }
 
 // mailTimeout is how long a mail server may take. Alarms are sent one after

@@ -81,3 +81,37 @@ func TestMailServerHangs(t *testing.T) {
 		t.Fatalf("after %s: %v", time.Since(start), err)
 	}
 }
+
+type outbox []Mail
+
+func (o *outbox) Send(m Mail) error { *o = append(*o, m); return nil }
+
+// A workspace can only send so many emails an hour. Others are not held up.
+func TestMailLimit(t *testing.T) {
+	now := time.Date(2026, 1, 1, 12, 59, 0, 0, time.UTC)
+	var box outbox
+	e := &Engine{Now: func() time.Time { return now }, Mail: &box, MailPerHour: 3}
+	two := Mail{To: []string{"a@example.com", "b@example.com"}}
+	if err := e.sendMail("one", two); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.sendMail("one", two); err == nil || !strings.Contains(err.Error(), "3 emails an hour") {
+		t.Errorf("%v", err)
+	}
+	if err := e.sendMail("other", two); err != nil {
+		t.Error(err)
+	}
+	now = now.Add(time.Minute)
+	if err := e.sendMail("one", two); err != nil {
+		t.Error(err)
+	}
+	e.MailPerHour = 0
+	for range 5 {
+		if err := e.sendMail("one", two); err != nil {
+			t.Error(err)
+		}
+	}
+	if len(box) != 8 {
+		t.Errorf("%d sent", len(box))
+	}
+}

@@ -114,6 +114,7 @@ func run() error {
 	eng.AI = &ai.Client{Secrets: eng.Secrets, Key: cfg.AIKey, Model: cfg.AIModel, BaseURL: cfg.AIBaseURL}
 	eng.KeepImages = cfg.KeepImages
 	eng.KeepSignals = cfg.KeepSignals
+	eng.MailPerHour = cfg.MailPerHour
 	hooks := egress.Client(15*time.Second, cfg.PrivateHooks)
 	eng.HTTP, eng.Notify = hooks, &engine.DefaultNotifier{Client: hooks}
 	go eng.Run(ctx, cfg.EngineEvery)

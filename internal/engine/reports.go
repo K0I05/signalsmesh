@@ -192,9 +192,6 @@ func (e *Engine) SendReport(ctx context.Context, r store.Report, spec ReportSpec
 	if err != nil {
 		return err
 	}
-	if e.Mail == nil {
-		return errors.New("no mailer configured")
-	}
 	subject := spec.Title
 	if subject == "" {
 		subject = r.Name
@@ -225,7 +222,7 @@ func (e *Engine) SendReport(ctx context.Context, r store.Report, spec ReportSpec
 			body = strings.Replace(body, "The attached CSV has", "The attached PDF has a chart per stream and", 1)
 		}
 	}
-	err = e.Mail.Send(Mail{To: spec.Recipients, Subject: subject, Text: body, Attachments: files})
+	err = e.sendMail(r.WorkspaceID, Mail{To: spec.Recipients, Subject: subject, Text: body, Attachments: files})
 	if err == nil {
 		if err := e.db.CountNotification(ctx, r.WorkspaceID); err != nil {
 			slog.Warn("notification metering failed", "err", err)

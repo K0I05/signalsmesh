@@ -32,6 +32,7 @@ type Config struct {
 	MapAttribution string        // SIGNALSMESH_MAP_ATTRIBUTION, credit shown on maps, as HTML
 	KeepSignals    int           // SIGNALSMESH_SIGNAL_LOG_DAYS, days the logs of traffic signals are kept, default 90; 0 keeps them
 	KeepImages     int           // SIGNALSMESH_IMAGE_KEEP_DAYS, days camera pictures are kept unless a camera says otherwise, default 30; 0 keeps them
+	MailPerHour    int           // SIGNALSMESH_MAIL_PER_HOUR, most emails of automations and reports a workspace sends in an hour, default 1000; 0 is any number
 	LoRaWANSubBand int           // SIGNALSMESH_LORAWAN_SUBBAND, US915 sub-band 1-8 for Basic Station gateways (default 2)
 	PrivateHooks   bool          // SIGNALSMESH_WEBHOOKS_PRIVATE, whether webhooks may go to private addresses, default true
 }
@@ -61,6 +62,7 @@ func FromEnv() Config {
 		MapAttribution: env("SIGNALSMESH_MAP_ATTRIBUTION", `© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors`),
 		KeepSignals:    max(0, envInt("SIGNALSMESH_SIGNAL_LOG_DAYS", 90)),
 		KeepImages:     max(0, envInt("SIGNALSMESH_IMAGE_KEEP_DAYS", 30)),
+		MailPerHour:    max(0, envInt("SIGNALSMESH_MAIL_PER_HOUR", 1000)),
 		LoRaWANSubBand: envInt("SIGNALSMESH_LORAWAN_SUBBAND", 2),
 		PrivateHooks:   env("SIGNALSMESH_WEBHOOKS_PRIVATE", "true") != "false",
 	}
