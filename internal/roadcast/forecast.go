@@ -22,6 +22,8 @@ const (
 	// missing. Tuned, like the constants of the ground and of overcast skies,
 	// with half a winter of readings of five stations in Iowa; see real_test.go.
 	stays = 0.25
+	// crewSpread is how much crews differ, as the spread of a logarithm.
+	crewSpread = 1.2
 	// Oldest is how old the last road temperature may be.
 	Oldest = 90 * time.Minute
 )
@@ -54,6 +56,7 @@ type Input struct {
 type Memory struct {
 	At    time.Time `json:"at"`
 	State State     `json:"state"`
+	Care  Care      `json:"care"`
 }
 
 // Hour is the road at one hour of a forecast.
@@ -74,6 +77,9 @@ type Hour struct {
 	Precip    float64    `json:"precip"`
 	Snow      float64    `json:"snow"` // share of the precipitation
 	Reason    string     `json:"reason,omitempty"`
+	// Unsalted is what would lie on the road if nobody salted or ploughed it
+	// from now on, where that is frozen and the forecast is not.
+	Unsalted string `json:"unsalted,omitempty"`
 }
 
 // Forecast is the road from Now on.
@@ -102,6 +108,14 @@ func Make(in Input) (*Forecast, error) {
 	}
 	if last.Air == nil || last.Dew == nil {
 		return nil, ErrNoAir
+	}
+	care := Care{}
+	if in.Before != nil {
+		care = in.Before.Care
+	}
+	care = care.Learn(past)
+	if in.Road.Crew == Learned {
+		in.Road.Crew = care.Crew()
 	}
 	seen := newSeen(in.Road, past, now)
 	ahead := in.Weather
@@ -143,7 +157,7 @@ func Make(in Input) (*Forecast, error) {
 	}
 	run(s, begin, couple, true, 0)
 	seen.below(s, couple)
-	memory := Memory{At: couple, State: *s}
+	memory := Memory{At: couple, State: *s, Care: care}
 
 	// Then let it run freely, and find the heat that brings it to the
 	// temperature that the road has now.
@@ -177,9 +191,17 @@ func Make(in Input) (*Forecast, error) {
 	mix := newMix(seen, ahead, now)
 	mix.own = in.Weather == nil
 	main := in.Road.ahead(state, mix, extra, member{})
+	bare := main
+	if in.Road.Crew > 0 {
+		r := in.Road
+		r.Crew = 0
+		bare = r.ahead(state, mix, extra, member{})
+	}
 	var many [][]moment
 	for _, m := range members {
-		many = append(many, in.Road.ahead(state, mix, extra, m))
+		r := in.Road
+		r.Crew *= m.crew()
+		many = append(many, r.ahead(state, mix, extra, m))
 	}
 	bias := 1.0
 	if last.Grip != nil {
@@ -221,6 +243,9 @@ func Make(in Input) (*Forecast, error) {
 		}
 		h.GripRange = [2]float64{round(max(min(low, h.Grip)-off, worstGrip), 100), round(min(max(high, h.Grip)+off, bestGrip), 100)}
 		h.Reason = reason(main, i)
+		if c := bare[i].on.Condition(); Slippery(c) && !Slippery(h.Condition) {
+			h.Unsalted = c
+		}
 		f.Hours = append(f.Hours, h)
 	}
 	return f, nil
@@ -244,7 +269,7 @@ type moment struct {
 
 // member is a run with weather that is a bit different, for how sure the
 // forecast is. The numbers are in standard deviations.
-type member struct{ air, dew, cloud, wind, precip, heat float64 }
+type member struct{ air, dew, cloud, wind, precip, heat, salt float64 }
 
 // members are spread evenly over what may happen (a Halton sequence), so the
 // same input always gives the same forecast.
@@ -259,10 +284,13 @@ var members = func() (out []member) {
 	}
 	normal := func(p float64) float64 { return math.Sqrt2 * math.Erfinv(2*p-1) }
 	for i := 1; i <= 30; i++ {
-		out = append(out, member{normal(radical(i, 2)), normal(radical(i, 3)), normal(radical(i, 5)), normal(radical(i, 7)), normal(radical(i, 11)), normal(radical(i, 13))})
+		out = append(out, member{normal(radical(i, 2)), normal(radical(i, 3)), normal(radical(i, 5)), normal(radical(i, 7)), normal(radical(i, 11)), normal(radical(i, 13)), normal(radical(i, 17))})
 	}
 	return out
 }()
+
+// crew is how much of the usual the crew does in this run.
+func (m member) crew() float64 { return math.Exp(crewSpread * m.salt) }
 
 // change makes the weather of a member, which strays more as time goes by.
 func (m member) change(w Weather, after time.Duration, own bool) Weather {
@@ -359,9 +387,11 @@ func (r Road) correct(s *State, last Reading) {
 	}
 	if last.FreezesAt != nil && *last.FreezesAt < -0.1 {
 		o.Salt = -*last.FreezesAt * o.Water
-	} else if last.FreezesAt == nil && last.Condition != Slush && *last.Road < 0 {
-		// Water on a road below 0 °C has salt in it, enough for a bit more.
-		o.Salt = (1 - *last.Road) * o.Water
+	}
+	if last.Condition != Slush && *last.Road < 0 {
+		// Water on a road below 0 °C has salt in it, enough for a bit more,
+		// even where the sensor says that it freezes at 0 °C.
+		o.Salt = max(o.Salt, (1-*last.Road)*o.Water)
 	}
 }
 

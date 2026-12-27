@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { api, type RoadForecast, type RoadHour, type RoadReport, type RoadScore } from '../api'
-import { CONDITION, CONDITION_COLOR, gripWord, outlook, slippery, WHY } from '../road'
+import { CONDITION, CONDITION_COLOR, gripWord, outlook, slippery, upper, WHY } from '../road'
 import { ago } from '../widgets/format'
 import ForecastSetup from './ForecastSetup.vue'
 import TimePlot from './TimePlot.vue'
@@ -98,6 +98,7 @@ const warm = (s: RoadScore) => (Math.abs(s.warm) < 0.3 ? '' : s.warm > 0 ? 'too 
       <div class="road-outlook" :class="words.level">
         <strong>{{ words.title }}</strong>
         <span>{{ words.text }}</span>
+        <span v-if="words.salt">{{ words.salt }}</span>
       </div>
       <div class="section-head road-source">
         <span class="hint">Made {{ ago(forecast.madeAt) }}, for the next 24 hours</span>
@@ -124,6 +125,7 @@ const warm = (s: RoadScore) => (Math.abs(s.warm) < 0.3 ? '' : s.warm > 0 ? 'too 
             <div>Road {{ num(at.hour.road) }} °C, likely {{ num(at.hour.roadRange[0]) }} to {{ num(at.hour.roadRange[1]) }}</div>
             <div>Air {{ num(at.hour.air) }} °C, dew point {{ num(at.hour.dew) }} °C</div>
             <div>{{ CONDITION[at.hour.condition] }}, chance of ice {{ Math.round(at.hour.ice * 100) }} %</div>
+            <div v-if="at.hour.unsalted">{{ upper(CONDITION[at.hour.unsalted]!) }} without salt</div>
           </template>
           <template v-else-if="at?.seen">
             <div class="tip-time">{{ time(at.seen.time) }}, measured</div>
@@ -168,7 +170,7 @@ const warm = (s: RoadScore) => (Math.abs(s.warm) < 0.3 ? '' : s.warm > 0 ? 'too 
             <td class="nowrap">{{ time(h.time) }}</td>
             <td class="n">{{ num(h.road) }} °C</td>
             <td class="n">{{ num(h.air) }} °C</td>
-            <td><strong v-if="slippery(h.condition)">{{ CONDITION[h.condition] }}</strong><template v-else>{{ CONDITION[h.condition] }}</template><div v-if="h.reason" class="hint">{{ WHY[h.reason] }}</div></td>
+            <td><strong v-if="slippery(h.condition)">{{ CONDITION[h.condition] }}</strong><template v-else>{{ CONDITION[h.condition] }}</template><div v-if="h.reason" class="hint">{{ WHY[h.reason] }}</div><div v-if="h.unsalted" class="hint">{{ CONDITION[h.unsalted] }} without salt</div></td>
             <td class="n">{{ num(h.grip, 2) }}<div class="hint">{{ gripWord(h.grip) }}</div></td>
             <td class="n">{{ Math.round(h.ice * 100) }} %</td>
           </tr>

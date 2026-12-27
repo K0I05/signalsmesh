@@ -404,6 +404,7 @@ export interface RoadSetup {
   skyView?: number
   traffic?: number
   belowDepth?: number
+  salt?: string // yes, no, or empty to learn it
   streams?: Record<string, string>
 }
 export interface RoadHour {
@@ -417,6 +418,7 @@ export interface RoadHour {
   air: number
   dew: number
   reason?: string
+  unsalted?: string // what lies there if nobody salts, where that is frozen
 }
 export interface RoadForecast {
   source: 'public' | 'station'

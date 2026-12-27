@@ -833,7 +833,7 @@ tab **Road forecast** of the station sets it up and shows it; the [guide](docs/r
 it did on real roads.
 
 ```json
-{"enabled": true, "weather": "public", "sensor": 1, "surface": "asphalt", "bridge": false, "skyView": 0.8, "traffic": 1}
+{"enabled": true, "weather": "public", "sensor": 1, "surface": "asphalt", "bridge": false, "skyView": 0.8, "traffic": 1, "salt": "yes"}
 ```
 
 | Setting | |
@@ -843,10 +843,11 @@ it did on real roads.
 | `surface`, `bridge` | what the road is made of (`asphalt` or `concrete`) and whether air is below. Left out, they are what the station says |
 | `skyView` | share of the sky that the road sees, 0.1 to 1 |
 | `traffic` | how fast traffic wears off what lies on the road, 0 to 5; 1 is usual |
+| `salt` | whether the road is salted and ploughed in winter, `yes` or `no`. Left out, the server learns it from the road sensor |
 | `streams`, `belowDepth` | other stream names, see the [guide](docs/road-forecast.md#other-stations) |
 
 It writes these streams for alarms, dashboards and automations: `forecast.ice_soon` (1 when ice is likely within 6 hours and there
-is none yet), `forecast.ice_chance_6h` and `forecast.ice_chance_12h` (%), `forecast.road_min_24h` (°C), `forecast.grip_min_24h`
+is none yet), `forecast.salt_soon` (1 when the road freezes within 6 hours unless it is salted), `forecast.ice_chance_6h` and `forecast.ice_chance_12h` (%), `forecast.road_min_24h` (°C), `forecast.grip_min_24h`
 and `forecast.weather` (`public` or `station`). `GET /api/v1/devices/{id}/road-forecast` gives the hours, the last 12 hours of
 readings and the scores. A share for all streams includes it. Forecasts are kept 14 days, scores 400 days.
 

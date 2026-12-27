@@ -39,7 +39,14 @@ type Road struct {
 	Bridge   bool    // air below instead of ground
 	SkyView  float64 // share of the sky that is open, 0 to 1; 0 means 1
 	Traffic  float64 // how much it wears off what lies on the road; 1 is usual
+	// Crew is how well the road is salted and ploughed in winter: 0 not at
+	// all, 1 as is usual on a main road, Learned as the station shows.
+	Crew float64
 }
+
+// Learned lets a forecast find out from the readings how well a road is
+// looked after; see Care.
+const Learned = -1.0
 
 const (
 	layers   = 16
@@ -224,6 +231,7 @@ func exchange(surface float64, w Weather) float64 {
 // what the weather leaves out. A held surface keeps the temperature given.
 func (r Road) step(s *State, w Weather, extra float64, hold *float64) {
 	r.fall(s, w)
+	r.treat(s)
 	surface := s.Ground[0]
 	solar, long := r.radiation(w)
 	albedo := 0.10
@@ -337,6 +345,35 @@ func (r Road) fall(s *State, w Weather) {
 	s.On.Snow = min(s.On.Snow+mm*snow, maxSnow)
 	s.On.Water += mm * (1 - snow)
 	s.runOff()
+}
+
+// What a crew does on a main road. The numbers are tuned with a month of
+// readings of 39 stations in Ontario. saltRate is more than a spreader puts
+// down (15 g/m2 lets 1 mm of water freeze 1 °C lower), since it also stands
+// for what the tyres and the wind take off.
+const (
+	saltRate  = 4.0  // °C mm in an hour, while something could freeze
+	saltLeft  = 1.0  // °C mm that is left on a dry road from earlier
+	saltCold  = 20.0 // °C below zero from which salt is of no use; it is less from 5 °C above that
+	ploughed  = 1.5  // of the snow, in an hour
+	ploughMin = 0.1  // mm of snow, as water, that a plough leaves
+)
+
+// treat is what the crew does about a road that could freeze.
+func (r Road) treat(s *State) {
+	o := &s.On
+	if r.Crew <= 0 || s.Ground[0] > 1 {
+		return
+	}
+	hours := stepS / 3600
+	if o.Snow > ploughMin {
+		o.Snow -= (o.Snow - ploughMin) * min(r.Crew*ploughed*hours, 1)
+	}
+	works := min(max((saltCold+s.Ground[0])/5, 0), 1)
+	if o.Water+o.Ice+o.Snow+o.Frost > 0.02 && o.Freeze() > s.Ground[0]-2 {
+		o.Salt += r.Crew * saltRate * works * hours
+	}
+	o.Salt = max(o.Salt, saltLeft*min(r.Crew, 1)*works)
 }
 
 // runOff lets go of the water that the surface cannot hold, with its salt.

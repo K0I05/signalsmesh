@@ -40,6 +40,7 @@ deviceTypes:
     - {name: forecast.ice_chance_6h, type: number, unit: "%"}
     - {name: forecast.ice_chance_12h, type: number, unit: "%"}
     - {name: forecast.ice_soon, type: number}
+    - {name: forecast.salt_soon, type: number}
 flows:
 - name: Coldest road surface per hour
   spec:
@@ -70,6 +71,12 @@ alarmRules:
   spec:
     # The road forecast says so, and there is none yet. Only for stations that have a forecast.
     source: {labels: {kind: road-weather}, stream: forecast.ice_soon}
+    condition: {op: eq, value: 1}
+    severity: warning
+- name: Freezes within 6 hours unless salted
+  spec:
+    # The road forecast counts on the crew to keep the road open. This says when it has to.
+    source: {labels: {kind: road-weather}, stream: forecast.salt_soon}
     condition: {op: eq, value: 1}
     severity: warning
 - name: Poor visibility

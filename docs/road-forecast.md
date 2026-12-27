@@ -19,7 +19,8 @@ The places and readings in these pictures are made up.
 
 1. Open the station under **Devices**, choose the tab **Road forecast** and press **Set up the road forecast**.
 2. Say what the road is like there. **Open sky** is how much of the sky the road sees: a road between trees or rock walls stays
-   warmer at night. A **bridge** cools from below too, so it freezes first.
+   warmer at night. A **bridge** cools from below too, so it freezes first. Leave **Salting and ploughing** as it is, unless you know
+   better; see [below](#salted-roads).
 
    ![The settings of a road forecast](images/forecast-setup.png)
 
@@ -38,15 +39,27 @@ The sentence on top says what matters most: whether and when something frozen is
   what lies on the road.
 - **Grip** goes from about 0.8 on a dry road to 0.1 on wet ice. If the station has a grip sensor (`pavement1.friction`), the forecast
   starts from what that measures. If not, it is an estimate from what lies on the road, and the band is wider.
-- **Chance of ice** is how many of 30 runs with slightly different weather end up with something frozen on the road.
+- **Chance of ice** is how many of 30 runs with slightly different weather and salting end up with something frozen on the road.
 - **With Environment Canada** or **Station alone** shows both ways to do it. The server makes both, so you can compare them.
+
+## Salted roads
+
+Most roads with a weather station are salted and ploughed in winter, so water on them stays liquid well below 0 °C. The forecast counts
+on that as far as the station shows it: hours in which something wet stayed liquid below -1 °C speak for a crew that keeps the road
+open, hours with ice or snow speak against. Older hours count for less, and until it has seen some it takes the road for a fairly well
+kept one. In the settings you can also say **Yes** or **No**.
+
+![A road that stays open only if it is salted](images/forecast-salt.png)
+
+The forecast says what comes **if the crew does its work as usual**. So where the road would freeze without that, it says from when.
+Below about -15 °C salt does less and less, and the forecast takes that into account.
 
 ## Warnings
 
-When ice is likely within 6 hours and there is none yet, the pack raises the alarm **Ice likely within 6 hours**. The station then
-shows on the map and under **Needs attention**. Ice that a sensor already sees raises the alarm **Ice or snow on the road** as before.
+When ice is likely within 6 hours in spite of salt, and there is none yet, the pack raises the alarm **Ice likely within 6 hours**.
+When the road stays open only if it is salted, the alarm is **Freezes within 6 hours unless salted**. The station then shows on the map and under **Needs attention**. Ice that a sensor already sees raises the alarm **Ice or snow on the road** as before.
 
-![Three stations that need a look because ice is likely](images/overview-ice.png)
+![Three stations that need a look: two will be icy, one has to be salted](images/overview-ice.png)
 
 A forecast never changes a sign by itself. To propose a message, make an automation on the stream `forecast.ice_soon` with
 **Ask first**, so that an operator decides. See [A highway corridor](highway-corridor.md).
@@ -71,13 +84,31 @@ This is the other half, from 15 January to 27 February, as the average error of 
 | 12 h | 2.7 °C | 3.9 °C | 8.3 °C |
 | 24 h | 2.6 °C | 5.5 °C | 4.6 °C |
 
-So the station alone is good for some hours, and after that the public forecast is clearly better. Keep in mind:
+So the station alone is good for some hours, and after that the public forecast is clearly better.
 
-- The public forecasts in that test were American ones. How it does with those of Environment Canada, your own scores will tell.
+Those were American forecasts. With the ones of Environment Canada we tried 19 stations in Ontario and one in Maine, from 1 to 27
+December 2026: the road temperature was off by 1.8 °C after 6 hours, 1.7 °C after 12 and 1.4 °C after 24, against 3.3, 3.9 and 2.8 °C
+if the road had stayed as it was. It was about 0.8 °C too cold.
+
+Salt was then tuned on 39 stations in Ontario and tried on 20 others, in the same weeks. This counts the hours for which a frozen road
+was forecast, and what the sensor in the road saw:
+
+| Ahead | Forecast frozen, and was not | Without salt in the model | Frozen hours that were foreseen | Without salt in the model |
+| --- | --- | --- | --- | --- |
+| 1 to 3 h | 40 of 90 | 216 of 275 | 50 of 70 | 59 of 70 |
+| 4 to 8 h | 59 of 117 | 192 of 265 | 58 of 129 | 73 of 129 |
+| 9 to 15 h | 52 of 114 | 297 of 382 | 62 of 201 | 85 of 201 |
+| 16 to 24 h | 66 of 122 | 564 of 661 | 56 of 226 | 97 of 226 |
+
+As alarms: of 25 times that ice came within 6 hours, **Ice likely** alone foresaw 7, with 9 false ones. Together with **Freezes unless
+salted** it was 13, with 24 false ones. Without salt in the model it was 17, with 101 false ones. Keep in mind:
+
+- Counting on salt has a price: some real ice is missed that the forecast used to foresee. Do not take silence for a safe road.
+
 - The road was within the band 55 to 66 % of the time in that half, less than the 80 % it aims for. It is less sure than it looks.
-- Ice, frost, snow and grip have **not** been checked against a real road, because those stations do not report them reliably.
-  The curve from surface to grip is our own.
-- It does not know when the road was salted or ploughed, other than from the freezing point and the state that the sensor reports.
+- Grip has **not** been checked against a real road, for want of readings. The curve from surface to grip is our own.
+- It does not know when a crew was out. It learns from the state that the sensor reports how well the road is usually kept.
+- Ice sensors err too, and see one spot. A few stations had most of the ice in this test.
 - It is for the spot where the sensor is. A shaded bend a kilometre on can freeze earlier.
 
 Watch the scores for some winter weeks before you act on it, and let people decide.
