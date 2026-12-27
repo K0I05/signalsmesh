@@ -96,7 +96,12 @@ func (e *Engine) startWave(ctx context.Context, r store.Rollout, wave int) error
 			}
 			rid := r.ID
 			c, err := tx.CreateCommand(ctx, store.Command{ResourceID: t.DeviceID, Name: OTACommand, Params: params, RolloutID: &rid}, OTACommandTTL)
-			if err != nil {
+			if store.IsBlocked(err) {
+				if err := tx.SkipTarget(ctx, r.ID, t.DeviceID, err.Error()); err != nil {
+					return err
+				}
+				continue
+			} else if err != nil {
 				return err
 			}
 			cmds[t.DeviceID] = c.ID

@@ -654,6 +654,20 @@ func (x *executor) command(ctx context.Context, n int, s Step) error {
 			detail = fmt.Sprintf("%s %s to %s; not sent: %s", s.Command, raw, names(rs), heldText(holds))
 		}
 	}
+	if len(rs) > 0 {
+		var blocked string
+		if rs, blocked, err = x.unblocked(ctx, s, raw, rs); err != nil {
+			return err
+		}
+		if blocked != "" {
+			if detail = "nothing sent: " + blocked; len(rs) > 0 {
+				detail = fmt.Sprintf("%s %s to %s; not sent: %s", s.Command, raw, names(rs), blocked)
+			}
+			if len(holds) > 0 {
+				detail += "; " + heldText(holds)
+			}
+		}
+	}
 	done, lines := x.st.Done, len(x.log)
 	x.st.Done = n + 1
 	x.note(detail)

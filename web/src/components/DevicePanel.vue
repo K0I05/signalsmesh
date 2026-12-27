@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { api, formatLabels, parseLabels, type Command, type Device, type DeviceType, type Point, type Widget } from '../api'
+import { api, formatLabels, parseLabels, type Command, type Device, type DeviceControl, type DeviceType, type Point, type Widget } from '../api'
 import { confirm, copyText, say } from '../dialogs'
 import { debounce, useLive, type Change } from '../live'
 import { pulseOf, PULSE } from '../attention'
@@ -11,6 +11,7 @@ import { browserZone, resolveRange } from '../widgets/timerange'
 import ChartWidget from '../widgets/ChartWidget.vue'
 import AttributesPanel from './AttributesPanel.vue'
 import BeaconPanel from './BeaconPanel.vue'
+import DeviceTags from './DeviceTags.vue'
 import CameraPanel from './CameraPanel.vue'
 import LightingPanel from './LightingPanel.vue'
 import LoRaWANPanel from './LoRaWANPanel.vue'
@@ -65,15 +66,24 @@ async function run(fn: () => Promise<unknown>, done = '') {
 
 const types = ref<DeviceType[]>([])
 const type = computed(() => types.value.find((t) => t.id === props.device.deviceTypeId))
-const cmdNames = computed(() => ((type.value?.spec.commands ?? []) as { name: string }[]).map((c) => c.name))
+const cmdNames = computed(() => (type.value?.spec.commands ?? []).map((c) => c.name))
 onMounted(async () => {
   await Promise.all([
     run(async () => (latest.value = await api.latest(props.device.id))),
     refreshCommands(),
+    loadControl(),
     owned.value && api.deviceTypes(props.device.ownerWorkspace).then((t) => (types.value = t)).catch(() => {}),
   ])
   loading.value = false
 })
+
+// What stands in the way of commands: tags, and interlocks of its type.
+const control = ref<DeviceControl>()
+async function loadControl() {
+  control.value = await api.control(props.device.id).catch(() => control.value)
+}
+const locks = computed(() => control.value?.interlocks ?? [])
+const stopped = computed(() => !!control.value?.tags.some((t) => t.kind === 'stop'))
 
 // ---- readings ----
 const latest = ref<Record<string, Point>>({})
@@ -96,21 +106,24 @@ const pictures = computed(() => (void tick.value, Date.parse(latest.value.image?
 const reloadLatest = debounce(async () => {
   latest.value = await api.latest(props.device.id).catch(() => latest.value)
   tick.value++
+  if (locks.value.length) loadControl()
 }, 1000)
 function onLive(c: Change) {
   if (c.k === 'data') reloadLatest()
   else if (c.k === 'command') refreshCommands()
+  else if (c.k === 'tag') loadControl()
   else if (c.k === 'attributes') attrBump.value++
 }
 useLive(computed(() => [props.device.id]), onLive, () => {
   reloadLatest()
   refreshCommands()
+  loadControl()
   attrBump.value++
 })
 
 // ---- commands ----
 const commands = ref<Command[]>([])
-const cmd = ref({ name: '', params: '{}', ttl: '1h' })
+const cmd = ref({ name: '', params: '{}', ttl: '1h', reason: '' })
 async function refreshCommands() {
   commands.value = await api.commands(props.device.id).catch(() => commands.value)
 }
@@ -122,7 +135,7 @@ async function sendCommand() {
     error.value = 'Parameters must be a JSON object.'
     return
   }
-  if (await run(() => api.sendCommand(props.device.id, { name: cmd.value.name, params, ttl: cmd.value.ttl }), 'Command queued')) refreshCommands()
+  if (await run(() => api.sendCommand(props.device.id, { name: cmd.value.name, params, ttl: cmd.value.ttl, reason: cmd.value.reason }), 'Command queued')) refreshCommands()
 }
 const cancelCommand = async (c: Command) => (await run(() => api.cancelCommand(c.id))) && refreshCommands()
 const short = (v: unknown) => {
@@ -176,6 +189,7 @@ async function remove() {
       <template v-if="type"><span aria-hidden="true">·</span><span>{{ type.name }}</span></template>
       <span v-for="(v, k) in device.labels" :key="k" class="tag">{{ k }}={{ v }}</span>
     </p>
+    <DeviceTags :device="device.id" :name="device.name" :control="control" @changed="loadControl(), refreshCommands()" />
     <div class="tabs" role="tablist">
       <button v-for="t in tabs" :key="t" type="button" role="tab" :aria-selected="tab === t" @click="tab = t">{{ TABS[t] }}</button>
     </div>
@@ -231,13 +245,27 @@ async function remove() {
         </label>
         <label class="wide">Parameters (JSON) <input v-model="cmd.params" placeholder='{"delay": 5}' /></label>
         <label>Give up after <input v-model="cmd.ttl" size="6" /></label>
-        <button type="submit">Send</button>
+        <label class="wide">Why (optional) <input v-model="cmd.reason" maxlength="500" placeholder="for the operator log" /></label>
+        <button type="submit" :disabled="stopped">Send</button>
       </form>
+      <template v-if="locks.length">
+        <h3>Interlocks</h3>
+        <table>
+          <tbody>
+            <tr v-for="(l, i) in locks" :key="i">
+              <td><code>{{ l.command }}</code></td>
+              <td>needs <code>{{ l.allow }}</code><template v-if="l.when"> when <code>{{ l.when }}</code></template><div v-if="l.why" class="hint">{{ l.why }}</div></td>
+              <td class="nowrap"><span class="pill" :class="l.depends ? '' : l.ok ? 'succeeded' : 'failed'">{{ l.depends ? 'checked when sent' : l.ok ? 'allows it' : 'blocks it' }}</span></td>
+            </tr>
+          </tbody>
+        </table>
+        <h3>Sent</h3>
+      </template>
       <table>
         <thead><tr><th>Command</th><th>Status</th><th>Sent</th><th>Result</th><th></th></tr></thead>
         <tbody>
           <tr v-for="c in commands" :key="c.id">
-            <td><code>{{ c.name }}</code> <span class="hint" :title="JSON.stringify(c.params)">{{ short(c.params) }}</span></td>
+            <td><code>{{ c.name }}</code> <span class="hint" :title="JSON.stringify(c.params)">{{ short(c.params) }}</span><div v-if="c.reason" class="hint">{{ c.reason }}</div></td>
             <td><span :class="['pill', c.status]">{{ c.status }}</span></td>
             <td>{{ new Date(c.createdAt).toLocaleString() }}</td>
             <td :class="{ error: c.error }" :title="showResult(c)">{{ showResult(c).slice(0, 80) }}</td>

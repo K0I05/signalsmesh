@@ -122,16 +122,37 @@ type Alarm struct {
 	ClearedAt     *time.Time `json:"clearedAt"`
 	AckedAt       *time.Time `json:"ackedAt"`
 	AckedBy       *string    `json:"ackedBy"`
+	AckedByName   string     `json:"ackedByName,omitempty"`
+	AckNote       string     `json:"ackNote,omitempty"`
+	// Shelved is set while the alarm is set aside.
+	Shelved *AlarmShelf `json:"shelved,omitempty"`
+}
+
+// AlarmShelf is for how long an alarm is set aside, and why.
+type AlarmShelf struct {
+	ID     string    `json:"id"`
+	Until  time.Time `json:"until"`
+	Reason string    `json:"reason"`
+	SetBy  string    `json:"setBy"`
 }
 
 const alarmSelect = `SELECT a.id::text, a.rule_id::text, r.name, a.workspace_id::text, w.name, a.resource_id::text, res.name,
-	a.severity, a.raised_at, a.raise_value, a.cleared_at, a.acked_at, a.acked_by::text
-	FROM alarms a JOIN alarm_rules r ON r.id = a.rule_id JOIN resources res ON res.id = a.resource_id JOIN workspaces w ON w.id = a.workspace_id `
+	a.severity, a.raised_at, a.raise_value, a.cleared_at, a.acked_at, a.acked_by::text, COALESCE(au.email, ''), a.ack_note,
+	sh.id::text, sh.until, sh.reason, sh.set_by_name
+	FROM alarms a JOIN alarm_rules r ON r.id = a.rule_id JOIN resources res ON res.id = a.resource_id JOIN workspaces w ON w.id = a.workspace_id
+	LEFT JOIN users au ON au.id = a.acked_by
+	LEFT JOIN alarm_shelves sh ON sh.rule_id = a.rule_id AND sh.resource_id = a.resource_id AND sh.until > now() AND a.cleared_at IS NULL `
 
 func scanAlarm(r pgx.Row) (Alarm, error) {
 	var a Alarm
+	var id, reason, by *string
+	var until *time.Time
 	err := r.Scan(&a.ID, &a.RuleID, &a.RuleName, &a.WorkspaceID, &a.WorkspaceName, &a.ResourceID, &a.ResourceName,
-		&a.Severity, &a.RaisedAt, &a.RaiseValue, &a.ClearedAt, &a.AckedAt, &a.AckedBy)
+		&a.Severity, &a.RaisedAt, &a.RaiseValue, &a.ClearedAt, &a.AckedAt, &a.AckedBy, &a.AckedByName, &a.AckNote,
+		&id, &until, &reason, &by)
+	if err == nil && id != nil {
+		a.Shelved = &AlarmShelf{ID: *id, Until: *until, Reason: *reason, SetBy: *by}
+	}
 	return a, mapErr(err)
 }
 
@@ -184,9 +205,10 @@ func (s *Store) ClearAlarm(ctx context.Context, id string, at time.Time) (Alarm,
 	return s.alarmChanged(ctx, id)
 }
 
-// AckAlarm records who acknowledged an alarm (first ack wins).
-func (s *Store) AckAlarm(ctx context.Context, id, userID string, at time.Time) (Alarm, error) {
-	if _, err := s.db.Exec(ctx, `UPDATE alarms SET acked_at = $3, acked_by = $2 WHERE id::text = $1 AND acked_at IS NULL`, id, userID, at); err != nil {
+// AckAlarm records who acknowledged an alarm, and what they wrote (first ack
+// wins).
+func (s *Store) AckAlarm(ctx context.Context, id, userID, note string, at time.Time) (Alarm, error) {
+	if _, err := s.db.Exec(ctx, `UPDATE alarms SET acked_at = $3, acked_by = $2, ack_note = $4 WHERE id::text = $1 AND acked_at IS NULL`, id, userID, at, note); err != nil {
 		return Alarm{}, mapErr(err)
 	}
 	return s.alarmChanged(ctx, id)

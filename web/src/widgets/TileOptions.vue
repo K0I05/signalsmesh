@@ -32,6 +32,7 @@ const ruleError = computed(() => {
   }
 })
 
+const AGES = ['value', 'gauge', 'status', 'table', 'map', 'diagram', 'control']
 const controls = computed(() => o.value.controls ?? [])
 const setControl = (i: number, patch: Partial<Control>) => set({ controls: controls.value.map((c, j) => (j === i ? { ...c, ...patch } : c)) })
 // Params are typed as text and kept once they are valid JSON.
@@ -143,8 +144,12 @@ function removeControl(i: number) {
     <label class="check"><input type="checkbox" :checked="o.trail" @change="set({ trail: flag($event) })" /> Draw where devices have been (first 10)</label>
     <label v-if="widget.source.labels" class="check"><input type="checkbox" :checked="o.assets" @change="set({ assets: flag($event) })" /> Also show assets with these labels, such as stretches of road</label>
     <label class="check"><input type="checkbox" :checked="o.incidents" @change="set({ incidents: flag($event) })" /> Also show open incidents</label>
-    <label>Gray when older than <input size="6" placeholder="never" :value="o.staleAfter" @input="set({ staleAfter: val($event).trim() || undefined })" /></label>
   </template>
+
+  <label v-if="AGES.includes(widget.type)">
+    Old after <input size="6" placeholder="as the dashboard" :value="o.staleAfter" @input="set({ staleAfter: val($event).trim() || undefined })" />
+    <span class="hint">An older reading is shown as old, such as 90s, 15m or 24h.</span>
+  </label>
 
   <template v-if="['gauge', 'status', 'map'].includes(widget.type)">
     <label>
@@ -198,8 +203,10 @@ function removeControl(i: number) {
         <input size="4" placeholder="unit" aria-label="Unit" :value="c.unit" @input="setControl(i, { unit: val($event) || undefined })" />
       </div>
       <label class="check"><input type="checkbox" :checked="c.confirm" @change="setControl(i, { confirm: flag($event) })" /> Ask first</label>
+      <label class="check"><input type="checkbox" :checked="c.reason" :disabled="c.target === 'attribute'" @change="setControl(i, { reason: flag($event) })" /> Ask why, for the operator log</label>
+      <label v-if="c.target !== 'attribute'" title="A command that the device has not collected by then is dropped, so that it does nothing by surprise later">Give up after <input size="5" placeholder="1h" aria-label="Give up after" :value="c.ttl" @input="setControl(i, { ttl: val($event).trim() || undefined })" /></label>
     </div>
-    <button v-if="controls.length < 12" class="small" type="button" @click="set({ controls: [...controls, { label: '', kind: 'button', target: 'command', name: '' }] })">Add control</button>
+    <button v-if="controls.length < 12" class="small" type="button" @click="set({ controls: [...controls, { label: '', kind: 'button', target: 'command', name: '', confirm: true, ttl: '1m' }] })">Add control</button>
     <p class="hint">People need permission to send commands or set attributes on the device; others see an error.</p>
   </template>
 </template>

@@ -6,7 +6,7 @@ import { current } from './workspace'
 export const openAlarms = ref(0)
 export async function countAlarms() {
   const ws = current.value
-  const n = ws ? await api.alarms(ws, { open: true, below: true, limit: 1000 }).then((l) => l.length).catch(() => 0) : 0
+  const n = ws ? await api.alarms(ws, { open: true, below: true, limit: 1000 }).then((l) => l.filter((a) => !a.shelved).length).catch(() => 0) : 0
   if (ws === current.value) openAlarms.value = n
 }
 

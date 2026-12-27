@@ -312,6 +312,46 @@ func (e *Engine) tell(ctx context.Context, tx *store.Store, spec AlarmSpec, ev E
 	if err := tx.QueueAlarm(ctx, ev.Alarm.ResourceID, now, vals); err != nil {
 		return err
 	}
+	// Automations still run: setting an alarm aside only keeps it quiet.
+	if hushed, err := tx.Hushed(ctx, ev.Alarm); err != nil || hushed {
+		return err
+	}
+	return e.tellPeople(ctx, tx, spec, ev)
+}
+
+// EndShelves takes alarms off the shelf when their time is over. People hear
+// about those that came up meanwhile and are still on. What they are told is
+// saved together with the end of the shelf, so that it is said once.
+func (e *Engine) EndShelves(ctx context.Context) error {
+	return e.db.InTx(ctx, func(tx *store.Store) error {
+		list, err := tx.EndShelves(ctx, e.Now().UTC())
+		if err != nil {
+			return err
+		}
+		for _, a := range list {
+			r, err := tx.GetAlarmRule(ctx, a.RuleID)
+			if errors.Is(err, store.ErrNotFound) {
+				continue
+			} else if err != nil {
+				return err
+			}
+			spec, err := DecodeAlarmSpec(r.Spec)
+			if err != nil {
+				slog.Warn("alarm rule failed", "rule", r.ID, "err", err)
+				continue
+			}
+			if err := e.tellPeople(ctx, tx, spec, Event{Kind: "raised", Alarm: a}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// tellPeople queues an alarm event for the people and systems that the rule
+// notifies.
+func (e *Engine) tellPeople(ctx context.Context, tx *store.Store, spec AlarmSpec, ev Event) error {
+	now := e.Now().UTC()
 	event, err := json.Marshal(ev)
 	if err != nil {
 		return err

@@ -75,6 +75,11 @@ func (s *Store) SetAttributes(ctx context.Context, deviceID, scope string, value
 			SELECT id FROM resources WHERE id::text = $1 FOR UPDATE)`, deviceID).Scan(&n); err != nil {
 			return mapErr(err)
 		}
+		if scope == ScopeShared { // these are sent to the device
+			if err := stopped(ctx, tx, deviceID); err != nil {
+				return err
+			}
+		}
 		keys := make([]string, 0, len(values))
 		vals := make([]string, 0, len(values))
 		for k, v := range values {
@@ -131,6 +136,11 @@ func (s *Store) SetAttributes(ctx context.Context, deviceID, scope string, value
 func (s *Store) DeleteAttribute(ctx context.Context, deviceID, scope, key string) error {
 	defer s.touch(ChangeAttributes, deviceID)
 	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		if scope == ScopeShared {
+			if err := stopped(ctx, tx, deviceID); err != nil {
+				return err
+			}
+		}
 		tag, err := tx.Exec(ctx, `DELETE FROM device_attributes WHERE resource_id = $1::uuid AND scope = $2 AND key = $3`,
 			uid(deviceID), scope, key)
 		if err != nil {

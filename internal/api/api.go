@@ -283,7 +283,7 @@ func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options
 	auth("PUT /api/v1/alarm-rules/{id}", s.updateAlarmRule)
 	auth("DELETE /api/v1/alarm-rules/{id}", s.deleteAlarmRule)
 	auth("GET /api/v1/workspaces/{id}/alarms", s.listAlarms)
-	auth("POST /api/v1/alarms/{id}/ack", s.ackAlarm)
+	s.operationRoutes(auth)
 
 	auth("POST /api/v1/grants", s.createGrant)
 	auth("GET /api/v1/grants/received", s.listGrantsReceived)
@@ -466,6 +466,11 @@ func (s *Server) audit(r *http.Request, c *caller, ws, action, target string, gr
 }
 
 func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
+	if store.IsBlocked(err) {
+		// Not a fault: a tag or an interlock says no, and the person is told.
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
 	slog.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
 	writeError(w, http.StatusInternalServerError, "internal error")
 }

@@ -133,7 +133,8 @@ func (s *Store) ActivityOf(ctx context.Context, ids []string) (map[string]Activi
 	rows, err := s.db.Query(ctx, `
 		SELECT d.id::text, l.ts, coalesce(a.n, 0) FROM unnest($1::uuid[]) AS d(id)
 		LEFT JOIN (SELECT resource_id, max(ts) AS ts FROM stream_latest WHERE resource_id = ANY($1::uuid[]) GROUP BY 1) l ON l.resource_id = d.id
-		LEFT JOIN (SELECT resource_id, count(*) AS n FROM alarms WHERE cleared_at IS NULL AND resource_id = ANY($1::uuid[]) GROUP BY 1) a ON a.resource_id = d.id`, ids)
+		LEFT JOIN (SELECT resource_id, count(*) AS n FROM alarms x WHERE cleared_at IS NULL AND resource_id = ANY($1::uuid[])
+			AND NOT EXISTS (SELECT 1 FROM alarm_shelves s WHERE s.rule_id = x.rule_id AND s.resource_id = x.resource_id AND s.until > now()) GROUP BY 1) a ON a.resource_id = d.id`, ids)
 	if err != nil {
 		return nil, err
 	}

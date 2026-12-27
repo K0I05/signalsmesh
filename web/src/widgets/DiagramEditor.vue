@@ -282,7 +282,7 @@ function setClick(c?: Omit<Click, 'element'>) {
 }
 const does = computed({
   get: () => (!click.value ? '' : click.value.page ? 'page' : 'command'),
-  set: (v: string) => setClick(v === 'page' ? { page: props.pages[0]!.id } : v === 'command' ? { command: '', confirm: true } : undefined),
+  set: (v: string) => setClick(v === 'page' ? { page: props.pages[0]!.id } : v === 'command' ? { command: '', confirm: true, ttl: '1m' } : undefined),
 })
 const title = (i: Item) => (i.kind === 'pipe' ? 'Pipe' : i.kind === 'label' ? 'Text' : symbolOf(i.kind)!.name)
 

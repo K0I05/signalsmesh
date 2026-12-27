@@ -523,6 +523,8 @@ func (e *Engine) write(ctx context.Context, targets []model.Resource, ts time.Ti
 			var inv *store.InvalidError
 			if errors.As(err, &inv) {
 				return evalError{fmt.Errorf("%s: %s", t.Name, inv.Msg)}
+			} else if store.IsBlocked(err) {
+				return evalError{err}
 			} else if err != nil {
 				return err
 			}

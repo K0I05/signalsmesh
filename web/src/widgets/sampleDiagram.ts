@@ -26,4 +26,4 @@ export const SAMPLE_BINDINGS: Binding[] = [
   { element: 'valve', stream: 'valve_open', action: 'fill', rules: '= true #27ab83, = false #e12d39' },
   { element: 'temp_text', stream: 'temperature', action: 'text', unit: '°C' },
 ]
-export const SAMPLE_CLICKS: Click[] = [{ element: 'pump', command: 'toggle_pump', confirm: true }]
+export const SAMPLE_CLICKS: Click[] = [{ element: 'pump', command: 'toggle_pump', confirm: true, ttl: '1m' }]

@@ -7,6 +7,7 @@ import { match, parseRules, type Rule } from './diagram'
 import { ago, colorOf, fmt, readingName, toNumber } from './format'
 import { reading, timeCells, timeHead, type Csv } from './csv'
 import { useReader } from '../reader'
+import { useStale } from '../stale'
 import { bucketSeconds, type TimeWindow } from './timerange'
 import { PATH, onEarth, parsePath, startMap, type LatLon } from '../map'
 
@@ -47,17 +48,18 @@ function place(r: LatestRow) {
 // or gray when that reading is too old to go by.
 const STALE = '#829ab1'
 const PLAIN = '#257de0'
-const staleMs = computed(() => bucketSeconds(props.widget.options?.staleAfter, 0, 1) * 1000)
+const old = useStale(() => props.widget.options?.staleAfter)
 function lookOf(r: LatestRow) {
   const first = props.widget.streams?.[0]
   const p = first ? r.streams[first] : undefined
-  if (p && props.widget.options?.staleAfter && Date.now() - Date.parse(p.ts) > staleMs.value) return { color: STALE, label: 'No recent data' }
+  // Where the tile itself gives an age, that counts for attributes too.
+  if (p && old(props.widget.options?.staleAfter ? first!.replace('attr:', '') : first!, p.ts)) return { color: STALE, label: 'No recent data' }
   return first ? match(rules.value, p?.value) : undefined
 }
 // What the colours mean, when the rules say so in words.
 const legend = computed(() => {
   const named = rules.value.filter((r) => r.label && r.color).map((r) => ({ color: r.color!, label: r.label! }))
-  return named.length && props.widget.options?.staleAfter ? [...named, { color: STALE, label: 'No recent data' }] : named
+  return named.length && old.after.value ? [...named, { color: STALE, label: 'No recent data' }] : named
 })
 
 // Where a device has been: its last position in each bucket of the period.

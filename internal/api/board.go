@@ -288,6 +288,9 @@ func (s *Server) boardAlarms(w http.ResponseWriter, r *http.Request, c *caller) 
 	out := []item{}
 	gate := &streamGate{s: s, c: c, grants: map[string][]access.Grant{}}
 	for _, a := range alarms {
+		if a.Shelved != nil {
+			continue
+		}
 		stream := watched[a.RuleID]
 		if stream == "" {
 			continue

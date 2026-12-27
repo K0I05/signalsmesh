@@ -1,15 +1,18 @@
 <script setup lang="ts">
-import { onUnmounted, reactive, ref, watch } from 'vue'
-import { api, type Control, type Point, type Widget } from '../api'
-import { fmt, readingName, toNumber } from './format'
-import { confirm } from '../dialogs'
+import { computed, onUnmounted, reactive, ref, watch } from 'vue'
+import { api, type Command, type Control, type DeviceControl, type Point, type Widget } from '../api'
+import { ago, fmt, readingName, toNumber } from './format'
+import { answer, cautionTag, inTheWay, isOn, settle, stopTag, type Say } from '../command'
+import { ask, confirm } from '../dialogs'
+import { useStale } from '../stale'
 
-const props = defineProps<{ widget: Widget; deviceId: string; tick: number; editing: boolean }>()
+const props = defineProps<{ widget: Widget; deviceId: string; name: string; tick: number; editing: boolean }>()
 const values = ref<Record<string, Point>>({})
 const error = ref('')
 interface State {
   draft?: number | string // what is typed in a number field
   busy?: boolean
+  run?: number // which use of it the note is about
   note?: string
   bad?: boolean
 }
@@ -48,22 +51,53 @@ watch(
 let gone = false
 onUnmounted(() => (gone = true))
 
+// What stands in the way: tags on the device, and interlocks of its type.
+const control = ref<DeviceControl>()
+watch(
+  () => [props.deviceId, props.tick] as const,
+  async ([id], before) => {
+    if (id !== before?.[0]) control.value = undefined
+    const c = id ? await api.control(id).catch(() => undefined) : undefined
+    if (id === props.deviceId) control.value = c
+  },
+  { immediate: true },
+)
+const stop = computed(() => stopTag(control.value))
+const caution = computed(() => cautionTag(control.value))
+const blocked = (c: Control) => inTheWay(control.value, c.target === 'attribute' ? undefined : c.name)
+
+const old = useStale(() => props.widget.options?.staleAfter)
 const current = (c: Control) => (readingOf(c) ? values.value[readingOf(c)]?.value : undefined)
-const isOn = (c: Control) => {
-  const v = current(c)
-  return v === 'on' || v === 'true' || toNumber(v) === 1
-}
+const aged = (c: Control) => old(readingOf(c), values.value[readingOf(c)]?.ts)
+// A switch says on or off only when that is known now.
+const known = (c: Control) => current(c) !== undefined && !aged(c)
 const draftOf = (c: Control, i: number) => st(i).draft ?? toNumber(current(c)) ?? ''
+const show = (c: Control, v: unknown) => (c.kind === 'switch' ? (isOn(v) ? 'on' : 'off') : fmt(v, { ...props.widget, options: { unit: c.unit } }))
+
+// permit asks before sending, and why, if the control or a caution tag wants
+// that. It gives the reason, or null when the person changed their mind.
+async function permit(c: Control, value?: boolean | number): Promise<string | null> {
+  if (!c.confirm && !c.reason && !caution.value) return ''
+  const name = c.label || c.name
+  const from = value !== undefined && known(c) ? `from ${show(c, current(c))} ` : ''
+  const title = `${props.name || 'This device'}: ${name}${value === undefined ? '' : ` ${from}to ${show(c, value)}`}?`
+  const text = caution.value ? `Caution: ${caution.value.note} (${caution.value.setBy})` : undefined
+  if (c.reason) return ask(title, { label: 'Why? This goes in the operator log.', text, action: 'Send' })
+  return (await confirm(title, { text, action: 'Send', danger: false })) ? '' : null
+}
 
 async function send(c: Control, i: number, value?: boolean | number) {
   const s = st(i)
   if (props.editing || !props.deviceId || s.busy) return
   const device = props.deviceId
-  if (c.confirm && !(await confirm(`${c.label || c.name}${value === undefined ? '' : `: ${typeof value === 'boolean' ? (value ? 'on' : 'off') : fmt(value, { ...props.widget, options: { unit: c.unit } })}`}?`, { action: 'Send', danger: false }))) return
-  if (gone || props.deviceId !== device) return // another device was picked while asking
-  // Another device may be picked while we wait; its notes are its own.
-  const say = (note: string, bad = false) => {
-    if (!gone && props.deviceId === device) Object.assign(st(i), { note, bad })
+  const reason = await permit(c, value)
+  if (reason === null || gone || props.deviceId !== device) return // another device may be picked while asking
+  // Another device may be picked while we wait; its notes are its own. So may
+  // the same control be used again.
+  const mine = (s.run = (s.run ?? 0) + 1)
+  const alive = () => !gone && props.deviceId === device && st(i).run === mine
+  const say: Say = (note, bad = false) => {
+    if (alive()) Object.assign(st(i), { note, bad })
   }
   s.busy = true
   say('Sending…')
@@ -71,30 +105,22 @@ async function send(c: Control, i: number, value?: boolean | number) {
     if (c.target === 'attribute') {
       await api.putAttributes(device, 'shared', { [c.name]: value ?? c.params })
       say('Set')
-      await load()
     } else {
       const params = { ...((c.params as Record<string, unknown>) ?? {}), ...(value === undefined ? {} : { [c.param || 'value']: value }) }
-      const cmd = await api.sendCommand(device, { name: c.name, params })
-      say('Sent, waiting for the device')
-      follow(device, cmd.id, say)
+      follow(c, value, device, await api.sendCommand(device, { name: c.name, params, ttl: c.ttl, reason: reason || undefined }), alive, say)
     }
     delete s.draft
+    await load()
   } catch (e) {
     say((e as Error).message, true)
   } finally {
     s.busy = false
   }
 }
-// Follows a command for a minute, then leaves it to the device page.
-async function follow(device: string, id: string, say: (note: string, bad?: boolean) => void) {
-  for (const wait of [1, 1, 2, 2, 4, 5, 10, 15, 20]) {
-    await new Promise((r) => setTimeout(r, wait * 1000))
-    if (gone || props.deviceId !== device) return
-    const cmd = await api.commands(device).then((l) => l.find((x) => x.id === id)).catch(() => undefined)
-    if (cmd?.status === 'succeeded') return load(), say('Done')
-    if (cmd && ['failed', 'expired', 'cancelled'].includes(cmd.status)) return say(cmd.error || `The command ${cmd.status}`, true)
-  }
-  say('No answer yet; it stays queued for the device')
+async function follow(c: Control, want: unknown, device: string, sent: Command, alive: () => boolean, say: Say) {
+  if (!(await answer(device, sent, alive, say))) return
+  if (want === undefined || !c.stream) return void (await load(), say('Done'))
+  await settle({ device, stream: c.stream, want, show: (v) => show(c, v), alive, say, seen: load })
 }
 function submit(c: Control, i: number) {
   const n = toNumber(draftOf(c, i))
@@ -110,24 +136,33 @@ function submit(c: Control, i: number) {
   <div class="w-controls">
     <p v-if="!deviceId" class="muted">Pick a device above.</p>
     <p v-if="error" class="muted">{{ error }}</p>
+    <p v-if="stop" class="w-stop"><b>Do not operate</b> {{ stop.note }} <small>{{ stop.setBy }}, {{ ago(stop.setAt) }}</small></p>
+    <p v-else-if="caution" class="w-caution"><b>Caution</b> {{ caution.note }} <small>{{ caution.setBy }}</small></p>
     <div v-for="(c, i) in controls()" :key="i" class="w-control">
-      <button v-if="c.kind === 'button'" type="button" :disabled="!deviceId || st(i).busy" @click="send(c, i)">{{ c.label || c.name || 'Button' }}</button>
+      <button v-if="c.kind === 'button'" type="button" :disabled="!deviceId || st(i).busy || !!blocked(c)" @click="send(c, i)">{{ c.label || c.name || 'Button' }}</button>
       <template v-else>
         <span class="w-control-name">
           {{ c.label || c.name }}
-          <small v-if="c.kind === 'number' && c.stream" class="hint">{{ readingName(c.stream) }} {{ fmt(current(c), { ...widget, options: { unit: c.unit } }) }}</small>
-          <small v-else-if="c.kind === 'switch' && current(c) === undefined" class="hint">state unknown</small>
+          <small v-if="readingOf(c) && current(c) === undefined" class="hint">state unknown</small>
+          <small v-else-if="aged(c)" class="hint"><b>Old · </b>{{ show(c, current(c)) }} {{ ago(values[readingOf(c)]?.ts) }}</small>
+          <small v-else-if="c.kind === 'number' && c.stream" class="hint">{{ readingName(c.stream) }} {{ show(c, current(c)) }}</small>
+          <small v-else-if="c.kind === 'switch' && known(c)" class="hint">{{ show(c, current(c)) }}</small>
         </span>
         <template v-if="c.kind === 'switch'">
-          <button type="button" role="switch" class="w-switch" :aria-checked="isOn(c)" :aria-label="c.label || c.name" :disabled="!deviceId || st(i).busy" @click="send(c, i, !isOn(c))"><i></i></button>
+          <button v-if="known(c)" type="button" role="switch" class="w-switch" :aria-checked="isOn(current(c))" :aria-label="c.label || c.name" :disabled="!deviceId || st(i).busy || !!blocked(c)" @click="send(c, i, !isOn(current(c)))"><i></i></button>
+          <!-- Which way a switch would go is a guess while its state is not known. -->
+          <span v-else class="w-onoff" role="group" :aria-label="c.label || c.name">
+            <button v-for="v in [true, false]" :key="String(v)" type="button" class="small secondary" :disabled="!deviceId || st(i).busy || !!blocked(c)" @click="send(c, i, v)">{{ v ? 'On' : 'Off' }}</button>
+          </span>
         </template>
         <form v-else class="w-set" @submit.prevent="submit(c, i)">
           <input type="number" :value="draftOf(c, i)" :min="c.min" :max="c.max" :step="c.step ?? 'any'" :aria-label="c.label || c.name" @input="st(i).draft = ($event.target as HTMLInputElement).value" />
           <span v-if="c.unit">{{ c.unit }}</span>
-          <button class="small" :disabled="!deviceId || st(i).busy">Set</button>
+          <button class="small" :disabled="!deviceId || st(i).busy || !!blocked(c)">Set</button>
         </form>
       </template>
       <small v-if="st(i).note" :class="st(i).bad ? 'error' : 'hint'" role="status">{{ st(i).note }}</small>
+      <small v-else-if="!stop && blocked(c)" class="hint">Not now: {{ blocked(c) }}</small>
     </div>
   </div>
 </template>

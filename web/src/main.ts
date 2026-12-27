@@ -15,6 +15,7 @@ import Cameras from './views/Cameras.vue'
 import SignalPage from './views/Signal.vue'
 import Signals from './views/Signals.vue'
 import Alarms from './views/Alarms.vue'
+import OperatorLog from './views/OperatorLog.vue'
 import Incidents from './views/Incidents.vue'
 import IncidentPage from './views/Incident.vue'
 import Approvals from './views/Approvals.vue'
@@ -53,6 +54,7 @@ const router = createRouter({
     { path: '/calculations', component: Calculations },
     { path: '/automations', component: Automations },
     { path: '/alarms', component: Alarms },
+    { path: '/log', component: OperatorLog },
     { path: '/incidents', component: Incidents },
     { path: '/incidents/:id', component: IncidentPage },
     { path: '/approvals', component: Approvals },
