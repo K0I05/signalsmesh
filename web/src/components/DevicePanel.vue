@@ -130,6 +130,9 @@ useLive(computed(() => [props.device.id]), onLive, () => {
 // ---- commands ----
 const commands = ref<Command[]>([])
 const cmd = ref({ name: '', params: '{}', ttl: '', reason: '' })
+// What holds without a time limit. An interlock shortens any limit to the age it accepts of a reading.
+const giveUp = computed(() =>
+  locks.value.some((l) => l.command === cmd.value.name) ? 'by interlock' : /^(write|modbus_write|ptz|snapshot)$/.test(cmd.value.name) ? '5m' : '1h')
 async function refreshCommands() {
   commands.value = await api.commands(props.device.id).catch(() => commands.value)
 }
@@ -259,7 +262,7 @@ async function remove() {
           <datalist id="cmd-names"><option v-for="n in cmdNames" :key="n" :value="n" /></datalist>
         </label>
         <label class="wide">Parameters (JSON) <input v-model="cmd.params" placeholder='{"delay": 5}' /></label>
-        <label>Give up after <input v-model="cmd.ttl" size="6" :placeholder="/^(write|modbus_write|ptz|snapshot)$/.test(cmd.name) ? '5m' : '1h'" /></label>
+        <label>Give up after <input v-model="cmd.ttl" size="10" :placeholder="giveUp" /></label>
         <label class="wide">Why (optional) <input v-model="cmd.reason" maxlength="500" placeholder="for the operator log" /></label>
         <button type="submit" :disabled="stopped">Send</button>
       </form>
