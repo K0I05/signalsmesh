@@ -16,9 +16,13 @@ import (
 	"github.com/K0I05/signalsmesh/internal/store"
 )
 
+// opSilent holds when a stream that had values has had none for the rule's
+// "for" time. It has no threshold.
+const opSilent = "silent"
+
 // Condition compares a stream value with a threshold.
 type Condition struct {
-	Op    string  `json:"op"` // gt, gte, lt, lte, eq, ne
+	Op    string  `json:"op"` // gt, gte, lt, lte, eq, ne, or silent
 	Value float64 `json:"value"`
 }
 
@@ -79,8 +83,11 @@ func (s *AlarmSpec) Validate() error {
 	if !ingest.ValidStream(s.Source.Stream) {
 		return errors.New("source.stream is not a valid stream name")
 	}
-	if !slices.Contains([]string{"gt", "gte", "lt", "lte", "eq", "ne"}, s.Condition.Op) {
-		return errors.New("condition.op must be one of gt, gte, lt, lte, eq, ne")
+	if !slices.Contains([]string{"gt", "gte", "lt", "lte", "eq", "ne", opSilent}, s.Condition.Op) {
+		return errors.New("condition.op must be one of gt, gte, lt, lte, eq, ne, silent")
+	}
+	if s.Condition.Op == opSilent && s.For.D() < time.Minute {
+		return errors.New("condition.op silent needs for, how long nothing may have come, of at least 1m")
 	}
 	if s.For < 0 || s.For.D() > 7*24*time.Hour {
 		return errors.New("for must be between 0 and 7 days")
@@ -214,6 +221,10 @@ func (e *Engine) RunAlarmRule(ctx context.Context, r store.AlarmRule) error {
 		p, ok := latest[d.ID][spec.Source.Stream]
 		v, isNum := toFloat(p.Value())
 		holds := ok && isNum && spec.Condition.Holds(v)
+		if spec.Condition.Op == opSilent {
+			// One that never sent anything is not silent but not set up yet.
+			holds, isNum = ok && now.Sub(p.TS) >= spec.For.D(), false
+		}
 		a, isOpen := open[d.ID]
 		if !holds {
 			if _, ok := pending[d.ID]; ok {
@@ -243,7 +254,11 @@ func (e *Engine) RunAlarmRule(ctx context.Context, r store.AlarmRule) error {
 		if isOpen || now.Sub(since) < spec.For.D() {
 			continue
 		}
-		raised, err := e.db.RaiseAlarm(ctx, r, d.ID, spec.Severity, now, &v)
+		value := &v
+		if !isNum {
+			value = nil
+		}
+		raised, err := e.db.RaiseAlarm(ctx, r, d.ID, spec.Severity, now, value)
 		if errors.Is(err, store.ErrConflict) {
 			continue
 		}

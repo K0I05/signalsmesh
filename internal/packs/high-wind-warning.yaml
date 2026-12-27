@@ -1,0 +1,87 @@
+apiVersion: signalsmesh/v1
+# The gust from two or more weather stations on signs, and beacons that flash while it is
+# dangerous. The edge node decides and works without the server (windWarnings in smedge); this
+# is for the people who look after it. Its devices have kinds of their own, because the highway
+# corridor pack puts other messages on every message-sign and beacon of a corridor.
+deviceTypes:
+- name: High wind warning
+  description: A windWarnings rule of an edge node. Give it the label kind=wind-warning.
+  spec:
+    strict: false
+    streams:
+    - {name: gust, type: number, unit: km/h}
+    - {name: high_wind, type: bool}
+    - {name: beacons_on, type: bool}
+    - {name: degraded, type: bool}
+    - {name: system_error, type: bool}
+    - {name: blanked, type: bool}
+alarmRules:
+- name: High wind
+  spec:
+    # From the first gust at the limit until none came for the hold time.
+    source: {labels: {kind: wind-warning}, stream: high_wind}
+    condition: {op: eq, value: 1}
+    severity: major
+- name: No valid wind station
+  spec:
+    # The signs show --- and the beacons stay as they were.
+    source: {labels: {kind: wind-warning}, stream: system_error}
+    condition: {op: eq, value: 1}
+    severity: major
+- name: Wind warning went dark
+  spec:
+    # No valid station for too long: signs blank, beacons off, and an event was ended.
+    source: {labels: {kind: wind-warning}, stream: blanked}
+    condition: {op: eq, value: 1}
+    severity: critical
+- name: Fewer wind stations
+  spec:
+    source: {labels: {kind: wind-warning}, stream: degraded}
+    condition: {op: eq, value: 1}
+    severity: warning
+- name: Gust sign fails
+  spec:
+    # It did not confirm what it was told, and may show an old gust until that expires.
+    source: {labels: {kind: wind-warning}, stream: signs_unconfirmed}
+    condition: {op: gt, value: 0}
+    for: 2m
+    severity: major
+- name: Wind beacon fails
+  spec:
+    source: {labels: {kind: wind-warning}, stream: beacons_unconfirmed}
+    condition: {op: gt, value: 0}
+    for: 2m
+    severity: major
+- name: Station 1 may be frozen
+  spec:
+    # It says 0 while the wind blows at another. It still counts, until someone switches it off.
+    source: {labels: {kind: wind-warning}, stream: station1.suspect}
+    condition: {op: eq, value: 1}
+    severity: warning
+- name: Station 2 may be frozen
+  spec:
+    source: {labels: {kind: wind-warning}, stream: station2.suspect}
+    condition: {op: eq, value: 1}
+    severity: warning
+- name: Wind warning silent
+  spec:
+    # The edge node stopped or has no connection. Without a connection it goes on by itself; when
+    # it stopped, signs and beacons went dark by themselves.
+    source: {labels: {kind: wind-warning}, stream: wind_state}
+    condition: {op: silent}
+    for: 12m
+    severity: critical
+dashboards:
+- name: High wind warning
+  spec:
+    range: 24h
+    variables:
+    - {name: rule, title: Wind warning, labels: {kind: wind-warning}}
+    widgets:
+    - {id: now, type: value, title: Now, x: 0, y: 0, w: 5, h: 4, source: {variable: rule}, streams: [wind_state, gust, governing_station, display, beacons_on, valid_stations]}
+    - {id: alarms, type: alarms, title: Open alarms, x: 5, y: 0, w: 7, h: 4, source: {}}
+    - {id: gusts, type: chart, title: Gusts (km/h), x: 0, y: 4, w: 12, h: 5, source: {variable: rule}, streams: [station1.gust, station2.gust, threshold], options: {fn: max}}
+    - {id: event, type: table, title: Last events, x: 0, y: 9, w: 12, h: 2, source: {labels: {kind: wind-warning}}, streams: [event.start, event.minutes, event.max_gust, event.stations, event.result]}
+    - {id: stations, type: table, title: Stations, x: 0, y: 11, w: 12, h: 2, source: {labels: {kind: wind-warning}}, streams: [station1.name, station1.valid, station1.reason, station2.name, station2.valid, station2.reason]}
+    - {id: signs, type: table, title: Gust signs, x: 0, y: 13, w: 7, h: 3, source: {labels: {kind: gust-sign}}, streams: [message, minutes_left, errors]}
+    - {id: beacons, type: table, title: Beacons, x: 7, y: 13, w: 5, h: 3, source: {labels: {kind: wind-beacon}}, streams: [flashing, minutes_left, answering]}

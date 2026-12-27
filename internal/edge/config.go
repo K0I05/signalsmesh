@@ -56,6 +56,9 @@ type Config struct {
 	QueueWarnings   []QueueWarning   `json:"queueWarnings"`
 	StoppedVehicles []StoppedVehicle `json:"stoppedVehicles"`
 	WrongWay        []WrongWay       `json:"wrongWay"`
+	// WindWarnings show the gusts of weather stations on signs and flash
+	// beacons in high wind.
+	WindWarnings []WindWarning `json:"windWarnings"`
 	// Beacons lists flashing beacons that are switched with HTTP requests.
 	Beacons []Beacon `json:"beacons"`
 	// Cameras lists network cameras to take pictures with.

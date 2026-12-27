@@ -44,6 +44,7 @@ type Agent struct {
 	cameras []*cameraState // fixed after New
 	rules   []*rule        // fixed after New, like the next
 	boards  []*board
+	winds   []*windRule
 }
 
 type queueState struct {
@@ -93,6 +94,9 @@ func New(cfg *Config, log *slog.Logger) (*Agent, error) {
 		a.cameras = append(a.cameras, c)
 	}
 	if err := a.openRules(); err != nil {
+		return nil, err
+	}
+	if err := a.openWindWarnings(); err != nil {
 		return nil, err
 	}
 	if cfg.Token != "" {
@@ -205,6 +209,9 @@ func (a *Agent) Run(ctx context.Context) error {
 		}
 	}
 	a.runRules(ctx, &wg)
+	for _, w := range a.winds {
+		w.run(ctx, &wg)
+	}
 	every(a.cfg.ForwardEvery.or(5*time.Second), func(ctx context.Context) {
 		a.ForwardAttributes(ctx)
 		a.Forward(ctx)
@@ -688,6 +695,9 @@ func (a *Agent) Commands(ctx context.Context) {
 	for _, r := range a.rules {
 		targets = append(targets, target{r.cfg.Name, r.cfg.Token, r.execute})
 	}
+	for _, w := range a.winds {
+		targets = append(targets, target{w.cfg.Name, w.cfg.Token, w.execute})
+	}
 	for _, tg := range targets {
 		if !a.commandsFor(ctx, tg) {
 			return // offline; try again next round
@@ -888,6 +898,9 @@ func (a *Agent) Status() Status {
 	var s Status
 	for _, r := range a.rules {
 		s.Rules = append(s.Rules, r.status(a.now()))
+	}
+	for _, w := range a.winds {
+		s.Rules = append(s.Rules, w.status(a.now()))
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()

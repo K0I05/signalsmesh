@@ -91,6 +91,10 @@ var (
 // currentMulti is the message that the sign shows.
 var currentMulti = fmt.Sprintf("%s.%d.1", msgMulti, memCurrent)
 
+// ErrOutranked is why a sign refuses a message while it shows one with a
+// higher priority.
+var ErrOutranked = errors.New("could not show the message: a message with a higher priority is showing")
+
 // showing is the markup of the message on the sign, from currentMulti and
 // tableSource; empty when the sign is blank.
 func (v values) showing() (string, bool) {
@@ -516,6 +520,8 @@ func (c *Client) activate(m Message, memory byte, number int, crc uint16) error 
 		switch n, ok := v.num(activateError); {
 		case ok && memory == memBlank && (n == 5 || n == 6):
 			return errNoMemory
+		case ok && n == 3:
+			return ErrOutranked
 		case ok && n == 8:
 			return c.explain("could not show the message", err)
 		case ok && n != 2:

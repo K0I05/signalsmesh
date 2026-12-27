@@ -4,7 +4,7 @@ import { api, type AlarmPreview, type AlarmRule, type Device } from '../api'
 import AlarmChart from './AlarmChart.vue'
 import BlockRow from './BlockRow.vue'
 import DeviceFields from './DeviceFields.vue'
-import { OPS, SEVERITIES, toAlarmSpec, type AlarmForm } from './alarm'
+import { OPS, SEVERITIES, SILENT, toAlarmSpec, type AlarmForm } from './alarm'
 import { hasDevices, show, useStreams } from './streams'
 
 // Builds an alarm rule and shows when it would have raised alarms.
@@ -22,7 +22,7 @@ const missing = computed(() => {
   const out: Partial<Record<Block | 'name', string>> = {}
   if (!hasDevices(f)) out.devices = 'Choose devices'
   if (!f.stream) out.reading = 'Choose a stream'
-  if (f.value === '' || !Number.isFinite(Number(f.value))) out.limit = 'Set a limit'
+  if (f.op === SILENT ? !f.for.trim() : f.value === '' || !Number.isFinite(Number(f.value))) out.limit = f.op === SILENT ? 'Say for how long' : 'Set a limit'
   if (!f.name.trim()) out.name = 'Give the rule a name'
   return out
 })
@@ -32,7 +32,7 @@ const blocks = computed(() => {
   return [
     { id: 'devices' as Block, title: 'Devices', main: f.pick === 'one' ? (props.names.get(f.deviceId) ?? f.deviceId.slice(0, 8)) : f.labels + (f.except.trim() ? `, except ${f.except}` : ''), sub: found.value },
     { id: 'reading' as Block, title: 'Reading', main: f.stream, sub: sends(f.stream) },
-    { id: 'limit' as Block, title: 'Raise when', main: `${OPS.find(([v]) => v === f.op)?.[1]} ${f.value}`, sub: f.for ? `for ${f.for}` : 'at once' },
+    { id: 'limit' as Block, title: 'Raise when', main: f.op === SILENT ? 'silent' : `${OPS.find(([v]) => v === f.op)?.[1]} ${f.value}`, sub: f.for ? `for ${f.for}` : 'at once' },
     { id: 'tell' as Block, title: 'Tell', main: to.length ? to.join(', ') : 'Nobody', sub: `${f.severity} alarm`, idle: !to.length },
   ]
 })
@@ -136,9 +136,10 @@ async function save() {
       </template>
       <template v-else-if="block === 'limit'">
         <label>When <select v-model="form.op"><option v-for="[v, l] in OPS" :key="v" :value="v">{{ l }}</option></select></label>
-        <label>Limit <input v-model="form.value" type="number" step="any" /></label>
+        <label v-if="form.op !== SILENT">Limit <input v-model="form.value" type="number" step="any" /></label>
         <label>For at least <input v-model="form.for" size="6" placeholder="at once" /></label>
-        <p class="hint full">You can also drag the limit line in the chart.</p>
+        <p v-if="form.op === SILENT" class="hint full">Raised when nothing has come for that long, at least a minute. A device that never sent this does not count.</p>
+        <p v-else class="hint full">You can also drag the limit line in the chart.</p>
       </template>
       <template v-else>
         <label>Severity <select v-model="form.severity"><option v-for="s in SEVERITIES" :key="s">{{ s }}</option></select></label>
@@ -171,7 +172,7 @@ async function save() {
             <template v-else-if="preview.raised">This rule would have raised <b>{{ preview.raised }} alarm{{ preview.raised === 1 ? '' : 's' }}</b> on {{ preview.alarmed }} of {{ preview.used }} device{{ preview.used === 1 ? '' : 's' }}.</template>
             <template v-else>This rule would have raised <b>no alarms</b> on {{ preview.used }} device{{ preview.used === 1 ? '' : 's' }}.</template>
           </p>
-          <AlarmChart :preview="preview" :device="device" :stream="form.stream" :limit="missing.limit ? null : Number(form.value)" :timezone="zone" @limit="form.value = $event" />
+          <AlarmChart :preview="preview" :device="device" :stream="form.stream" :limit="missing.limit || form.op === SILENT ? null : Number(form.value)" :timezone="zone" :silence="form.op === SILENT" @limit="form.value = $event" />
           <p class="hint">
             <i class="key on" /> alarm on <i class="key wait" /> limit passed, but not raised yet or not for long enough.
             <template v-if="preview.used < preview.sending">Checked the first {{ preview.used }} of {{ preview.sending }} devices. </template>

@@ -8,7 +8,10 @@ export const OPS = [
   ['lte', 'at or below'],
   ['eq', 'equal to'],
   ['ne', 'not equal to'],
+  ['silent', 'silent'],
 ] as const
+// SILENT holds when a stream has stopped arriving. It has no limit, only a time.
+export const SILENT = 'silent'
 export const SEVERITIES = ['info', 'warning', 'minor', 'major', 'critical']
 export const blankAlarm = () => ({
   name: '',
@@ -29,7 +32,7 @@ export type AlarmForm = ReturnType<typeof blankAlarm>
 export const toAlarmSpec = (f: AlarmForm, was?: AlarmSpec): AlarmSpec => ({
   source: { ...(f.pick === 'one' ? { deviceId: f.deviceId } : { labels: parseLabels(f.labels) }), stream: f.stream },
   except: f.pick === 'labels' && f.except.trim() ? parseLabels(f.except) : undefined,
-  condition: { op: f.op, value: Number(f.value) },
+  condition: { op: f.op, value: f.op === SILENT ? 0 : Number(f.value) },
   for: f.for.trim() || undefined,
   severity: f.severity,
   notify: {
@@ -46,11 +49,12 @@ export const toAlarmForm = (name: string, s: AlarmSpec): AlarmForm => ({
   deviceId: s.source.deviceId ?? '',
   stream: s.source.stream,
   op: s.condition.op,
-  value: s.condition.value,
+  value: s.condition.op === SILENT ? '' : s.condition.value,
   for: s.for && s.for !== '0s' ? shortDuration(s.for) : '',
   severity: s.severity,
   webhook: s.notify.webhook ?? '',
   emails: (s.notify.emails ?? []).join(', '),
 })
 export const describeAlarm = (s: AlarmSpec) =>
+  s.condition.op === SILENT ? `${s.source.stream} silent for ${shortDuration(s.for ?? '')}` :
   `${s.source.stream} ${OPS.find(([v]) => v === s.condition.op)?.[1] ?? s.condition.op} ${s.condition.value}` + (s.for && s.for !== '0s' ? ` for ${shortDuration(s.for)}` : '')

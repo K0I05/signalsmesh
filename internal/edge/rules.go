@@ -129,7 +129,7 @@ func (c *Config) checkRules() error {
 			return fmt.Errorf("wrongWay[%d] %s: %w", i, q.Name, err)
 		}
 	}
-	return nil
+	return c.checkWindWarnings(k)
 }
 
 func orDefault[T int | float64](v *T, d T) {
@@ -527,34 +527,43 @@ func (r *rule) execute(c command) error {
 	if stream != "paused" {
 		return fmt.Errorf("%q is not writable on a rule; paused is", stream)
 	}
-	var minutes float64
-	if string(value) != "false" {
-		if err := json.Unmarshal(value, &minutes); err != nil || minutes < 0 || minutes > maxPauseMinutes || string(value) == "null" {
-			return fmt.Errorf("paused takes a number of minutes, up to %d, or 0 to resume", maxPauseMinutes)
-		}
+	pause, err := pauseMinutes(value)
+	if err != nil {
+		return err
 	}
-	until := r.agent.now().Add(time.Duration(minutes * float64(time.Minute)))
+	until := r.agent.now().Add(pause)
 	// On disk, so that a restart does not undo what an operator decided.
 	if err := writeTime(r.path("paused-until"), until); err != nil {
 		return err
 	}
 	r.mu.Lock()
 	r.pausedUntil = until
-	if minutes > 0 {
+	if pause > 0 {
 		r.logic.dismiss()
 	}
 	r.mu.Unlock()
-	r.agent.log.Info("rule paused", "rule", r.cfg.Name, "minutes", minutes)
+	r.agent.log.Info("rule paused", "rule", r.cfg.Name, "for", pause)
 	r.report()
 	r.wakeSigns()
 	return nil
 }
 
+// pauseMinutes reads the value of a paused command.
+func pauseMinutes(value json.RawMessage) (time.Duration, error) {
+	var minutes float64
+	if string(value) != "false" {
+		if err := json.Unmarshal(value, &minutes); err != nil || minutes < 0 || minutes > maxPauseMinutes || string(value) == "null" {
+			return 0, fmt.Errorf("paused takes a number of minutes, up to %d, or 0 to resume", maxPauseMinutes)
+		}
+	}
+	return time.Duration(minutes * float64(time.Minute)), nil
+}
+
 // RuleStatus describes a rule.
 type RuleStatus struct {
 	Name string `json:"name"`
-	// State is clear or unknown, slow or stopped for a queue, and active for
-	// the other rules.
+	// State is clear or unknown, slow or stopped for a queue, active for the
+	// other rules, and for the wind high_wind, no_data, blanked or off.
 	State        string     `json:"state"`
 	SignsShowing int        `json:"signsShowing"`
 	SignError    string     `json:"signError,omitempty"`
@@ -639,6 +648,28 @@ func CheckSigns(cfg *Config, report func(rule, sign string, err error)) {
 			}
 			c.Close()
 			report(b.Name, s.sign, err)
+		}
+	}
+	for i := range cfg.WindWarnings {
+		w := &cfg.WindWarnings[i]
+		if w.WatchOnly {
+			continue
+		}
+		for _, sign := range w.Signs {
+			d := &cfg.NTCIP[slices.IndexFunc(cfg.NTCIP, func(d NTCIPDevice) bool { return d.Name == sign })]
+			c := ntcip.NewClient(d.options())
+			var err error
+			for _, text := range []string{"  0", " 29", "123", noGust} {
+				m, perr := ntcip.ParseMessage(w.message(text))
+				if perr == nil {
+					perr = c.CheckMessage(m, d.Slot)
+				}
+				if perr != nil {
+					err = errors.Join(err, fmt.Errorf("%q: %w", text, perr))
+				}
+			}
+			c.Close()
+			report(w.Name, sign, err)
 		}
 	}
 }

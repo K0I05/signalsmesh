@@ -19,6 +19,9 @@ const maxCharts = 12
 // BuildReportPDF renders a report as a PDF: the summary, a table of every
 // stream, and charts of up to 12 numeric streams over the period.
 func (e *Engine) BuildReportPDF(ctx context.Context, r store.Report, spec ReportSpec, from, to time.Time) ([]byte, error) {
+	if spec.Kind == reportWind {
+		return e.buildWindPDF(ctx, r, spec, from, to)
+	}
 	devs, err := e.sources(ctx, r.WorkspaceID, spec.DeviceID, spec.Labels)
 	if err != nil {
 		return nil, err

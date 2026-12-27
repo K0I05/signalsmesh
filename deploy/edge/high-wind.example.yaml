@@ -1,0 +1,50 @@
+# A high wind warning for a stretch of road, here the made-up Kestrel Flats,
+# with simulators in place of the equipment (see "High wind warnings" in the
+# README). For real devices change the addresses, and start with
+# watchOnly: true. Simulators: https://github.com/K0I05/its-simulators/releases
+# Run: smedge run -config wind.yaml
+server: http://localhost:8080
+dataDir: ./wind-data
+forwardEvery: 2s
+commandsEvery: 2s
+
+# Put the tokens of the devices in place of smd_…. The comments say which kind
+# label each needs in SignalsMesh. None may have the kinds message-sign and
+# beacon of the highway corridor pack, which would send them other messages.
+ntcip:
+  # kind=wind-station: smess -count 2 -weather gale
+  - {name: flats-west, kind: weather, address: "127.0.0.1:11204", token: smd_west, every: 1m}
+  - {name: flats-east, kind: weather, address: "127.0.0.1:11205", token: smd_east, every: 1m}
+  # kind=gust-sign: smsign -count 4 -width 30 -height 10
+  - {name: gust-sign-1, kind: sign, address: "127.0.0.1:1161", token: smd_sign_1, every: 30s, writable: true}
+  - {name: gust-sign-2, kind: sign, address: "127.0.0.1:1162", token: smd_sign_2, every: 30s, writable: true}
+  - {name: gust-sign-3, kind: sign, address: "127.0.0.1:1163", token: smd_sign_3, every: 30s, writable: true}
+  - {name: gust-sign-4, kind: sign, address: "127.0.0.1:1164", token: smd_sign_4, every: 30s, writable: true}
+
+beacons:
+  # kind=wind-beacon: smbeacon -count 2
+  - name: beacon-west
+    token: smd_beacon_west
+    writable: true
+    switchOn: {url: "http://127.0.0.1:8231/api/beacon", body: '{"state": "on", "seconds": {{seconds}}}'}
+    switchOff: {url: "http://127.0.0.1:8231/api/beacon", body: '{"state": "off"}'}
+    status: {url: "http://127.0.0.1:8231/api/beacon", value: beacon.state}
+  - name: beacon-east
+    token: smd_beacon_east
+    writable: true
+    switchOn: {url: "http://127.0.0.1:8232/api/beacon", body: '{"state": "on", "seconds": {{seconds}}}'}
+    switchOff: {url: "http://127.0.0.1:8232/api/beacon", body: '{"state": "off"}'}
+    status: {url: "http://127.0.0.1:8232/api/beacon", value: beacon.state}
+
+windWarnings:
+  # A device of its own, kind=wind-warning. These are the defaults, written out.
+  - name: kestrel-flats-wind
+    token: smd_wind
+    stations: [flats-west, flats-east]
+    signs: [gust-sign-1, gust-sign-2, gust-sign-3, gust-sign-4]
+    beacons: [beacon-west, beacon-east]
+    every: 5m
+    threshold: 70
+    hold: 30m
+    blankAfter: 5
+    minutes: 20
