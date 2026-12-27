@@ -22,6 +22,17 @@ export interface Device {
   openAlarms?: number
 }
 
+// An API token or a sign-in, without its secret.
+export interface TokenRow {
+  id: string
+  name: string
+  kind: 'api' | 'session'
+  createdAt: string
+  lastUsedAt?: string | null
+  expiresAt?: string | null
+  current: boolean
+}
+
 export interface Selector {
   kind?: string
   labels: Record<string, string>
@@ -1043,6 +1054,8 @@ export const api = {
   totpEnable: (code: string) => post<{ recoveryCodes: string[] }>('/api/v1/me/totp/enable', { code }),
   totpDisable: (b: { code?: string; password?: string }) => post<void>('/api/v1/me/totp/disable', b),
   newRecoveryCodes: () => post<{ recoveryCodes: string[] }>('/api/v1/me/recovery-codes'),
+  tokens: () => items<TokenRow>('/api/v1/me/tokens'),
+  revokeToken: (id: string) => del(`/api/v1/me/tokens/${id}`),
   createToken: (name: string) => post<{ token: string }>('/api/v1/me/tokens', { name }),
 
   // Install admin

@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -139,10 +140,38 @@ func safeReturn(p string) string {
 	return p
 }
 
+// ssoCookie ties a sign-in to the browser that started it: it holds the state
+// on the way to the provider, and the code for the web app on the way back.
+const ssoCookie = "signalsmesh_sso"
+
+func (s *Server) setSSOCookie(w http.ResponseWriter, r *http.Request, value string, age time.Duration) {
+	c := &http.Cookie{Name: ssoCookie, Value: value, Path: "/api/v1/auth/", MaxAge: int(age / time.Second), HttpOnly: true,
+		// Lax, because the provider sends the browser back from its own site.
+		SameSite: http.SameSiteLaxMode, Secure: strings.HasPrefix(s.publicURL(r), "https://")}
+	if value == "" {
+		c.MaxAge = -1
+	}
+	http.SetCookie(w, c)
+}
+
+func fromSameBrowser(r *http.Request, value string) bool {
+	c, err := r.Cookie(ssoCookie)
+	return err == nil && value != "" && subtle.ConstantTimeCompare([]byte(c.Value), []byte(value)) == 1
+}
+
 func (s *Server) ssoStart(w http.ResponseWriter, r *http.Request) {
 	c, ok := s.sso.byID[r.PathValue("provider")]
 	if !ok {
 		writeError(w, http.StatusNotFound, "unknown sign-in provider")
+		return
+	}
+	// The provider sends the browser back to the public address, where a
+	// cookie set at another one is not seen. "again" stops a loop behind a
+	// proxy that hides the address.
+	q := r.URL.Query()
+	if u, err := url.Parse(s.publicURL(r)); err == nil && !strings.EqualFold(u.Host, r.Host) && q.Get("again") == "" {
+		q.Set("again", "1")
+		http.Redirect(w, r, s.publicURL(r)+"/api/v1/auth/oidc/"+url.PathEscape(c.cfg.ID)+"/start?"+q.Encode(), http.StatusFound)
 		return
 	}
 	if err := c.discover(r.Context()); err != nil {
@@ -152,12 +181,13 @@ func (s *Server) ssoStart(w http.ResponseWriter, r *http.Request) {
 	}
 	st := store.OIDCState{
 		State: randomString(), Provider: c.cfg.ID, Nonce: randomString(),
-		Verifier: oauth2.GenerateVerifier(), ReturnTo: safeReturn(r.URL.Query().Get("returnTo")),
+		Verifier: oauth2.GenerateVerifier(), ReturnTo: safeReturn(q.Get("returnTo")),
 	}
 	if err := s.db.SaveOIDCState(r.Context(), st, ssoStateTTL); err != nil {
 		s.fail(w, r, err)
 		return
 	}
+	s.setSSOCookie(w, r, st.State, ssoStateTTL)
 	u := s.oauthConfig(r, c).AuthCodeURL(st.State, oidc.Nonce(st.Nonce), oauth2.S256ChallengeOption(st.Verifier))
 	http.Redirect(w, r, u, http.StatusFound)
 }
@@ -183,6 +213,10 @@ func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	if e := q.Get("error"); e != "" {
 		s.ssoError(w, r, "sign-in was cancelled or refused: "+e)
+		return
+	}
+	if !fromSameBrowser(r, q.Get("state")) {
+		s.ssoError(w, r, "this sign-in was not started in this browser, or expired; try again")
 		return
 	}
 	st, err := s.db.TakeOIDCState(ctx, q.Get("state"))
@@ -228,6 +262,7 @@ func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.audit(r, nil, "", "auth.sso", "user:"+user.ID, nil, map[string]any{"provider": c.cfg.ID})
+	s.setSSOCookie(w, r, code, ssoExchangeTTL)
 	http.Redirect(w, r, "/sign-in?sso="+url.QueryEscape(code)+"&next="+url.QueryEscape(st.ReturnTo), http.StatusFound)
 }
 
@@ -356,6 +391,11 @@ func (s *Server) ssoExchange(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) {
 		return
 	}
+	if !fromSameBrowser(r, in.Code) {
+		writeError(w, http.StatusUnauthorized, "this sign-in was not started in this browser, or expired; try again")
+		return
+	}
+	s.setSSOCookie(w, r, "", 0)
 	userID, err := s.db.UseChallenge(r.Context(), in.Code, store.ChallengeSSO, 1)
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusUnauthorized, "sign-in expired; try again")

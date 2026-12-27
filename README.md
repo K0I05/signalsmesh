@@ -58,7 +58,8 @@ People sign in with:
 - **API tokens** for scripts, `smctl` and GitOps.
 
 Web sign-ins are sessions that end after `SIGNALSMESH_SESSION_TTL` or on sign-out; changing a
-password ends the others. Install admins can add users, set passwords and disable accounts on the
+password ends the others. **Your account** lists them and your API tokens, and can end each. Ten wrong
+passwords or codes in a row lock an account for 15 minutes. Install admins can add users, set passwords and disable accounts on the
 Admin page, and can open **self-registration** (optionally only for some email domains): each new
 account gets its own top-level workspace with the quotas the admin chose. With **email confirmation**
 on (it needs `SIGNALSMESH_PUBLIC_URL` and SMTP), a new account can sign in only after opening the link
@@ -868,7 +869,8 @@ token or a sign-in session).
 | GET | `/healthz` | Server and database health |
 | GET | `/api/v1/live?ids=` | Server-Sent Events: changes to up to 500 resources you can see |
 | GET | `/api/v1/me` | Current user and memberships |
-| POST | `/api/v1/me/tokens` | Issue another API token |
+| GET, POST | `/api/v1/me/tokens` | Your API tokens and sign-ins (never their secrets); issue another API token |
+| DELETE | `/api/v1/me/tokens/{id}` | Revoke a token or end a sign-in |
 | POST | `/api/v1/users` | Create a user and their first token (install admins) |
 | GET, POST | `/api/v1/workspaces` | List visible workspaces, create one |
 | GET | `/api/v1/workspaces/lookup?slug=` | Find a workspace by its slug (to share with it) |
