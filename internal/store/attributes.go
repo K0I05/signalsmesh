@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/K0I05/signalsmesh/internal/signalperf"
 )
 
 // Attribute scopes.
@@ -100,6 +102,13 @@ func (s *Store) SetAttributes(ctx context.Context, deviceID, scope string, value
 			WHERE `+anyProcessor+` AND a.value IS DISTINCT FROM n.v::jsonb
 			HAVING count(*) > 0`, deviceID, scope, keys, vals, trail.IDs, trail.Backfill); err != nil {
 			return mapErr(err)
+		}
+		if _, ok := values[signalperf.SetupKey]; ok && scope == ScopeServer {
+			// What was worked out for the last day used other detectors.
+			if _, err := tx.Exec(ctx, `UPDATE signal_hours SET changed_at = now() - interval '1 minute'
+				WHERE resource_id = $1::uuid AND hour > now() - interval '26 hours'`, uid(deviceID)); err != nil {
+				return mapErr(err)
+			}
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO device_attributes (resource_id, scope, key, value)
 			SELECT $1::uuid, $2, k, v::jsonb FROM unnest($3::text[], $4::text[]) AS t(k, v)

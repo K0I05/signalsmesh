@@ -34,22 +34,25 @@ type Agent struct {
 	now  func() time.Time
 
 	mu     sync.Mutex
-	queues map[string]*queueState // by device token
+	queues map[string]*queueState // by device token, and "events <token>" for the log of a signal
 	polls  map[string]*pollState  // by source name
 	// Results of commands that the server could not be told about. It gives
 	// such a command again, but it must not be carried out twice: by then
 	// something else may have been asked.
 	unreported map[string][]byte
 
-	cameras []*cameraState // fixed after New
-	rules   []*rule        // fixed after New, like the next
-	boards  []*board
-	winds   []*windRule
-	windMu  sync.Mutex // held while their settings change
+	cameras   []*cameraState // fixed after New
+	recorders []*recorder    // fixed after New
+	rules     []*rule        // fixed after New, like the next
+	boards    []*board
+	winds     []*windRule
+	windMu    sync.Mutex // held while their settings change
 }
 
 type queueState struct {
 	name        string
+	token       string
+	path        string // on the server, where lines of CSV go; empty for readings
 	q           *Queue
 	lastForward time.Time
 	lastError   string
@@ -95,6 +98,9 @@ func New(cfg *Config, log *slog.Logger) (*Agent, error) {
 		a.cameras = append(a.cameras, c)
 	}
 	if err := a.openRules(); err != nil {
+		return nil, err
+	}
+	if err := a.openRecorders(); err != nil {
 		return nil, err
 	}
 	if err := a.openWindWarnings(); err != nil {
@@ -166,8 +172,21 @@ func (a *Agent) queue(token, name string) (*queueState, error) {
 	if err := os.WriteFile(filepath.Join(dir, "token"), []byte(token), 0o600); err != nil {
 		return nil, err
 	}
-	qs := &queueState{name: name, q: q}
+	qs := &queueState{name: name, token: token, q: q}
 	a.queues[token] = qs
+	return qs, nil
+}
+
+// openQueue opens a buffer that is not one of readings.
+func (a *Agent) openQueue(key, dir string) (*queueState, error) {
+	q, err := OpenQueue(dir)
+	if err != nil {
+		return nil, err
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	qs := &queueState{q: q}
+	a.queues[key] = qs
 	return qs, nil
 }
 
@@ -222,6 +241,10 @@ func (a *Agent) Run(ctx context.Context) error {
 		go func() { defer wg.Done(); a.captureEvery(ctx, c) }()
 		go func() { defer wg.Done(); a.tendCamera(ctx, c) }()
 		go func() { defer wg.Done(); a.follow(ctx, c) }()
+	}
+	for _, r := range a.recorders {
+		wg.Add(1)
+		go func() { defer wg.Done(); r.record(ctx, a) }()
 	}
 	if len(a.cameras) > 0 {
 		every(a.cfg.ForwardEvery.or(5*time.Second), func(ctx context.Context) { a.ForwardImages(ctx) })
@@ -561,9 +584,9 @@ func (a *Agent) Forward(ctx context.Context) {
 	a.trim()
 }
 
-func (a *Agent) forwardOne(ctx context.Context, token string) {
+func (a *Agent) forwardOne(ctx context.Context, key string) {
 	a.mu.Lock()
-	qs := a.queues[token]
+	qs := a.queues[key]
 	wait := a.now().Before(qs.retryAt)
 	a.mu.Unlock()
 	if wait {
@@ -576,7 +599,11 @@ func (a *Agent) forwardOne(ctx context.Context, token string) {
 		}
 		body := append([]byte{'['}, bytes.Join(lines, []byte{','})...)
 		body = append(body, ']')
-		status, msg, err := a.post(ctx, "/api/v1/ingest", token, body)
+		path := "/api/v1/ingest"
+		if qs.path != "" {
+			path, body = qs.path, bytes.Join(lines, []byte{'\n'})
+		}
+		status, msg, err := a.post(ctx, path, qs.token, body)
 		a.mu.Lock()
 		switch {
 		case err == nil && status == http.StatusAccepted:

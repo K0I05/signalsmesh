@@ -275,6 +275,66 @@ export interface CameraImage {
   kept: boolean
   note: string
 }
+// How a traffic signal did, worked out from its event log.
+export interface SignalPhase {
+  phase: number
+  greens: number
+  greenSeconds: number
+  gapOuts: number
+  maxOuts: number
+  forceOffs: number
+  counted: boolean // it has a detector that counts arrivals
+  cycles: number
+  cycleSeconds: number
+  cycleGreen: number
+  vehicles: number
+  onGreen: number
+  onYellow: number
+  onRed: number
+  delaySeconds: number
+  checked: number // greens that a stop line detector tells about
+  failed: number
+  walks: number
+  walkWait: number
+  walkWorst: number
+}
+export interface SignalLog {
+  device: Device
+  lastAt: string
+  recorded: number // seconds
+  phases: SignalPhase[]
+}
+export interface SignalDetector {
+  detector: number
+  phase: number
+  use: 'arrivals' | 'stop_line'
+  seconds?: number
+}
+export interface SignalGreen {
+  phase: number
+  start: number
+  seconds: number
+  split: number
+  why?: 'gap_out' | 'max_out' | 'force_off'
+  walk?: boolean
+  pattern?: number
+  failed?: boolean
+}
+// Times are in milliseconds since from.
+export interface SignalReport {
+  from: string
+  to: string
+  recorded: number
+  phases: SignalPhase[]
+  greens: SignalGreen[]
+  preempts: number
+  phase?: number
+  cycles?: { red: number; green: number; yellow: number; end: number }[]
+  arrivals?: number[]
+  bins?: { start: number; green: number; yellow: number; red: number }[]
+  setup: SignalDetector[]
+  problem?: string
+}
 export interface Camera {
   device: Device
   latest: CameraImage | null
@@ -1245,6 +1305,17 @@ export const api = {
   },
   mapSettings: () => request<{ tiles: string; attribution: string }>('/api/v1/map'),
   // History in buckets that start at local midnight in tz.
+  signals: () => items<SignalLog>('/api/v1/signals'),
+  signalReport: (device: string, from: number, to: number, phase = 0) =>
+    request<SignalReport>(
+      `/api/v1/devices/${device}/signal-performance?` +
+        new URLSearchParams({ from: new Date(from).toISOString(), to: new Date(to).toISOString(), ...(phase ? { phase: String(phase) } : {}) }),
+    ),
+  uploadSignalLog: (device: string, file: File, timezone: string) =>
+    request<{ events: number; added: number; from: string; to: string }>(
+      `/api/v1/devices/${device}/signal-events?timezone=${encodeURIComponent(timezone)}`,
+      { method: 'POST', body: file, headers: { 'Content-Type': 'text/csv' } },
+    ),
   // The devices that send pictures; ids narrows them down.
   cameras: (ids: string[] = [], base = '/api/v1') => items<Camera>(`${base}/cameras?${new URLSearchParams(ids.map((id) => ['device', id]))}`),
   images: (device: string, q: ImageQuery, base = '/api/v1') => {

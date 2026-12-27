@@ -851,6 +851,7 @@ and regions other than US915 and EU868.
 | `SIGNALSMESH_LORAWAN_NETID` | `000000` (private network) |
 | `SIGNALSMESH_LORAWAN_SUBBAND` | `2` (US915 sub-band set up on Basic Station gateways) |
 | `SIGNALSMESH_IMAGE_KEEP_DAYS` | `30` (days camera pictures are kept; `0` keeps them for good) |
+| `SIGNALSMESH_SIGNAL_LOG_DAYS` | `90` (days the event logs of traffic signals are kept; `0` keeps them for good) |
 | `SIGNALSMESH_MAP_TILES` | `https://tile.openstreetmap.org/{z}/{x}/{y}.png`; your own tile server for private or offline sites, `off` for no background |
 | `SIGNALSMESH_MAP_ATTRIBUTION` | OpenStreetMap's credit; the credit your tile server asks for, as HTML |
 | `SIGNALSMESH_ANTHROPIC_API_KEY` | unset; install-wide key for the assistant (a workspace secret `ANTHROPIC_API_KEY` wins) |
@@ -946,6 +947,10 @@ token or a sign-in session).
 | PATCH | `/api/v1/devices/{id}/images/{image}` | Set `kept` and `note` |
 | POST | `/api/v1/devices/{id}/images/delete` | Delete pictures by `ids` |
 | GET, PUT | `/api/v1/devices/{id}/images/settings` | How long this camera's pictures stay (`keepDays`), and what they take up |
+| GET | `/api/v1/signals` | Traffic signals with an event log, each phase summed up over the last day |
+| POST | `/api/v1/devices/{id}/signal-events` | Add an event log in CSV (`?timezone=`) |
+| GET | `/api/v1/devices/{id}/signal-performance` | How a signal did (`from`, `to`, at most a day; `phase` for its cycles and arrivals) |
+| POST | `/api/v1/device/signal-events` | For devices: the same CSV |
 | POST | `/api/v1/auth/login`, `/auth/login/verify` | Email and password, then a two-factor or recovery code if on |
 | GET | `/api/v1/auth/providers` | Sign-in options (SSO providers, sign-up open) and branding |
 | GET | `/api/v1/auth/oidc/{id}/start` | Start single sign-on; `/callback` finishes it, then `POST /auth/sso/exchange` |
@@ -1440,6 +1445,61 @@ Point a rule at a flow's output stream to alarm on aggregates, such as an hourly
 
 When an alarm needs more than one person's look, **Open incident** beside it starts an [incident](#incidents).
 
+## Signal performance
+
+The Signals page shows whether traffic signals are timed well: which phases leave vehicles waiting, which have time to
+spare, and whether vehicles come on green. It works from a log of every change of the lights and detectors, in one
+of these ways:
+
+- **`smedge` records it.** Add `events: true` to a `kind: signal` device. The edge node then asks the controller for its
+  state five times a second (`eventsEvery: 200ms`, from 100 ms to 1 s) and notes what changed. While the server can't be
+  reached the log waits on disk.
+- **You add a log file**, if the controller or central system keeps a high-resolution log: a CSV with a time, an event
+  code and a parameter on each line. A column before the time, such as a signal's number,
+  is skipped.
+- **A program sends it**, the same CSV with the device's token:
+
+```sh
+curl --data-binary @log.csv -H "Authorization: Device <device-token>" \
+  "http://localhost:8080/api/v1/device/signal-events?timezone=America/Halifax"
+# 2026-06-01 07:00:00.1,1,2      phase 2 turns green
+# 2026-06-01 07:00:31.4,5,2      its green is forced off
+```
+
+The codes are those of the [Indiana hi-resolution data logger enumerations](https://docs.lib.purdue.edu/jtrpdata/4),
+which many controllers use. Times without a zone are in `timezone`, or UTC. What is there already is skipped, so a log may be
+sent twice. Events count toward a workspace's daily points.
+
+A signal's page has, for up to a day at a time:
+
+- a table of the phases, with what stands out in words above it;
+- why each green ended: it gapped out, reached its maximum, or was forced off by the plan;
+- how long each green was, against the split in the timing plan (read by `smedge`);
+- when vehicles come within each cycle (the coordination diagram), and on green, yellow or red by the quarter of an hour;
+- greens that left vehicles waiting (split failures): the stop line detector was busy for 80% or more of the green and
+  of the first 5 seconds of red.
+
+The last two need to know where the detectors are. Fill that in under Detectors, which starts from what the
+controller says. It is the server attribute `signal_detectors`:
+
+```json
+{"detectors": [{"detector": 10, "phase": 2, "use": "arrivals", "seconds": 7.2},
+               {"detector": 2, "phase": 2, "use": "stop_line"}]}
+```
+
+`seconds` is how long a vehicle takes from the detector to the stop line without slowing down.
+
+A few minutes after each hour its results are kept as streams with the time the hour began, for dashboards, alarms, automations and
+reports: `phase2.at_limit` (% of greens that maxed out or were forced off), `phase2.split_failures`, `phase2.arrivals`,
+`phase2.arrivals_on_green` (%), `phase2.arrival_delay` and `phase2.walk_wait` (seconds). A later log or another setup of
+the last day changes them. The log itself is kept for `SIGNALSMESH_SIGNAL_LOG_DAYS`.
+
+What it can't do: NTCIP 1202 has no high-resolution log, so what `smedge` records is only as exact as its asking
+interval, by the edge node's clock, and it misses a vehicle that is on a detector for less than that. Controllers with version 1 don't say
+why a green ended. The wait for green leaves out time spent in a queue. Makers' own binary logs, fetching logs from controllers,
+speeds, turning counts, travel times and corridor views are not there yet. It was tested with `smsignal`, not with
+a controller on the street.
+
 ## Calculations
 
 A calculation works out new values the moment data arrives, for one device (`resourceId`) or every
@@ -1666,6 +1726,7 @@ internal/images      camera picture checks and previews
 internal/modbus      Modbus TCP client and in-memory server
 internal/bacnet      BACnet/IP client (Who-Is, ReadProperty(Multiple), WriteProperty, segmentation) and test device
 internal/ntcip       NTCIP client for signs, detectors, counters, ramp meters, weather stations, lighting and roadside units, and test device
+internal/signalperf  event logs of traffic signals and the measures worked out from them
 internal/onvif       ONVIF client: finding cameras, their pictures and streams, pan, tilt and zoom
 internal/video       live video on its way from edge nodes to viewers
 internal/beaconsim   the beacon that smbeacon simulates, independent of internal/edge

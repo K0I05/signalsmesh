@@ -49,6 +49,10 @@ type NTCIPDevice struct {
 	// An output must stay on for longer than that to be seen.
 	Outputs      []int    `json:"outputs"`
 	OutputsEvery Duration `json:"outputsEvery"`
+	// Events keeps a log of a signal's lights and detectors for the charts
+	// of signal performance, by reading them every EventsEvery (200ms).
+	Events      bool     `json:"events"`
+	EventsEvery Duration `json:"eventsEvery"`
 	// Writable lets the server put messages on a sign, with a write command
 	// on the stream message, and fonts and graphics, with one on font or
 	// graphic. On a weather station it lets the server run the road sprayer,
@@ -87,6 +91,8 @@ func (d *NTCIPDevice) options() ntcip.Options {
 
 func (d *NTCIPDevice) outputsEvery() time.Duration { return d.OutputsEvery.or(time.Second) }
 
+func (d *NTCIPDevice) eventsEvery() time.Duration { return d.EventsEvery.or(200 * time.Millisecond) }
+
 func (c *Config) checkNTCIP(names map[string]bool) error {
 	for i := range c.NTCIP {
 		d := &c.NTCIP[i]
@@ -116,6 +122,12 @@ func (c *Config) checkNTCIP(names map[string]bool) error {
 		signals := d.Kind == "signal" || d.Kind == "signal-master"
 		if d.AllowFlash && (!signals || !d.Writable) {
 			return fmt.Errorf("%s: allowFlash is for writable signals", where)
+		}
+		if d.Kind != "signal" && (d.Events || d.EventsEvery != 0) {
+			return fmt.Errorf("%s: events and eventsEvery are for signals", where)
+		}
+		if every := d.eventsEvery(); every < 100*time.Millisecond || every > time.Second {
+			return fmt.Errorf("%s: eventsEvery must be 100ms to 1s", where)
 		}
 		if d.Kind != "sign" && d.Slot != 0 {
 			return fmt.Errorf("%s: slot is for signs", where)

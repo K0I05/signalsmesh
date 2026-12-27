@@ -107,6 +107,8 @@ ntcip:
     token: smd_replace_me
     # writable: true              # let the server choose timing plans and ask for priority
     # allowFlash: true            # and put it in flash
+    # events: true                # record every change, for the performance charts
+    # eventsEvery: 200ms
 
 # Rules the edge node runs by itself, also while the server can't be reached.
 queueWarnings:

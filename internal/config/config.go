@@ -30,6 +30,7 @@ type Config struct {
 	LoRaWANNetID   string        // SIGNALSMESH_LORAWAN_NETID, 6 hex digits (default 000000, for private networks)
 	MapTiles       string        // SIGNALSMESH_MAP_TILES, tile address for map tiles; default OpenStreetMap, "off" for none
 	MapAttribution string        // SIGNALSMESH_MAP_ATTRIBUTION, credit shown on maps, as HTML
+	KeepSignals    int           // SIGNALSMESH_SIGNAL_LOG_DAYS, days the logs of traffic signals are kept, default 90; 0 keeps them
 	KeepImages     int           // SIGNALSMESH_IMAGE_KEEP_DAYS, days camera pictures are kept unless a camera says otherwise, default 30; 0 keeps them
 	LoRaWANSubBand int           // SIGNALSMESH_LORAWAN_SUBBAND, US915 sub-band 1-8 for Basic Station gateways (default 2)
 }
@@ -57,6 +58,7 @@ func FromEnv() Config {
 		LoRaWANNetID:   env("SIGNALSMESH_LORAWAN_NETID", "000000"),
 		MapTiles:       env("SIGNALSMESH_MAP_TILES", "https://tile.openstreetmap.org/{z}/{x}/{y}.png"),
 		MapAttribution: env("SIGNALSMESH_MAP_ATTRIBUTION", `© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors`),
+		KeepSignals:    max(0, envInt("SIGNALSMESH_SIGNAL_LOG_DAYS", 90)),
 		KeepImages:     max(0, envInt("SIGNALSMESH_IMAGE_KEEP_DAYS", 30)),
 		LoRaWANSubBand: envInt("SIGNALSMESH_LORAWAN_SUBBAND", 2),
 	}

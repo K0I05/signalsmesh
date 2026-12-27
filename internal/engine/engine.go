@@ -21,26 +21,30 @@ import (
 
 // Engine runs flows and alarm rules on a schedule.
 type Engine struct {
-	db         *store.Store
-	Now        func() time.Time
-	MaxWindows int // windows computed per flow per run, bounds backfills
-	Notify     Notifier
-	Secrets    *secrets.Vault // expands ${secret:NAME} in notifications; nil leaves references as they are
-	Mail       Mailer         // sends scheduled reports
-	AI         AI             // answers the AI step of automations; nil fails those steps
-	HTTP       *http.Client   // sends webhooks of automations; nil uses a client with a 15s timeout
-	KeepImages int            // days pictures of cameras without their own setting are kept; 0 is for good
-	leading    atomic.Bool
-	pruned     time.Time            // when old automation runs were last deleted
-	partials   map[string]time.Time // when each flow last refreshed its open window
+	db          *store.Store
+	Now         func() time.Time
+	MaxWindows  int // windows computed per flow per run, bounds backfills
+	Notify      Notifier
+	Secrets     *secrets.Vault // expands ${secret:NAME} in notifications; nil leaves references as they are
+	Mail        Mailer         // sends scheduled reports
+	AI          AI             // answers the AI step of automations; nil fails those steps
+	HTTP        *http.Client   // sends webhooks of automations; nil uses a client with a 15s timeout
+	KeepImages  int            // days pictures of cameras without their own setting are kept; 0 is for good
+	KeepSignals int            // days the logs of traffic signals are kept; 0 is for good
+	leading     atomic.Bool
+	pruned      time.Time            // when old automation runs were last deleted
+	partials    map[string]time.Time // when each flow last refreshed its open window
 }
 
 // DefaultKeepImages is how many days pictures are kept unless set otherwise.
 const DefaultKeepImages = 30
 
+// DefaultKeepSignals is how many days logs of traffic signals are kept unless set otherwise.
+const DefaultKeepSignals = 90
+
 // New returns an engine using the wall clock.
 func New(db *store.Store) *Engine {
-	return &Engine{db: db, Now: time.Now, MaxWindows: 2000, KeepImages: DefaultKeepImages, partials: map[string]time.Time{}, Notify: &DefaultNotifier{}, Mail: SMTPMailer{}}
+	return &Engine{db: db, Now: time.Now, MaxWindows: 2000, KeepImages: DefaultKeepImages, KeepSignals: DefaultKeepSignals, partials: map[string]time.Time{}, Notify: &DefaultNotifier{}, Mail: SMTPMailer{}}
 }
 
 // Run calls RunOnce every interval until ctx ends. With several servers on
@@ -102,6 +106,10 @@ func (e *Engine) RunOnce(ctx context.Context) error {
 			slog.Warn("flow run failed", "flow", f.ID, "err", err)
 		}
 	}
+	// Before the alarms, so that those see the new values.
+	if err := e.RunSignals(ctx); err != nil {
+		return err
+	}
 	if err := e.RunAlarms(ctx); err != nil {
 		return err
 	}
@@ -119,6 +127,9 @@ func (e *Engine) RunOnce(ctx context.Context) error {
 			return err
 		} else if n > 0 {
 			slog.Info("old pictures deleted", "count", n)
+		}
+		if err := e.db.PruneSignalEvents(ctx, now, e.KeepSignals); err != nil {
+			return err
 		}
 		e.pruned = now
 	}

@@ -121,6 +121,8 @@ function what(stream: string, value: unknown) {
   <p class="hint">Phases by number. The colors can be a few seconds behind the street.</p>
   <table><tbody><tr v-for="[k, v] in facts" :key="k"><td>{{ k }}</td><td>{{ v }}</td></tr></tbody></table>
 
+  <p><RouterLink :to="`/signals/${device}`">How well it works: performance charts</RouterLink></p>
+
   <template v-if="info">
     <h3>Timing plan</h3>
     <p v-if="command"><strong>Commanded: {{ command }}</strong> <span class="hint">{{ left ? `${left} min left` : 'not by this edge node; it can be changed here once that ends' }}</span></p>
