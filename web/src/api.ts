@@ -598,6 +598,7 @@ export interface Integration {
   lastError: string
 }
 export interface ReportSpec {
+  kind?: 'wind'
   deviceId?: string
   labels?: Record<string, string>
   streams?: string[]

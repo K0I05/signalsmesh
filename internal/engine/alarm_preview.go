@@ -149,6 +149,9 @@ func (e *Engine) PreviewAlarm(ctx context.Context, ws string, raw json.RawMessag
 // value every few seconds, so it can miss a stretch shorter than that when
 // the rule has no "for".
 func alarmSpans(samples []Sample, c Condition, hold time.Duration, from, to time.Time) []AlarmSpan {
+	if c.Op == opSilent {
+		return silentSpans(samples, hold, from, to)
+	}
 	out := []AlarmSpan{}
 	var since time.Time
 	open := false
@@ -182,5 +185,28 @@ func alarmSpans(samples []Sample, c Condition, hold time.Duration, from, to time
 		}
 	}
 	end(to)
+	return out
+}
+
+// silentSpans finds the gaps between samples that last for hold or longer.
+func silentSpans(samples []Sample, hold time.Duration, from, to time.Time) []AlarmSpan {
+	out := []AlarmSpan{}
+	for i, s := range samples {
+		end := to
+		if i+1 < len(samples) {
+			end = samples[i+1].TS
+		}
+		if end.Sub(s.TS) < hold || !end.After(from) {
+			continue
+		}
+		start, raised := s.TS, s.TS.Add(hold)
+		if start.Before(from) {
+			start = from
+		}
+		if raised.Before(from) {
+			raised = from
+		}
+		out = append(out, AlarmSpan{From: start, To: end, RaisedAt: &raised})
+	}
 	return out
 }

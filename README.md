@@ -716,6 +716,78 @@ vehicle, then a queue. The next one follows when that is over.
 Not covered yet: distances on signs ("2 KM"), different messages for near and far signs of one queue,
 lights or signs aimed at the wrong-way driver, and SNMP traps.
 
+##### High wind warnings
+
+A wind warning shows the strongest gust of a few weather stations on signs along an exposed road, and flashes beacons while
+it is dangerous. `smedge` runs it by itself, like the rules above, but by the clock: every period it reads the stations,
+decides, and tells every sign and beacon, also when nothing changed or nothing answered.
+
+```yaml
+windWarnings:
+  - name: kestrel-flats-wind        # beacons get this as their reason
+    token: smd_...                  # a device of its own
+    stations: [flats-west, flats-east]                  # ntcip devices of the kind weather, 1 to 8
+    signs: [gust-sign-1, gust-sign-2]                   # writable; they can't have another rule
+    beacons: [beacon-west, beacon-east]                 # writable
+    watchOnly: true                 # start by only reporting
+```
+
+| Setting | Default | |
+| --- | --- | --- |
+| `every` | 5m | the period |
+| `threshold` | 70 | km/h, in whole numbers as on the signs. An event starts with a gust of this or more |
+| `hold` | 30m | the event lasts until no such gust came for this long |
+| `blankAfter` | 5 | periods in a row without any valid station until everything goes dark |
+| `minutes` | 20 | what is sent ends by itself after this, unless renewed; one period less than `blankAfter` |
+| `stuckAfter` | 0 | leaves out a station with the same gust, other than 0, for more than so many periods; 0 never does |
+| `priority` | 100 | a message that a person sends with `write` has 128 and stays, unless it says otherwise; go above 128 to have the gust replace it |
+| `needDirection` | false | leaves out a gust without a wind direction |
+| `leaveOutFrozen` | false | leaves out a station that reads 0 for 6 periods while another has 20 km/h or more, until it reads something else. Otherwise it still counts, with an alarm |
+
+**All of these, and the stations, signs and beacons, can be changed in the app**, on the page of the rule's device under **Wind
+warning**, or with `write` and `{"stream": "settings", "value": {"threshold": 60, "signs": ["gust-sign-1"]}}`. The edge node checks
+them, refuses what can't be, uses them at once and keeps them over a restart. They go before the file; `null` for a setting, or as the
+whole value, goes back to it. A sign or beacon that is taken out goes dark, and only then can another rule have it.
+
+**For another site**, add a device and an entry with only a `name` and its `token`, and set up the rest in the app. The equipment has to be in the
+configuration file of the same edge node, with `writable: true` for signs and beacons: what may be written to is decided there.
+
+The highest valid gust counts, and the signs show it in km/h, set to the right: ` 29`. A station's gust is left out when the
+station doesn't answer after three attempts, reports an error or a missing value (65535), or gives a gust under its own average
+or above 350 km/h. Then:
+
+| | Signs | Beacons |
+| --- | --- | --- |
+| Some stations are valid | the highest gust of those | flash during an event |
+| None is valid | `---` | stay as they were |
+| None for `blankAfter` periods | blank | off, and the event ends as a system error |
+| One is valid again | its gust, at once | start again only with a gust at the threshold, or go on if the event had not ended |
+| All switched off for maintenance | blank | off, without a fault |
+| The edge node stops | blank after `minutes` | off after `minutes` |
+
+A sign that keeps failing for `blankAfter` periods is told to go blank, since an old number is worse than none. State survives a
+restart of `smedge`: an event goes on where it was.
+
+The rule's device gets, every period, `wind_state` (`clear`, `high_wind`, `no_data`, `blanked`, `off`, `not_set_up`), `high_wind`, `gust`,
+`governing_station`, `display`, `beacons_on`, `valid_stations`, `degraded`, `system_error`, `blanked` and, for each station,
+`station1.gust`, `.valid`, `.reason`, `.direction` and more. `station1.suspect` is on when it has read 0 for 6 periods while another
+has 20 km/h or more; it may be frozen. At the end of an event come `event.start`, `event.minutes`, `event.max_gust`,
+`event.stations` and `event.result`. `signs_unconfirmed` and `beacons_unconfirmed` count what did not do as told.
+
+Send that device `write` with `{"stream": "station1.enabled", "value": false}` to leave a station out for maintenance, or `true` to
+bring it back, and `{"stream": "paused", "value": 30}` (minutes) to keep signs and beacons dark.
+
+The **High wind warning** starter pack has the alarms and a dashboard. Label the rule's device `kind=wind-warning`, the signs
+`gust-sign` and the beacons `wind-beacon`; the kinds `message-sign` and `beacon` belong to the highway corridor pack, which would
+send them other messages. Its alarms tell people once when something goes wrong and once when it is over. For a reminder, add an
+automation on `system_error` with `mode: every`, a `cooldown` such as `30m` and an `email` step. A monthly [report](#reports) of
+the kind `wind` has the events and faults.
+
+To try it with simulators, see [`deploy/edge/high-wind.example.yaml`](deploy/edge/high-wind.example.yaml). It has not been tried
+with real equipment. Before relying on it, run `smedge check -signs`, which has each sign check a gust and `---` without showing them, start with `watchOnly`, and
+ask who runs the road to confirm the limit and the times. Not covered: crosswind (only the strength counts), sections of a road with
+beacons of their own (use a rule for each, with different signs), and a second edge node that takes over.
+
 ### LoRaWAN network server
 
 SignalsMesh can be the LoRaWAN network server itself, so gateways talk to it directly with no The
@@ -1071,6 +1143,9 @@ A report emails a summary of the previous day, week or month at a set local time
 average, maximum and last value of each stream of every device matching labels, plus the devices that
 sent nothing. The attachment is a CSV, a PDF with the table and a chart per numeric stream (up to 12,
 with the average line and the min-max range), or both (`"format": "csv" | "pdf" | "both"`).
+With `"kind": "wind"` it is the log of [high wind warnings](#high-wind-warnings) instead: how long the beacons flashed and
+stations were missing, each event with its start, end, highest gust and stations, each fault, a CSV with every period and one
+with the events, and in the PDF the gusts of all stations with the events shaded. Match the rule's device, such as `kind=wind-warning`.
 **Preview** shows it in the browser, **PDF** downloads the PDF (`GET /api/v1/reports/{id}/pdf`) and
 **Send now** mails it at once.
 
@@ -1091,7 +1166,7 @@ SignalsMesh mark; the logo files (app tile, mark, favicon, maskable icon) are in
 ## Starter packs
 
 Ready-made device types, flows, alarm rules and dashboards: **environment monitoring**
-(`kind=environment`), **weather station** (`kind=weather-station`), **road weather** (`kind=road-weather`), **highway corridor** (`corridor=...`, see below), **energy metering** (`kind=energy-meter`) and **cold chain**
+(`kind=environment`), **weather station** (`kind=weather-station`), **road weather** (`kind=road-weather`), **highway corridor** (`corridor=...`, see below), **high wind warning** (`kind=wind-warning`, see [High wind warnings](#high-wind-warnings)), **energy metering** (`kind=energy-meter`) and **cold chain**
 (`kind=cold-storage`). A pack works on every device in the workspace with its label. Install from the
 web app or `smctl packs install cold-chain my-site`.
 
@@ -1263,7 +1338,8 @@ cards have no positions to keep.
 A flow is built block by block: devices, reading, function and window, anomalies, result. A chart shows
 the stored readings and what the flow would make of them before anything is saved. An alarm rule shows
 when it would have raised alarms over the last day, week or month, and its limit can be dragged in the
-chart. Calculations and automations can be tried on one device's latest values.
+chart. Besides limits, an alarm can wait for silence (`"condition": {"op": "silent"}, "for": "15m"`): it is raised when
+a stream that used to come has stopped for that long, and cleared by its next value. Calculations and automations can be tried on one device's latest values.
 
 The flow preview covers up to the last 48 windows, fewer when they hold more than 200,000 samples, and ends
 at the devices' last sample when they went quiet. It shows five devices one by one, or reads up to 200 for a group result.

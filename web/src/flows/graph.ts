@@ -172,7 +172,7 @@ export function buildMap(o: MapInput): FlowMap {
   for (const r of drafted('alarm', o.rules)) {
     const s = r.spec
     add({
-      key: `alarm:${r.id}`, kind: 'alarm', id: r.id, title: r.name || 'New alarm rule', detail: `${s.source.stream} ${OPS[s.condition.op] ?? s.condition.op} ${s.condition.value}, ${s.severity}`,
+      key: `alarm:${r.id}`, kind: 'alarm', id: r.id, title: r.name || 'New alarm rule', detail: `${s.source.stream} ${s.condition.op === 'silent' ? 'silent' : `${OPS[s.condition.op] ?? s.condition.op} ${s.condition.value}`}, ${s.severity}`,
       off: !r.enabled, error: '', draft: false, reads: s.source.stream ? [{ who: ofSource(s.source), stream: s.source.stream }] : [],
       writes: [{ who: ofSource(s.source), stream: ALARM }],
     })

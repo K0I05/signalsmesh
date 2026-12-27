@@ -6,6 +6,7 @@ package edge
 
 import (
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -56,6 +57,11 @@ type Config struct {
 	QueueWarnings   []QueueWarning   `json:"queueWarnings"`
 	StoppedVehicles []StoppedVehicle `json:"stoppedVehicles"`
 	WrongWay        []WrongWay       `json:"wrongWay"`
+	// WindWarnings show the gusts of weather stations on signs and flash
+	// beacons in high wind.
+	WindWarnings []WindWarning     `json:"windWarnings"`
+	windFile     []WindWarning     // as written, without defaults
+	windTaken    map[string]string // signs of the other rules, and which rule
 	// Beacons lists flashing beacons that are switched with HTTP requests.
 	Beacons []Beacon `json:"beacons"`
 	// Cameras lists network cameras to take pictures with.
@@ -166,6 +172,20 @@ func (d *Duration) UnmarshalJSON(b []byte) error {
 	}
 	*d = Duration(v)
 	return nil
+}
+
+func (d Duration) MarshalJSON() ([]byte, error) { return json.Marshal(d.String()) }
+
+// String leaves out what is 0: 5m, not 5m0s.
+func (d Duration) String() string {
+	s := time.Duration(d).String()
+	if strings.HasSuffix(s, "m0s") {
+		s = strings.TrimSuffix(s, "0s")
+	}
+	if strings.HasSuffix(s, "h0m") {
+		s = strings.TrimSuffix(s, "0m")
+	}
+	return s
 }
 
 func (d Duration) or(def time.Duration) time.Duration {

@@ -546,6 +546,9 @@ func (s *beaconSource) Write(stream string, value json.RawMessage) error {
 	if !*c.On {
 		if c.Reason != nil {
 			if _, ok := s.state.Until[*c.Reason]; !ok {
+				if s.state.TurnOff {
+					return errors.New("the beacon would not go off yet. The edge node keeps trying to switch it off")
+				}
 				return nil // over already; whatever else has it flash stays
 			}
 			if delete(s.state.Until, *c.Reason); len(s.state.Until) > 0 {

@@ -14,6 +14,7 @@ const { workspaces, current, error, ready, canEdit, attempt } = useWorkspace(asy
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 const blank = () => ({
+  kind: '' as '' | 'wind',
   name: '',
   labels: '',
   streams: '',
@@ -36,9 +37,10 @@ async function create() {
     timezone: f.timezone,
     recipients: f.recipients.split(/[,\s]+/).filter(Boolean),
   }
+  if (f.kind) spec.kind = f.kind
   if (f.format !== 'csv') spec.format = f.format
   const streams = f.streams.split(/[,\s]+/).filter(Boolean)
-  if (streams.length) spec.streams = streams
+  if (streams.length && !f.kind) spec.streams = streams
   if (f.period === 'week') spec.weekday = Number(f.weekday)
   if (await attempt(() => api.createReport(current.value, { name: f.name, spec }), `Created ${f.name}`)) {
     form.value = blank()
@@ -80,7 +82,8 @@ const schedule = (s: ReportSpec) =>
 <template>
   <PageHead title="Reports" scoped>
     Email a summary of the last day, week or month on a schedule: count, minimum, average, maximum and last value of each
-    stream, with a CSV attached, and a list of devices that sent nothing.
+    stream, with a CSV attached, and a list of devices that sent nothing. Or the high wind events and faults of a wind
+    warning, with every period it looked at.
     <template #actions>
       <button v-if="canEdit" @click="adding = true">New report</button>
     </template>
@@ -90,8 +93,15 @@ const schedule = (s: ReportSpec) =>
   <Modal v-if="adding" title="New report" wide v-model:error="error" @close="adding = false">
   <form class="form" @submit.prevent="create">
     <label>Name <input v-model="form.name" required placeholder="Daily cold chain" /></label>
-    <label class="wide">Devices with labels <input v-model="form.labels" required placeholder="kind=cold-storage" /></label>
-    <label class="wide">Streams (blank for all) <input v-model="form.streams" placeholder="temperature, door_open" /></label>
+    <label>
+      About
+      <select v-model="form.kind">
+        <option value="">readings</option>
+        <option value="wind">high wind events</option>
+      </select>
+    </label>
+    <label class="wide">Devices with labels <input v-model="form.labels" required :placeholder="form.kind ? 'kind=wind-warning' : 'kind=cold-storage'" /></label>
+    <label v-if="!form.kind" class="wide">Streams (blank for all) <input v-model="form.streams" placeholder="temperature, door_open" /></label>
     <label>
       Every
       <select v-model="form.period">

@@ -7,7 +7,7 @@ import { LEFT, RIGHT, ms, scale, useWidth } from './chart'
 
 // One device's readings with the rule's limit. The limit can be dragged.
 // The bar below says when the alarm would have been on.
-const props = defineProps<{ preview: AlarmPreview; device: string; stream: string; limit: number | null; timezone: string }>()
+const props = defineProps<{ preview: AlarmPreview; device: string; stream: string; limit: number | null; timezone: string; silence?: boolean }>()
 const emit = defineEmits<{ limit: [v: number] }>()
 const box = ref<HTMLElement | null>(null)
 const width = useWidth(box)
@@ -84,7 +84,7 @@ const time = (t: number) => fmtTime(t, props.timezone, { month: 'short', day: 'n
           <text :x="width - RIGHT - 4" :y="limitY < AREA.y + 16 ? limitY + 14 : limitY - 6" text-anchor="end">limit {{ fmtAxis(limit!) }}</text>
         </g>
       </template>
-      <text v-else :x="LEFT" :y="AREA.y + AREA.h / 2">{{ row?.texts?.length ? `Only text values here (${row.texts.join(', ')}); alarm rules compare numbers` : 'No numbers in this period' }}</text>
+      <text v-else :x="LEFT" :y="AREA.y + AREA.h / 2">{{ row?.texts?.length ? `Only text values here (${row.texts.join(', ')})${silence ? '' : '; alarm rules compare numbers'}` : 'No numbers in this period' }}</text>
       <text x="0" :y="BAR.y + 10">Alarm</text>
       <rect class="bar" :x="LEFT" :y="BAR.y" :width="Math.max(0, width - LEFT - RIGHT)" :height="BAR.h" rx="3" />
       <g v-for="s in spans" :key="s.from">
