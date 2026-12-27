@@ -39,3 +39,16 @@ func TestSecureHeaders(t *testing.T) {
 		t.Errorf("%v", h)
 	}
 }
+
+// A build on Windows can leave \r\n in index.html. Browsers hash the script
+// with \n, so the policy must too, or they refuse to run it.
+func TestPagePolicyLineEndings(t *testing.T) {
+	page := "<html><script>\n a()\n b()\n</script></html>"
+	want := pagePolicy(fstest.MapFS{"index.html": {Data: []byte(page)}}, "", "'none'")
+	for _, ending := range []string{"\r\n", "\r"} {
+		web := fstest.MapFS{"index.html": {Data: []byte(strings.ReplaceAll(page, "\n", ending))}}
+		if got := pagePolicy(web, "", "'none'"); got != want {
+			t.Errorf("with %q: %s, want %s", ending, got, want)
+		}
+	}
+}
