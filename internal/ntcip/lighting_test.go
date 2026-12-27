@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/K0I05/signalsmesh/internal/elmssim"
+	"github.com/K0I05/its-simulators/sim/elmssim"
+	"github.com/K0I05/its-simulators/sim/simagent"
 	"github.com/K0I05/signalsmesh/internal/ntcip"
-	"github.com/K0I05/signalsmesh/internal/simagent"
 )
 
 // lights is a simulated controller that shares no code with this package,

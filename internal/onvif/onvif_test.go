@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/K0I05/signalsmesh/internal/camsim"
+	"github.com/K0I05/its-simulators/sim/camsim"
 )
 
 func TestParseAddress(t *testing.T) {

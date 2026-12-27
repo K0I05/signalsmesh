@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/K0I05/its-simulators/sim/trafficsim"
 	"github.com/K0I05/signalsmesh/internal/ntcip"
-	"github.com/K0I05/signalsmesh/internal/trafficsim"
 )
 
 // clock is the real one, that tests can move on.

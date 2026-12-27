@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/K0I05/signalsmesh/internal/dmssim"
+	"github.com/K0I05/its-simulators/sim/dmssim"
 )
 
 func TestReadOutputs(t *testing.T) {

@@ -583,69 +583,24 @@ community included, unencrypted, so keep them on a private network or VPN, and u
 smedge simulate -ntcip :1161      # a sign, two detection zones with a queue now and then, a weather station
 ```
 
-##### A simulated message sign
+##### Simulated equipment
 
-`smsign` is a message sign to test against that is stricter than `smedge simulate`. It follows version 1
-of NTCIP 1203, as older signs do, or version 2. It shares no code with the client that `smedge` uses, and shows
-its face on a web page where you can also break it:
+[its-simulators](https://github.com/K0I05/its-simulators) has stricter test equipment than `smedge simulate`, with a
+[download](https://github.com/K0I05/its-simulators/releases) for each device. Every program has a web page that shows
+what it does, where you can also break it.
 
-```sh
-go build -o smsign ./cmd/smsign
-smsign                                  # SNMP on UDP port 1161, the page on http://localhost:8203
-smsign -ntcip-version 2 -colors full    # a version 2 sign with 24-bit color, on the same ports
-smsign -type char -no-beacons           # another kind of sign; smsign -h lists the options
-smsign -count 1000 -web ""              # a thousand signs, on ports 1161 to 2160
-```
-
-The page shows every SNMP request with object names, and can cut the power or the network, lose or delay
-requests, fail pixels, a fan or the light sensor, open the door, switch the sign to local control and move
-its clock on, so that you need not wait for a message to end. Anyone who can open the page or reach the SNMP
-port controls the sign, so the page answers only on this computer unless `-web` says otherwise.
-
-| Covered | |
+| Program | Simulates |
 | --- | --- |
-| Messages | permanent, changeable, volatile, current and scheduled ones, with the states, checks, checksums, priorities and activation errors of the version |
-| MULTI markup | `cb` `cf` `f1`-`f11` `fl` `fo` `hc` `jl` `jp` `mv` `nl` `np` `pt` `sc`, with error codes and positions. In version 2 also `cr` `f12` `f13` `g` `pb` `tr` and red, green and blue |
-| Falling back | the messages after a power loss, a reset, lost communications and the end of a message; the schedule and the clock (NTCIP 1201) |
-| Equipment | fonts that can be read and written, brightness, beacons, pixel, fan and lamp tests, short error status, temperatures, power. In version 1 auxiliary ports; in version 2 graphics that can be read and written, and tables of pixels, power supplies, fans and sensors |
-| SNMP | version 1 with communities; a request that fails changes nothing. `-v2c` adds version 2c |
+| [`smsign`](https://github.com/K0I05/its-simulators/tree/main/cmd/smsign) | message sign (NTCIP 1203) |
+| [`smess`](https://github.com/K0I05/its-simulators/tree/main/cmd/smess) | road weather station (1204) |
+| [`smsignal`](https://github.com/K0I05/its-simulators/tree/main/cmd/smsignal) | traffic signal controller and field master (1202, 1211, 1210) |
+| [`smtraffic`](https://github.com/K0I05/its-simulators/tree/main/cmd/smtraffic) | vehicle detector, counting station or ramp meter (1209, 1206, 1207) |
+| [`smlight`](https://github.com/K0I05/its-simulators/tree/main/cmd/smlight) | street lighting controller (1213) |
+| [`smrsu`](https://github.com/K0I05/its-simulators/tree/main/cmd/smrsu) | roadside unit (1218) |
+| [`smcam`](https://github.com/K0I05/its-simulators/tree/main/cmd/smcam) | fixed or pan-tilt-zoom camera (ONVIF) |
 
-In either version it has every object of that version's MIB (1: the edition of August 2000, 2: 02.35), and a
-test compares the two. A version 1 sign has nothing of version 2: no blank message type, graphics or 24-bit
-color. A version 2 sign also has its state machines for fonts, graphics, messages and local control; it has no
-lamps or drums, so those tables are empty. Not covered: serial links (PMPP) and STMP, traps, pixel service, a
-message shown while the power is out, and in version 2 the auxiliary ports, which moved to NTCIP 1201.
-
-This is not a certified reference. The rules for MULTI follow the published standards: section 3 of version 1
-and section 6 of version 2 (02.35). Version 1 leaves several things open, such as a value that is wider than
-its field; the sign then does what version 2 says. On a sign with full color `cf` also takes the ten numbered
-colors of version 1, which the standard does not mention. Tags inside moving text are not supported.
-
-##### Simulated traffic equipment
-
-`smtraffic` is a vehicle detector, a data collection station or a ramp meter to test against. Like `smsign` it
-follows the published standards strictly, shares no code with the client in `smedge`, and has a web page where you
-change the traffic, break things and see each SNMP request:
-
-```sh
-go build -o smtraffic ./cmd/smtraffic
-smtraffic                               # NTCIP 1209 version 1: SNMP on UDP port 1171, the page on http://localhost:8211
-smtraffic -ntcip-version 2              # a version 2 detector, which tells classes of vehicle apart
-smtraffic -device station               # NTCIP 1206: 1172, 8212, and a day of data files over FTP on 2121
-smtraffic -device ramp                  # NTCIP 1207 version 1: 1173, 8213; -ntcip-version 2 works here too
-smtraffic -count 500 -web ""            # many of them, on ports one after another; smtraffic -h lists the options
-```
-
-| Device | Follows | What it does |
-| --- | --- | --- |
-| Detector | 1209 v01.18 or v02.18 (MIB v02.17) | a zone for each lane, sample periods, faults, outputs with fail safe and override, and two outputs for a stopped vehicle and a wrong-way driver |
-| Station | 1206 v01.23 | two binned studies, by class and by speed, in hourly files in BER or OER (`-oer`) |
-| Ramp meter | 1207 v01.17 or v02.14 | the signal's intervals, command sources and their priority, lapsing commands, fixed and traffic responsive rates, queues |
-
-It has only been checked against the standards' texts, MIBs and examples and against `smedge`, not against real
-equipment, and version 2 of 1207 against its text alone, since we found no MIB for it. Left out: STMP, traps,
-setting up a station's studies over SNMP, studies of single vehicles, a detector's own set-up beyond the zones it
-has, and on ramp meters the schedule, groups of lanes that depend on each other and version 2's block objects.
+The tests here run against them too. They share no code with `smedge`, so that a misreading of a standard on one side
+shows up when the two meet. None is a certified reference, and `smedge` has not been tried against real equipment.
 
 ##### A simulated flashing beacon
 
@@ -661,110 +616,6 @@ smbeacon -count 4                       # four of them, on ports 8231 to 8234
 It answers in both ways of the example above: JSON at `/api/beacon`, and a relay at `/state.xml` and `/state.json`. The page shows
 the lamps and every request. It can fail the lamps or have them stuck on, cut the power for a moment, take the beacon off the network, and have it refuse
 requests, answer slowly, or say yes and do nothing. The two interfaces stand for many; it is not a model of any product.
-
-##### A simulated camera
-
-`smcam` is a network camera to test against: a road with traffic, seen by a fixed or a pan-tilt-zoom camera that speaks
-ONVIF, streams H.264 over RTSP and serves JPEG snapshots. Like `smsign`, it shares no protocol code with the client that
-`smedge` uses. Other ONVIF software can use it too.
-
-```sh
-go build -o smcam ./cmd/smcam
-smcam                                   # ONVIF on port 8081, RTSP on 8554, the page on http://localhost:8215
-smcam -type fixed -onvif-profile T      # a fixed camera that also offers the media service of Profile T
-smcam -count 20                         # twenty cameras, on ports 8081 to 8100 and 8554 to 8573
-```
-
-Sign in to it as `admin` with the password `smcam`. The page shows the picture and every request, and can take the
-camera off the network, black out its picture, refuse snapshots, block the motor, set its clock wrong and have it give out an
-address that leads nowhere, as cameras behind a router do. Not covered: H.265, sound, events, analytics and recordings,
-more than one user, and HTTPS.
-
-##### A simulated road weather station
-
-`smess` is a road weather station in the same way: strict, sharing no code with the client, and with a web page
-to watch and break it. It follows version 1 of NTCIP 1204 unless told otherwise.
-
-```sh
-go build -o smess ./cmd/smess
-smess                                    # version 1: SNMP on UDP port 11204, the page on http://localhost:8224
-smess -ntcip-version 4 -weather snow     # or 2 or 3; the weather changes every 10 minutes unless you choose one
-smess -first-edition                     # version 1 from before its amendment of September 1998
-smess -mobile                            # a station on a truck that spreads salt
-smess -count 200 -web ""                 # two hundred stations, on ports 11204 to 11403
-```
-
-The weather acts on the road: it gets wet, freezes, thaws, and salt lowers its freezing point. The page sets the
-weather or any one measure, fails sensors with the standard's error codes, opens the door, cuts the line power, the
-network or the power, loses or delays requests, runs the sprayer, empties its tank, moves the clock on, and shows
-every SNMP request with object names. As with `smsign`, it answers only on this computer unless `-web` says otherwise.
-
-A test compares its objects with the MIB of each version (1: amended edition, 2: 02.23, 3: 03.07, 4: 04.22 as
-corrected by the published 04.26). A version 1 station has nothing of later ones. Objects that a version calls
-deprecated are there only with `-older`, except visibility, which version 4 deprecates without a successor. Version 2
-was at hand only as drafts, which number two subsurface objects differently from the other versions. Not covered: the
-compressed block objects, traps, STMP, serial links, and the picture files of the snapshot cameras. It is not a
-certified reference, and neither it nor the client has been tried against a real station.
-
-##### Simulated street lighting and roadside unit
-
-`smlight` is a lighting controller with its lights, circuits and zones, and `smrsu` the management of a roadside
-unit. Like `smsign` they share no code with `smedge`'s client, show every request on a web page, and can be broken
-there:
-
-```sh
-go build -o smlight ./cmd/smlight && go build -o smrsu ./cmd/smrsu
-smlight                                 # 24 lights, SNMP on UDP port 1261, the page on http://localhost:8205
-smlight -ntcip-version 2 -lamp hps      # version 2, with sodium lamps that must warm up; also 3 and draft
-smrsu                                   # SNMP version 3 on UDP port 1271, the page on http://localhost:8206
-smrsu -ntcip-version 1                  # version 1 instead of 1A
-```
-
-`smrsu` answers only the user `rsu`, with the password `simulated-rsu` for signing (SHA256) and encrypting
-(AES256); flags change them.
-
-| | Covered | Left out |
-| --- | --- | --- |
-| `smlight` | luminaires, circuits, services, zones, schedule and clock (NTCIP 1201), light sensor, astronomical clock, overrides and their ends; failed lamps, drivers and starters, tilted poles, lost links, tripped breakers, leakage | power quality sensors, vehicle chargers, demand response, power outage messages, adaptive control, logs, traps |
-| `smrsu` | radios, satellites and position, stored messages (change and delete), message counters, certificates, services, modes, clock source, reboot | making new table rows, message forwarding, interface logs, service announcements, software installs, traps, DTLS. It has no radio |
-
-Neither is a certified reference, and neither they nor the client have met real equipment. Where the texts leave
-something open or contradict themselves, such as the number of `rsuPc5Status`, they follow the object definitions.
-
-##### A simulated signal controller
-
-`smsignal` is a signal controller to test against, with an intersection of eight phases in two rings and
-traffic that uses it. It shares no code with the client that `smedge` uses:
-
-```sh
-go build -o smsignal ./cmd/smsignal
-smsignal                         # SNMP on UDP port 1165, the page on http://localhost:8225
-smsignal -ntcip-version 1        # only what version 1 of NTCIP 1202 has
-smsignal -count 4 -master :1170  # four of them with a field master (NTCIP 1210), its page on http://localhost:8226
-smsignal -count 200 -web ""      # two hundred of them, on ports 1165 to 1364
-```
-
-The page shows the intersection, its rings and every SNMP request, and can call preempts and buses, fail
-detectors, put the cabinet in flash, cut the power or the network and set a pattern by hand. Anyone who can open
-the page or reach the SNMP port controls it, so the page answers only on this computer unless `-web` says
-otherwise.
-
-| Covered | |
-| --- | --- |
-| Phases | minimum, extension, maximum, yellow, red, walk and pedestrian clearance, recalls, two rings with barriers, overlaps, detectors with faults, volume and occupancy |
-| Coordination | patterns, splits, offsets with correction, sequences, free and flash, the schedule and clock (NTCIP 1201), backup time and who is in control |
-| Preemption and priority | preempts with track clearance, dwell and exit; NTCIP 1211 requests, updates, cancels and their states |
-| SNMP | version 1 with communities, and `-v2c`. Changes to phases, rings and the like take a database transaction, which checks them |
-
-With `-master` a field master runs the controllers over SNMP: two sections, one on the master's schedule and one
-left to itself, control by hand, by a central system or by schedule, the backup time, a common cycle, and the
-state of each controller. Its page sets patterns by hand. Not covered of NTCIP 1210: its traffic-responsive
-algorithms, configurable messages, passing on messages, block objects, and passing on special functions.
-
-It follows version 1 (1202:1996) or version 2 (1202 v02), the default, and a test compares its objects with those
-MIBs. Not covered: objects that are new in version 3, STMP, traps, PMPP, the block objects, the event log,
-the service request object of 1211, and some options of phases and preempts. It is not a certified reference and
-was not compared with a real controller.
 
 ##### Queue warnings
 
@@ -1722,13 +1573,7 @@ simulated signs, signals and cameras only.
 cmd/signalsmesh        server entry point
 cmd/smctl              command-line tool (sync, ThingsBoard import, CSV import, packs, secrets)
 cmd/smload             load test tool
-cmd/smsign             simulated message sign, with a web page to watch and break it
 cmd/smbeacon           simulated flashing beacon that takes HTTP requests, with a web page to watch and break it
-cmd/smcam              simulated ONVIF camera, with a web page to watch and break it
-cmd/smtraffic          simulated vehicle detector, data collection station or ramp meter, with a web page
-cmd/smess              simulated road weather station, likewise
-cmd/smlight            simulated street lighting controller, with a web page like that of smsign
-cmd/smrsu              simulated roadside unit, with a web page too
 cmd/smedge             edge node: Modbus TCP, OPC UA, BACnet and NTCIP polling, cameras, disk buffer, local ingest
 internal/auth        passwords (Argon2id), TOTP two-factor codes, secret sealing (AES-GCM)
 internal/convert     declarative converters for integrations (TTN, ChirpStack, generic JSON)
@@ -1748,13 +1593,6 @@ internal/ntcip       NTCIP client for signs, detectors, counters, ramp meters, w
 internal/onvif       ONVIF client: finding cameras, their pictures and streams, pan, tilt and zoom
 internal/video       live video on its way from edge nodes to viewers
 internal/beaconsim   the beacon that smbeacon simulates, independent of internal/edge
-internal/camsim      the camera that smcam simulates, independent of internal/onvif
-internal/dmssim      the sign that smsign simulates (NTCIP 1203 version 1 or 2), independent of internal/ntcip
-internal/trafficsim  what smtraffic simulates (NTCIP 1206, 1207 and 1209), independent of internal/ntcip
-internal/esssim      the station that smess simulates (NTCIP 1204 version 1 to 4), independent of internal/ntcip
-internal/simagent    SNMP agent (versions 1, 2c and 3) and web page that simulated devices share
-internal/elmssim     the lighting controller that smlight simulates (NTCIP 1213 version 2 or 3)
-internal/rsusim      the roadside unit that smrsu simulates (NTCIP 1218 version 1 or 1A)
 internal/lorawan     LoRaWAN 1.0.x network server, payload formats, and a simulated gateway and device
 internal/lns         connects the LoRaWAN server to devices, keys, streams and downlink commands
 internal/api         REST handlers and web app serving
