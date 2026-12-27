@@ -57,6 +57,49 @@ func (s *Server) auditCommands(r *http.Request, c *caller, a store.Approval, cmd
 
 // ---- What is in effect ----
 
+// beaconReason returns why a command has a beacon flash.
+func beaconReason(command string, params json.RawMessage) (string, bool) {
+	var p struct {
+		Stream string `json:"stream"`
+		Value  struct {
+			On     bool   `json:"on"`
+			Reason string `json:"reason"`
+		} `json:"value"`
+	}
+	if command != "write" || json.Unmarshal(params, &p) != nil || p.Stream != "beacon" || !p.Value.On {
+		return "", false
+	}
+	if p.Value.Reason = strings.TrimSpace(p.Value.Reason); p.Value.Reason == "" {
+		p.Value.Reason = "command" // as smedge calls it
+	}
+	return p.Value.Reason, true
+}
+
+// flashing works out for which beacons a command still stands, and which of
+// them flash. A beacon that should flash and does not still counts: it may yet,
+// and someone may want to take that back.
+func flashing(a store.Approval, reason string, latest map[string]map[string]store.RawPoint) (stands, shows map[string]bool) {
+	stands, shows = map[string]bool{}, map[string]bool{}
+	for _, c := range a.Commands {
+		if c.DoneAt == nil {
+			continue
+		}
+		if c.Status != "succeeded" {
+			stands[c.DeviceID], shows[c.DeviceID] = false, false
+		}
+		now := latest[c.DeviceID]
+		if p, ok := now["reasons"]; ok && !p.TS.Before(*c.DoneAt) {
+			list, _ := p.Value().(string)
+			stands[c.DeviceID] = slices.Contains(strings.Split(list, ", "), reason)
+		}
+		if p, ok := now["flashing"]; ok && !p.TS.Before(*c.DoneAt) {
+			on, _ := p.Value().(float64)
+			shows[c.DeviceID] = on != 0 && stands[c.DeviceID]
+		}
+	}
+	return stands, shows
+}
+
 // signMessage returns the message in the params of a write command to a sign.
 func signMessage(command string, params json.RawMessage) (map[string]any, bool) {
 	var p struct {
@@ -107,7 +150,7 @@ func showing(a store.Approval, latest map[string]map[string]store.RawPoint) map[
 }
 
 // listLive lists what automations did that is still in effect. Messages that
-// no sign shows any more are left out.
+// no sign shows any more are left out, and so is what no beacon flashes for.
 func (s *Server) listLive(w http.ResponseWriter, r *http.Request, c *caller, tree []string, limit int) {
 	ctx := r.Context()
 	list, err := s.db.Live(ctx, tree, s.now(), limit)
@@ -121,7 +164,7 @@ func (s *Server) listLive(w http.ResponseWriter, r *http.Request, c *caller, tre
 			ids = append(ids, t.ID)
 		}
 	}
-	latest, err := s.db.LatestOf(ctx, ids, []string{"message"})
+	latest, err := s.db.LatestOf(ctx, ids, []string{"message", "reasons", "flashing"})
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -129,9 +172,13 @@ func (s *Server) listLive(w http.ResponseWriter, r *http.Request, c *caller, tre
 	out, seen := []approvalView{}, map[string]bool{}
 	for _, a := range list {
 		v := approvalView{Approval: a, Showing: showing(a, latest)}
+		still := v.Showing
+		if reason, ok := beaconReason(a.Command, a.SentParams); ok {
+			still, v.Showing = flashing(a, reason, latest)
+		}
 		gone := len(a.Commands) > 0
 		for _, cmd := range a.Commands {
-			if on, known := v.Showing[cmd.DeviceID]; on || !known {
+			if on, known := still[cmd.DeviceID]; on || !known {
 				gone = false
 			}
 		}

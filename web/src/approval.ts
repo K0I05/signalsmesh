@@ -19,6 +19,14 @@ export function signValue(command: string, params: Params): SignValue | undefine
   return typeof v === 'string' ? { text: v } : v && typeof v === 'object' ? (v as SignValue) : {}
 }
 
+// beaconWords says what a command does to a flashing beacon.
+export function beaconWords(value: unknown): string {
+  const v = (value !== null && typeof value === 'object' ? value : { on: value }) as { on?: unknown; minutes?: unknown; reason?: unknown }
+  const why = v.reason ? `: ${v.reason}` : ''
+  return v.on === true ? `Flash for ${v.minutes ?? 60} min${why}` : `Stop flashing${why}`
+}
+export const isBeacon = (command: string, params: Params) => written(command, params, 'beacon')
+
 // says is a command in a few words.
 export function says(command: string, params: Params): string {
   const sign = signValue(command, params)
@@ -27,6 +35,7 @@ export function says(command: string, params: Params): string {
     return text ? `Show “${text}”` : 'Clear the sign'
   }
   if (written(command, params, 'pattern')) return patternCommand(params!.value)
+  if (isBeacon(command, params)) return beaconWords(params!.value)
   if (command === 'ptz' && typeof params?.preset === 'string') return `Turn to ${params.preset}`
   return params && Object.keys(params).length ? `${command} ${JSON.stringify(params)}` : command
 }

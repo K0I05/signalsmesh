@@ -36,6 +36,10 @@ type Agent struct {
 	mu     sync.Mutex
 	queues map[string]*queueState // by device token
 	polls  map[string]*pollState  // by source name
+	// Results of commands that the server could not be told about. It gives
+	// such a command again, but it must not be carried out twice: by then
+	// something else may have been asked.
+	unreported map[string][]byte
 
 	cameras []*cameraState // fixed after New
 	rules   []*rule        // fixed after New, like the next
@@ -64,6 +68,8 @@ type pollState struct {
 
 	attrs map[string][]byte // to report to the server
 	told  map[string][]byte // what it has
+
+	tendErr string // so that the same trouble is logged once
 }
 
 // New prepares an agent; Run starts it.
@@ -72,7 +78,7 @@ func New(cfg *Config, log *slog.Logger) (*Agent, error) {
 		log = slog.Default()
 	}
 	a := &Agent{cfg: cfg, http: &http.Client{Timeout: 30 * time.Second}, log: log, now: time.Now,
-		queues: map[string]*queueState{}, polls: map[string]*pollState{}}
+		queues: map[string]*queueState{}, polls: map[string]*pollState{}, unreported: map[string][]byte{}}
 	for _, src := range OpenSources(cfg) {
 		if _, err := a.queue(src.Token(), src.Name()); err != nil {
 			return nil, err
@@ -112,7 +118,14 @@ func New(cfg *Config, log *slog.Logger) (*Agent, error) {
 }
 
 // SetClock replaces the clock (for tests).
-func (a *Agent) SetClock(now func() time.Time) { a.now = now }
+func (a *Agent) SetClock(now func() time.Time) {
+	a.now = now
+	for _, ps := range a.polls {
+		if b, ok := ps.src.(*beaconSource); ok {
+			b.now = now
+		}
+	}
+}
 
 // PollAll reads every source once.
 func (a *Agent) PollAll() {
@@ -185,6 +198,10 @@ func (a *Agent) Run(ctx context.Context) error {
 		every(ps.src.Every(), func(context.Context) { a.Poll(ps) })
 		if o, ok := ps.src.(outputReader); ok && o.OutputsEvery() > 0 {
 			every(o.OutputsEvery(), func(context.Context) { a.PollOutputs(ps) })
+		}
+		if _, ok := ps.src.(Tender); ok {
+			every(time.Second, func(context.Context) { a.Tend(ps) })
+			every(a.cfg.CommandsEvery.or(5*time.Second), func(ctx context.Context) { a.commandsFor(ctx, a.target(ps)) })
 		}
 	}
 	a.runRules(ctx, &wg)
@@ -638,11 +655,35 @@ type command struct {
 	Params json.RawMessage `json:"params"`
 }
 
-// Commands fetches and carries out pending commands for every source.
+// Tend looks after a source between readings.
+func (a *Agent) Tend(ps *pollState) {
+	did, err := ps.src.(Tender).Tend()
+	text := ""
+	if err != nil {
+		text = err.Error()
+	}
+	if did && text != ps.tendErr {
+		if ps.tendErr = text; err != nil {
+			a.log.Warn("could not switch it off; trying again", "kind", ps.src.Kind(), "device", ps.src.Name(), "err", err)
+		}
+	}
+	if did {
+		a.Poll(ps)
+	}
+}
+
+func (a *Agent) target(ps *pollState) target {
+	return target{ps.src.Name(), ps.src.Token(), func(c command) error { return a.execute(ps, c) }}
+}
+
+// Commands fetches and carries out pending commands for every source but
+// those that get them on their own.
 func (a *Agent) Commands(ctx context.Context) {
 	var targets []target
 	for _, ps := range a.polls {
-		targets = append(targets, target{ps.src.Name(), ps.src.Token(), func(c command) error { return a.execute(ps, c) }})
+		if _, own := ps.src.(Tender); !own {
+			targets = append(targets, a.target(ps))
+		}
 	}
 	for _, r := range a.rules {
 		targets = append(targets, target{r.cfg.Name, r.cfg.Token, r.execute})
@@ -684,13 +725,26 @@ func (a *Agent) commandsFor(ctx context.Context, tg target) bool {
 		return true
 	}
 	for _, c := range out.Items {
-		result := map[string]any{"ok": true}
-		if err := tg.execute(c); err != nil {
-			result = map[string]any{"ok": false, "error": err.Error()}
+		a.mu.Lock()
+		b, done := a.unreported[c.ID]
+		a.mu.Unlock()
+		if !done {
+			result := map[string]any{"ok": true}
+			if err := tg.execute(c); err != nil {
+				result = map[string]any{"ok": false, "error": err.Error()}
+			}
+			b, _ = json.Marshal(result)
 		}
-		b, _ := json.Marshal(result)
-		if _, msg, err := a.post(ctx, "/api/v1/device/commands/"+c.ID, tg.token, b); err != nil {
-			a.log.Warn("could not report a command result", "device", tg.name, "err", err, "msg", msg)
+		status, msg, err := a.post(ctx, "/api/v1/device/commands/"+c.ID, tg.token, b)
+		a.mu.Lock()
+		if err != nil || status >= 500 {
+			a.unreported[c.ID] = b
+		} else {
+			delete(a.unreported, c.ID)
+		}
+		a.mu.Unlock()
+		if err != nil || status >= 500 {
+			a.log.Warn("could not report a command result", "device", tg.name, "status", status, "err", err, "msg", msg)
 		}
 	}
 	return true
@@ -725,6 +779,9 @@ func (a *Agent) execute(ps *pollState, c command) error {
 		return err
 	}
 	if err := ps.src.Write(stream, value); err != nil {
+		if _, ok := ps.src.(Tender); ok {
+			a.Poll(ps) // it may have changed all the same
+		}
 		return err
 	}
 	a.log.Info("wrote point", "kind", ps.src.Kind(), "device", ps.src.Name(), "stream", stream, "value", brief(value))

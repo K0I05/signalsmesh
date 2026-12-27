@@ -63,6 +63,14 @@ type Reading struct {
 	Values map[string]any
 }
 
+// Tender is a Source that has to be looked after between readings: a beacon
+// that goes off when its time is up. Tend is called every second and reports
+// whether it did anything. Such a source gets its commands on its own, so
+// that waiting for one that is slow or gone does not hold up the others.
+type Tender interface {
+	Tend() (bool, error)
+}
+
 // OpenSources makes a Source for every device in the config. Nothing is
 // dialled until the first Read.
 func OpenSources(cfg *Config) []Source {
@@ -89,6 +97,9 @@ func OpenSources(cfg *Config) []Source {
 	}
 	for i := range cfg.NTCIP {
 		out = append(out, newNTCIPSource(&cfg.NTCIP[i]))
+	}
+	for i := range cfg.Beacons {
+		out = append(out, newBeaconSource(cfg, &cfg.Beacons[i]))
 	}
 	return out
 }

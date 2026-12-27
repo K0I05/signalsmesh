@@ -141,6 +141,18 @@ wrongWay:
     # holdFor: 10m                # after the last sighting
     # priority: 200               # replaces people's messages, which have 128
 
+beacons:
+  - name: curve-km-12             # a flashing beacon that is switched with HTTP requests
+    token: smd_replace_me_beacon
+    writable: true                # leave out to only watch it
+    # username: smedge            # Basic or Digest, whichever the beacon asks for
+    # password: ${BEACON_PASSWORD}
+    # headers: {X-Api-Key: "${BEACON_KEY}"}
+    switchOn: {url: "http://10.20.0.70/api/beacon", body: '{"state": "on", "seconds": {{seconds}}}'}
+    switchOff: {url: "http://10.20.0.70/api/beacon", body: '{"state": "off"}'}
+    status: {url: "http://10.20.0.70/api/beacon", value: beacon.state}    # or pattern: "<relay1>(.*?)</relay1>"
+    # confirmWithin: 5s           # to report that it does as told
+
 cameras:
   - name: ramp-camera             # over ONVIF: pictures, live video, and pan, tilt and zoom
     onvif: 192.168.1.61           # "smedge discover onvif" finds cameras
