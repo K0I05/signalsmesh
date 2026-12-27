@@ -1,5 +1,5 @@
 // Command smedge is the SignalsMesh edge node. It polls Modbus TCP, OPC UA,
-// BACnet/IP and NTCIP equipment and network cameras, takes readings from local devices, buffers them
+// BACnet/IP and NTCIP equipment, flashing beacons and network cameras, takes readings from local devices, buffers them
 // on disk while the server is unreachable and forwards them when it is back.
 //
 //	smedge run -config edge.yaml       run the edge node
@@ -118,7 +118,7 @@ func run(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	slog.Info("smedge started", "server", cfg.Server, "modbus", len(cfg.Modbus), "opcua", len(cfg.OPCUA),
-		"bacnet", len(cfg.BACnet), "ntcip", len(cfg.NTCIP), "cameras", len(cfg.Cameras), "rules", len(cfg.QueueWarnings)+len(cfg.StoppedVehicles)+len(cfg.WrongWay), "buffer", cfg.DataDir)
+		"bacnet", len(cfg.BACnet), "ntcip", len(cfg.NTCIP), "cameras", len(cfg.Cameras), "beacons", len(cfg.Beacons), "rules", len(cfg.QueueWarnings)+len(cfg.StoppedVehicles)+len(cfg.WrongWay), "buffer", cfg.DataDir)
 	return a.Run(ctx)
 }
 

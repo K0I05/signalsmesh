@@ -56,6 +56,8 @@ type Config struct {
 	QueueWarnings   []QueueWarning   `json:"queueWarnings"`
 	StoppedVehicles []StoppedVehicle `json:"stoppedVehicles"`
 	WrongWay        []WrongWay       `json:"wrongWay"`
+	// Beacons lists flashing beacons that are switched with HTTP requests.
+	Beacons []Beacon `json:"beacons"`
 	// Cameras lists network cameras to take pictures with.
 	Cameras []Camera `json:"cameras"`
 	// MaxImageBufferMB caps the pictures waiting to be sent. Default 512.
@@ -217,6 +219,9 @@ func (c *Config) check() error {
 		return err
 	}
 	if err := c.checkNTCIP(names); err != nil {
+		return err
+	}
+	if err := c.checkBeacons(names); err != nil {
 		return err
 	}
 	if err := c.checkCameras(names); err != nil {

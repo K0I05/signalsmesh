@@ -73,7 +73,8 @@ type End struct {
 	// command is taken back when it is true. Without it, only a person does so.
 	When string `json:"when,omitempty"`
 	// Params are those of the command that takes it back. A message for a sign
-	// needs none: the sign goes blank if it still shows that message.
+	// needs none: the sign goes blank if it still shows that message. Nor does
+	// a beacon: it no longer flashes for the reason in the command.
 	Params map[string]any `json:"params,omitempty"`
 }
 
@@ -443,8 +444,8 @@ func (a *automation) checkStep(s *Step, known *[]string) error {
 					return fmt.Errorf("end.when: %w", err)
 				}
 			}
-			if s.End.Params == nil && (s.Command != "write" || s.Params["stream"] != "message") {
-				return errors.New("end.params is needed to take back anything but a message")
+			if s.End.Params == nil && !takesItselfBack(s) {
+				return errors.New("end.params is needed to take back anything but a message or a flashing beacon")
 			}
 			if err := templates(s.End.Params); err != nil {
 				return fmt.Errorf("end.params: %w", err)
@@ -478,6 +479,16 @@ func (a *automation) checkStep(s *Step, known *[]string) error {
 		return templates([]any{s.Subject, s.Text})
 	}
 	return fmt.Errorf("unknown step type %q", s.Type)
+}
+
+// takesItselfBack reports whether the server knows how to take a command back
+// (see undoOf in the store).
+func takesItselfBack(s *Step) bool {
+	if s.Command != "write" {
+		return false
+	}
+	value, _ := s.Params["value"].(map[string]any)
+	return s.Params["stream"] == "message" || s.Params["stream"] == "beacon" && value["on"] == true
 }
 
 func (a *automation) refs() []string {

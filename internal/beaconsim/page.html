@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simulated flashing beacon</title>
+<style>
+:root { color-scheme: light dark;
+  --bg: light-dark(#eef1f4, #14181d); --panel: light-dark(#fff, #1c2228); --line: light-dark(#d5dbe1, #303841);
+  --text: light-dark(#1b232b, #e4e9ee); --dim: light-dark(#5a6774, #97a4b1); --accent: light-dark(#0b6bcb, #6bb1f5);
+  --bad: light-dark(#b3261e, #ff8f85); --good: light-dark(#19703d, #6fd195) }
+* { box-sizing: border-box }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, sans-serif }
+header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 12px 20px; border-bottom: 1px solid var(--line); background: var(--panel) }
+h1 { font-size: 16px; margin: 0 } h2 { font-size: 13px; margin: 0 0 10px } header .dim { flex: 1 } .dim { color: var(--dim) }
+main { max-width: 1100px; margin: 0 auto; padding: 20px; display: grid; gap: 16px }
+.cols { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); align-items: start }
+section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; min-width: 0 }
+#road { background: linear-gradient(#5c7186, #a9b6bd 74%, #59634f 74%); display: grid; justify-items: center; padding: 14px 14px 0 }
+#road svg { height: 250px; display: block }
+.lamp { fill: #4a3a12 } .on .lamp { animation: flash 1s steps(1) infinite } .on .lamp.b { animation-delay: -.5s }
+@keyframes flash { 0% { fill: #ffbf1f; filter: drop-shadow(0 0 9px #ffc73a) } 50% { fill: #4a3a12; filter: none } }
+@media (prefers-reduced-motion: reduce) { .on .lamp { animation: none; fill: #ffbf1f } }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0 } dt { color: var(--dim) } dd { margin: 0 }
+.row { display: flex; align-items: center; gap: 8px; min-height: 34px; justify-content: space-between } .row > span { display: flex; gap: 6px; align-items: center }
+button, select, input[type=number] { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; min-height: 30px }
+button { cursor: pointer } button:hover { border-color: var(--accent) } :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px }
+input[type=number] { width: 88px } input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent) }
+.bad { color: var(--bad) } .good { color: var(--good) }
+#log { font: 12.5px/1.5 ui-monospace, monospace; max-height: 340px; overflow: auto; border-top: 1px solid var(--line) }
+#log > div { display: grid; grid-template-columns: 70px 90px 1fr; gap: 10px; padding: 5px 0; border-bottom: 1px solid var(--line) } #log span { overflow-wrap: anywhere; min-width: 0 }
+#problem { position: fixed; inset: auto 20px 20px; margin: auto; max-width: 520px; background: #7c1d17; color: #fff; padding: 10px 14px; border-radius: 8px }
+[hidden] { display: none !important }
+</style>
+</head>
+<body>
+<header>
+  <h1>Simulated flashing beacon</h1>
+  <span class="dim" id="address"></span>
+  <label id="chooser" hidden>Beacon <select id="beacon"></select></label>
+</header>
+<main>
+  <section id="road">
+    <svg viewBox="0 0 200 250" role="img" aria-labelledby="lamps-title"><title id="lamps-title">The beacon</title>
+      <rect x="96" y="30" width="8" height="220" fill="#8d969e"/>
+      <rect x="58" y="10" width="84" height="30" rx="4" fill="#1b1e21"/>
+      <circle class="lamp a" cx="77" cy="25" r="11"/><circle class="lamp b" cx="123" cy="25" r="11"/>
+      <rect x="100" y="38" width="86" height="86" rx="6" transform="rotate(45 100 38)" fill="#f5b81c" stroke="#1b1e21" stroke-width="3"/>
+      <text x="100" y="95" text-anchor="middle" font-family="system-ui, sans-serif" font-weight="700" font-size="12" fill="#1b1e21">WARNING<tspan x="100" dy="14">WHEN</tspan><tspan x="100" dy="14">FLASHING</tspan></text>
+    </svg>
+  </section>
+  <div class="cols">
+    <section><h2>Now</h2><dl id="now"></dl></section>
+    <section><h2>At the beacon</h2><div id="local"></div></section>
+    <section><h2>Break it</h2><div id="faults"></div></section>
+  </div>
+  <section><div class="row"><h2>HTTP requests</h2><span><label><input type="checkbox" id="only"> Commands and errors only</label><button id="clear">Clear</button></span></div><div id="log"></div></section>
+</main>
+<div id="problem" role="alert" hidden></div>
+<script>
+'use strict'
+const $ = id => document.getElementById(id)
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e }
+let state, number = 1, log = [], last = 0
+const updates = []
+function complain(text) { $('problem').textContent = text; $('problem').hidden = !text }
+async function act(action) {
+  try {
+    const r = await fetch(`api/beacons/${number}/actions`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(action) })
+    if (!r.ok) throw new Error((await r.text()).trim())
+    state = (await r.json()).state; complain('')
+  } catch (e) { complain(e.message) }
+  if (state) show()
+}
+const row = (parent, label, ...controls) => $(parent).append(el('div', { className: 'row' }, el('span', { textContent: label }), el('span', {}, ...controls)))
+const button = (text, action) => el('button', { type: 'button', textContent: text, onclick: () => act(action) })
+function toggle(label, key) {
+  const box = el('input', { type: 'checkbox', ariaLabel: label, onchange: () => act({ do: key, on: box.checked }) })
+  updates.push(() => { box.checked = state[key] }); row('faults', label, box)
+}
+function amount(parent, label, key, high, step, unit, name) {
+  const box = el('input', { type: 'number', min: 0, max: high, step, ariaLabel: label, onchange: () => act({ do: name, value: +box.value }) })
+  updates.push(() => { if (document.activeElement !== box) box.value = state[key] }); row(parent, label, box, unit)
+}
+row('local', 'Switch by hand', button('On', { do: 'switch', on: true }), button('Off', { do: 'switch', on: false }))
+row('local', 'Power', button('Fails for a moment', { do: 'restart' }))
+amount('local', 'Battery', 'battery', 30, .1, 'V', 'battery')
+const lamps = el('select', { ariaLabel: 'Lamps', onchange: () => act({ do: 'lamps', text: lamps.value }) },
+  ...Object.entries({ work: 'work', out: 'stay dark', stuck: 'flash all the time' }).map(([value, textContent]) => el('option', { value, textContent })))
+updates.push(() => { lamps.value = state.lamps })
+row('faults', 'The lamps', lamps)
+toggle('Answers the network', 'answers')
+toggle('Refuses requests', 'refuses')
+toggle('Takes commands but does nothing', 'ignores')
+amount('faults', 'Slow to answer', 'delayMs', 60000, 100, 'ms', 'delay')
+
+function show() {
+  updates.forEach(f => f())
+  $('road').classList.toggle('on', state.flashing)
+  $('lamps-title').textContent = state.flashing ? 'The beacon is flashing' : 'The beacon is dark'
+  const left = state.secondsLeft
+  $('now').replaceChildren(...[['Lamps', state.flashing ? 'flashing' : 'dark', state.flashing === state.on ? '' : 'bad'], ['Relay', state.on ? 'on' : 'off'],
+    ['Goes off by itself', !state.on ? 'is off' : left ? `in ${left >= 90 ? Math.round(left / 60) + ' min' : left + ' s'}` : 'no'], ['Sign-in', state.signIn]]
+    .flatMap(([k, v, c = '']) => [el('dt', { textContent: k }), el('dd', { className: c, textContent: v })]))
+}
+function showLog() {
+  const lines = log.filter(e => !$('only').checked || e.changes || e.status !== 200).slice(-100).reverse()
+  $('log').replaceChildren(...lines.map(e => el('div', {}, el('span', { className: 'dim', title: 'from ' + e.from, textContent: new Date(e.time).toLocaleTimeString([], { hour12: false }) }),
+    el('span', { className: e.status === 200 ? 'good' : 'bad', textContent: e.status || 'no answer' }), el('span', { textContent: e.request + (e.body ? '  ' + e.body : '') }))))
+  if (!lines.length) $('log').append(el('p', { className: 'dim', textContent: 'Nothing yet.' }))
+}
+async function poll() {
+  const mine = number
+  try {
+    const m = await (await fetch(`api/beacons/${mine}?after=${last}`)).json()
+    if (mine === number) {
+      state = m.state; show()
+      if (m.log.length) { last = m.log.at(-1).seq; log = log.concat(m.log).slice(-300); showLog() }
+      if ($('problem').dataset.lost) { delete $('problem').dataset.lost; complain('') }
+    }
+  } catch { complain('Lost the connection to the simulator.'); $('problem').dataset.lost = 1 }
+  setTimeout(poll, 500)
+}
+$('only').onchange = showLog
+$('clear').onclick = () => { log = []; showLog() }
+fetch('api/beacons').then(r => r.json()).then(list => {
+  $('beacon').append(...list.map((b, i) => el('option', { value: i + 1, textContent: b.name })))
+  $('chooser').hidden = list.length < 2
+  const choose = () => { number = +$('beacon').value; $('address').textContent = `takes HTTP requests on ${list[number - 1].address}`; log = []; last = 0; showLog() }
+  $('beacon').onchange = choose; choose(); poll()
+}).catch(e => complain(e.message))
+</script>
+</body>
+</html>

@@ -265,7 +265,7 @@ func TestCorridorPack(t *testing.T) {
 			Spec map[string]any `json:"spec"`
 		}
 	}
-	if err := yaml.Unmarshal(bundle, &b); err != nil || len(b.Automations) != 7 {
+	if err := yaml.Unmarshal(bundle, &b); err != nil || len(b.Automations) != 8 {
 		t.Fatal(b, err)
 	}
 	spec := func(m map[string]any) string { raw, _ := json.Marshal(m); return string(raw) }

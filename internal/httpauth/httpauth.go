@@ -1,5 +1,5 @@
-// Package httpauth answers the sign-in that cameras ask for over HTTP: Basic
-// or Digest (RFC 7616).
+// Package httpauth answers the sign-in that cameras and other devices ask for
+// over HTTP: Basic or Digest (RFC 7616).
 package httpauth
 
 import (
@@ -39,7 +39,7 @@ func Answer(challenges []string, method, uri, username, password string) (string
 		}
 	}
 	if !basic {
-		return "", errors.New("the camera asks for a kind of sign-in that is not supported")
+		return "", errors.New("the device asks for a kind of sign-in that is not supported")
 	}
 	req := http.Request{Header: http.Header{}}
 	req.SetBasicAuth(username, password)

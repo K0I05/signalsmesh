@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { api, type Approval, type ApprovalCommand } from '../api'
-import { HOLDS, clock, readings, says, signValue } from '../approval'
+import { HOLDS, clock, isBeacon, readings, says, signValue } from '../approval'
 import { when } from '../composables'
 import { say } from '../dialogs'
 import { summary } from '../sign'
@@ -20,9 +20,10 @@ const devices = computed(() =>
   props.approval.targets.map((t) => {
     const c = props.approval.commands.find((x) => x.deviceId === t.id)
     const showing = props.approval.showing?.[t.id]
+    const beacon = isBeacon(props.approval.command, params.value)
     const bad = c && ['failed', 'expired', 'cancelled'].includes(c.status)
-    const state = bad ? 'not shown' : c && ['queued', 'sent'].includes(c.status) ? 'on its way' : showing === false ? 'shows something else' : showing ? 'showing' : 'done'
-    return { ...t, state, pill: bad ? 'failed' : showing || state === 'done' ? 'done' : '', problem: problem(c) ?? (c?.status === 'expired' ? 'The device did not answer in time.' : '') }
+    const state = bad ? (beacon ? 'failed' : 'not shown') : c && ['queued', 'sent'].includes(c.status) ? 'on its way' : showing === false ? (beacon ? 'dark' : 'shows something else') : showing ? (beacon ? 'flashing' : 'showing') : 'done'
+    return { ...t, state, pill: bad || (beacon && showing === false) ? 'failed' : showing || state === 'done' ? 'done' : '', problem: problem(c) ?? (c?.status === 'expired' ? 'The device did not answer in time.' : '') }
   }),
 )
 
@@ -91,7 +92,7 @@ async function send() {
       <label class="wide">Reason <input v-model="reason" maxlength="500" placeholder="Optional" /></label>
       <span class="hint full">Until then nothing goes to {{ approval.targets.length === 1 ? 'this device' : 'these devices' }} automatically. If something else comes up, you are asked first.</span>
       <div class="full approval-answer">
-        <button type="submit" :class="{ danger: doing === 'down' }" :disabled="busy">{{ doing === 'down' ? 'Take down' : 'Send instead' }}</button>
+        <button type="submit" :class="{ danger: doing === 'down' }" :disabled="busy">{{ doing === 'down' ? (sign ? 'Take down' : 'Take back') : 'Send instead' }}</button>
         <button type="button" class="secondary" :disabled="busy" @click="doing = ''">Cancel</button>
       </div>
     </form>

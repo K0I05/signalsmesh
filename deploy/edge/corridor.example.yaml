@@ -38,6 +38,15 @@ wrongWay:
     detectors: [{name: detector-km-41, outputs: [6]}]
     signs: [{name: sign-km-38, beacon: true}, {name: sign-km-40, beacon: true}]
 
+beacons:
+  # kind=beacon: smbeacon
+  - name: beacon-km-39
+    token: smd_beacon_39
+    writable: true
+    switchOn: {url: "http://127.0.0.1:8231/api/beacon", body: '{"state": "on", "seconds": {{seconds}}}'}
+    switchOff: {url: "http://127.0.0.1:8231/api/beacon", body: '{"state": "off"}'}
+    status: {url: "http://127.0.0.1:8231/api/beacon", value: beacon.state, streams: {battery_voltage: power.battery}}
+
 cameras:
   # kind=camera: smcam
   - {name: camera-km-41, onvif: "127.0.0.1:8081", username: admin, password: smcam, token: smd_camera_41, every: 1m}
