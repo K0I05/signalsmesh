@@ -52,6 +52,14 @@ func TestApprovals(t *testing.T) {
 	outsider.must(404, "POST", a+"/approve", obj{})
 	editor.must(400, "POST", a+"/approve", obj{"params": "x"})
 	editor.must(400, "POST", a+"/reject", obj{"params": obj{"x": 1}})
+	// What is changed is checked like a command sent from the device's page.
+	if _, err := e.dbExec(`UPDATE approvals SET command = 'downlink'`); err != nil {
+		t.Fatal(err)
+	}
+	editor.must(400, "POST", a+"/approve", obj{"params": obj{"stream": "message"}})
+	if _, err := e.dbExec(`UPDATE approvals SET command = 'write'`); err != nil {
+		t.Fatal(err)
+	}
 	if n := len(items(e.root.must(200, "GET", "/api/v1/devices/"+sign+"/commands", nil))); n != 0 {
 		t.Fatalf("%d commands before approval", n)
 	}

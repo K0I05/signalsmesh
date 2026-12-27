@@ -15,13 +15,16 @@ const error = ref('')
 const dashboards = ref<Record<string, string>>({}) // names of dashboards that are shared
 
 const PERMS = ['view', 'read_data', 'write_attributes', 'command']
-const PERM: Record<string, string> = { view: 'See the device', read_data: 'Read its data', write_attributes: 'Change attributes', command: 'Send commands', manage: 'Manage it' }
+const PERM: Record<string, string> = { view: 'See them', read_data: 'Read their data', write_attributes: 'Change attributes', command: 'Send commands', manage: 'Manage them' }
 const allows = (g: Grant) => g.permissions.map((p) => PERM[p]?.toLowerCase() ?? p).join(', ')
-const perms = computed(() => (form.value.granteeKind === 'public' ? PERMS.slice(0, 2) : PERMS))
+// An asset, such as a stretch of road, takes no commands and has no shared attributes.
+const perms = computed(() => (form.value.granteeKind === 'public' || form.value.kind === 'asset' ? PERMS.slice(0, 2) : PERMS))
 const form = ref({
+  kind: 'device' as 'device' | 'asset',
   labels: '',
   granteeKind: 'workspace' as Grant['granteeKind'],
   granteeId: '',
+  granteeEmail: '',
   permissions: ['read_data'] as string[],
   streams: '',
   dataFrom: '',
@@ -78,7 +81,7 @@ async function load() {
 }
 watch(owner, load)
 watch(
-  () => form.value.granteeKind,
+  () => [form.value.granteeKind, form.value.kind],
   () => (form.value.permissions = form.value.permissions.filter((p) => perms.value.includes(p))),
 )
 
@@ -95,16 +98,17 @@ async function share() {
   try {
     await api.createGrant({
       ownerWorkspace: owner.value,
-      selector: { kind: 'device', labels: parseLabels(f.labels) },
+      selector: { kind: f.kind, labels: parseLabels(f.labels) },
       granteeKind: f.granteeKind,
-      granteeId: f.granteeKind === 'public' ? undefined : f.granteeId,
+      granteeId: f.granteeKind === 'workspace' ? f.granteeId : undefined,
+      granteeEmail: f.granteeKind === 'user' ? f.granteeEmail : undefined,
       permissions: f.permissions,
       streams: splitList(f.streams),
       dataFrom: f.dataFrom ? new Date(f.dataFrom).toISOString() : undefined,
       expiresAt: f.expiresAt ? new Date(f.expiresAt).toISOString() : undefined,
       reshare: f.reshare,
     })
-    f.granteeId = ''
+    f.granteeId = f.granteeEmail = ''
     f.reshare = false
     f.labels = f.streams = f.dataFrom = f.expiresAt = ''
     sharing.value = false
@@ -125,8 +129,8 @@ async function revoke(g: Grant) {
   }
 }
 
-const target = (g: Grant) => (g.resourceId ? (dashboards.value[g.resourceId] ?? `device ${g.resourceId.slice(0, 8)}`) : `devices with ${formatLabels(g.selector?.labels)}`)
-const grantee = (g: Grant) => (g.granteeKind === 'public' ? 'anyone with the link' : g.granteeKind === 'workspace' ? wsName(g.granteeId) : `${g.granteeKind} ${g.granteeId}`)
+const target = (g: Grant) => (g.resourceId ? (dashboards.value[g.resourceId] ?? `device ${g.resourceId.slice(0, 8)}`) : `${g.selector?.kind ? g.selector.kind + 's' : 'devices and assets'} with ${formatLabels(g.selector?.labels)}`)
+const grantee = (g: Grant) => (g.granteeKind === 'public' ? 'anyone with the link' : g.granteeKind === 'workspace' ? wsName(g.granteeId) : (g.granteeEmail ?? `${g.granteeKind} ${g.granteeId}`))
 const day = (s?: string) => (s ? new Date(s).toLocaleDateString() : '')
 
 onMounted(load)
@@ -134,30 +138,38 @@ onMounted(load)
 
 <template>
   <PageHead title="Sharing" scoped>
-    Share devices with another workspace without copying anything. A share covers every device whose labels
-    match, including devices added later, and can be limited to some streams, a data window and an end date. A camera's
-    pictures are its stream <code>image</code>, so they are shared too unless you list other streams.
-    <template v-if="isAdmin" #actions><button @click="sharing = true">Share devices</button></template>
+    Share devices or assets with another workspace without copying anything. A share covers all whose labels
+    match, including those added later, and can be limited to some streams, a data window and an end date. A camera's
+    pictures are its stream <code>image</code>, so they are shared too unless you list other streams. A share of only some
+    streams leaves out the attributes.
+    <template v-if="isAdmin" #actions><button @click="sharing = true">Share</button></template>
   </PageHead>
   <p v-if="error && !sharing && !passing" class="error">{{ error }}</p>
 
   <template v-if="isAdmin">
-    <Modal v-if="sharing" :title="`Share devices of ${wsName(owner)}`" wide v-model:error="error" @close="sharing = false">
+    <Modal v-if="sharing" :title="`Share from ${wsName(owner)}`" wide v-model:error="error" @close="sharing = false">
     <form class="form" @submit.prevent="share">
-      <label class="wide">Devices with labels <input v-model="form.labels" required placeholder="site=hangar-7" /></label>
+      <label>
+        What
+        <select v-model="form.kind" :disabled="form.granteeKind === 'public'">
+          <option value="device">Devices</option>
+          <option value="asset">Assets</option>
+        </select>
+      </label>
+      <label class="wide">With labels <input v-model="form.labels" required placeholder="site=hangar-7" /></label>
       <label>
         Share with
         <select v-model="form.granteeKind">
           <option value="workspace">Workspace</option>
-          <option value="user">User (ID)</option>
-          <option value="public">Public link</option>
+          <option value="user">One person</option>
+          <option v-if="form.kind === 'device'" value="public">Public link</option>
         </select>
       </label>
       <label v-if="form.granteeKind === 'workspace'" class="wide">
         Workspace
         <WorkspacePicker v-model="form.granteeId" :mine="workspaces" :exclude="owner" />
       </label>
-      <label v-else-if="form.granteeKind === 'user'">User ID <input v-model="form.granteeId" required /></label>
+      <label v-else-if="form.granteeKind === 'user'" class="wide">Email of their account <input v-model="form.granteeEmail" type="email" required placeholder="sam@example.com" /></label>
       <fieldset>
         <legend>Allow</legend>
         <label v-for="p in perms" :key="p" class="check"><input v-model="form.permissions" type="checkbox" :value="p" /> {{ PERM[p] ?? p }}</label>
@@ -172,7 +184,7 @@ onMounted(load)
         Anyone who has the link can see these devices without signing in, until the end date or until you revoke it. To
         share a whole dashboard this way, open it and choose Share.
       </p>
-      <div class="modal-foot"><button type="button" class="secondary" @click="sharing = false">Cancel</button><button type="submit" :disabled="form.granteeKind !== 'public' && !form.granteeId">Share</button></div>
+      <div class="modal-foot"><button type="button" class="secondary" @click="sharing = false">Cancel</button><button type="submit" :disabled="form.granteeKind === 'workspace' && !form.granteeId">Share</button></div>
     </form>
     </Modal>
 

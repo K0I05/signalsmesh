@@ -72,6 +72,18 @@ func (s *Store) LoginFailed(ctx context.Context, userID string, max int, lockFor
 	return err
 }
 
+// CountSignIn counts an attempt before it is checked, so that many at once
+// can't get past the limit. It returns false when the account is locked, and
+// locks it for lockFor with the attempt that reaches max. LoginSucceeded
+// clears the count when the attempt was good.
+func (s *Store) CountSignIn(ctx context.Context, userID string, max int, lockFor time.Duration) (bool, error) {
+	tag, err := s.db.Exec(ctx, `
+		UPDATE users SET failed_logins = failed_logins + 1,
+			locked_until = CASE WHEN failed_logins + 1 >= $2 THEN now() + $3::interval ELSE locked_until END
+		WHERE id = $1 AND (locked_until IS NULL OR locked_until <= now())`, userID, max, lockFor.String())
+	return tag.RowsAffected() == 1, mapErr(err)
+}
+
 // LoginSucceeded clears the failure count.
 func (s *Store) LoginSucceeded(ctx context.Context, userID string) error {
 	_, err := s.db.Exec(ctx, `UPDATE users SET failed_logins = 0, locked_until = NULL WHERE id = $1`, userID)
@@ -93,6 +105,41 @@ func (s *Store) CreateSession(ctx context.Context, userID, name string, ttl time
 func (s *Store) RevokeToken(ctx context.Context, token string) error {
 	_, err := s.db.Exec(ctx, `UPDATE api_tokens SET revoked_at = now() WHERE token_hash = $1 AND revoked_at IS NULL`, HashToken(token))
 	return err
+}
+
+// TokenRow is one of a user's API tokens or sign-ins, without its secret.
+type TokenRow struct {
+	ID         string     `json:"id"`
+	Name       string     `json:"name"`
+	Kind       string     `json:"kind"` // api or session
+	CreatedAt  time.Time  `json:"createdAt"`
+	LastUsedAt *time.Time `json:"lastUsedAt"`
+	ExpiresAt  *time.Time `json:"expiresAt"`
+	Current    bool       `json:"current"` // the one this was asked with
+}
+
+// Tokens lists a user's live API tokens and sign-ins, newest first.
+func (s *Store) Tokens(ctx context.Context, userID, current string) ([]TokenRow, error) {
+	rows, err := s.db.Query(ctx, `
+		SELECT id::text, name, kind, created_at, last_used_at, expires_at, token_hash = $2 FROM api_tokens
+		WHERE user_id = $1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > now())
+		ORDER BY created_at DESC LIMIT 500`, userID, HashToken(current))
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (TokenRow, error) {
+		var t TokenRow
+		return t, r.Scan(&t.ID, &t.Name, &t.Kind, &t.CreatedAt, &t.LastUsedAt, &t.ExpiresAt, &t.Current)
+	})
+}
+
+// RevokeTokenByID ends one of a user's own API tokens or sign-ins.
+func (s *Store) RevokeTokenByID(ctx context.Context, userID, id string) (TokenRow, error) {
+	var t TokenRow
+	err := s.db.QueryRow(ctx, `UPDATE api_tokens SET revoked_at = now()
+		WHERE id::text = $1 AND user_id = $2 AND revoked_at IS NULL RETURNING id::text, name, kind, created_at`, id, userID).
+		Scan(&t.ID, &t.Name, &t.Kind, &t.CreatedAt)
+	return t, mapErr(err)
 }
 
 // RevokeSessions ends every sign-in session of a user except keep (may be "").

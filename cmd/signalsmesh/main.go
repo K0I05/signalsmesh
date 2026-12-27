@@ -19,6 +19,7 @@ import (
 	"github.com/K0I05/signalsmesh/internal/api"
 	"github.com/K0I05/signalsmesh/internal/auth"
 	"github.com/K0I05/signalsmesh/internal/config"
+	"github.com/K0I05/signalsmesh/internal/egress"
 	"github.com/K0I05/signalsmesh/internal/engine"
 	"github.com/K0I05/signalsmesh/internal/live"
 	"github.com/K0I05/signalsmesh/internal/lns"
@@ -113,8 +114,11 @@ func run() error {
 	eng.AI = &ai.Client{Secrets: eng.Secrets, Key: cfg.AIKey, Model: cfg.AIModel, BaseURL: cfg.AIBaseURL}
 	eng.KeepImages = cfg.KeepImages
 	eng.KeepSignals = cfg.KeepSignals
+	eng.MailPerHour = cfg.MailPerHour
+	hooks := egress.Client(15*time.Second, cfg.PrivateHooks)
+	eng.HTTP, eng.Notify = hooks, &engine.DefaultNotifier{Client: hooks}
 	go eng.Run(ctx, cfg.EngineEvery)
-	go (&outbound.Dispatcher{DB: db, Secrets: eng.Secrets}).Run(ctx, 2*time.Second)
+	go (&outbound.Dispatcher{DB: db, Secrets: eng.Secrets, HTTP: hooks}).Run(ctx, 2*time.Second)
 	slog.Info("flow and alarm engine started", "every", cfg.EngineEvery)
 
 	if cfg.MapTiles == "off" {

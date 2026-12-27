@@ -31,6 +31,8 @@ type Engine struct {
 	HTTP        *http.Client   // sends webhooks of automations; nil uses a client with a 15s timeout
 	KeepImages  int            // days pictures of cameras without their own setting are kept; 0 is for good
 	KeepSignals int            // days the logs of traffic signals are kept; 0 is for good
+	MailPerHour int            // most emails of automations and reports a workspace sends in an hour; 0 is any number
+	mailed      mailCount
 	leading     atomic.Bool
 	pruned      time.Time            // when old automation runs were last deleted
 	partials    map[string]time.Time // when each flow last refreshed its open window
@@ -42,9 +44,12 @@ const DefaultKeepImages = 30
 // DefaultKeepSignals is how many days logs of traffic signals are kept unless set otherwise.
 const DefaultKeepSignals = 90
 
+// DefaultMailPerHour is how many emails a workspace may send unless set otherwise.
+const DefaultMailPerHour = 1000
+
 // New returns an engine using the wall clock.
 func New(db *store.Store) *Engine {
-	return &Engine{db: db, Now: time.Now, MaxWindows: 2000, KeepImages: DefaultKeepImages, KeepSignals: DefaultKeepSignals, partials: map[string]time.Time{}, Notify: &DefaultNotifier{}, Mail: SMTPMailer{}}
+	return &Engine{db: db, Now: time.Now, MaxWindows: 2000, KeepImages: DefaultKeepImages, KeepSignals: DefaultKeepSignals, MailPerHour: DefaultMailPerHour, partials: map[string]time.Time{}, Notify: &DefaultNotifier{}, Mail: SMTPMailer{}}
 }
 
 // Run calls RunOnce every interval until ctx ends. With several servers on

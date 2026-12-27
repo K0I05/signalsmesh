@@ -27,12 +27,18 @@ export async function countIncidents() {
 }
 export const badge = (n: number) => (n >= 1000 ? '999+' : String(n))
 
-// A device is quiet when it has not sent anything for this long.
-export const QUIET_MS = 3600_000
+// A device is quiet when it has not sent anything for longer than usual: an
+// hour, or what its label quiet_after says, like 10m, 26h or 2d.
+const QUIET_MS = 3600_000
+const UNIT_MS: Record<string, number> = { s: 1000, m: 60_000, h: 3600_000, d: 86400_000 }
+export function quietAfter(d: { labels?: Record<string, string> }): number {
+  const m = /^\s*(\d+(?:\.\d+)?)\s*([smhd])\s*$/.exec(d.labels?.quiet_after ?? '')
+  return (m && Number(m[1]) * UNIT_MS[m[2]!]!) || QUIET_MS
+}
 export type Pulse = 'live' | 'quiet' | 'never'
-export const pulseOf = (d: { lastSeen?: string }): Pulse =>
-  !d.lastSeen ? 'never' : Date.now() - new Date(d.lastSeen).getTime() > QUIET_MS ? 'quiet' : 'live'
-export const PULSE: Record<Pulse, string> = { live: 'Sent data in the last hour', quiet: 'No data for over an hour', never: 'Never sent data' }
+export const pulseOf = (d: { lastSeen?: string; labels?: Record<string, string> }): Pulse =>
+  !d.lastSeen ? 'never' : Date.now() - new Date(d.lastSeen).getTime() > quietAfter(d) ? 'quiet' : 'live'
+export const PULSE: Record<Pulse, string> = { live: 'Sending data', quiet: 'Quiet: no data for longer than usual', never: 'Never sent data' }
 
 // Dashboards starred in this browser.
 const KEY = 'signalsmesh.starred'

@@ -703,7 +703,7 @@ func (x *executor) webhook(ctx context.Context, s Step) (string, error) {
 	}
 	c := x.e.HTTP
 	if c == nil {
-		c = &http.Client{Timeout: 15 * time.Second}
+		c = defaultHTTP
 	}
 	res, err := c.Do(req)
 	if err != nil {
@@ -737,7 +737,7 @@ func (x *executor) email(ctx context.Context, s Step) (string, error) {
 	if x.dry {
 		return "would send " + detail, nil
 	}
-	if err := x.e.Mail.Send(m); err != nil {
+	if err := x.e.sendMail(x.a.WorkspaceID, m); err != nil {
 		return "", err
 	}
 	x.meter(ctx)

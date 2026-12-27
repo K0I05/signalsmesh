@@ -92,3 +92,57 @@ func TestListUsers(t *testing.T) {
 	}
 	e.as("Bearer "+u["token"].(string)).must(403, "GET", "/api/v1/users", nil)
 }
+
+// TestSecondFactorLimit: starting over does not give more guesses at the
+// second step, and a right password alone does not clear the count.
+func TestSecondFactorLimit(t *testing.T) {
+	e := newEnv(t, "api_2fa_limit")
+	anon := e.as("")
+	const pw = "correct horse battery"
+	e.root.must(201, "POST", "/api/v1/users", map[string]any{"email": "ada@example.com", "password": pw})
+	login := func(want int) map[string]any {
+		t.Helper()
+		return anon.must(want, "POST", "/api/v1/auth/login", map[string]any{"email": "ada@example.com", "password": pw})
+	}
+	sess := e.as("Bearer " + login(200)["token"].(string))
+	secret := sess.must(200, "POST", "/api/v1/me/totp/setup", nil)["secret"].(string)
+	code, _ := auth.TOTPCode(secret, time.Now().Unix()/30)
+	recovery := sess.must(200, "POST", "/api/v1/me/totp/enable", map[string]any{"code": code})["recoveryCodes"].([]any)
+
+	verify := func(want int, code any) {
+		t.Helper()
+		anon.must(want, "POST", "/api/v1/auth/login/verify", map[string]any{"challenge": login(200)["challenge"], "code": code})
+	}
+	for range maxFailedLogins - 1 {
+		verify(401, "aaaa-aaaa")
+	}
+	verify(200, recovery[0]) // the last try is still good, and clears the count
+	for range maxFailedLogins - 1 {
+		verify(401, "aaaa-aaaa")
+	}
+	ch := login(200)["challenge"]
+	verify(401, "aaaa-aaaa")
+	login(429)
+	anon.must(429, "POST", "/api/v1/auth/login/verify", map[string]any{"challenge": ch, "code": recovery[1]})
+	// Nor can someone at a signed-in browser guess on.
+	sess.must(429, "POST", "/api/v1/me/totp/disable", map[string]any{"password": pw})
+	sess.must(429, "POST", "/api/v1/me/password", map[string]any{"current": pw, "new": "another good passphrase"})
+}
+
+func TestTokens(t *testing.T) {
+	e := newEnv(t, "api_tokens")
+	u := e.root.must(201, "POST", "/api/v1/users", map[string]any{"email": "ada@example.com", "password": "correct horse battery"})
+	sess := e.as("Bearer " + e.as("").must(200, "POST", "/api/v1/auth/login", map[string]any{"email": "ada@example.com", "password": "correct horse battery"})["token"].(string))
+	ci := e.as("Bearer " + sess.must(201, "POST", "/api/v1/me/tokens", map[string]any{"name": "CI"})["token"].(string))
+	list := items(sess.must(200, "GET", "/api/v1/me/tokens", nil))
+	if len(list) != 3 || list[0]["name"] != "CI" || list[0]["current"] != false || list[1]["kind"] != "session" || list[1]["current"] != true {
+		t.Fatalf("tokens: %v", list)
+	}
+	id := list[0]["id"].(string)
+	e.root.must(404, "DELETE", "/api/v1/me/tokens/"+id, nil) // only one's own
+	ci.must(200, "GET", "/api/v1/me", nil)
+	sess.must(204, "DELETE", "/api/v1/me/tokens/"+id, nil)
+	ci.must(401, "GET", "/api/v1/me", nil)
+	sess.must(404, "DELETE", "/api/v1/me/tokens/"+id, nil)
+	e.as("Bearer "+u["token"].(string)).must(200, "GET", "/api/v1/me", nil) // the others work on
+}

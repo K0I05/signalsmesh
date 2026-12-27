@@ -62,11 +62,8 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusForbidden, map[string]any{"error": "confirm your email first: use the link we sent you", "unverified": true})
 		return
 	}
-	if err := s.db.LoginSucceeded(ctx, cr.ID); err != nil {
-		s.fail(w, r, err)
-		return
-	}
 	if cr.TOTPEnabled {
+		// Failures are only forgotten once the second step is right too.
 		ch, err := s.db.CreateChallenge(ctx, cr.ID, store.ChallengeMFA, challengeTTL)
 		if err != nil {
 			s.fail(w, r, err)
@@ -75,7 +72,25 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"challenge": ch, "methods": []string{"totp", "recovery"}})
 		return
 	}
+	if err := s.db.LoginSucceeded(ctx, cr.ID); err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	s.startSession(w, r, cr.User, "password")
+}
+
+// countSignIn counts an attempt to prove who one is, before it is checked.
+// It writes the answer when there were too many.
+func (s *Server) countSignIn(w http.ResponseWriter, r *http.Request, userID string) bool {
+	ok, err := s.db.CountSignIn(r.Context(), userID, maxFailedLogins, lockoutFor)
+	if err != nil {
+		s.fail(w, r, err)
+		return false
+	}
+	if !ok {
+		writeError(w, http.StatusTooManyRequests, "too many failed sign-ins; try again later")
+	}
+	return ok
 }
 
 // loginVerify finishes a two-factor sign-in with an authenticator or recovery code.
@@ -101,6 +116,13 @@ func (s *Server) loginVerify(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	if cr.Disabled {
+		writeError(w, http.StatusForbidden, "this account is disabled")
+		return
+	}
+	if !s.countSignIn(w, r, cr.ID) {
+		return
+	}
 	ok, method, err := s.checkSecondFactor(r, cr, in.Code)
 	if err != nil {
 		s.fail(w, r, err)
@@ -112,6 +134,10 @@ func (s *Server) loginVerify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = s.db.DeleteChallenge(ctx, in.Challenge)
+	if err := s.db.LoginSucceeded(ctx, cr.ID); err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	s.startSession(w, r, cr.User, method)
 }
 
@@ -191,9 +217,18 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request, c *calle
 		s.fail(w, r, err)
 		return
 	}
-	if cr.PasswordHash != "" && !auth.VerifyPassword(cr.PasswordHash, in.Current) {
-		writeError(w, http.StatusForbidden, "current password is wrong")
-		return
+	if cr.PasswordHash != "" {
+		if !s.countSignIn(w, r, cr.ID) {
+			return
+		}
+		if !auth.VerifyPassword(cr.PasswordHash, in.Current) {
+			writeError(w, http.StatusForbidden, "current password is wrong")
+			return
+		}
+		if err := s.db.LoginSucceeded(ctx, cr.ID); err != nil {
+			s.fail(w, r, err)
+			return
+		}
 	}
 	if !s.setPassword(w, r, c.user.ID, in.New) {
 		return
@@ -364,6 +399,9 @@ func (s *Server) totpDisable(w http.ResponseWriter, r *http.Request, c *caller) 
 		s.fail(w, r, err)
 		return
 	}
+	if !s.countSignIn(w, r, cr.ID) {
+		return
+	}
 	ok := cr.PasswordHash != "" && in.Password != "" && auth.VerifyPassword(cr.PasswordHash, in.Password)
 	if !ok && in.Code != "" {
 		if ok, _, err = s.checkSecondFactor(r, cr, in.Code); err != nil {
@@ -373,6 +411,10 @@ func (s *Server) totpDisable(w http.ResponseWriter, r *http.Request, c *caller) 
 	}
 	if !ok {
 		writeError(w, http.StatusForbidden, "a current code or your password is required")
+		return
+	}
+	if err := s.db.LoginSucceeded(ctx, cr.ID); err != nil {
+		s.fail(w, r, err)
 		return
 	}
 	if err := s.db.SetTOTP(ctx, c.user.ID, "", false); err != nil {

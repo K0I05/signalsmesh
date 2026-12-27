@@ -308,7 +308,7 @@ func TestCommandOnce(t *testing.T) {
 	down = false
 	a.commandsFor(t.Context(), a.target(ps))
 	f.flashes(false)
-	if results != 1 || len(a.unreported) != 0 {
-		t.Errorf("%d results, %v", results, a.unreported)
+	if results != 1 || len(a.unreported.results) != 0 {
+		t.Errorf("%d results, %v", results, a.unreported.results)
 	}
 }

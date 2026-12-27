@@ -36,7 +36,32 @@ func (s *Server) createMyToken(w http.ResponseWriter, r *http.Request, c *caller
 		s.fail(w, r, err)
 		return
 	}
+	s.audit(r, c, "", "token.create", "user:"+c.user.ID, nil, map[string]any{"name": strings.TrimSpace(in.Name)})
 	writeJSON(w, http.StatusCreated, map[string]string{"token": token})
+}
+
+// listMyTokens lists the caller's API tokens and where they are signed in.
+func (s *Server) listMyTokens(w http.ResponseWriter, r *http.Request, c *caller) {
+	ts, err := s.db.Tokens(r.Context(), c.user.ID, c.token)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": nonNil(ts)})
+}
+
+// revokeMyToken ends one of the caller's API tokens or sign-ins.
+func (s *Server) revokeMyToken(w http.ResponseWriter, r *http.Request, c *caller) {
+	t, err := s.db.RevokeTokenByID(r.Context(), c.user.ID, r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not found")
+		return
+	} else if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.audit(r, c, "", "token.revoke", "user:"+c.user.ID, nil, map[string]any{"name": t.Name, "kind": t.Kind})
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // createUser lets an install admin add a user and returns their first token.

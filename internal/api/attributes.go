@@ -1,10 +1,12 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 
 	"github.com/K0I05/signalsmesh/internal/access"
 	"github.com/K0I05/signalsmesh/internal/model"
@@ -43,12 +45,32 @@ func (s *Server) listAttributes(w http.ResponseWriter, r *http.Request, c *calle
 		writeError(w, http.StatusBadRequest, "scope is server, shared or client")
 		return
 	}
+	scopes, err := s.gate(c).attributeScopes(r.Context(), res)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if len(scopes) == 0 {
+		writeError(w, http.StatusForbidden, "this share is only for some streams, not for attributes")
+		return
+	}
 	attrs, err := s.db.Attributes(r.Context(), res.ID, scope)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
+	attrs = slices.DeleteFunc(attrs, func(a store.Attribute) bool { return !slices.Contains(scopes, a.Scope) })
 	writeJSON(w, http.StatusOK, map[string]any{"items": nonNil(attrs)})
+}
+
+// readableAttributes returns the attributes of a device that the caller may read.
+func (s *Server) readableAttributes(ctx context.Context, c *caller, d model.Resource) ([]store.Attribute, error) {
+	scopes, err := s.gate(c).attributeScopes(ctx, d)
+	if err != nil || len(scopes) == 0 {
+		return nil, err
+	}
+	attrs, err := s.db.Attributes(ctx, d.ID, "")
+	return slices.DeleteFunc(attrs, func(a store.Attribute) bool { return !slices.Contains(scopes, a.Scope) }), err
 }
 
 func (s *Server) putAttributes(w http.ResponseWriter, r *http.Request, c *caller) {
@@ -84,7 +106,7 @@ func (s *Server) putAttributes(w http.ResponseWriter, r *http.Request, c *caller
 		keys = append(keys, k)
 	}
 	s.audit(r, c, res.OwnerWorkspace, "attributes.set", string(res.Kind)+":"+res.ID, grantRef(dec), map[string]any{"scope": scope, "keys": keys})
-	s.listAttributesAfterWrite(w, r, res.ID)
+	s.listAttributesAfterWrite(w, r, c, res, scope, keys)
 }
 
 func (s *Server) saveAttributes(w http.ResponseWriter, r *http.Request, id, scope string, values map[string]json.RawMessage) bool {
@@ -100,12 +122,22 @@ func (s *Server) saveAttributes(w http.ResponseWriter, r *http.Request, id, scop
 	return true
 }
 
-func (s *Server) listAttributesAfterWrite(w http.ResponseWriter, r *http.Request, id string) {
-	attrs, err := s.db.Attributes(r.Context(), id, "")
+// listAttributesAfterWrite answers with what was written and with whatever
+// else the caller may read.
+func (s *Server) listAttributesAfterWrite(w http.ResponseWriter, r *http.Request, c *caller, res model.Resource, scope string, keys []string) {
+	scopes, err := s.gate(c).attributeScopes(r.Context(), res)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
+	attrs, err := s.db.Attributes(r.Context(), res.ID, "")
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	attrs = slices.DeleteFunc(attrs, func(a store.Attribute) bool {
+		return !slices.Contains(scopes, a.Scope) && !(a.Scope == scope && slices.Contains(keys, a.Key))
+	})
 	writeJSON(w, http.StatusOK, map[string]any{"items": nonNil(attrs)})
 }
 

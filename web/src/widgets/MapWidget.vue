@@ -17,7 +17,7 @@ const props = defineProps<{ workspace?: string; widget: Widget; deviceId: string
 const emit = defineEmits<{ pick: [resource: LatestRow['device']] }>()
 const el = ref<HTMLElement | null>(null)
 const error = ref('')
-const count = ref<{ placed: number; total: number } | null>(null)
+const count = ref<{ placed: number; total: number; more?: boolean } | null>(null)
 const L = shallowRef<typeof Leaflet | null>(null)
 let map: Leaflet.Map | null = null
 let layer: Leaflet.LayerGroup | null = null
@@ -102,7 +102,7 @@ async function load() {
     if (mine !== run || !map || !layer) return
     error.value = ''
     located.value = all
-    count.value = { placed: placed.length + lines.length, total: all.length }
+    count.value = { placed: placed.length + lines.length, total: all.length, more: rows.more }
     layer.clearLayers()
     const bounds = L.value.latLngBounds([])
     for (const { r, path } of lines) {
@@ -220,6 +220,7 @@ defineExpose({
     </ul>
     <p v-if="error" class="w-map-note error">{{ error }}</p>
     <p v-else-if="!deviceId && !Object.keys(widget.source.labels ?? {}).length" class="w-map-note">{{ widget.source.labels ? 'Choose the labels of the devices to show.' : 'Pick a device above.' }}</p>
+    <p v-else-if="count?.more" class="w-map-note">Only the first 500 devices are shown. Narrow the labels to see the others.</p>
     <p v-else-if="count && count.placed < count.total" class="w-map-note">
       {{ count.placed ? `${count.total - count.placed} of ${count.total} devices have no position` : 'No positions yet. Send latitude and longitude, or set them as attributes.' }}
     </p>

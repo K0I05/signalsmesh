@@ -20,6 +20,8 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"maps"
+	"slices"
 	"sync"
 	"time"
 
@@ -50,9 +52,15 @@ var PollEvery = 2 * time.Second
 
 const redeliverAfter = 2 * time.Minute
 
+// RecheckEvery is how often the broker checks that the tokens of connected
+// devices still hold. One that was replaced, or whose device was deleted,
+// is disconnected.
+var RecheckEvery = 30 * time.Second
+
 // Store is what the broker needs from storage.
 type Store interface {
 	DeviceByToken(ctx context.Context, token string) (model.Resource, error)
+	DevicesByTokenHash(ctx context.Context, hashes [][]byte) (map[string]model.Resource, error)
 	IngestMany(ctx context.Context, d model.Resource, samples []ingest.Sample) error
 	AddImage(ctx context.Context, d model.Resource, ts time.Time, p images.Picture) (store.Image, error)
 	PendingFor(ctx context.Context, deviceIDs []string, redeliverAfter time.Duration) ([]string, error)
@@ -72,8 +80,7 @@ type Broker struct {
 // Start listens on addr (for example ":1883") and serves until Close.
 func Start(addr string, db Store) (*Broker, error) {
 	srv := mochi.New(&mochi.Options{InlineClient: true, Logger: slog.Default().With("component", "mqtt")})
-	h := &hook{db: db, devices: map[string]model.Resource{}, listening: map[string]int{},
-		attrSubs: map[string]map[string]bool{}, attrSent: map[string]time.Time{}}
+	h := &hook{db: db, clients: map[*mochi.Client]*session{}, attrSent: map[string]time.Time{}}
 	if err := srv.AddHook(h, nil); err != nil {
 		return nil, err
 	}
@@ -86,7 +93,8 @@ func Start(addr string, db Store) (*Broker, error) {
 		}
 	}()
 	b := &Broker{srv: srv, stop: make(chan struct{})}
-	go b.deliver(h)
+	go b.deliver(h, time.NewTicker(PollEvery))
+	go b.recheck(h, time.NewTicker(RecheckEvery))
 	return b, nil
 }
 
@@ -96,9 +104,54 @@ func (b *Broker) Close() error {
 	return b.srv.Close()
 }
 
+// recheck ends the connections of devices whose token no longer holds, and
+// notes changes to the others, such as a move to another workspace.
+func (b *Broker) recheck(h *hook, t *time.Ticker) {
+	defer t.Stop()
+	for {
+		select {
+		case <-b.stop:
+			return
+		case <-t.C:
+		}
+		h.mu.Lock()
+		hashes := make([][]byte, 0, len(h.clients))
+		clients := make(map[*mochi.Client]string, len(h.clients))
+		for cl, s := range h.clients {
+			hashes = append(hashes, s.token)
+			clients[cl] = string(s.token)
+		}
+		h.mu.Unlock()
+		if len(hashes) == 0 {
+			continue
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		devices, err := h.db.DevicesByTokenHash(ctx, hashes)
+		cancel()
+		if err != nil {
+			slog.Warn("mqtt token check failed", "err", err)
+			continue
+		}
+		for cl, token := range clients {
+			d, ok := devices[token]
+			h.mu.Lock()
+			s := h.clients[cl]
+			if s != nil && ok {
+				s.device = d
+			} else if s != nil {
+				slog.Info("mqtt device disconnected: its token no longer holds", "device", s.device.ID)
+				delete(h.clients, cl) // from now on nothing it sends counts
+			}
+			h.mu.Unlock()
+			if s != nil && !ok {
+				_ = b.srv.DisconnectClient(cl, packets.ErrNotAuthorized)
+			}
+		}
+	}
+}
+
 // deliver publishes pending commands to subscribed devices.
-func (b *Broker) deliver(h *hook) {
-	t := time.NewTicker(PollEvery)
+func (b *Broker) deliver(h *hook, t *time.Ticker) {
 	defer t.Stop()
 	for {
 		select {
@@ -107,7 +160,7 @@ func (b *Broker) deliver(h *hook) {
 		case <-t.C:
 		}
 		b.pushAttributes(h)
-		ids := h.listeningDevices()
+		ids := h.subscribed(func(s *session) bool { return s.commands })
 		if len(ids) == 0 {
 			continue
 		}
@@ -136,12 +189,7 @@ func (b *Broker) deliver(h *hook) {
 // pushAttributes sends shared attributes to subscribed devices whose
 // attributes changed since they were last sent (or were never sent).
 func (b *Broker) pushAttributes(h *hook) {
-	h.mu.Lock()
-	ids := make([]string, 0, len(h.attrSubs))
-	for id := range h.attrSubs {
-		ids = append(ids, id)
-	}
-	h.mu.Unlock()
+	ids := h.subscribed(func(s *session) bool { return s.attributes })
 	if len(ids) == 0 {
 		return
 	}
@@ -171,39 +219,56 @@ func (b *Broker) pushAttributes(h *hook) {
 			continue
 		}
 		h.mu.Lock()
-		if _, still := h.attrSubs[id]; still {
-			h.attrSent[id] = at
-		}
+		h.attrSent[id] = at
 		h.mu.Unlock()
 	}
 }
 
-type hook struct {
-	mochi.HookBase
-	db        Store
-	mu        sync.Mutex
-	devices   map[string]model.Resource  // client ID -> device
-	listening map[string]int             // device ID -> clients subscribed to its commands
-	subbed    map[string]string          // client ID -> device ID, for clients subscribed to commands
-	attrSubs  map[string]map[string]bool // device ID -> client IDs subscribed to its shared attributes
-	attrSent  map[string]time.Time       // device ID -> change time last pushed
+// session is what the broker knows about a connected device.
+type session struct {
+	device               model.Resource
+	token                []byte // its hash
+	commands, attributes bool   // what it subscribed to
 }
 
-func (h *hook) listeningDevices() []string {
+type hook struct {
+	mochi.HookBase
+	db Store
+	mu sync.Mutex
+	// By connection rather than client ID: a device that comes back before
+	// the broker noticed that it was gone has two for a moment.
+	clients  map[*mochi.Client]*session
+	attrSent map[string]time.Time // device ID -> change time last pushed
+}
+
+// subscribed lists the devices with a connection that fits.
+func (h *hook) subscribed(fits func(*session) bool) []string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	out := make([]string, 0, len(h.listening))
-	for id := range h.listening {
-		out = append(out, id)
+	seen := map[string]bool{}
+	for _, s := range h.clients {
+		if fits(s) {
+			seen[s.device.ID] = true
+		}
 	}
-	return out
+	return slices.Collect(maps.Keys(seen))
+}
+
+// of returns the device of a connection.
+func (h *hook) of(cl *mochi.Client) (model.Resource, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if s := h.clients[cl]; s != nil {
+		return s.device, true
+	}
+	return model.Resource{}, false
 }
 
 func (h *hook) ID() string { return "signalsmesh-devices" }
 
 func (h *hook) Provides(b byte) bool {
 	return bytes.Contains([]byte{mochi.OnConnectAuthenticate, mochi.OnACLCheck, mochi.OnPublish, mochi.OnDisconnect,
-		mochi.OnSubscribed, mochi.OnUnsubscribed}, []byte{b})
+		mochi.OnSubscribed, mochi.OnUnsubscribed, mochi.OnSessionEstablished}, []byte{b})
 }
 
 func (h *hook) OnConnectAuthenticate(cl *mochi.Client, pk packets.Packet) bool {
@@ -217,8 +282,12 @@ func (h *hook) OnConnectAuthenticate(cl *mochi.Client, pk packets.Packet) bool {
 	if err != nil {
 		return false
 	}
+	// Client IDs are only unique for one device. Otherwise two devices that
+	// use the same one would end each other's connections, and one would get
+	// what waited for the other.
+	cl.ID = d.ID + "/" + cl.ID
 	h.mu.Lock()
-	h.devices[cl.ID] = d
+	h.clients[cl] = &session{device: d, token: store.HashToken(token)}
 	h.mu.Unlock()
 	return true
 }
@@ -232,88 +301,58 @@ func (h *hook) OnACLCheck(cl *mochi.Client, topic string, write bool) bool {
 	if write {
 		return topic == StreamsTopic || topic == CommandResultTopic || topic == AttributesTopic || topic == ImagesTopic
 	}
-	h.mu.Lock()
-	dev, ok := h.devices[cl.ID]
-	h.mu.Unlock()
+	dev, ok := h.of(cl)
 	return ok && (topic == CommandsPrefix+dev.ID || topic == AttributesPrefix+dev.ID)
 }
 
-func (h *hook) OnSubscribed(cl *mochi.Client, pk packets.Packet, reasonCodes []byte) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	dev, ok := h.devices[cl.ID]
-	if !ok {
-		return
+// OnSessionEstablished takes over the subscriptions of a kept session: such
+// a device need not subscribe again.
+func (h *hook) OnSessionEstablished(cl *mochi.Client, pk packets.Packet) {
+	for filter := range cl.State.Subscriptions.GetAll() {
+		h.subscribe(cl, filter, true)
 	}
+}
+
+func (h *hook) OnSubscribed(cl *mochi.Client, pk packets.Packet, reasonCodes []byte) {
 	for i, f := range pk.Filters {
-		granted := i >= len(reasonCodes) || reasonCodes[i] < 0x80
-		if f.Filter == AttributesPrefix+dev.ID && granted {
-			if h.attrSubs[dev.ID] == nil {
-				h.attrSubs[dev.ID] = map[string]bool{}
-			}
-			h.attrSubs[dev.ID][cl.ID] = true
-			delete(h.attrSent, dev.ID) // send the current values to the new subscriber
-		}
-		if f.Filter == CommandsPrefix+dev.ID && granted {
-			if h.subbed == nil {
-				h.subbed = map[string]string{}
-			}
-			if _, already := h.subbed[cl.ID]; !already {
-				h.subbed[cl.ID] = dev.ID
-				h.listening[dev.ID]++
-			}
+		if i >= len(reasonCodes) || reasonCodes[i] < 0x80 {
+			h.subscribe(cl, f.Filter, true)
 		}
 	}
 }
 
 func (h *hook) OnUnsubscribed(cl *mochi.Client, pk packets.Packet) {
+	for _, f := range pk.Filters {
+		h.subscribe(cl, f.Filter, false)
+	}
+}
+
+// subscribe notes whether a connection is subscribed to a topic.
+func (h *hook) subscribe(cl *mochi.Client, filter string, on bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	for _, f := range pk.Filters {
-		if id, ok := h.subbed[cl.ID]; ok && f.Filter == CommandsPrefix+id {
-			h.forget(cl.ID)
-		}
-		if dev, ok := h.devices[cl.ID]; ok && f.Filter == AttributesPrefix+dev.ID {
-			h.forgetAttrs(cl.ID, dev.ID)
-		}
+	s := h.clients[cl]
+	if s == nil {
+		return
 	}
-}
-
-// forgetAttrs drops a client's attribute subscription; h.mu must be held.
-func (h *hook) forgetAttrs(clientID, deviceID string) {
-	if subs := h.attrSubs[deviceID]; subs != nil {
-		delete(subs, clientID)
-		if len(subs) == 0 {
-			delete(h.attrSubs, deviceID)
-			delete(h.attrSent, deviceID)
-		}
-	}
-}
-
-// forget drops a client's command subscription; h.mu must be held.
-func (h *hook) forget(clientID string) {
-	if id, ok := h.subbed[clientID]; ok {
-		delete(h.subbed, clientID)
-		if h.listening[id]--; h.listening[id] <= 0 {
-			delete(h.listening, id)
+	switch filter {
+	case CommandsPrefix + s.device.ID:
+		s.commands = on
+	case AttributesPrefix + s.device.ID:
+		if s.attributes = on; on {
+			delete(h.attrSent, s.device.ID) // send the current values to the new subscriber
 		}
 	}
 }
 
 func (h *hook) OnDisconnect(cl *mochi.Client, err error, expire bool) {
 	h.mu.Lock()
-	if dev, ok := h.devices[cl.ID]; ok {
-		h.forgetAttrs(cl.ID, dev.ID)
-	}
-	delete(h.devices, cl.ID)
-	h.forget(cl.ID)
+	delete(h.clients, cl)
 	h.mu.Unlock()
 }
 
 func (h *hook) OnPublish(cl *mochi.Client, pk packets.Packet) (packets.Packet, error) {
-	h.mu.Lock()
-	dev, ok := h.devices[cl.ID]
-	h.mu.Unlock()
+	dev, ok := h.of(cl)
 	if cl.Net.Inline {
 		return pk, nil
 	}

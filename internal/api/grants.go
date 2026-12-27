@@ -94,8 +94,19 @@ func (s *Server) createGrant(w http.ResponseWriter, r *http.Request, c *caller) 
 			return
 		}
 	case access.GranteeUser:
+		if in.GranteeEmail != "" {
+			u, err := s.db.UserByEmail(ctx, strings.TrimSpace(in.GranteeEmail))
+			if errors.Is(err, store.ErrNotFound) {
+				writeError(w, http.StatusBadRequest, "nobody has an account here with that email address")
+				return
+			} else if err != nil {
+				s.fail(w, r, err)
+				return
+			}
+			in.GranteeID = u.ID
+		}
 		if in.GranteeID == "" {
-			writeError(w, http.StatusBadRequest, "granteeId is required")
+			writeError(w, http.StatusBadRequest, "granteeEmail or granteeId is required")
 			return
 		}
 	case access.GranteeTeam:

@@ -42,6 +42,9 @@ func ParseAttributes(b []byte) (map[string]json.RawMessage, error) {
 		if bytes.Equal(bytes.TrimSpace(v), []byte("null")) {
 			return nil, fmt.Errorf("attribute %q is null: delete it instead", k)
 		}
+		if bytes.Contains(v, []byte(`\u0000`)) {
+			return nil, fmt.Errorf("attribute %q has a NUL character, which can't be stored", k)
+		}
 		var compact bytes.Buffer
 		if err := json.Compact(&compact, v); err != nil {
 			return nil, err

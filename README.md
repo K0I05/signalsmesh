@@ -58,7 +58,8 @@ People sign in with:
 - **API tokens** for scripts, `smctl` and GitOps.
 
 Web sign-ins are sessions that end after `SIGNALSMESH_SESSION_TTL` or on sign-out; changing a
-password ends the others. Install admins can add users, set passwords and disable accounts on the
+password ends the others. **Your account** lists them and your API tokens, and can end each. Ten wrong
+passwords or codes in a row lock an account for 15 minutes. Install admins can add users, set passwords and disable accounts on the
 Admin page, and can open **self-registration** (optionally only for some email domains): each new
 account gets its own top-level workspace with the quotas the admin chose. With **email confirmation**
 on (it needs `SIGNALSMESH_PUBLIC_URL` and SMTP), a new account can sign in only after opening the link
@@ -89,7 +90,8 @@ mosquitto_pub -h localhost -u <device-token> -t sm/v1/streams -m '{"ts": 1798772
 ```
 
 A payload is either a flat object of stream values or `{"ts": ..., "values": {...}}`, where `ts` is
-Unix milliseconds or RFC 3339.
+Unix milliseconds or RFC 3339. Times more than a day ahead or before 1970 are refused: the clock of such a
+device needs setting.
 
 ### Cameras
 
@@ -121,7 +123,7 @@ so they are in its backups and they make it grow: a camera that sends a 200 kB p
 adds about 1.7 GB in 30 days. Install admins can limit the megabytes per top-level workspace.
 
 **Quiet cameras and sharing.** Each picture also writes its size in kB to the stream `image`. A camera
-that stops sending shows up as quiet on the Overview page after an hour, but alarm rules compare values and
+that stops sending shows up as quiet on the Overview page after an hour (or what its label `quiet_after` says, like `10m`), but alarm rules compare values and
 cannot raise an alarm for silence. Shares treat pictures like that stream: a share without a list of
 streams includes them, a share with one includes them only if it lists `image`, and its start date applies.
 Pictures are stored as sent, including any location the camera wrote into the file.
@@ -213,7 +215,9 @@ serial number, a setpoint. There are three scopes:
 
 Set them on the device page or with `PUT /api/v1/resources/{id}/attributes/{server|shared}` and a JSON
 object. Values can be any JSON up to 16 KiB; a device holds up to 500. Reading needs `read_data`,
-shared attributes can be changed by grantees with `write_attributes`, server ones need `manage`.
+shared attributes can be changed by grantees with `write_attributes`, server ones need `manage`. A share
+of only some streams leaves the attributes out, except that who may also send commands sees the client ones,
+which say what the device can do.
 Devices use them like this:
 
 ```sh
@@ -244,7 +248,15 @@ curl -X POST http://localhost:8080/api/v1/device/commands/<id> -H "Authorization
 ```
 
 `GET /api/v1/device/whoami` tells a device its ID and command topic. A command that is not finished
-by its `ttl` (10 s to 7 days) expires; one sent but not answered is sent again after a while.
+by its `ttl` (10 s to 7 days) expires; one sent but not answered is sent again after a while. Without a
+`ttl` it is an hour, but 5 minutes for what an edge node carries out (`write`, `ptz` and `snapshot`), so that
+a sign or a valve does not follow an old order when a connection comes back. For the same reason a `write` is
+not sent again once a later one for the same stream went out. Cancelling stops a command that still waits;
+one that the device already has may be carried out all the same, and then shows how it ended. An edge node
+keeps on disk what it carried out until the server knows, so that a restart does not repeat a command.
+
+A device that gets a new token, or is deleted, loses its MQTT connection within half a minute. MQTT client IDs
+only need to be unique for one device.
 
 Firmware updates are rollouts: an admin uploads an image on the **Firmware** page, picks devices by
 label and a wave size, and previews the plan. Each device in a wave gets an `ota_update` command with
@@ -841,7 +853,9 @@ and regions other than US915 and EU868.
 | `SIGNALSMESH_DATABASE_URL` | `postgres://signalsmesh:signalsmesh@localhost:5432/signalsmesh?sslmode=disable`; a server opens up to 20 connections, or more on many processors; add `&pool_max_conns=N` to change that |
 | `SIGNALSMESH_ADMIN_EMAIL` | `admin@localhost` |
 | `SIGNALSMESH_ENGINE_EVERY` | `10s` (how often flows and alarm rules run) |
-| `SIGNALSMESH_SMTP_URL` | unset; `smtp://user:pass@host:587?from=alerts@example.com` sends alarm and report emails |
+| `SIGNALSMESH_SMTP_URL` | unset; `smtp://user:pass@host:587?from=alerts@example.com` sends alarm and report emails (`smtps://` for TLS from the start, port 465) |
+| `SIGNALSMESH_MAIL_PER_HOUR` | `1000`, the most emails that automations and reports of one workspace send in an hour, counted per recipient and server; `0` for no limit. Alarm emails always go out |
+| `SIGNALSMESH_WEBHOOKS_PRIVATE` | `true`; `false` stops webhooks and integration downlinks from reaching private addresses, for a server that other organizations use. Link-local addresses, where clouds hand out credentials, are always refused |
 | `SIGNALSMESH_ADMIN_PASSWORD` | unset; password for the first admin |
 | `SIGNALSMESH_SECRET_KEY` | unset; `openssl rand -base64 32`. Turns on workspace secrets and encrypts two-factor keys |
 | `SIGNALSMESH_PUBLIC_URL` | unset; like `https://iot.example.com`, used for SSO redirects and integration URLs |
@@ -869,7 +883,8 @@ token or a sign-in session).
 | GET | `/healthz` | Server and database health |
 | GET | `/api/v1/live?ids=` | Server-Sent Events: changes to up to 500 resources you can see |
 | GET | `/api/v1/me` | Current user and memberships |
-| POST | `/api/v1/me/tokens` | Issue another API token |
+| GET, POST | `/api/v1/me/tokens` | Your API tokens and sign-ins (never their secrets); issue another API token |
+| DELETE | `/api/v1/me/tokens/{id}` | Revoke a token or end a sign-in |
 | POST | `/api/v1/users` | Create a user and their first token (install admins) |
 | GET, POST | `/api/v1/workspaces` | List visible workspaces, create one |
 | GET | `/api/v1/workspaces/lookup?slug=` | Find a workspace by its slug (to share with it) |
@@ -892,7 +907,7 @@ token or a sign-in session).
 | POST | `/api/v1/workspaces/{id}/apply` | Create or update them from YAML or JSON by name (`?dryRun=true` previews) |
 | GET, POST | `/api/v1/devices` | List owned and shared devices (`?label=site=hangar-7`; `?activity=true` adds the last data time and open alarms of owned devices), create a device |
 | GET, PATCH, DELETE | `/api/v1/devices/{id}` | Read, rename or relabel, delete; also an asset |
-| POST | `/api/v1/devices/{id}/move` | Give a device and its history to another workspace (`{"workspaceId"}`; admins of both) |
+| POST | `/api/v1/devices/{id}/move` | Give a device and its history to another workspace (`{"workspaceId", "newToken"}`; admins of both). With `newToken` it gets a new access token, and the old one stops working |
 | POST | `/api/v1/devices/{id}/token` | Rotate the device access token |
 | GET | `/api/v1/devices/{id}/latest` | Latest value of each stream you may read |
 | GET | `/api/v1/devices/{id}/streams/{stream}` | History (`from`, `to`, `limit`; `bucket=5m&fn=avg` downsamples, `tz=America/Halifax` starts days at local midnight), clamped to your grant |
@@ -1004,7 +1019,9 @@ token or a sign-in session).
 Roles: `viewer` reads, `editor` manages devices and groups, `admin` shares and manages members,
 `owner` can add and remove owners and delete the workspace. Roles on a workspace apply to all its
 child workspaces. A share with a workspace follows the same roles: its viewers only read, and commands,
-attribute changes and `manage` need the `editor` role there.
+attribute changes and `manage` need the `editor` role there. The members of the workspaces it is inside of
+have the share too. What was sent to a device is only shown to its own workspace and to shares that include
+commands.
 
 **Inviting people.** Someone who already has an account joins as soon as an admin adds their email.
 Anyone else gets an email with a link that works for 7 days, which needs `SIGNALSMESH_PUBLIC_URL` and

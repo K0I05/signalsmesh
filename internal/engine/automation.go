@@ -138,6 +138,18 @@ type AutomationSpec struct {
 }
 
 // Asks lists the steps that a person decides on.
+// DefaultTTL is how long a command waits for its device when nobody says.
+// What changes equipment on the road or in a plant (a sign's message, a valve)
+// or points a camera was meant for now: done much later, after a connection
+// comes back, it could be wrong.
+func DefaultTTL(command string) time.Duration {
+	switch command {
+	case "write", "modbus_write", "ptz", "snapshot":
+		return 5 * time.Minute
+	}
+	return time.Hour
+}
+
 func (s AutomationSpec) Asks() []Step {
 	var out []Step
 	anyStep(s.Steps, func(st Step) bool {
@@ -403,7 +415,7 @@ func (a *automation) checkStep(s *Step, known *[]string) error {
 			return errors.New("firmware updates are sent with a rollout")
 		}
 		if s.TTL == 0 {
-			s.TTL = Duration(time.Hour)
+			s.TTL = Duration(DefaultTTL(s.Command))
 		}
 		if s.TTL.D() < 10*time.Second || s.TTL.D() > 7*24*time.Hour {
 			return errors.New("ttl must be between 10s and 168h")
