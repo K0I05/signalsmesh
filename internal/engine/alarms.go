@@ -59,11 +59,14 @@ type AlarmSpec struct {
 	Source FlowSource `json:"source"`
 	// Except leaves out the devices that have all of these labels, out of
 	// those Source.Labels picks.
-	Except    map[string]string `json:"except,omitempty"`
-	Condition Condition         `json:"condition"`
-	For       Duration          `json:"for,omitempty"`
-	Severity  string            `json:"severity"`
-	Notify    AlarmNotify       `json:"notify"`
+	Except map[string]string `json:"except,omitempty"`
+	// Assets has the rule watch assets with the labels too, such as
+	// stretches of road.
+	Assets    bool        `json:"assets,omitempty"`
+	Condition Condition   `json:"condition"`
+	For       Duration    `json:"for,omitempty"`
+	Severity  string      `json:"severity"`
+	Notify    AlarmNotify `json:"notify"`
 }
 
 var severities = []string{"info", "warning", "minor", "major", "critical"}
@@ -75,6 +78,9 @@ func (s *AlarmSpec) Validate() error {
 	}
 	if len(s.Except) > 0 && s.Source.DeviceID != "" {
 		return errors.New("except only works with source.labels")
+	}
+	if s.Assets && s.Source.DeviceID != "" {
+		return errors.New("assets only works with source.labels")
 	}
 	for k, v := range s.Except {
 		if k == "" || v == "" {
@@ -125,9 +131,18 @@ func DecodeAlarmSpec(raw json.RawMessage) (AlarmSpec, error) {
 	return s, s.Validate()
 }
 
-// alarmSources lists the devices a rule watches.
+// alarmSources lists the devices a rule watches, and assets if it says so.
 func (e *Engine) alarmSources(ctx context.Context, ws string, spec AlarmSpec) ([]model.Resource, error) {
 	devs, err := e.sources(ctx, ws, spec.Source.DeviceID, spec.Source.Labels)
+	if err == nil && spec.Assets {
+		var tree []string
+		if tree, err = e.workspaceTree(ctx, ws); err != nil {
+			return nil, err
+		}
+		var assets []model.Resource
+		assets, err = e.db.ListDevices(ctx, store.DeviceFilter{Workspaces: tree, Labels: spec.Source.Labels, Kind: model.KindAsset})
+		devs = append(devs, assets...)
+	}
 	if err != nil || len(spec.Except) == 0 {
 		return devs, err
 	}
@@ -185,7 +200,7 @@ func (e *Engine) RunAlarmRule(ctx context.Context, r store.AlarmRule) error {
 		if errors.Is(err, store.ErrNotFound) {
 			return false, nil // deleted just now, and its alarms with it
 		}
-		return err == nil && !(labelsMatch(d.Labels, spec.Source.Labels) && (len(spec.Except) == 0 || !labelsMatch(d.Labels, spec.Except))), err
+		return err == nil && !((spec.Assets || d.Kind != model.KindAsset || spec.Source.DeviceID != "") && labelsMatch(d.Labels, spec.Source.Labels) && (len(spec.Except) == 0 || !labelsMatch(d.Labels, spec.Except))), err
 	}
 	ids := make([]string, len(devs))
 	for i, d := range devs {

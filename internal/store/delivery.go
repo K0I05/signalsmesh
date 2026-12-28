@@ -130,7 +130,7 @@ func (s *Store) queueDelivery(batch *pgx.Batch, writes []*write, now time.Time) 
 // LateSince is from when on late samples are remembered.
 func (s *Store) LateSince(ctx context.Context) (time.Time, error) {
 	var t time.Time
-	err := s.db.QueryRow(ctx, `SELECT applied_at FROM schema_migrations WHERE name = '0023_delivery.sql'`).Scan(&t)
+	err := s.db.QueryRow(ctx, `SELECT applied_at FROM schema_migrations WHERE name = '0024_delivery.sql'`).Scan(&t)
 	return t, mapErr(err)
 }
 

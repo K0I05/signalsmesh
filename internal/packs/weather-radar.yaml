@@ -1,0 +1,26 @@
+apiVersion: signalsmesh/v1
+# Warnings from the weather radar, for the roads and stations that have it switched on (tab Radar).
+alarmRules:
+- name: Freezing rain at the road within the hour
+  spec:
+    source: {labels: {kind: road-segment}, stream: radar.freezing_rain}
+    assets: true
+    condition: {op: eq, value: 1}
+    severity: major
+- name: Rain or snow at the road within the hour
+  spec:
+    # Is over once it is there. From which strength on is set in the tab Radar.
+    source: {labels: {kind: road-segment}, stream: radar.soon}
+    assets: true
+    condition: {op: eq, value: 1}
+    severity: info
+- name: Freezing rain at the station within the hour
+  spec:
+    source: {labels: {kind: road-weather}, stream: radar.freezing_rain}
+    condition: {op: eq, value: 1}
+    severity: major
+- name: Rain or snow at the station within the hour
+  spec:
+    source: {labels: {kind: road-weather}, stream: radar.soon}
+    condition: {op: eq, value: 1}
+    severity: info

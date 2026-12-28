@@ -18,6 +18,7 @@ export const blankAlarm = () => ({
   pick: 'labels' as 'labels' | 'one',
   labels: '',
   except: '',
+  assets: false,
   deviceId: '',
   stream: '',
   op: 'gt',
@@ -32,6 +33,7 @@ export type AlarmForm = ReturnType<typeof blankAlarm>
 export const toAlarmSpec = (f: AlarmForm, was?: AlarmSpec): AlarmSpec => ({
   source: { ...(f.pick === 'one' ? { deviceId: f.deviceId } : { labels: parseLabels(f.labels) }), stream: f.stream },
   except: f.pick === 'labels' && f.except.trim() ? parseLabels(f.except) : undefined,
+  assets: (f.pick === 'labels' && f.assets) || undefined,
   condition: { op: f.op, value: f.op === SILENT ? 0 : Number(f.value) },
   for: f.for.trim() || undefined,
   severity: f.severity,
@@ -46,6 +48,7 @@ export const toAlarmForm = (name: string, s: AlarmSpec): AlarmForm => ({
   pick: s.source.deviceId ? 'one' : 'labels',
   labels: formatLabels(s.source.labels),
   except: formatLabels(s.except),
+  assets: !!s.assets,
   deviceId: s.source.deviceId ?? '',
   stream: s.source.stream,
   op: s.condition.op,

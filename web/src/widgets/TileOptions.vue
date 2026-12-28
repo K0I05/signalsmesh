@@ -144,6 +144,7 @@ function removeControl(i: number) {
     <label class="check"><input type="checkbox" :checked="o.trail" @change="set({ trail: flag($event) })" /> Draw where devices have been (first 10)</label>
     <label v-if="widget.source.labels" class="check"><input type="checkbox" :checked="o.assets" @change="set({ assets: flag($event) })" /> Also show assets with these labels, such as stretches of road</label>
     <label class="check"><input type="checkbox" :checked="o.incidents" @change="set({ incidents: flag($event) })" /> Also show open incidents</label>
+    <label class="check"><input type="checkbox" :checked="o.radar" @change="set({ radar: flag($event) })" /> Weather radar on top (North America)</label>
   </template>
 
   <label v-if="AGES.includes(widget.type)">

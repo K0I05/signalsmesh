@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, watch } from 'vue'
+import { onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import type * as Leaflet from 'leaflet'
 import { api, type MapFilter, type MapPart, type Marker, type Status } from '../api'
 import { onEarth, startMap } from '../map'
 import { STATUS, STATUSES } from '../systems'
+import RadarLayer from './RadarLayer.vue'
 
 // The map of everything. The server joins what would lie on top of each other
 // into groups, so it stays readable with thousands of devices.
@@ -21,6 +22,7 @@ const more = ref(false)
 let lib: typeof Leaflet | null = null
 let map: Leaflet.Map | null = null
 let layer: Leaflet.LayerGroup | null = null
+const started = shallowRef<{ lib: typeof Leaflet; map: Leaflet.Map } | null>(null)
 let alive = true
 let run = 0
 let drawn = ''
@@ -143,15 +145,16 @@ defineExpose({ where, go })
 
 onMounted(async () => {
   try {
-    const started = await startMap(() => (alive ? el.value : null), api.mapSettings())
-    if (!started) return
-    if (!alive) return void started.map.remove()
-    lib = started.lib
-    map = started.map
+    const it = await startMap(() => (alive ? el.value : null), api.mapSettings())
+    if (!it) return
+    if (!alive) return void it.map.remove()
+    lib = it.lib
+    map = it.map
     map.options.zoomSnap = 1 // whole steps, so that streets and names stay sharp
     layer = lib.layerGroup().addTo(map)
     look()
     map.on('moveend', read)
+    started.value = it
     await read()
   } catch (e) {
     emit('error', `The map could not start: ${(e as Error).message}`)
@@ -159,6 +162,7 @@ onMounted(async () => {
 })
 onUnmounted(() => {
   alive = false
+  started.value = null
   map?.remove()
   map = null
 })
@@ -169,6 +173,7 @@ watch(() => [JSON.stringify(props.filter), props.workspace, props.tick, props.pi
 <template>
   <div class="landing-map">
     <div ref="el" class="landing-map-box"></div>
+    <RadarLayer v-if="started" :lib="started.lib" :map="started.map" />
     <p v-if="more" class="w-map-note">There is more here than the map can show. Zoom in, or filter.</p>
   </div>
 </template>
