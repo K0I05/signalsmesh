@@ -194,7 +194,16 @@ func TestLogix(t *testing.T) {
 	expect(t, plc.Logix, client(t, plc.Logix, p.Addr, 0), map[string]any{"Level": "no PLC answers in that slot"})
 	// Without a chassis, and one that takes one request at a time.
 	p.OneByOne()
-	expect(t, plc.OmronNJ, client(t, plc.OmronNJ, p.Addr, 0), map[string]any{"Pump": false, "Long[300]": -2.0, "Nothing": "no tag of that name"})
+	nj := client(t, plc.OmronNJ, p.Addr, 0)
+	expect(t, plc.OmronNJ, nj, map[string]any{"Pump": false, "Long[300]": -2.0, "Nothing": "no tag of that name"})
+	p.SetTag("Valve", 0xC1, 0, 0) // Omron sends a bit as a word
+	write(t, plc.OmronNJ, nj, "Valve", "", true)
+	same(t, p.GetTag("Valve"), 1, 0)
+	expect(t, plc.OmronNJ, nj, map[string]any{"Valve": true})
+	p.SetTag("Digits", 0xD3, 0x34, 0x12, 0, 0)
+	expect(t, plc.OmronNJ, nj, map[string]any{"Digits": 4660.0, "Digits bcd32": 1234.0, "Digits bcd16": "cannot hold"})
+	write(t, plc.OmronNJ, nj, "Digits", "bcd32", 5678.0)
+	same(t, p.GetTag("Digits"), 0x78, 0x56, 0, 0)
 }
 
 // A PLC that goes silent is an error, and is read again when it is back.
@@ -222,7 +231,7 @@ func TestParse(t *testing.T) {
 		{plc.S7, "DB1.DBX0", ""}, {plc.S7, "DB1.DBB65535", "int"}, {plc.S7, "MW0", "bool"}, {plc.S7, "D100", ""}, {plc.S7, "MW0", "text"}, {plc.S7, "MW0.1", ""},
 		{plc.Melsec, "D1A", ""}, {plc.Melsec, "M1.2", ""}, {plc.Melsec, "M1", "int"}, {plc.Melsec, "D0", "byte"}, {plc.Melsec, "Q0", ""}, {plc.Melsec, "D", ""}, {plc.MelsecFX, "X8", ""},
 		{plc.OmronFINS, "D0.16", ""}, {plc.OmronFINS, "E5", ""}, {plc.OmronFINS, "D65535", "real"}, {plc.OmronFINS, "T0", ""},
-		{plc.Logix, "", ""}, {plc.Logix, "A[", ""}, {plc.Logix, "A[x]", ""}, {plc.Logix, "A[1,2,3,4]", ""}, {plc.Logix, "1A", ""}, {plc.Logix, "A.64", ""}, {plc.Logix, "A", "int"}, {plc.Logix, "A..B", ""},
+		{plc.Logix, "", ""}, {plc.Logix, "A[", ""}, {plc.Logix, "A[x]", ""}, {plc.Logix, "A[1,2,3,4]", ""}, {plc.Logix, "1A", ""}, {plc.Logix, "A.64", ""}, {plc.Logix, "A", "int"}, {plc.Logix, "A..B", ""}, {plc.Logix, "A.1", "bcd16"},
 		{"beckhoff", "A", ""},
 	} {
 		if _, err := plc.Parse(x.kind, x.address, x.typ, false); err == nil {

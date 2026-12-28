@@ -52,7 +52,8 @@ type Tag struct {
 	bit   int  // of the first unit (S7) or word; -1 for a number
 	order byte // how the PLC orders the bytes of a number
 
-	path []byte // EtherNet/IP
+	path   []byte // EtherNet/IP
+	dwords bool   // a DWORD is one, and not a part of an array of BOOL
 }
 
 // Orders of bytes.
@@ -83,14 +84,18 @@ func Parse(kind, address, typ string, wordSwap bool) (*Tag, error) {
 	case OmronFINS:
 		err = t.parseFINS()
 	case Logix, Micro800, OmronNJ:
-		if typ != "" {
-			return nil, errors.New("leave out the type: this PLC says it itself")
+		if typ != "" && typ != "bcd16" && typ != "bcd32" {
+			return nil, errors.New("leave out the type unless it is bcd16 or bcd32: this PLC says it itself")
 		}
+		t.dwords = kind != Logix
 		if wordSwap {
 			return nil, errors.New("wordSwap is not for this kind of PLC")
 		}
 		t.order = littleEndian
-		return t, t.parseCIP()
+		if err := t.parseCIP(); err != nil {
+			return nil, err
+		}
+		return t, nil
 	default:
 		return nil, unknownKind(kind)
 	}

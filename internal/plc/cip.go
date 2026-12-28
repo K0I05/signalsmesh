@@ -38,7 +38,7 @@ var (
 
 	cipTypes = map[uint16]string{0xC1: Bool, 0xC2: "int8", 0xC3: "int16", 0xC4: "int32", 0xC5: "int64",
 		0xC6: "uint8", 0xC7: "uint16", 0xC8: "uint32", 0xC9: "uint64", 0xCA: "float32", 0xCB: "float64",
-		0xD1: "uint8", 0xD2: "uint16", 0xD4: "uint64"}
+		0xD1: "uint8", 0xD2: "uint16", 0xD3: "uint32", 0xD4: "uint64"}
 )
 
 type cipClient struct {
@@ -60,6 +60,9 @@ func (t *Tag) parseCIP() error {
 		if b, err := strconv.ParseUint(parts[n-1], 10, 8); err == nil {
 			if b > 63 {
 				return errors.New("bits are numbered 0 to 63")
+			}
+			if t.Type != "" {
+				return fmt.Errorf("a bit is bool, not %s", t.Type)
 			}
 			t.bit, t.Type, parts = int(b), Bool, parts[:n-1]
 		}
@@ -320,8 +323,9 @@ func splitAnswers(b []byte, n int) ([]answer, bool) {
 	return out, true
 }
 
-// cipType is the type in the answer to a read, and the value behind it.
-func cipType(a answer) (uint16, string, []byte, error) {
+// cipType is the type in the answer to a read, and the value behind it. The
+// PLC does not say that a word holds decimal digits; the tag does.
+func (t *Tag) cipType(a answer) (uint16, string, []byte, error) {
 	if err := a.err(); err != nil {
 		return 0, "", nil, err
 	}
@@ -333,18 +337,27 @@ func cipType(a answer) (uint16, string, []byte, error) {
 	case 0x02A0:
 		return 0, "", nil, refuse("it is a structure or text; name one of its members")
 	case 0xD3:
+		if t.dwords {
+			break
+		}
 		return 0, "", nil, refuse("it is an array of BOOL, which is not supported; copy the bit to a tag of its own")
 	}
 	typ := cipTypes[code]
 	if typ == "" {
 		return 0, "", nil, refuse("values of type %04x are not supported", code)
 	}
+	if t.Type != "" && t.Type != Bool {
+		if sizes[typ] != sizes[t.Type] || typ[0] == 'f' {
+			return 0, "", nil, refuse("a %s cannot hold a %s", typ, t.Type)
+		}
+		typ = t.Type
+	}
 	return code, typ, a.data[2:], nil
 }
 
 // take reads the value in an answer.
 func (t *Tag) take(a answer) (any, error) {
-	_, typ, b, err := cipType(a)
+	_, typ, b, err := t.cipType(a)
 	if err != nil {
 		return nil, err
 	}
@@ -385,7 +398,7 @@ func (c *cipClient) Write(t *Tag, value any) error {
 	if err != nil {
 		return err
 	}
-	code, typ, _, err := cipType(a)
+	code, typ, now, err := t.cipType(a)
 	if err != nil {
 		return err
 	}
@@ -395,7 +408,9 @@ func (c *cipClient) Write(t *Tag, value any) error {
 		if typ != Bool {
 			return errors.New("this point takes a number")
 		}
-		raw = []byte{0xFF * oneOrZero(v)}
+		if raw = []byte{0xFF * oneOrZero(v)}; len(now) == 2 { // Omron has a word for it
+			raw = []byte{oneOrZero(v), 0}
+		}
 	case float64:
 		if typ == Bool {
 			return errors.New("this point takes true or false")

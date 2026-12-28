@@ -379,7 +379,7 @@ plc:
 - `slot` is where the CPU is: 1 unless given for `s7` (2 for an S7-300, as in the hardware configuration for an S7-400, which may
   need `rack` too), 0 for `logix`.
 - `type` is as in PLC programs (`bool`, `byte`, `sint`, `int`, `uint`, `word`, `dint`, `udint`, `dword`, `lint`, `real`, `lreal`) or as for Modbus,
-  and `bcd16` or `bcd32`. Tags say their type themselves. Without a type, a word is a whole number from 0. Numbers of 32 and 64
+  and `bcd16` or `bcd32`. Tags say their type themselves, all but BCD. Without a type, a word is a whole number from 0. Numbers of 32 and 64
   bits are put together in the order usual for the make; `wordSwap: true` is for programs that do it the other way round.
 - Neighbouring addresses are read in one request, so keep what you read together in the PLC's memory.
 - **Not possible yet:** text, whole structures, arrays of BOOL in Logix, timers and counters in S7 and FINS. One bit of a word can be read
