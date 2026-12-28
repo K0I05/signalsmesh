@@ -453,6 +453,40 @@ export interface RoadReport {
   credit: string
   creditUrl: string
 }
+// The weather radar on maps.
+export type RadarPicture = 'rain' | 'snow' | 'type'
+export interface RadarFrame {
+  id: string
+  time: string
+  ahead?: boolean // where it is going, not seen yet
+}
+export interface RadarInfo {
+  enabled: boolean
+  problem?: string
+  frames: RadarFrame[]
+  scales: Record<RadarPicture, { color: string; from?: number; kind?: string }[]>
+  maxZoom: number
+  credit: string
+  creditUrl: string
+}
+export interface RadarSetup {
+  enabled: boolean
+  within?: number // km
+  from?: string
+}
+// What the radar has for one device or road.
+export interface RadarWatch {
+  available: boolean
+  enabled: boolean
+  setup?: RadarSetup
+  at?: string
+  problem?: string
+  soon: boolean
+  freezing: boolean
+  outlook?: { kind: string; unit: string; moments: { time: string; rate: number; strength: number }[]; when?: string; now: boolean; freezing: boolean }
+  credit: string
+  creditUrl: string
+}
 export interface SignalDetector {
   detector: number
   phase: number
@@ -548,6 +582,7 @@ export interface WidgetOptions {
   trail?: boolean
   assets?: boolean // map: assets with the labels too
   incidents?: boolean // map: also show open incidents
+  radar?: boolean // map: the weather radar on top
   overview?: boolean // map: also on the Overview page of the workspace
   staleAfter?: string // older readings are shown as old
   controls?: Control[]
@@ -619,6 +654,7 @@ export interface Bucket {
 export interface AlarmSpec {
   source: Source
   except?: Record<string, string> // devices with all of these labels are left out
+  assets?: boolean // also watch assets with the labels, such as stretches of road
   condition: { op: string; value: number }
   for?: string
   severity: string
@@ -1682,6 +1718,13 @@ export const api = {
     for (const [k, v] of Object.entries(q)) if (v) p.set(k, String(v))
     return request<{ items: CameraImage[]; next: string }>(`${base}/devices/${device}/images?${p}`)
   },
+  radar: (base = '/api/v1') => request<RadarInfo>(`${base}/radar`),
+  radarTile: async (picture: RadarPicture, frame: string, z: number, x: number, y: number, signal: AbortSignal, base = '/api/v1') => {
+    const res = await fetch(`${base}/radar/${picture}/${frame}/${z}/${x}/${y}`, { signal, headers: auth.token ? { Authorization: `Bearer ${auth.token}` } : {} })
+    if (!res.ok) throw new ApiError((await res.json().catch(() => ({}))).error ?? `Request failed (${res.status})`, res.status)
+    return res.blob()
+  },
+  radarWatch: (id: string) => request<RadarWatch>(`/api/v1/resources/${id}/radar`),
   // full is the picture as it was sent; otherwise a small one.
   picture: async (device: string, image: string, full: boolean, base = '/api/v1') => {
     const res = await fetch(`${base}/devices/${device}/images/${image}/${full ? 'file' : 'thumb'}`, {

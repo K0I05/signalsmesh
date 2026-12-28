@@ -1,5 +1,5 @@
 import { inject, provide, type InjectionKey } from 'vue'
-import { api, type Alarm, type Bucket, type Camera, type CameraImage, type Device, type ImageQuery, type LatestRows, type Point, type SharedLink } from './api'
+import { api, type Alarm, type Bucket, type Camera, type CameraImage, type Device, type ImageQuery, type LatestRows, type Point, type RadarInfo, type RadarPicture, type SharedLink } from './api'
 
 // What tiles read data with: the signed-in API, or a public link that only
 // opens what its dashboard shows.
@@ -14,6 +14,8 @@ export interface Reader {
   cameras(ids: string[]): Promise<Camera[]>
   images(device: string, q: ImageQuery): Promise<{ items: CameraImage[]; next: string }>
   picture(device: string, image: string, full: boolean): Promise<Blob>
+  radar(): Promise<RadarInfo>
+  radarTile(picture: RadarPicture, frame: string, z: number, x: number, y: number, signal: AbortSignal): Promise<Blob>
   visitor: boolean
 }
 
@@ -29,6 +31,8 @@ const signedIn: Reader = {
   cameras: (ids) => api.cameras(ids),
   images: (d, q) => api.images(d, q),
   picture: (d, i, full) => api.picture(d, i, full),
+  radar: () => api.radar(),
+  radarTile: (p, f, z, x, y, signal) => api.radarTile(p, f, z, x, y, signal),
   visitor: false,
 }
 
@@ -48,6 +52,8 @@ export function visitorReader(token: string, page: () => SharedLink): Reader {
     cameras: (ids) => api.cameras(ids, base),
     images: (d, q) => api.images(d, q, base),
     picture: (d, i, full) => api.picture(d, i, full, base),
+    radar: () => api.radar(base),
+    radarTile: (p, f, z, x, y, signal) => api.radarTile(p, f, z, x, y, signal, base),
     visitor: true,
   }
 }

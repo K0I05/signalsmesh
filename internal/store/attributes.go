@@ -8,6 +8,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/K0I05/signalsmesh/internal/model"
+	"github.com/K0I05/signalsmesh/internal/radar"
 	"github.com/K0I05/signalsmesh/internal/roadcast"
 	"github.com/K0I05/signalsmesh/internal/signalperf"
 )
@@ -120,6 +122,12 @@ func (s *Store) SetAttributes(ctx context.Context, deviceID, scope string, value
 		_, moved := values["latitude"]
 		if _, ok := values[roadcast.SetupKey]; (ok || moved) && scope == ScopeServer {
 			if _, err := tx.Exec(ctx, `UPDATE road_stations SET again = true, memory = NULL WHERE resource_id = $1::uuid`, uid(deviceID)); err != nil {
+				return mapErr(err)
+			}
+		}
+		_, drawn := values[model.PathAttribute]
+		if _, ok := values[radar.SetupKey]; (ok || moved || drawn) && scope == ScopeServer {
+			if _, err := tx.Exec(ctx, `UPDATE radar_watches SET at = 'epoch' WHERE resource_id = $1::uuid`, uid(deviceID)); err != nil {
 				return mapErr(err)
 			}
 		}

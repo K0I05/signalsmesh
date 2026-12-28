@@ -96,15 +96,13 @@ type RoadWeatherState struct {
 	Run       time.Time
 	CheckedAt time.Time
 	Problem   string
-	Day       time.Time
-	Requests  int
 }
 
 // RoadWeatherState returns it.
 func (s *Store) RoadWeatherState(ctx context.Context) (RoadWeatherState, error) {
 	var x RoadWeatherState
-	err := s.db.QueryRow(ctx, `SELECT coalesce(run, 'epoch'), coalesce(checked_at, 'epoch'), problem, coalesce(day, '1970-01-01'), requests FROM road_weather_state`).
-		Scan(&x.Run, &x.CheckedAt, &x.Problem, &x.Day, &x.Requests)
+	err := s.db.QueryRow(ctx, `SELECT coalesce(run, 'epoch'), coalesce(checked_at, 'epoch'), problem FROM road_weather_state`).
+		Scan(&x.Run, &x.CheckedAt, &x.Problem)
 	return x, err
 }
 
@@ -114,8 +112,7 @@ func (s *Store) SetRoadWeatherState(ctx context.Context, x RoadWeatherState) err
 		if err := holds(ctx, tx.db); err != nil {
 			return err
 		}
-		_, err := tx.db.Exec(ctx, `UPDATE road_weather_state SET run = $1, checked_at = $2, problem = $3, day = $4, requests = $5`,
-			x.Run, x.CheckedAt, x.Problem, x.Day, x.Requests)
+		_, err := tx.db.Exec(ctx, `UPDATE road_weather_state SET run = $1, checked_at = $2, problem = $3`, x.Run, x.CheckedAt, x.Problem)
 		return err
 	})
 }
