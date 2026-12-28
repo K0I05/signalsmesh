@@ -21,6 +21,10 @@ type Service struct {
 	At       func(lat, lon float64, t time.Time) roadcast.Weather
 	Requests atomic.Int64
 	Down     atomic.Bool
+	// Echo is what the radar sees and has for the time ahead; nil is no
+	// radar. Radar is when its newest picture was made.
+	Echo  func(lat, lon float64, t time.Time) Echo
+	Radar func() time.Time
 }
 
 func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -30,6 +34,9 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
+	if s.radar(w, q) {
+		return
+	}
 	run := s.Run().UTC()
 	if q.Get("REQUEST") == "GetCapabilities" {
 		_, _ = fmt.Fprintf(w, `<?xml version="1.0"?><WMS_Capabilities><Layer><Name>%s</Name><Dimension name="time" default="x">x</Dimension><Dimension name="reference_time" units="ISO8601" default="%s">x</Dimension></Layer></WMS_Capabilities>`,

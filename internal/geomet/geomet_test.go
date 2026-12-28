@@ -1,13 +1,17 @@
-package geomet
+package geomet_test
 
 import (
 	"errors"
+	"image"
+	"image/color"
+	"image/png"
 	"math"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
 
+	. "github.com/K0I05/signalsmesh/internal/geomet"
 	"github.com/K0I05/signalsmesh/internal/geomet/geomettest"
 	"github.com/K0I05/signalsmesh/internal/roadcast"
 )
@@ -83,7 +87,7 @@ func TestLatestNotThere(t *testing.T) {
 }
 
 func TestGroups(t *testing.T) {
-	g := Groups([]Point{{44.1, -63.9}, {45.9, -62.1}, {46.1, -62.1}, {-0.5, 0.5}})
+	g := Groups([]Point{{Lat: 44.1, Lon: -63.9}, {Lat: 45.9, Lon: -62.1}, {Lat: 46.1, Lon: -62.1}, {Lat: -0.5, Lon: 0.5}})
 	if len(g) != 3 {
 		t.Fatal(g)
 	}
@@ -95,12 +99,104 @@ func FuzzTIFF(f *testing.F) {
 	f.Add(good[:60])
 	f.Add([]byte("II*\x00\xff\xff\xff\xff"))
 	f.Fuzz(func(t *testing.T, b []byte) {
-		if g, err := parseTIFF(b); err == nil {
-			g.at(Point{44.99, -63.95})
+		if g, err := ParseTIFF(b); err == nil {
+			ValueAt(g, Point{Lat: 44.99, Lon: -63.95})
 		}
 	})
-	g, err := parseTIFF(good)
-	if err != nil || g.at(Point{44.97, -63.95}) != 5 || !math.IsNaN(g.at(Point{44, -63.95})) {
+	g, err := ParseTIFF(good)
+	if err != nil || ValueAt(g, Point{Lat: 44.97, Lon: -63.95}) != 5 || !math.IsNaN(ValueAt(g, Point{Lat: 44, Lon: -63.95})) {
 		f.Fatal(g, err)
+	}
+}
+
+func TestRadar(t *testing.T) {
+	newest := time.Date(2026, 12, 28, 20, 30, 0, 0, time.UTC)
+	s := &geomettest.Service{Radar: func() time.Time { return newest }, Echo: func(lat, lon float64, at time.Time) geomettest.Echo {
+		switch {
+		case lat > 47:
+			return geomettest.Echo{Unseen: true}
+		case lon < -64+at.Sub(newest).Hours():
+			return geomettest.Echo{Fall: SnowFall, Rate: 1.2}
+		}
+		return geomettest.Echo{}
+	}}
+	srv := httptest.NewServer(s)
+	defer srv.Close()
+	c := &Client{HTTP: srv.Client(), URL: srv.URL}
+	r, err := c.Radar(t.Context())
+	if err != nil || !r.Newest.Equal(newest) || !r.Run.Equal(newest) || !r.Until.Equal(newest.Add(72*time.Minute)) || !r.Oldest.Equal(newest.Add(-3*time.Hour)) {
+		t.Fatalf("%+v, %v", r, err)
+	}
+	now, later := Frame{Time: newest}, Frame{Time: newest.Add(time.Hour), Run: newest}
+	for f, want := range map[Frame]bool{now: true, later: true, {Time: newest.Add(time.Hour)}: false, {Time: newest.Add(time.Minute)}: false,
+		{Time: newest, Run: newest}: false, {Time: later.Time, Run: newest.Add(-RadarEvery)}: false, {Time: newest.Add(-4 * time.Hour)}: false} {
+		if r.Has(f) != want {
+			t.Error(f, want)
+		}
+	}
+	a := AreaAround(44, -65, 46, -62, 0.5)
+	if a.Has(a.Cell(Point{Lat: 43.4, Lon: -65})) || !a.Has(a.Cell(Point{Lat: 43.6, Lon: -65})) || !a.Has(a.Cell(Point{Lat: 46.4, Lon: -61.6})) {
+		t.Fatalf("%+v", a)
+	}
+	step := func(p Picture, f Frame, at Point) float64 {
+		t.Helper()
+		g, err := c.RadarField(t.Context(), p, f, a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		x, y := a.Cell(at)
+		if n := g.At(x, y); n > 0 {
+			return Scales[p][n-1].From
+		}
+		return 0
+	}
+	west, east := Point{Lat: 45, Lon: -64.5}, Point{Lat: 45, Lon: -63.5}
+	if v := step(Snow, now, west); v != 1 {
+		t.Fatal(v)
+	}
+	if v := step(Snow, now, east); v != 0 {
+		t.Fatal(v)
+	}
+	if v := step(Snow, later, east); v != 1 {
+		t.Fatal(v)
+	}
+	if v := step(Kind, now, west); v != float64(SnowFall) {
+		t.Fatal(v)
+	}
+	if _, err := c.RadarField(t.Context(), Kind, later, a); !errors.Is(err, ErrNoFrame) {
+		t.Fatal(err)
+	}
+	if _, err := c.RadarField(t.Context(), Rain, Frame{Time: newest.Add(-9 * time.Hour)}, a); !errors.Is(err, ErrNoFrame) {
+		t.Fatal(err)
+	}
+	if _, err := c.RadarField(t.Context(), Rain, now, AreaAround(20, -120, 60, -60, 0)); err == nil {
+		t.Fatal("half a continent at once")
+	}
+	b, err := c.RadarBlind(t.Context(), newest, AreaAround(46, -65, 48, -62, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.At(5, 5) != 1 || b.At(5, b.H-5) != 0 {
+		t.Fatal("wrong about where it sees")
+	}
+	// Tile 3/2/2 of 512 has the east of the continent.
+	if tile, err := c.RadarTile(t.Context(), Snow, now, 3, 2, 2); err != nil || string(tile[1:4]) != "PNG" {
+		t.Fatal(err)
+	}
+}
+
+func TestRadarUnknownColours(t *testing.T) {
+	im := image.NewNRGBA(image.Rect(0, 0, 40, 40))
+	im.SetNRGBA(3, 3, color.NRGBA{12, 34, 56, 255})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		_ = png.Encode(w, im)
+	}))
+	defer srv.Close()
+	c := &Client{HTTP: srv.Client(), URL: srv.URL}
+	for _, n := range []int{40, 41} { // the second has another size
+		if _, err := c.RadarField(t.Context(), Rain, Frame{Time: time.Now()}, Area{West: -64, North: 45, W: n, H: n}); err == nil {
+			t.Fatal("read all the same")
+		}
 	}
 }

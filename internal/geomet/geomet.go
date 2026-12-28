@@ -1,7 +1,7 @@
 // Package geomet reads the public weather forecast of Environment and
 // Climate Change Canada, from its GeoMet service: the HRDPS model, which
 // covers Canada and the north of the United States with a grid of 2.5 km, for
-// 48 hours, four times a day.
+// 48 hours, four times a day. It reads the weather radar there too.
 //
 // The data is free under the Data Server End-use Licence, which asks to name
 // the source; see Credit. What is asked for is a small box of the map and
@@ -10,7 +10,6 @@ package geomet
 
 import (
 	"context"
-	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
@@ -93,33 +92,15 @@ func Groups(points []Point) [][]Point {
 
 // Latest returns when the newest run began.
 func (c *Client) Latest(ctx context.Context) (time.Time, error) {
-	b, _, err := c.get(ctx, url.Values{"SERVICE": {"WMS"}, "VERSION": {"1.3.0"}, "REQUEST": {"GetCapabilities"}, "LAYER": {layer("TT")}}, 4<<20)
+	all, err := c.dimensions(ctx, layer("TT"))
 	if err != nil {
 		return time.Time{}, err
 	}
-	d := xml.NewDecoder(strings.NewReader(string(b)))
-	for {
-		t, err := d.Token()
-		if err != nil {
-			return time.Time{}, errors.New("the forecast service does not say which forecast is the newest")
-		}
-		e, ok := t.(xml.StartElement)
-		if !ok || e.Name.Local != "Dimension" {
-			continue
-		}
-		name, newest := "", ""
-		for _, a := range e.Attr {
-			switch a.Name.Local {
-			case "name":
-				name = a.Value
-			case "default":
-				newest = a.Value
-			}
-		}
-		if at, err := time.Parse(time.RFC3339, newest); name == "reference_time" && err == nil {
-			return at.UTC(), nil
-		}
+	at, err := time.Parse(time.RFC3339, all["reference_time"].newest)
+	if err != nil {
+		return time.Time{}, errors.New("the forecast service does not say which forecast is the newest")
 	}
+	return at.UTC(), nil
 }
 
 func layer(name string) string { return "HRDPS.CONTINENTAL_" + name }
