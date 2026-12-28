@@ -49,7 +49,7 @@ Press **Preview** and pick *This month so far*. There is still time to repair wh
 - An outage says *No data from the device* or *Data came late*. The first can also be the edge node or its power: nothing was recorded, so
   the server cannot tell which.
 - Planned maintenance is not taken out of the figures. The CSV with the outages lets you do that by hand.
-- A reading that is wrong still counts as delivered.
+- A reading that the [quality checks](data-quality.md) mark as bad still counts as delivered.
 - How late data was is recorded from the update that brought this report on. The report says so when it covers a time before that.
 
 The [README](../README.md#data-delivery-and-uptime) has every detail of how it counts.

@@ -432,7 +432,7 @@ func (s *Server) points(w http.ResponseWriter, r *http.Request, c *caller) {
 				return
 			}
 		}
-		bs, err := s.db.BucketsIn(r.Context(), d.ID, stream, from, to, every, fn, loc)
+		bs, lost, err := s.db.MarkedBuckets(r.Context(), d.ID, stream, from, to, every, fn, loc)
 		if err != nil {
 			s.fail(w, r, err)
 			return
@@ -444,7 +444,7 @@ func (s *Server) points(w http.ResponseWriter, r *http.Request, c *caller) {
 		if bs == nil {
 			bs = []store.Bucket{}
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"stream": stream, "from": from, "to": to, "clamped": clamped, "bucket": v, "fn": fn, "buckets": bs})
+		writeJSON(w, http.StatusOK, map[string]any{"stream": stream, "from": from, "to": to, "clamped": clamped, "bucket": v, "fn": fn, "buckets": bs, "lost": nonNil(lost)})
 		return
 	}
 	pts, err := s.db.Points(r.Context(), d.ID, stream, from, to, limit)

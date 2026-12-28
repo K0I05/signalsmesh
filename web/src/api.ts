@@ -132,7 +132,7 @@ export interface Shelf {
   open: boolean
 }
 
-export type LogKind = 'alarm' | 'command' | 'tag' | 'shelf' | 'note' | 'handover'
+export type LogKind = 'alarm' | 'command' | 'tag' | 'shelf' | 'note' | 'handover' | 'quality'
 export interface LogLine {
   id: string
   at: string
@@ -254,7 +254,7 @@ export interface Zone {
   from?: Target
 }
 export interface CalcSpec {
-  kind: 'expression' | 'rollup' | 'geofence' | 'levels'
+  kind: 'expression' | 'rollup' | 'geofence' | 'levels' | 'quality'
   source: ResourceSelector
   inputs?: Record<string, CalcInput>
   when?: string
@@ -264,6 +264,72 @@ export interface CalcSpec {
   position?: { lat: string; lon: string }
   zones?: Zone[]
   levels?: LevelsSpec
+  quality?: QualitySpec
+}
+// What the numbers of a stream must keep to.
+export interface QualityLimits {
+  min?: number
+  max?: number
+  usual?: { months: number[]; min?: number; max?: number }[]
+  jump?: { by: number; in: string }[]
+  stuck?: { for: string; by?: number; except?: { min?: number; max?: number }; while?: { stream: string; above: number } }
+  near?: number
+  off?: boolean
+}
+export interface QualityRule {
+  name: string
+  ok: string
+  inputs?: Record<string, string>
+  marks?: string[]
+  mark?: 'suspect' | 'bad'
+}
+// Checks that mark each reading good, suspect or bad as it arrives.
+export interface QualitySpec {
+  streams: Record<string, QualityLimits>
+  agree?: QualityRule[]
+  near?: { km: number; height?: number; atLeast?: number; within?: string }
+  derived?: Record<string, string[]>
+}
+export interface QualityShare {
+  readings: number
+  suspect: number
+  bad: number
+}
+export interface QualityStream {
+  stream: string
+  ts: string
+  value: unknown
+  mark: 'good' | 'suspect' | 'bad' | null
+  checks?: string[]
+  since?: string
+  limits?: QualityLimits
+  derived?: string[]
+  day?: QualityShare
+  week?: QualityShare
+}
+// What a person decided about a stream, whatever the checks say.
+export interface QualityHold {
+  stream: string
+  mark: 'good' | 'bad'
+  note: string
+  since: string
+  until?: string
+  setBy: string
+  setAt: string
+}
+// A device's own limits: what is there replaces that part of the usual
+// limits, and null takes it away.
+export type QualityChanges = Record<string, { [K in keyof QualityLimits]?: QualityLimits[K] | null }>
+export interface DeviceQuality {
+  calculation?: string
+  name?: string
+  changes?: QualityChanges
+  problem?: string
+  streams: QualityStream[]
+  holds: QualityHold[]
+  reports: number
+  expected: number
+  every: number
 }
 // Turns a value into 0, 1, 2, ... with separate limits to start and to end.
 export interface LevelsSpec {
@@ -352,6 +418,13 @@ export interface Trial {
   targets?: string[]
   steps?: RunLogEntry[]
   error?: string
+  quality?: {
+    from: string
+    to: string
+    reports: number
+    cut?: boolean
+    streams: (QualityShare & { stream: string; checks: { check: string; count: number; first: string; value: unknown }[] })[]
+  }
 }
 
 // A picture from a camera; its bytes are read separately.
@@ -614,6 +687,8 @@ export interface Bucket {
   min: number
   max: number
   count: number
+  suspect?: number // how many were marked; bad ones count nowhere else
+  bad?: number
 }
 
 export interface AlarmSpec {
@@ -642,6 +717,8 @@ export interface Alarm {
   severity: string
   raisedAt: string
   raiseValue?: number
+  suspect?: boolean // raised by a suspect reading
+  unsure?: boolean // open, but the newest reading is bad
   clearedAt?: string
   ackedAt?: string
   ackedByName?: string
@@ -1042,6 +1119,8 @@ export interface Point {
   ts: string
   value: unknown
   scope?: string // of an attribute
+  mark?: 'good' | 'suspect' | 'bad' // not there when nothing checked it
+  checks?: string[]
 }
 
 const TOKEN_KEY = 'signalsmesh.token'
@@ -1558,6 +1637,12 @@ export const api = {
   shelveAlarm: (id: string, s: { for: string; reason: string }) => post<Alarm>(`/api/v1/alarms/${id}/shelve`, s),
   shelves: (ws: string) => items<Shelf>(`/api/v1/workspaces/${ws}/shelves?below=true`),
   unshelve: (id: string) => del(`/api/v1/shelves/${id}`),
+  quality: (device: string) => request<{ quality: DeviceQuality; canEdit: boolean }>(`/api/v1/devices/${device}/quality`),
+  setQualityLimits: (device: string, limits: QualityChanges) => request<void>(`/api/v1/devices/${device}/quality/limits`, { method: 'PUT', body: JSON.stringify({ limits }) }),
+  holdQuality: (device: string, stream: string, h: { mark: 'good' | 'bad'; note: string; since?: string; until?: string }) =>
+    request<QualityHold>(`/api/v1/devices/${device}/quality/holds/${encodeURIComponent(stream)}`, { method: 'PUT', body: JSON.stringify(h) }),
+  endQualityHold: (device: string, stream: string, undo: boolean) =>
+    request<void>(`/api/v1/devices/${device}/quality/holds/${encodeURIComponent(stream)}${undo ? '?undo=true' : ''}`, { method: 'DELETE' }),
   control: (device: string) => request<DeviceControl>(`/api/v1/devices/${device}/control`),
   addTag: (device: string, t: { kind: Tag['kind']; note: string }) => post<{ tag: Tag; cancelled: number }>(`/api/v1/devices/${device}/tags`, t),
   removeTag: (id: string, note = '') => post<void>(`/api/v1/tags/${id}/remove`, { note }),
@@ -1704,7 +1789,7 @@ export const api = {
   saveImageSettings: (device: string, keepDays: number | null) => put<CameraUse>(`/api/v1/devices/${device}/images/settings`, { keepDays }),
 
   buckets: (device: string, stream: string, q: { from: number; to: number; bucket: string; fn?: string; tz: string }, base = '/api/v1') =>
-    request<{ buckets: Bucket[]; clamped: boolean }>(
+    request<{ buckets: Bucket[]; lost?: { ts: string; bad: number }[]; clamped: boolean }>(
       `${base}/devices/${device}/streams/${encodeURIComponent(stream)}?` +
         new URLSearchParams({ from: new Date(q.from).toISOString(), to: new Date(q.to).toISOString(), bucket: q.bucket, fn: q.fn || 'avg', tz: q.tz }),
     ),

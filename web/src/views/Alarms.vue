@@ -9,6 +9,7 @@ import { OPS, SEVERITIES, SILENT, describeAlarm } from '../flows/alarm'
 import { debounce, useLive } from '../live'
 import { ago } from '../widgets/format'
 import { hasChildren, hasRole, scope } from '../workspace'
+import AlarmDoubt from '../components/AlarmDoubt.vue'
 import InsideHint from '../components/InsideHint.vue'
 import Modal from '../components/Modal.vue'
 import PageHead from '../components/PageHead.vue'
@@ -166,7 +167,7 @@ async function remove(r: AlarmRule) {
         <tr v-for="a in found.slice(page * SIZE, (page + 1) * SIZE)" :key="a.id">
           <td><span class="pill" :class="'sev-' + a.severity">{{ a.severity }}</span></td>
           <td><RouterLink class="name" :to="{ path: '/devices', query: { device: a.resourceId } }">{{ a.resourceName }}</RouterLink></td>
-          <td>{{ a.ruleName }}</td>
+          <td>{{ a.ruleName }}<AlarmDoubt :alarm="a" /></td>
           <td v-if="hasChildren" class="opt">{{ a.workspaceName }}</td>
           <td class="nowrap"><span :title="when(a.raisedAt)">{{ ago(a.raisedAt) }}</span><div v-if="a.clearedAt" class="hint" :title="when(a.clearedAt)">cleared {{ ago(a.clearedAt) }}</div></td>
           <td class="n opt">{{ a.raiseValue ?? '' }}</td>

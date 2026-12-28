@@ -148,7 +148,7 @@ func (l *Levels) results(level int) results {
 }
 
 // levelValue evaluates the value. ok is false when there is none.
-func (b *batch) levelValue(ctx context.Context, c *calculation, r *model.Resource, ts time.Time, fresh map[string]any) (v float64, ok bool, env map[string]any, err error) {
+func (b *batch) levelValue(ctx context.Context, c *calculation, r *model.Resource, ts time.Time, fresh fresh) (v float64, ok bool, env map[string]any, err error) {
 	if env, err = b.env(ctx, c.WorkspaceID, r, ts, fresh, c.inputs, nil); err != nil {
 		return 0, false, nil, err
 	}
@@ -171,7 +171,7 @@ func (b *batch) levelValue(ctx context.Context, c *calculation, r *model.Resourc
 // levels takes a new value into account. Levels describe the present, so
 // late values are left out, and without a value nothing changes. Only values
 // move time on: a station that goes quiet does not end its own warning.
-func (b *batch) levels(ctx context.Context, c *calculation, r *model.Resource, it store.QueueItem, fresh map[string]any, trail store.Trail) error {
+func (b *batch) levels(ctx context.Context, c *calculation, r *model.Resource, it store.QueueItem, fresh fresh, trail store.Trail) error {
 	at := it.TS
 	if at.After(b.now) { // a clock that runs ahead must not make later values look late
 		at = b.now
@@ -183,14 +183,16 @@ func (b *batch) levels(ctx context.Context, c *calculation, r *model.Resource, i
 	if at.Before(st.TS) {
 		return nil
 	}
-	v, ok, _, err := b.levelValue(ctx, c, r, it.TS, fresh)
+	v, ok, env, err := b.levelValue(ctx, c, r, it.TS, fresh)
 	if err != nil || !ok {
 		return err
 	}
 	level := c.spec.Levels.step(&st, v, at)
+	o := c.spec.Levels.results(level)
+	o.suspect = doubtful(env)
 	// Written first: when saving fails, the same value is worked out again
 	// from the state before it.
-	if err := b.e.write(store.WithTrail(ctx, trail), []model.Resource{*r}, it.TS, c.spec.Levels.results(level)); err != nil {
+	if err := b.e.write(store.WithTrail(ctx, trail), []model.Resource{*r}, it.TS, o); err != nil {
 		return err
 	}
 	return b.e.db.SetLevelState(ctx, c.ID, r.ID, st)
@@ -199,7 +201,7 @@ func (b *batch) levels(ctx context.Context, c *calculation, r *model.Resource, i
 // tryLevels shows the level the present value stands for, as if it had
 // lasted long enough.
 func (b *batch) tryLevels(ctx context.Context, c *calculation, r *model.Resource, ts time.Time) (results, map[string]any, error) {
-	v, ok, env, err := b.levelValue(ctx, c, r, ts, nil)
+	v, ok, env, err := b.levelValue(ctx, c, r, ts, fresh{})
 	if err != nil || !ok {
 		return results{}, env, err
 	}

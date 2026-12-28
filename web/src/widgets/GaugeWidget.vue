@@ -4,6 +4,7 @@ import { type Point, type Widget } from '../api'
 import { match, parseRules } from './diagram'
 import { ago, fmt, fmtAxis, readingName, toNumber } from './format'
 import { reading, timeCells, timeHead, type Csv } from './csv'
+import { doubt, doubtful, MARK } from '../quality'
 import { useReader } from '../reader'
 import { useStale } from '../stale'
 
@@ -47,14 +48,16 @@ const gauges = computed(() =>
   (props.widget.streams ?? []).map((s) => {
     const n = toNumber(values.value[s]?.value)
     const aged = n !== null && old(s, values.value[s]?.ts)
+    const m = doubt(values.value[s])
     const rule = n === null ? undefined : match(rules.value, n)
     return {
       s,
       n,
       frac: n === null ? 0 : Math.min(1, Math.max(0, (n - min.value) / (max.value - min.value))),
-      old: aged,
-      color: aged ? 'var(--off)' : (rule?.color ?? '#257de0'),
-      word: aged ? `Old · ${ago(values.value[s]?.ts)}` : rule?.label,
+      old: aged || m === 'bad',
+      doubt: doubtful(values.value[s]) || undefined,
+      color: aged || m === 'bad' ? 'var(--off)' : (rule?.color ?? '#257de0'),
+      word: [m && MARK[m], aged ? `Old · ${ago(values.value[s]?.ts)}` : m === 'bad' ? '' : rule?.label].filter(Boolean).join(' · '),
       text: fmt(n ?? undefined, { ...props.widget, options: { ...props.widget.options, unit: '' } }),
       ts: values.value[s]?.ts,
     }
@@ -74,14 +77,14 @@ defineExpose({
     <p v-if="!deviceId" class="muted">Pick a device above.</p>
     <p v-else-if="error" class="muted">{{ error }}</p>
     <template v-for="g in gauges" v-else :key="g.s">
-      <div v-if="widget.options?.style === 'bar'" class="w-gbar" :class="{ old: g.old }">
+      <div v-if="widget.options?.style === 'bar'" class="w-gbar" :class="{ old: g.old }" :title="g.doubt">
         <div class="w-gbar-top"><span>{{ readingName(g.s) }}</span><b>{{ g.text }} {{ g.n === null ? '' : widget.options?.unit }}</b></div>
         <div class="w-gtrack" role="meter" :aria-label="readingName(g.s)" :aria-valuenow="g.n ?? undefined" :aria-valuemin="min" :aria-valuemax="max">
           <div :style="{ width: `${g.frac * 100}%`, background: g.color }"></div>
         </div>
         <div class="w-gbar-top hint"><span>{{ fmtAxis(min) }}</span><span>{{ g.word || ago(g.ts) || 'no data' }}</span><span>{{ fmtAxis(max) }}</span></div>
       </div>
-      <figure v-else class="w-dial" :class="{ old: g.old }">
+      <figure v-else class="w-dial" :class="{ old: g.old }" :title="g.doubt">
         <svg viewBox="4 4 92 82" role="meter" :aria-label="readingName(g.s)" :aria-valuenow="g.n ?? undefined" :aria-valuemin="min" :aria-valuemax="max">
           <path :d="arc(1)" class="track" />
           <path v-if="g.frac > 0" :d="arc(g.frac)" :stroke="g.color" class="fill" />

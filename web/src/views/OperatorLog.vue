@@ -8,7 +8,7 @@ import { hasChildren, scope } from '../workspace'
 import Modal from '../components/Modal.vue'
 import PageHead from '../components/PageHead.vue'
 
-const KINDS: Record<LogKind, string> = { alarm: 'Alarm', command: 'Command', tag: 'Tag', shelf: 'Shelving', note: 'Note', handover: 'Handover' }
+const KINDS: Record<LogKind, string> = { alarm: 'Alarm', command: 'Command', tag: 'Tag', shelf: 'Shelving', note: 'Note', handover: 'Handover', quality: 'Data quality' }
 const SPANS: [string, string][] = [['8', 'Last 8 hours'], ['12', 'Last 12 hours'], ['24', 'Last 24 hours'], ['72', 'Last 3 days'], ['168', 'Last 7 days'], ['744', 'Last 31 days']]
 const lines = ref<LogLine[]>([])
 const next = ref('')

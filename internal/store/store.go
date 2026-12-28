@@ -58,6 +58,7 @@ type Store struct {
 	pool       *pgxpool.Pool
 	quotaCache *quotaCache
 	typeCache  *typeCache
+	quality    *qualityCache
 	live       *liveBuf
 	ingest     *ingester  // nil inside InTx
 	sent       *sentCache // nil inside InTx, which may be rolled back
@@ -74,7 +75,7 @@ func (s *Store) InTx(ctx context.Context, fn func(tx *Store) error) error {
 				return err
 			}
 		}
-		return fn(&Store{db: tx, pool: s.pool, quotaCache: s.quotaCache, typeCache: s.typeCache, live: s.live})
+		return fn(&Store{db: tx, pool: s.pool, quotaCache: s.quotaCache, typeCache: s.typeCache, quality: s.quality, live: s.live})
 	})
 }
 
@@ -112,7 +113,7 @@ func Open(ctx context.Context, url string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("connect to database: %w", err)
 	}
-	s := &Store{db: db, pool: db, quotaCache: &quotaCache{}, typeCache: &typeCache{}, sent: &sentCache{known: map[sentStream]bool{}}}
+	s := &Store{db: db, pool: db, quotaCache: &quotaCache{}, typeCache: &typeCache{}, quality: &qualityCache{}, sent: &sentCache{known: map[sentStream]bool{}}}
 	s.startLive()
 	s.startIngest()
 	return s, nil

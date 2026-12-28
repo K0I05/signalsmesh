@@ -247,7 +247,7 @@ func toSamples(raw []store.RawPoint) []Sample {
 }
 
 func rawSample(p store.RawPoint) Sample {
-	s := Sample{TS: p.TS}
+	s := Sample{TS: p.TS, Suspect: p.Suspect()}
 	if p.Num != nil {
 		s.Num, s.IsN = *p.Num, true
 	} else if p.Txt != nil {
@@ -447,8 +447,9 @@ func nextWindow(all map[string]*series, end time.Time) (map[string][]Sample, map
 }
 
 // writeFunc takes the results of one window: values by stream for a
-// device or asset, at the start of the window.
-type writeFunc func(id string, t time.Time, values map[string]any) error
+// device or asset, at the start of the window. suspect: some of the samples
+// they come from are.
+type writeFunc func(id string, t time.Time, values map[string]any, suspect bool) error
 
 // resultBatch is how many results are kept before they are written.
 const resultBatch = 5000
@@ -460,8 +461,8 @@ func (e *Engine) computeWindows(ctx context.Context, f store.Flow, spec FlowSpec
 		return err
 	}
 	var results []store.ResourceValues
-	_, err = e.windowResults(ctx, spec, win, devs, start, end, func(id string, t time.Time, values map[string]any) error {
-		results = append(results, store.ResourceValues{ResourceID: id, TS: t, Values: values})
+	_, err = e.windowResults(ctx, spec, win, devs, start, end, func(id string, t time.Time, values map[string]any, suspect bool) error {
+		results = append(results, store.ResourceValues{ResourceID: id, TS: t, Values: values, Suspect: suspect})
 		if len(results) < resultBatch {
 			return nil
 		}
@@ -520,7 +521,7 @@ func (e *Engine) windowResults(ctx context.Context, spec FlowSpec, win windows, 
 			perDir, prevDirs := nextWindow(dirs, wend)
 			if agg.Across == "group" {
 				if v, extra, ok := groupWind(perDev, perDir, prevDirs); ok {
-					if err := writeResult(write, spec, hist, spec.Output.ResourceID, t, v, extra); err != nil {
+					if err := writeResult(write, spec, hist, spec.Output.ResourceID, t, v, extra, anySuspect(perDev, perDir)); err != nil {
 						return nil, err
 					}
 				}
@@ -528,7 +529,7 @@ func (e *Engine) windowResults(ctx context.Context, spec FlowSpec, win windows, 
 			}
 			for id := range all {
 				if v, extra, ok := windStats(pairWind(perDev[id], perDir[id], prevDirs[id])); ok {
-					if err := writeResult(write, spec, hist, id, t, v, extra); err != nil {
+					if err := writeResult(write, spec, hist, id, t, v, extra, suspects(perDev[id]) || suspects(perDir[id])); err != nil {
 						return nil, err
 					}
 				}
@@ -537,7 +538,7 @@ func (e *Engine) windowResults(ctx context.Context, spec FlowSpec, win windows, 
 		}
 		if agg.Across == "group" {
 			if v, ok := Group(agg.Fn, perDev, prevs, t, wend, agg.State); ok {
-				if err := writeResult(write, spec, hist, spec.Output.ResourceID, t, v, nil); err != nil {
+				if err := writeResult(write, spec, hist, spec.Output.ResourceID, t, v, nil, anySuspect(perDev)); err != nil {
 					return nil, err
 				}
 			}
@@ -545,13 +546,28 @@ func (e *Engine) windowResults(ctx context.Context, spec FlowSpec, win windows, 
 		}
 		for id := range all {
 			if v, ok := Window(agg.Fn, perDev[id], prevs[id], t, wend, agg.State); ok {
-				if err := writeResult(write, spec, hist, id, t, v, nil); err != nil {
+				if err := writeResult(write, spec, hist, id, t, v, nil, suspects(perDev[id])); err != nil {
 					return nil, err
 				}
 			}
 		}
 	}
 	return all, nil
+}
+
+func suspects(samples []Sample) bool {
+	return slices.ContainsFunc(samples, func(s Sample) bool { return s.Suspect })
+}
+
+func anySuspect(all ...map[string][]Sample) bool {
+	for _, perDev := range all {
+		for _, samples := range perDev {
+			if suspects(samples) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // loadHistory fetches, for anomaly detection, the earlier results each
@@ -583,7 +599,7 @@ func (e *Engine) loadHistory(ctx context.Context, spec FlowSpec, targets []strin
 
 // writeResult hands on a window's value, any extra results keyed by stream
 // suffix and, with detection on, the value's score.
-func writeResult(write writeFunc, spec FlowSpec, hist map[string]history, id string, t time.Time, v float64, extra map[string]float64) error {
+func writeResult(write writeFunc, spec FlowSpec, hist map[string]history, id string, t time.Time, v float64, extra map[string]float64, suspect bool) error {
 	values := map[string]any{spec.Output.Stream: v}
 	for suffix, x := range extra {
 		values[spec.Output.Stream+suffix] = x
@@ -600,7 +616,7 @@ func writeResult(write writeFunc, spec FlowSpec, hist map[string]history, id str
 		}
 		h[t.UnixNano()] = v
 	}
-	return write(id, t, values)
+	return write(id, t, values, suspect)
 }
 
 // Tree returns ws and all its child workspaces.

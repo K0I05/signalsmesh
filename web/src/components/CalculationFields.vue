@@ -4,6 +4,7 @@ import { blankCalculation } from '../processing'
 import InputsEditor from './InputsEditor.vue'
 import JsonInput from './JsonInput.vue'
 import SourcePicker from './SourcePicker.vue'
+import QualityFields from './QualityFields.vue'
 import TargetPicker from './TargetPicker.vue'
 
 // The settings of a calculation, as fields inside a form.
@@ -22,6 +23,7 @@ function setKind(kind: CalcSpec['kind']) {
       inputs: s.inputs,
       levels: { value: '', stream: '', clearAfter: '15m', steps: [{ name: 'advisory' }, { name: 'warning' }] },
     }
+  else if (kind === 'quality') spec.value = { kind, source: s.source, quality: s.quality ?? { streams: {} } }
   else
     spec.value = {
       kind,
@@ -53,6 +55,7 @@ function setZoneFrom(i: number, e: Event) {
       <option value="rollup">Combine many devices</option>
       <option value="geofence">Geofence</option>
       <option value="levels">Warning levels</option>
+      <option value="quality">Quality checks</option>
     </select>
   </label>
   <SourcePicker v-model="spec.source" :devices="devices" />
@@ -89,6 +92,8 @@ function setZoneFrom(i: number, e: Event) {
     </p>
     <div class="full"><div class="field">Inputs</div><InputsEditor v-model="spec.inputs" /></div>
   </template>
+
+  <QualityFields v-else-if="spec.kind === 'quality' && spec.quality" v-model="spec.quality" />
 
   <template v-else-if="spec.kind !== 'geofence'">
     <div class="full">

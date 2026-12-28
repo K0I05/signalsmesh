@@ -21,7 +21,8 @@ Press **New rule**, or build it with a preview: open **Flows**, press **New…**
 The time in **For** saves a lot of false alarms: a freezer door that opens for a minute is not a fault. Look at the preview before
 you save, and raise the time or the limit until it shows only what you would have wanted to hear about.
 
-An alarm clears by itself when the reading is back on the good side.
+An alarm clears by itself when the reading is back on the good side. Where [quality checks](data-quality.md) look at the readings, a
+label says when an alarm rests on a reading that is suspect, or when its sensor is bad and nobody knows whether it is over.
 
 ## Work with an alarm
 

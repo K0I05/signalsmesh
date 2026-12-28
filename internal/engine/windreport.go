@@ -12,6 +12,7 @@ import (
 
 	"github.com/K0I05/signalsmesh/internal/model"
 	"github.com/K0I05/signalsmesh/internal/pdf"
+	"github.com/K0I05/signalsmesh/internal/quality"
 	"github.com/K0I05/signalsmesh/internal/store"
 )
 
@@ -94,6 +95,9 @@ func (e *Engine) windLog(ctx context.Context, d model.Resource, from, to time.Ti
 	read := func(stream string) (bool, error) {
 		pts, err := e.db.Points(ctx, d.ID, stream, from, to, store.MaxRawPoints)
 		for _, p := range pts {
+			if p.Mark != nil && *p.Mark == quality.Bad {
+				continue
+			}
 			k := p.TS.UnixMicro()
 			if at[k] == nil {
 				at[k] = &windRow{ts: p.TS, values: map[string]any{}}

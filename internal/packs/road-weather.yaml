@@ -41,7 +41,64 @@ deviceTypes:
     - {name: forecast.ice_chance_12h, type: number, unit: "%"}
     - {name: forecast.ice_soon, type: number}
     - {name: forecast.salt_soon, type: number}
+    # Of the quality checks below.
+    - {name: quality.bad, type: number}
+    - {name: quality.suspect, type: number}
+    - {name: quality.good_percent, type: number, unit: "%"}
+calculations:
+- name: Sensor checks
+  spec:
+    # Marks each reading good, suspect or bad as it arrives. Bad ones start no alarm and count in no
+    # result. A station can have limits of its own on the Quality tab of its page, for example colder
+    # ones in the mountains.
+    kind: quality
+    source: {labels: {kind: road-weather}}
+    quality:
+      streams:
+        # min and max is what a sensor could possibly measure: outside, the reading is bad. This also
+        # catches the numbers that some stations send for "no reading". The rest makes it suspect.
+        temperature: {min: -60, max: 57, jump: [{by: 3, in: 3m}, {by: 4, in: 4m}, {by: 5, in: 5m}, {by: 7.5, in: 15m}, {by: 15, in: 30m}, {by: 20, in: 1h}], stuck: {for: 6h, by: 0.1}, near: 10}
+        dewpoint: {min: -60, max: 35, jump: [{by: 5, in: 5m}, {by: 10, in: 15m}, {by: 20, in: 1h}], stuck: {for: 6h, by: 0.1}}
+        # In fog and rain it stays near 100 % for days.
+        humidity: {min: 0, max: 103, stuck: {for: 6h, except: {min: 95}}}
+        pressure: {min: 600, max: 1080}
+        # Calm lasts hours, not a whole day: then a frozen or jammed wind sensor is more likely.
+        wind_speed: {min: 0, max: 103, stuck: {for: 24h}}
+        wind_avg_speed: {min: 0, max: 103, stuck: {for: 24h}}
+        wind_gust: {min: 0, max: 103, stuck: {for: 24h}}
+        wind_direction: {min: 0, max: 360, stuck: {for: 6h, by: 10, while: {stream: wind_speed, above: 0.5}}}
+        wind_avg_direction: {min: 0, max: 360}
+        visibility: {min: 0, max: 100000}
+        precipitation_rate: {min: 0, max: 500}
+        precipitation_1h: {min: 0, max: 400}
+        precipitation_24h: {min: 0, max: 2000}
+        # Melting ice keeps a road at 0 °C for hours.
+        pavement*.surface_temperature: {min: -60, max: 80, stuck: {for: 6h, by: 0.1, except: {min: -0.5, max: 0.5}}}
+        pavement*.freeze_point: {min: -60, max: 10}
+        pavement*.water_depth: {min: 0, max: 100}
+        subsurface*.temperature: {min: -60, max: 60}
+      agree:
+      - {name: Dew point is above the air temperature, ok: dewpoint <= temperature + 0.5}
+      - {name: Gusts are weaker than the average wind, ok: wind_gust >= wind_avg_speed - 0.5}
+      - {name: Road sensors differ by more than 10 °C, ok: abs(one - two) <= 10, inputs: {one: pavement1.surface_temperature, two: pavement2.surface_temperature}}
+      - name: The station says this road sensor fails
+        ok: state == 'ok'
+        inputs: {state: "pavement*.sensor"}
+        marks: ["pavement*.surface_temperature", "pavement*.freeze_point", "pavement*.water_depth", "pavement*.condition"]
+        mark: bad
+      - {name: The station says this ground sensor fails, ok: state == 'ok', inputs: {state: "subsurface*.sensor"}, marks: ["subsurface*.temperature", "subsurface*.moisture"], mark: bad}
+      derived:
+        # The station's sums of all its road sensors: bad when all are, suspect when some are.
+        road_surface_min: ["pavement*.surface_temperature"]
+        road_icy: ["pavement*.surface_temperature", "pavement*.condition"]
+        road_ice_risk: ["pavement*.surface_temperature", "pavement*.condition"]
+      near: {km: 30, height: 200, atLeast: 2}
 flows:
+- name: Share of good readings per day
+  spec:
+    source: {labels: {kind: road-weather}, stream: quality.good_percent}
+    aggregate: {fn: avg, window: 24h, across: device, grace: 5m}
+    output: {stream: quality.good_percent_1d}
 - name: Coldest road surface per hour
   spec:
     source: {labels: {kind: road-weather}, stream: road_surface_min}
@@ -102,6 +159,13 @@ alarmRules:
     condition: {op: gt, value: 0}
     for: 15m
     severity: warning
+- name: Sensor sends impossible readings
+  spec:
+    # The Quality tab of the station says which one, and why.
+    source: {labels: {kind: road-weather}, stream: quality.bad}
+    condition: {op: gt, value: 0}
+    for: 15m
+    severity: warning
 dashboards:
 - name: Road weather
   spec:
@@ -116,6 +180,8 @@ dashboards:
     - {id: wind, type: chart, title: Wind, x: 0, y: 7, w: 6, h: 3, source: {variable: station}, streams: [wind_avg_speed, wind_gust]}
     - {id: sight, type: chart, title: Visibility, x: 6, y: 7, w: 6, h: 3, source: {variable: station}, streams: [visibility]}
     - {id: ahead, type: chart, title: Chance of ice in the next hours, x: 0, y: 18, w: 12, h: 3, source: {variable: station}, streams: [forecast.ice_chance_6h, forecast.ice_chance_12h]}
+    - {id: quality, type: chart, title: Share of good readings, x: 0, y: 21, w: 4, h: 3, source: {variable: station}, streams: [quality.good_percent]}
+    - {id: sensors, type: table, title: Sensors to look at, x: 4, y: 21, w: 8, h: 3, source: {labels: {kind: road-weather}}, streams: [quality.bad, quality.suspect, quality.good_percent_1d]}
     - {id: map, type: map, title: Stations, x: 0, y: 10, w: 6, h: 4, source: {labels: {kind: road-weather}}, streams: [road_surface_min]}
     - {id: alarms, type: alarms, title: Open alarms, x: 6, y: 10, w: 6, h: 4, source: {}}
     - {id: all, type: table, title: All stations, x: 0, y: 14, w: 12, h: 4, source: {labels: {kind: road-weather}}, streams: [temperature, road_surface_min, pavement1.condition, wind_gust, visibility, precipitation_type, fault_count]}
