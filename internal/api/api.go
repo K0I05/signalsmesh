@@ -37,6 +37,7 @@ type Server struct {
 	handler http.Handler
 	video   *video.Hub
 	lookout lookout
+	radar   *radarMaps
 }
 
 // Options are optional server settings.
@@ -84,7 +85,7 @@ func New(db *store.Store, eng *engine.Engine, web fs.FS) http.Handler {
 
 // NewWithOptions is New with optional settings.
 func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options) http.Handler {
-	s := &Server{db: db, eng: eng, now: time.Now, opts: opts, sso: newSSORegistry(opts.SSO), video: video.NewHub()}
+	s := &Server{db: db, eng: eng, now: time.Now, opts: opts, sso: newSSORegistry(opts.SSO), video: video.NewHub(), radar: newRadarMaps()}
 	s.vault = &secrets.Vault{DB: db, Sealer: opts.Sealer}
 	if s.lookout.every = opts.LookEvery; s.lookout.every == 0 {
 		s.lookout.every = lookEvery
@@ -128,6 +129,8 @@ func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options
 	mux.HandleFunc("GET /api/v1/shared/{token}/devices/{id}/images/{image}/thumb", s.withLink(s.imageThumb))
 	mux.HandleFunc("GET /api/v1/shared/{token}/latest", s.withLink(s.boardLatest))
 	mux.HandleFunc("GET /api/v1/shared/{token}/alarms", s.withLink(s.boardAlarms))
+	mux.HandleFunc("GET /api/v1/shared/{token}/radar", s.withLink(s.radarFrames))
+	mux.HandleFunc("GET /api/v1/shared/{token}/radar/{picture}/{frame}/{z}/{x}/{y}", s.withLink(s.radarTile))
 	auth := func(pattern string, h func(http.ResponseWriter, *http.Request, *caller)) {
 		mux.HandleFunc(pattern, s.withCaller(h))
 	}
@@ -225,6 +228,9 @@ func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options
 	auth("POST /api/v1/devices/{id}/signal-events", s.uploadSignalEvents)
 	auth("GET /api/v1/devices/{id}/signal-performance", s.signalPerformance)
 	auth("GET /api/v1/devices/{id}/road-forecast", s.roadForecast)
+	auth("GET /api/v1/resources/{id}/radar", s.radarWatch)
+	auth("GET /api/v1/radar", s.radarFrames)
+	auth("GET /api/v1/radar/{picture}/{frame}/{z}/{x}/{y}", s.radarTile)
 
 	auth("GET /api/v1/devices/{id}/commands", s.listCommands)
 	auth("POST /api/v1/devices/{id}/commands", s.sendCommand)

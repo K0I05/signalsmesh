@@ -236,6 +236,14 @@ func PlaceOf(streams map[string]store.Point, notes map[string]store.Attribute) *
 	return it.at
 }
 
+// LineOf returns the line that something with these attributes is drawn as, or
+// nil if it has none.
+func LineOf(notes map[string]store.Attribute) []Place {
+	var it Item
+	it.place(nil, notes)
+	return it.path
+}
+
 // noted reads a position from the attributes of one scope.
 func noted(notes map[string]store.Attribute, scope string) *Place {
 	for _, p := range positions {

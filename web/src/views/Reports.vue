@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { api, parseLabels, formatLabels, reportPDF, type Report, type ReportSpec } from '../api'
 import { useWorkspace, when } from '../composables'
 import InsideHint from '../components/InsideHint.vue'
@@ -14,7 +14,7 @@ const { workspaces, current, error, ready, canEdit, attempt } = useWorkspace(asy
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 const blank = () => ({
-  kind: '' as '' | 'wind',
+  kind: '' as '' | 'wind' | 'delivery',
   name: '',
   labels: '',
   streams: '',
@@ -24,8 +24,18 @@ const blank = () => ({
   timezone: zone,
   recipients: '',
   format: 'csv' as NonNullable<ReportSpec['format']>,
+  every: '',
+  downAfter: '',
+  lateAfter: '',
+  delivery: '' as number | '',
+  uptime: '' as number | '',
+  feed: '' as number | '',
 })
 const form = ref(blank())
+// Contracts ask for these monthly, with something to file.
+watch(() => form.value.kind, (kind) => {
+  if (kind === 'delivery') Object.assign(form.value, { period: 'month', format: 'both' })
+})
 const adding = ref(false)
 
 async function create() {
@@ -40,7 +50,14 @@ async function create() {
   if (f.kind) spec.kind = f.kind
   if (f.format !== 'csv') spec.format = f.format
   const streams = f.streams.split(/[,\s]+/).filter(Boolean)
-  if (streams.length && !f.kind) spec.streams = streams
+  if (streams.length && f.kind !== 'wind') spec.streams = streams
+  if (f.kind === 'delivery') {
+    if (f.every.trim()) spec.every = f.every.trim()
+    if (f.downAfter.trim()) spec.downAfter = f.downAfter.trim()
+    if (f.lateAfter.trim()) spec.lateAfter = f.lateAfter.trim()
+    const targets = Object.fromEntries((['delivery', 'uptime', 'feed'] as const).filter((k) => f[k] !== '').map((k) => [k, Number(f[k])]))
+    if (Object.keys(targets).length) spec.targets = targets
+  }
   if (f.period === 'week') spec.weekday = Number(f.weekday)
   if (await attempt(() => api.createReport(current.value, { name: f.name, spec }), `Created ${f.name}`)) {
     form.value = blank()
@@ -48,10 +65,10 @@ async function create() {
   }
 }
 
-async function openPDF(r: Report) {
+async function openPDF(r: Report, current = false) {
   await attempt(async () => {
     // A download link works after an await, where a pop-up would be blocked.
-    const url = URL.createObjectURL(await reportPDF(r.id))
+    const url = URL.createObjectURL(await reportPDF(r.id, current))
     const a = document.createElement('a')
     a.href = url
     a.download = `${r.name.replace(/[^\w-]+/g, '-')}.pdf`
@@ -68,13 +85,55 @@ function rounded(cell: string): string {
   return String(Number(a >= 100 ? v.toFixed(1) : a < 0.001 ? v.toPrecision(4) : v.toFixed(3)))
 }
 
-const preview = ref<{ name: string; text: string; rows: string[][] } | null>(null)
-async function show(r: Report) {
+// parseCSV reads a table, in which names can have commas and quotes.
+function parseCSV(text: string): string[][] {
+  const rows: string[][] = [[]]
+  for (const m of text.trim().matchAll(/(?:"((?:[^"]|"")*)"|([^,\n]*))(,|\n|$)/g)) {
+    rows[rows.length - 1].push(m[1] !== undefined ? m[1].replaceAll('""', '"') : m[2])
+    if (m[3] === '\n') rows.push([])
+    if (m[3] === '') break
+  }
+  return rows
+}
+
+const preview = ref<{ report: Report; current: boolean; text: string; rows: string[][] } | null>(null)
+async function show(report: Report, current = false) {
   await attempt(async () => {
-    const p = await api.previewReport(r.id)
-    preview.value = { name: r.name, text: p.text, rows: p.csv.trim().split('\n').map((l) => l.split(',')) }
+    const p = await api.previewReport(report.id, current)
+    preview.value = { report, current, text: p.text, rows: parseCSV(p.csv) }
   })
 }
+const LAST = { day: 'Yesterday', week: 'Last 7 full days', month: 'Last month' }
+const NOW = { day: 'Today so far', week: 'Last 7 days, up to now', month: 'This month so far' }
+
+// Of a delivery report, the screen shows what matters most. The CSV has all.
+const SHOWN: [string, string, string?][] = [
+  ['device', 'Device'],
+  ['stream', 'Stream'],
+  ['every', 'Every'],
+  ['expected', 'Expected'],
+  ['received', 'Received'],
+  ['missing', 'Missing'],
+  ['delivery_percent', 'Delivery %', 'delivery'],
+  ['feed_percent', 'Feed %', 'feed'],
+  ['uptime_percent', 'Uptime %', 'uptime'],
+]
+const table = computed(() => {
+  const [head = [], ...rows] = preview.value?.rows ?? []
+  if (preview.value?.report.spec.kind !== 'delivery') return { head, rows: rows.map((r) => r.map((c) => ({ text: rounded(c), bad: false }))) }
+  const targets = preview.value.report.spec.targets ?? {}
+  return {
+    head: SHOWN.map(([, title]) => title),
+    rows: rows.map((r) =>
+      SHOWN.map(([key, , target]) => {
+        const text = r[head.indexOf(key)] ?? ''
+        const least = target && targets[target as keyof typeof targets]
+        const about = key === 'every' && ['estimate', 'others'].includes(r[head.indexOf('every_from')])
+        return { text: about ? `about ${text}` : text, bad: !!least && text !== '' && Number(text) < least }
+      }),
+    ),
+  }
+})
 async function send(r: Report) {
   if (await confirm(`Send ${r.name} now?`, { text: `It goes to ${r.spec.recipients.join(', ')}.`, action: 'Send', danger: false })) await attempt(() => api.sendReport(r.id), 'Report sent')
 }
@@ -91,7 +150,8 @@ const schedule = (s: ReportSpec) =>
   <PageHead title="Reports" scoped>
     Email a summary of the last day, week or month on a schedule: count, minimum, average, maximum and last value of each
     stream, with a CSV attached, and a list of devices that sent nothing. Or the high wind events and faults of a wind
-    warning, with every period it looked at.
+    warning, with every period it looked at. Or data delivery and uptime: the data points expected and received, and how
+    long each device and its data feed worked, against the targets of a contract.
     <template #actions>
       <button v-if="canEdit" @click="adding = true">New report</button>
     </template>
@@ -106,12 +166,29 @@ const schedule = (s: ReportSpec) =>
       <select v-model="form.kind">
         <option value="">readings</option>
         <option value="wind">high wind events</option>
+        <option value="delivery">data delivery and uptime</option>
       </select>
     </label>
-    <label class="wide">Devices with labels <input v-model="form.labels" required :placeholder="form.kind ? 'kind=wind-warning' : 'kind=cold-storage'" /></label>
+    <label class="wide">Devices with labels <input v-model="form.labels" required :placeholder="form.kind === 'wind' ? 'kind=wind-warning' : form.kind ? 'kind=weather-station' : 'kind=cold-storage'" /></label>
     <label v-if="!form.kind" class="wide">Streams (blank for all) <input v-model="form.streams" placeholder="temperature, door_open" /></label>
+    <template v-if="form.kind === 'delivery'">
+      <label class="wide row">Streams to count one by one (blank: whatever a device sends) <input v-model="form.streams" placeholder="air_temperature, wind_speed" /></label>
+      <fieldset class="row">
+        <legend>Timing</legend>
+        <label>A device sends every <input v-model="form.every" size="12" placeholder="estimated" /></label>
+        <label>Down after <input v-model="form.downAfter" size="12" placeholder="3 times that" /></label>
+        <label>Late after <input v-model="form.lateAfter" size="12" placeholder="15m" /></label>
+        <p class="hint">Such as <code>30s</code>, <code>5m</code> or <code>1h</code>. A device's own label <code>report_every</code> goes first.</p>
+      </fieldset>
+      <fieldset class="row">
+        <legend>Targets of the contract, %</legend>
+        <label>Data delivery <input v-model="form.delivery" type="number" min="0" max="100" step="any" placeholder="none" /></label>
+        <label>Device uptime <input v-model="form.uptime" type="number" min="0" max="100" step="any" placeholder="none" /></label>
+        <label>Data feed <input v-model="form.feed" type="number" min="0" max="100" step="any" placeholder="none" /></label>
+      </fieldset>
+    </template>
     <label>
-      Every
+      {{ form.kind === 'delivery' ? 'Report every' : 'Every' }}
       <select v-model="form.period">
         <option value="day">day</option>
         <option value="week">week</option>
@@ -166,13 +243,30 @@ const schedule = (s: ReportSpec) =>
   </table>
   <InsideHint v-if="ready && !list.length" />
 
-  <Modal v-if="preview" :title="preview.name" wide @close="preview = null">
+  <Modal v-if="preview" :title="preview.report.name" wide v-model:error="error" @close="preview = null">
+    <div class="toolbar">
+      <select aria-label="Period" :value="String(preview.current)" @change="show(preview.report, ($event.target as HTMLSelectElement).value === 'true')">
+        <option value="false">{{ LAST[preview.report.spec.period] }}</option>
+        <option value="true">{{ NOW[preview.report.spec.period] }}</option>
+      </select>
+      <button class="small" @click="openPDF(preview.report, preview.current)">PDF</button>
+    </div>
     <pre class="note">{{ preview.text }}</pre>
-    <table>
-      <thead><tr><th v-for="h in preview.rows[0]" :key="h">{{ h }}</th></tr></thead>
-      <tbody>
-        <tr v-for="(row, i) in preview.rows.slice(1)" :key="i"><td v-for="(c, j) in row" :key="j">{{ rounded(c) }}</td></tr>
-      </tbody>
-    </table>
+    <div class="scroll-x">
+      <table>
+        <thead><tr><th v-for="h in table.head" :key="h">{{ h }}</th></tr></thead>
+        <tbody>
+          <tr v-for="(row, i) in table.rows" :key="i"><td v-for="(c, j) in row" :key="j" :class="{ bad: c.bad }">{{ c.text }}</td></tr>
+        </tbody>
+      </table>
+    </div>
   </Modal>
 </template>
+
+<style scoped>
+.scroll-x { overflow-x: auto; margin-top: 16px; }
+.row { flex: 1 1 100%; }
+fieldset .hint { margin: 0; flex: 1 1 100%; }
+@media (min-width: 641px) { fieldset input { width: 150px; box-sizing: border-box; } }
+.bad { color: var(--bad); font-weight: 600; }
+</style>

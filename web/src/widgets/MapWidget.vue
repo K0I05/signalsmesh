@@ -9,6 +9,7 @@ import { reading, timeCells, timeHead, type Csv } from './csv'
 import { useReader } from '../reader'
 import { useStale } from '../stale'
 import { bucketSeconds, type TimeWindow } from './timerange'
+import RadarLayer from '../components/RadarLayer.vue'
 import { PATH, PLACE_STREAMS, onEarth, parsePath, placeOf, startMap, type LatLon } from '../map'
 
 const reader = useReader()
@@ -20,6 +21,7 @@ const error = ref('')
 const count = ref<{ placed: number; total: number; more?: boolean } | null>(null)
 const L = shallowRef<typeof Leaflet | null>(null)
 let map: Leaflet.Map | null = null
+const shownOn = shallowRef<Leaflet.Map | null>(null) // the same, for the radar
 let layer: Leaflet.LayerGroup | null = null
 let fitted = '' // the devices the view was last fitted to
 
@@ -175,6 +177,7 @@ onMounted(async () => {
     L.value = started.lib
     map = started.map
     layer = started.lib.layerGroup().addTo(map)
+    shownOn.value = map
     load()
   } catch (e) {
     error.value = `The map could not start: ${(e as Error).message}`
@@ -183,6 +186,7 @@ onMounted(async () => {
 onUnmounted(() => {
   alive = false
   run++
+  shownOn.value = null
   map?.remove()
   map = null
 })
@@ -212,6 +216,7 @@ defineExpose({
 <template>
   <div class="w-map">
     <div ref="el" class="w-map-box"></div>
+    <RadarLayer v-if="widget.options?.radar && L && shownOn" :lib="L" :map="shownOn" always />
     <ul v-if="legend.length" class="w-map-legend">
       <li v-for="l in legend" :key="l.label"><i :style="{ background: l.color }"></i>{{ l.label }}</li>
     </ul>

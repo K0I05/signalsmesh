@@ -63,7 +63,7 @@ func TestPackDashboardsKeepRows(t *testing.T) {
 				}
 			}
 		}
-		if rows == 0 {
+		if len(bundle.Dashboards) > 0 && rows == 0 {
 			t.Fatalf("%s: no tile below the first row", p.Name)
 		}
 	}

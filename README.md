@@ -37,6 +37,7 @@ every setting.
 | [High wind warnings](docs/high-wind.md) | gusts on signs, beacons above a limit |
 | [Road forecast](docs/road-forecast.md) | ice and grip in the next 24 hours |
 | [Data quality](docs/data-quality.md) | which readings to trust, and what happens with the others |
+| [Data delivery and uptime](docs/data-delivery.md) | monthly figures for a contract: expected and received, feed, outages |
 | [Running a server](docs/administration.md) | users, quotas, safety, backups, updates |
 
 > Status: in development. The features on this page are built and tested, the roadside equipment with simulators only.
@@ -857,6 +858,37 @@ The server asks Environment Canada for a small area around the stations, four ti
 contains information licenced under the [Data Server End-use Licence](https://eccc-msc.github.io/open-data/licence/readme_en) of
 Environment and Climate Change Canada; keep that credit where you show it to others.
 
+### Weather radar
+
+Maps can show the weather radar of North America, a picture every 6 minutes of the last hour and of about the next one: with the button
+**Radar** on Overview, and with the option `radar` of a map tile. The server passes the pictures on and keeps them for all who look, so
+browsers do not contact the weather service. The [guide](docs/weather-radar.md) shows it.
+
+With the server attribute `radar_watch` on an asset with a `path`, such as a stretch of road, or on a device with a position, the
+server also looks whether rain or snow is about to reach it. The tab **Radar** sets it up and shows what is coming.
+
+```json
+{"enabled": true, "within": 5, "from": "light"}
+```
+
+`within` is how many km around count too (1 to 50), `from` the weakest that counts:
+
+| | Rain | Snow |
+| --- | --- | --- |
+| `very light` | 0.1 mm/h | 0.1 cm/h |
+| `light` | 1 mm/h | 0.2 cm/h |
+| `moderate` | 2 mm/h | 1 cm/h |
+| `heavy` | 8 mm/h | 2 cm/h |
+
+It writes these streams: `radar.soon` (1 when it is on its way and not there yet), `radar.freezing_rain` (1 when that falls or comes,
+however weak), `radar.precipitation` (what falls now: `none`, `rain`, `snow`, `mixed`, `freezing_rain` or `hail`), `radar.strength_now` and
+`radar.strength_1h` (0 for none to 4 for heavy). A device gets them at the time of its last reading, so one that went quiet does not seem
+to go on. `GET /api/v1/resources/{id}/radar` has the details. The starter pack **Weather radar** has the alarms.
+
+All servers together make at most 80,000 requests a day to the weather service, below the 86,400 from which it wants to be told. Radar
+maps stop at 50,000 and warnings at 70,000, so that road forecasts go on. With places in more than about 6 areas of 5 degrees, warnings
+look at every second or third picture. The credit of [Road forecasts](#road-forecasts) applies to the radar too.
+
 ### LoRaWAN network server
 
 SignalsMesh can be the LoRaWAN network server itself, so gateways talk to it directly with no The
@@ -926,7 +958,7 @@ and regions other than US915 and EU868.
 | `SIGNALSMESH_LORAWAN_SUBBAND` | `2` (US915 sub-band set up on Basic Station gateways) |
 | `SIGNALSMESH_IMAGE_KEEP_DAYS` | `30` (days camera pictures are kept; `0` keeps them for good) |
 | `SIGNALSMESH_SIGNAL_LOG_DAYS` | `90` (days the event logs of traffic signals are kept; `0` keeps them for good) |
-| `SIGNALSMESH_WEATHER_URL` | `https://geo.weather.gc.ca/geomet`, the public weather forecast for [road forecasts](#road-forecasts); `off` for none |
+| `SIGNALSMESH_WEATHER_URL` | `https://geo.weather.gc.ca/geomet`, the public weather service for [road forecasts](#road-forecasts) and the [radar](#weather-radar); `off` for none |
 | `SIGNALSMESH_MAP_TILES` | `https://tile.openstreetmap.org/{z}/{x}/{y}.png`; your own tile server for private or offline sites, `off` for no background |
 | `SIGNALSMESH_MAP_ATTRIBUTION` | OpenStreetMap's credit; the credit your tile server asks for, as HTML |
 | `SIGNALSMESH_ANTHROPIC_API_KEY` | unset; install-wide key for the assistant (a workspace secret `ANTHROPIC_API_KEY` wins) |
@@ -1327,7 +1359,35 @@ With `"kind": "wind"` it is the log of [high wind warnings](#high-wind-warnings)
 stations were missing, each event with its start, end, highest gust and stations, each fault, a CSV with every period and one
 with the events, and in the PDF the gusts of all stations with the events shaded. Match the rule's device, such as `kind=wind-warning`.
 **Preview** shows it in the browser, **PDF** downloads the PDF (`GET /api/v1/reports/{id}/pdf`) and
-**Send now** mails it at once.
+**Send now** mails it at once. Preview and PDF cover the last full period, or with `?current=true` the present one up to now.
+
+### Data delivery and uptime
+
+With `"kind": "delivery"` a report compares the data that came with what a contract asks for ([guide](docs/data-delivery.md)):
+
+```json
+{"kind": "delivery", "labels": {"kind": "weather-station"}, "period": "month", "format": "both",
+ "every": "10m", "downAfter": "30m", "lateAfter": "15m",
+ "targets": {"delivery": 98, "uptime": 99, "feed": 98}, "recipients": ["contracts@example.com"]}
+```
+
+| Figure | Is |
+| --- | --- |
+| **Delivery** | data points that came, of those expected: one for each `every`. Late ones count. More than expected does not make up for a gap, and values less than half an `every` apart count as one |
+| **Uptime** | the share of time in which the device was not silent for longer than `downAfter` (default three times `every`). An outage begins when the first missing value was due |
+| **Feed** | the share of time in which its data also arrived in time, at most `lateAfter` (default `15m`, at least `1m`) after it was measured |
+
+- `every` comes from the label `report_every` of a device, else from the report. If neither says, it is estimated from what the
+  device sent, or from the other devices for one that sent nothing, and the report says so. For a contract, set it.
+- With `streams`, each of them is expected at every interval, on a line of its own. Without, any value that the device sends counts.
+  Uptime and feed always go by all that it sends. Results that the server adds to a device never count.
+- A device added in the period counts from its first data on, or from when it was added if it sent none. Deleted devices are not in the report.
+- Percentages are cut off, not rounded, so 97.996 shows as 97.99 and misses a target of 98.
+- The email has the totals, the devices below a target and the longest outages. The CSV files have a line per device or stream, all
+  outages, and every day; the PDF has the totals, a chart by day, the devices and up to 200 outages.
+- When data arrived is kept for samples that come more than a minute late, from the update that added this on. Before that, all counts as in time.
+- Readings that the [quality checks](#quality-checks) mark as bad count as delivered. Planned maintenance is not taken out.
+- On 4 cores with the database on the same computer, a month of 20 devices with 5 values a minute each took under 2 seconds.
 
 ## Quotas and usage
 
@@ -1650,6 +1710,8 @@ when it stops:
 To leave out some of the matching devices, add `except` with the labels they have, such as
 `"except": { "storage": "freezer" }`; a device is left out when it has all of them. When a rule stops
 covering a device, its open alarm clears.
+
+A rule with labels looks after devices. With `"assets": true` it looks after assets instead, such as the stretches of a road.
 
 Point a rule at a flow's output stream to alarm on aggregates, such as an hourly average.
 

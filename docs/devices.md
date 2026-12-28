@@ -15,6 +15,7 @@ a few that you use everywhere:
 | `kind` | what it is; the [starter packs](../README.md#starter-packs) go by this one |
 | `site`, `building` or `corridor` | where it belongs |
 | `quiet_after` | after how long without data it counts as quiet, such as `26h` |
+| `report_every` | how often it should send, such as `10m`, for reports on [data delivery](data-delivery.md) |
 
 ## Many devices at once
 
