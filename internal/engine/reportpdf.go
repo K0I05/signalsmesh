@@ -22,6 +22,13 @@ func (e *Engine) BuildReportPDF(ctx context.Context, r store.Report, spec Report
 	if spec.Kind == reportWind {
 		return e.buildWindPDF(ctx, r, spec, from, to)
 	}
+	if spec.Kind == reportDelivery {
+		d, err := e.delivery(ctx, r, spec, from, to)
+		if err != nil {
+			return nil, err
+		}
+		return d.pdf(), nil
+	}
 	devs, err := e.sources(ctx, r.WorkspaceID, spec.DeviceID, spec.Labels)
 	if err != nil {
 		return nil, err

@@ -157,9 +157,10 @@ func (s *Store) save(ctx context.Context, group []*write) {
 	lock := false
 	for range 5 {
 		tctx, cancel := context.WithTimeout(ctx, groupTimeout)
-		err = pgx.BeginFunc(tctx, s.db, func(tx pgx.Tx) error { return saveGroup(tctx, tx, group, lock) })
+		err = pgx.BeginFunc(tctx, s.db, func(tx pgx.Tx) error { return s.saveGroup(tctx, tx, group, lock) })
 		cancel()
 		if err == nil {
+			s.sent.saved(group)
 			return
 		}
 		var pg *pgconn.PgError
@@ -185,7 +186,7 @@ func (s *Store) save(ctx context.Context, group []*write) {
 	}
 }
 
-func saveGroup(ctx context.Context, tx pgx.Tx, group []*write, lock bool) error {
+func (s *Store) saveGroup(ctx context.Context, tx pgx.Tx, group []*write, lock bool) error {
 	held, err := ofWorkHeld(ctx, tx, group)
 	if err != nil || len(held) == 0 {
 		return err
@@ -195,6 +196,7 @@ func saveGroup(ctx context.Context, tx pgx.Tx, group []*write, lock bool) error 
 		return err
 	}
 	batch := &pgx.Batch{}
+	s.queueDelivery(batch, accepted, time.Now())
 	queueSamples(batch, accepted)
 	if err := tx.SendBatch(ctx, batch).Close(); err != nil {
 		return err

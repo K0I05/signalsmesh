@@ -19,7 +19,7 @@ import (
 
 // ReportSpec is what a scheduled report covers and when it is sent.
 type ReportSpec struct {
-	Kind       string            `json:"kind,omitempty"`     // empty for statistics, or wind: the log of the edge node's wind warnings
+	Kind       string            `json:"kind,omitempty"`     // empty for statistics, or wind: the log of the edge node's wind warnings, or delivery: data delivery and uptime
 	DeviceID   string            `json:"deviceId,omitempty"` // one device, or
 	Labels     map[string]string `json:"labels,omitempty"`   // every device in the workspace tree with these labels
 	Streams    []string          `json:"streams,omitempty"`  // empty means all streams
@@ -30,6 +30,12 @@ type ReportSpec struct {
 	Recipients []string          `json:"recipients"`
 	Title      string            `json:"title,omitempty"`  // email subject; default the report name
 	Format     string            `json:"format,omitempty"` // attachment: csv (default), pdf, or both
+
+	// For delivery reports. Lengths of time are like 30s, 5m or 1h.
+	Every     string   `json:"every,omitempty"`     // how often a device should send, unless its label report_every says; default estimated
+	DownAfter string   `json:"downAfter,omitempty"` // a longer silence is an outage; default three times every
+	LateAfter string   `json:"lateAfter,omitempty"` // data that takes longer is not in time; default 15m
+	Targets   *Targets `json:"targets,omitempty"`
 }
 
 // DecodeReportSpec parses and checks a report spec.
@@ -45,8 +51,11 @@ func DecodeReportSpec(raw json.RawMessage) (ReportSpec, error) {
 
 // Validate checks a spec.
 func (s ReportSpec) Validate() error {
-	if s.Kind != "" && s.Kind != reportWind {
-		return errors.New("kind is wind, or left out")
+	if s.Kind != "" && s.Kind != reportWind && s.Kind != reportDelivery {
+		return errors.New("kind is wind, delivery, or left out")
+	}
+	if err := s.validateDelivery(); err != nil {
+		return err
 	}
 	if s.Kind == reportWind && len(s.Streams) > 0 {
 		return errors.New("a wind report has its own streams")
@@ -160,6 +169,16 @@ func (s ReportSpec) Span(at time.Time) (time.Time, time.Time) {
 	}
 }
 
+// Current returns the period up to now: today or this month so far, or for a
+// weekly report, which covers any seven days, today and the six days before.
+func (s ReportSpec) Current(now time.Time) (time.Time, time.Time) {
+	from, to := s.Span(now)
+	if s.Period == "week" {
+		return from.AddDate(0, 0, 1), now
+	}
+	return to, now
+}
+
 // RunReports sends every report that is due.
 func (e *Engine) RunReports(ctx context.Context) error { return e.runReports(ctx, 0, 1) }
 
@@ -190,7 +209,7 @@ func (e *Engine) runReports(ctx context.Context, part, parts int) error {
 // SendReport builds a report for the period before `at` and emails it.
 func (e *Engine) SendReport(ctx context.Context, r store.Report, spec ReportSpec, at time.Time) error {
 	from, to := spec.Span(at)
-	body, attachment, err := e.BuildReport(ctx, r, spec, from, to)
+	body, files, err := e.reportFiles(ctx, r, spec, from, to)
 	if err != nil {
 		return err
 	}
@@ -202,11 +221,34 @@ func (e *Engine) SendReport(ctx context.Context, r store.Report, spec ReportSpec
 	if spec.Period != "day" {
 		subject += " to " + to.Add(-time.Second).Format("2006-01-02")
 	}
+	err = e.sendMail(r.WorkspaceID, Mail{To: spec.Recipients, Subject: subject, Text: body, Attachments: files})
+	if err == nil {
+		if err := e.db.CountNotification(ctx, r.WorkspaceID); err != nil {
+			slog.Warn("notification metering failed", "err", err)
+		}
+	}
+	return err
+}
+
+// reportFiles builds a report: the text of the email and what is attached.
+func (e *Engine) reportFiles(ctx context.Context, r store.Report, spec ReportSpec, from, to time.Time) (string, []Attachment, error) {
+	if spec.Kind == reportDelivery {
+		d, err := e.delivery(ctx, r, spec, from, to)
+		if err != nil {
+			return "", nil, err
+		}
+		files, err := d.files(fileName(r.Name, from))
+		return d.text(), files, err
+	}
+	body, attachment, err := e.BuildReport(ctx, r, spec, from, to)
+	if err != nil {
+		return "", nil, err
+	}
 	var files []Attachment
 	if spec.Kind == reportWind && spec.Format != "pdf" {
 		events, err := e.windEventsCSV(ctx, r, spec, from, to)
 		if err != nil {
-			return err
+			return "", nil, err
 		}
 		files = append(files, Attachment{Name: fileName(r.Name, from) + "-events.csv", ContentType: "text/csv; charset=utf-8", Data: events})
 	}
@@ -216,7 +258,7 @@ func (e *Engine) SendReport(ctx context.Context, r store.Report, spec ReportSpec
 	if spec.Format == "pdf" || spec.Format == "both" {
 		doc, err := e.BuildReportPDF(ctx, r, spec, from, to)
 		if err != nil {
-			return err
+			return "", nil, err
 		}
 		files = append(files, Attachment{Name: fileName(r.Name, from) + ".pdf", ContentType: "application/pdf", Data: doc})
 		if spec.Format == "pdf" {
@@ -224,13 +266,7 @@ func (e *Engine) SendReport(ctx context.Context, r store.Report, spec ReportSpec
 			body = strings.Replace(body, "The attached CSV has", "The attached PDF has a chart per stream and", 1)
 		}
 	}
-	err = e.sendMail(r.WorkspaceID, Mail{To: spec.Recipients, Subject: subject, Text: body, Attachments: files})
-	if err == nil {
-		if err := e.db.CountNotification(ctx, r.WorkspaceID); err != nil {
-			slog.Warn("notification metering failed", "err", err)
-		}
-	}
-	return err
+	return body, files, nil
 }
 
 func fileName(name string, from time.Time) string {
@@ -250,6 +286,14 @@ func fileName(name string, from time.Time) string {
 func (e *Engine) BuildReport(ctx context.Context, r store.Report, spec ReportSpec, from, to time.Time) (string, []byte, error) {
 	if spec.Kind == reportWind {
 		return e.buildWindReport(ctx, r, spec, from, to)
+	}
+	if spec.Kind == reportDelivery {
+		d, err := e.delivery(ctx, r, spec, from, to)
+		if err != nil {
+			return "", nil, err
+		}
+		csv, err := d.csv()
+		return d.text(), csv, err
 	}
 	devs, err := e.sources(ctx, r.WorkspaceID, spec.DeviceID, spec.Labels)
 	if err != nil {

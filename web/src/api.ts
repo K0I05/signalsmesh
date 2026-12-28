@@ -754,7 +754,7 @@ export interface Integration {
   lastError: string
 }
 export interface ReportSpec {
-  kind?: 'wind'
+  kind?: 'wind' | 'delivery'
   deviceId?: string
   labels?: Record<string, string>
   streams?: string[]
@@ -765,6 +765,10 @@ export interface ReportSpec {
   recipients: string[]
   title?: string
   format?: 'csv' | 'pdf' | 'both'
+  every?: string
+  downAfter?: string
+  lateAfter?: string
+  targets?: { delivery?: number; uptime?: number; feed?: number }
 }
 export interface Report {
   id: string
@@ -1124,9 +1128,9 @@ export interface PlanItem {
   action: 'create' | 'update' | 'unchanged'
 }
 
-// reportPDF fetches a report's PDF for the last full period.
-export async function reportPDF(id: string): Promise<Blob> {
-  const res = await fetch(`/api/v1/reports/${id}/pdf`, { headers: { Authorization: `Bearer ${auth.token}` } })
+// reportPDF fetches a report's PDF for the last full period, or the present one so far.
+export async function reportPDF(id: string, current = false): Promise<Blob> {
+  const res = await fetch(`/api/v1/reports/${id}/pdf${current ? '?current=true' : ''}`, { headers: { Authorization: `Bearer ${auth.token}` } })
   if (!res.ok) {
     const body = await res.json().catch(() => ({}))
     throw new ApiError(body.error ?? `Request failed (${res.status})`, res.status)
@@ -1427,7 +1431,8 @@ export const api = {
   createReport: (ws: string, r: { name: string; spec: ReportSpec; enabled?: boolean }) => post<Report>(`/api/v1/workspaces/${ws}/reports`, r),
   updateReport: (r: Report) => put<Report>(`/api/v1/reports/${r.id}`, { name: r.name, spec: r.spec, enabled: r.enabled }),
   deleteReport: (id: string) => del(`/api/v1/reports/${id}`),
-  previewReport: (id: string) => request<{ from: string; to: string; text: string; csv: string }>(`/api/v1/reports/${id}/preview`),
+  previewReport: (id: string, current = false) =>
+    request<{ from: string; to: string; text: string; csv: string }>(`/api/v1/reports/${id}/preview${current ? '?current=true' : ''}`),
   sendReport: (id: string) => post<void>(`/api/v1/reports/${id}/send`),
 
   // Starter packs

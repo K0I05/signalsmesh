@@ -54,5 +54,6 @@ until somebody says yes. See [Decide what goes up](highway-corridor.md#decide-wh
 
 Open **Reports** and press **New report**: which devices, which streams, every day, week or month, at what time, and to whom.
 **Preview** shows it now, **PDF** downloads it, **Send now** emails it at once and **Pause** stops it.
+For the figures of a contract, see [Data delivery and uptime](data-delivery.md).
 
 <img src="images/report.png" width="560" alt="The first page of a report as a PDF">

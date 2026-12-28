@@ -59,7 +59,8 @@ type Store struct {
 	quotaCache *quotaCache
 	typeCache  *typeCache
 	live       *liveBuf
-	ingest     *ingester // nil inside InTx
+	ingest     *ingester  // nil inside InTx
+	sent       *sentCache // nil inside InTx, which may be rolled back
 }
 
 // InTx runs fn with a Store whose every call is part of one transaction,
@@ -111,7 +112,7 @@ func Open(ctx context.Context, url string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("connect to database: %w", err)
 	}
-	s := &Store{db: db, pool: db, quotaCache: &quotaCache{}, typeCache: &typeCache{}}
+	s := &Store{db: db, pool: db, quotaCache: &quotaCache{}, typeCache: &typeCache{}, sent: &sentCache{known: map[sentStream]bool{}}}
 	s.startLive()
 	s.startIngest()
 	return s, nil
