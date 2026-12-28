@@ -20,6 +20,7 @@ tried with [simulators](https://github.com/K0I05/its-simulators) only, not with 
 | [High wind warnings](high-wind.md)<br>Gusts on signs, beacons above a limit | [<img src="images/wind-dashboard.png" width="420" alt="The high wind dashboard with gusts and signs">](high-wind.md) |
 | [Road forecast](road-forecast.md)<br>Ice and grip in the next 24 hours, and how far to trust it | [<img src="images/forecast.png" width="420" alt="A road forecast that expects ice from the afternoon on">](road-forecast.md) |
 | [Weather radar](weather-radar.md)<br>Rain and snow on maps, warnings before they reach a road | [<img src="images/radar-map.png" width="420" alt="The Overview map with the weather radar and its projection">](weather-radar.md) |
+| [Public stations](public-stations.md)<br>Airports, road weather stations and tide gauges of others as devices | [<img src="images/stations-find.png" width="420" alt="Public stations on a map, to add as devices">](public-stations.md) |
 | [Data quality](data-quality.md)<br>Which readings to trust, and what happens with the others | [<img src="images/quality-tab.png" width="420" alt="The Quality tab of a station with a broken road sensor">](data-quality.md) |
 | [Running a server](administration.md)<br>Users, quotas, safety, backups, updates | [<img src="images/admin.png" width="420" alt="The Admin page">](administration.md) |
 

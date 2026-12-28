@@ -11,8 +11,8 @@ import (
 
 	"github.com/K0I05/signalsmesh/internal/auth"
 	"github.com/K0I05/signalsmesh/internal/convert"
+	"github.com/K0I05/signalsmesh/internal/hooks"
 	"github.com/K0I05/signalsmesh/internal/ingest"
-	"github.com/K0I05/signalsmesh/internal/model"
 	"github.com/K0I05/signalsmesh/internal/secrets"
 	"github.com/K0I05/signalsmesh/internal/store"
 )
@@ -169,7 +169,11 @@ func (s *Server) createIntegration(w http.ResponseWriter, r *http.Request, c *ca
 		return
 	}
 	s.audit(r, c, ws, "integration.create", "integration:"+x.ID, nil, nil)
-	writeJSON(w, http.StatusCreated, map[string]any{"integration": x, "url": s.hookURL(r, token)})
+	out := map[string]any{"integration": x}
+	if sp.Fetch == nil {
+		out["url"] = s.hookURL(r, token)
+	}
+	writeJSON(w, http.StatusCreated, out)
 }
 
 func (s *Server) integrationTypeOK(r *http.Request, c *caller, sp convert.Spec, ws string) (string, error) {
@@ -266,7 +270,8 @@ func (s *Server) rotateIntegrationToken(w http.ResponseWriter, r *http.Request, 
 }
 
 // testIntegration converts a sample body without storing anything, so
-// people can check a converter against a real payload.
+// people can check a converter against a real payload. Without a body, an
+// integration that fetches its data does so now.
 func (s *Server) testIntegration(w http.ResponseWriter, r *http.Request, c *caller) {
 	x, ok := s.loadIntegration(w, r, c, "editor")
 	if !ok {
@@ -280,6 +285,12 @@ func (s *Server) testIntegration(w http.ResponseWriter, r *http.Request, c *call
 	var sp convert.Spec
 	_ = json.Unmarshal(x.Spec, &sp)
 	sp, _ = sp.Resolved()
+	if sp.Fetch != nil && len(body) == 0 && s.eng != nil {
+		if body, err = s.eng.Fetch(r.Context(), x.WorkspaceID, sp.Fetch); err != nil {
+			writeError(w, http.StatusBadGateway, err.Error())
+			return
+		}
+	}
 	msgs, skipped, err := convert.Convert(sp, body, s.now())
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -315,6 +326,10 @@ func (s *Server) hook(w http.ResponseWriter, r *http.Request) {
 		s.hookFail(w, r, x, http.StatusInternalServerError, "converter: "+err.Error())
 		return
 	}
+	if sp.Fetch != nil {
+		writeError(w, http.StatusConflict, "this integration fetches its data itself and takes no posts")
+		return
+	}
 	if sp.Verify != nil {
 		want, err := s.vault.Get(ctx, x.WorkspaceID, sp.Verify.Secret)
 		if err != nil {
@@ -345,110 +360,29 @@ func (s *Server) hook(w http.ResponseWriter, r *http.Request) {
 		s.hookFail(w, r, x, http.StatusRequestEntityTooLarge, "too many messages in one post")
 		return
 	}
-	tree, err := s.db.Descendants(ctx, x.WorkspaceID)
-	if err != nil {
+	done, err := hooks.Deliver(ctx, s.db, x, sp, msgs, false)
+	var unknown *hooks.DeviceError
+	var invalid *store.InvalidError
+	var quota *store.QuotaError
+	switch {
+	case errors.As(err, &unknown):
+		s.hookFail(w, r, x, http.StatusUnprocessableEntity, unknown.Msg)
+		return
+	case errors.As(err, &invalid):
+		s.hookFail(w, r, x, http.StatusBadRequest, invalid.Msg)
+		return
+	case errors.As(err, &quota):
+		s.hookFail(w, r, x, http.StatusTooManyRequests, quota.Msg)
+		return
+	case err != nil:
 		s.fail(w, r, err)
 		return
 	}
-	byDevice := map[string][]ingest.Sample{} // device ID -> samples
-	devs := map[string]model.Resource{}      // message key -> device
-	byID := map[string]model.Resource{}
-	stored := 0
-	for _, m := range msgs {
-		d, ok := devs[m.Device]
-		if !ok {
-			var msg string
-			if d, msg, err = s.hookDevice(r, x, sp, tree, m.Device); err != nil {
-				s.fail(w, r, err)
-				return
-			} else if msg != "" {
-				s.hookFail(w, r, x, http.StatusUnprocessableEntity, msg)
-				return
-			}
-			devs[m.Device], byID[d.ID] = d, d
-			if sp.Downlink != nil && m.Remote != "" {
-				if err := s.db.LinkIntegrationDevice(ctx, d.ID, x.ID, m.Remote, m.App); err != nil {
-					s.fail(w, r, err)
-					return
-				}
-			}
-		}
-		byDevice[d.ID] = append(byDevice[d.ID], ingest.Sample{TS: m.TS, Values: m.Values})
-		stored += len(m.Values)
-	}
-	for id, samples := range byDevice {
-		var invalid *store.InvalidError
-		var quota *store.QuotaError
-		if err := s.db.IngestMany(ctx, byID[id], samples); errors.As(err, &invalid) {
-			s.hookFail(w, r, x, http.StatusBadRequest, invalid.Msg)
-			return
-		} else if errors.As(err, &quota) {
-			s.hookFail(w, r, x, http.StatusTooManyRequests, quota.Msg)
-			return
-		} else if err != nil {
-			s.fail(w, r, err)
-			return
-		}
-	}
 	_ = s.db.IntegrationSeen(ctx, x.ID, len(msgs), "")
-	writeJSON(w, http.StatusAccepted, map[string]any{"messages": len(msgs), "skipped": skipped, "accepted": stored})
+	writeJSON(w, http.StatusAccepted, map[string]any{"messages": len(msgs), "skipped": skipped, "accepted": done.Values})
 }
 
 func (s *Server) hookFail(w http.ResponseWriter, r *http.Request, x store.Integration, code int, msg string) {
 	_ = s.db.IntegrationSeen(r.Context(), x.ID, 0, msg)
 	writeError(w, code, msg)
-}
-
-// hookDevice finds the device a message is for, creating it if allowed.
-func (s *Server) hookDevice(r *http.Request, x store.Integration, sp convert.Spec, tree []string, key string) (model.Resource, string, error) {
-	ctx := r.Context()
-	var d model.Resource
-	var err error
-	labelKey, byLabel := strings.CutPrefix(sp.Match, "label:")
-	if byLabel {
-		d, err = s.db.DeviceByLabel(ctx, tree, labelKey, key)
-		if errors.Is(err, store.ErrConflict) {
-			return d, "more than one device has " + labelKey + "=" + key, nil
-		}
-	} else {
-		d, err = s.db.DeviceByName(ctx, x.WorkspaceID, key)
-	}
-	if err == nil || !errors.Is(err, store.ErrNotFound) {
-		return d, "", err
-	}
-	if !sp.CreateDevices {
-		return d, "no device " + key + " in this workspace (turn on createDevices to add new ones)", nil
-	}
-	if err := s.db.CheckCapacity(ctx, x.WorkspaceID, string(model.KindDevice), 1); err != nil {
-		var qe *store.QuotaError
-		if errors.As(err, &qe) {
-			return d, qe.Msg, nil
-		}
-		return d, "", err
-	}
-	labels := map[string]string{}
-	for k, v := range sp.Labels {
-		labels[k] = v
-	}
-	if byLabel {
-		labels[labelKey] = key
-	}
-	labels["integration"] = x.Name
-	if msg := validLabels(labels); msg != "" {
-		return d, msg, nil
-	}
-	var typeID *string
-	if sp.DeviceType != "" {
-		typeID = &sp.DeviceType
-	}
-	d, _, err = s.db.CreateDevice(ctx, model.Resource{OwnerWorkspace: x.WorkspaceID, Name: key, Labels: labels, DeviceTypeID: typeID})
-	if errors.Is(err, store.ErrConflict) { // created by a concurrent post, or a name clash with a label match
-		if d, err = s.db.DeviceByName(ctx, x.WorkspaceID, key); err == nil {
-			return d, "", nil
-		}
-	}
-	if err == nil {
-		s.audit(r, nil, x.WorkspaceID, "device.create", "device:"+d.ID, nil, map[string]any{"integration": x.ID})
-	}
-	return d, "", err
 }
