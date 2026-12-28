@@ -37,6 +37,7 @@ every setting.
 | [High wind warnings](docs/high-wind.md) | gusts on signs, beacons above a limit |
 | [Road forecast](docs/road-forecast.md) | ice and grip in the next 24 hours |
 | [Data quality](docs/data-quality.md) | which readings to trust, and what happens with the others |
+| [Data delivery and uptime](docs/data-delivery.md) | monthly figures for a contract: expected and received, feed, outages |
 | [Running a server](docs/administration.md) | users, quotas, safety, backups, updates |
 
 > Status: in development. The features on this page are built and tested, the roadside equipment with simulators only.
@@ -1358,7 +1359,35 @@ With `"kind": "wind"` it is the log of [high wind warnings](#high-wind-warnings)
 stations were missing, each event with its start, end, highest gust and stations, each fault, a CSV with every period and one
 with the events, and in the PDF the gusts of all stations with the events shaded. Match the rule's device, such as `kind=wind-warning`.
 **Preview** shows it in the browser, **PDF** downloads the PDF (`GET /api/v1/reports/{id}/pdf`) and
-**Send now** mails it at once.
+**Send now** mails it at once. Preview and PDF cover the last full period, or with `?current=true` the present one up to now.
+
+### Data delivery and uptime
+
+With `"kind": "delivery"` a report compares the data that came with what a contract asks for ([guide](docs/data-delivery.md)):
+
+```json
+{"kind": "delivery", "labels": {"kind": "weather-station"}, "period": "month", "format": "both",
+ "every": "10m", "downAfter": "30m", "lateAfter": "15m",
+ "targets": {"delivery": 98, "uptime": 99, "feed": 98}, "recipients": ["contracts@example.com"]}
+```
+
+| Figure | Is |
+| --- | --- |
+| **Delivery** | data points that came, of those expected: one for each `every`. Late ones count. More than expected does not make up for a gap, and values less than half an `every` apart count as one |
+| **Uptime** | the share of time in which the device was not silent for longer than `downAfter` (default three times `every`). An outage begins when the first missing value was due |
+| **Feed** | the share of time in which its data also arrived in time, at most `lateAfter` (default `15m`, at least `1m`) after it was measured |
+
+- `every` comes from the label `report_every` of a device, else from the report. If neither says, it is estimated from what the
+  device sent, or from the other devices for one that sent nothing, and the report says so. For a contract, set it.
+- With `streams`, each of them is expected at every interval, on a line of its own. Without, any value that the device sends counts.
+  Uptime and feed always go by all that it sends. Results that the server adds to a device never count.
+- A device added in the period counts from its first data on, or from when it was added if it sent none. Deleted devices are not in the report.
+- Percentages are cut off, not rounded, so 97.996 shows as 97.99 and misses a target of 98.
+- The email has the totals, the devices below a target and the longest outages. The CSV files have a line per device or stream, all
+  outages, and every day; the PDF has the totals, a chart by day, the devices and up to 200 outages.
+- When data arrived is kept for samples that come more than a minute late, from the update that added this on. Before that, all counts as in time.
+- Readings that the [quality checks](#quality-checks) mark as bad count as delivered. Planned maintenance is not taken out.
+- On 4 cores with the database on the same computer, a month of 20 devices with 5 values a minute each took under 2 seconds.
 
 ## Quotas and usage
 

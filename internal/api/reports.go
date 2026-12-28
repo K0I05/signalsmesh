@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/K0I05/signalsmesh/internal/engine"
 	"github.com/K0I05/signalsmesh/internal/store"
@@ -142,7 +143,16 @@ func (s *Server) deleteReport(w http.ResponseWriter, r *http.Request, c *caller)
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// previewReport builds the report for the last full period without sending it.
+// reportSpan is the last full period, or with ?current=true the present one
+// so far.
+func (s *Server) reportSpan(r *http.Request, sp engine.ReportSpec) (time.Time, time.Time) {
+	if r.URL.Query().Get("current") == "true" {
+		return sp.Current(s.now())
+	}
+	return sp.Span(s.now())
+}
+
+// previewReport builds the report for a period without sending it.
 func (s *Server) previewReport(w http.ResponseWriter, r *http.Request, c *caller) {
 	x, ok := s.loadReport(w, r, c, "viewer")
 	if !ok {
@@ -153,7 +163,7 @@ func (s *Server) previewReport(w http.ResponseWriter, r *http.Request, c *caller
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	from, to := sp.Span(s.now())
+	from, to := s.reportSpan(r, sp)
 	text, csv, err := s.eng.BuildReport(r.Context(), x, sp, from, to)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -162,7 +172,7 @@ func (s *Server) previewReport(w http.ResponseWriter, r *http.Request, c *caller
 	writeJSON(w, http.StatusOK, map[string]any{"from": from, "to": to, "text": text, "csv": string(csv)})
 }
 
-// reportPDF renders the report for the last full period as a PDF.
+// reportPDF renders the report for a period as a PDF.
 func (s *Server) reportPDF(w http.ResponseWriter, r *http.Request, c *caller) {
 	x, ok := s.loadReport(w, r, c, "viewer")
 	if !ok {
@@ -173,7 +183,7 @@ func (s *Server) reportPDF(w http.ResponseWriter, r *http.Request, c *caller) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	from, to := sp.Span(s.now())
+	from, to := s.reportSpan(r, sp)
 	doc, err := s.eng.BuildReportPDF(r.Context(), x, sp, from, to)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())

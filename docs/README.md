@@ -21,6 +21,7 @@ tried with [simulators](https://github.com/K0I05/its-simulators) only, not with 
 | [Road forecast](road-forecast.md)<br>Ice and grip in the next 24 hours, and how far to trust it | [<img src="images/forecast.png" width="420" alt="A road forecast that expects ice from the afternoon on">](road-forecast.md) |
 | [Weather radar](weather-radar.md)<br>Rain and snow on maps, warnings before they reach a road | [<img src="images/radar-map.png" width="420" alt="The Overview map with the weather radar and its projection">](weather-radar.md) |
 | [Data quality](data-quality.md)<br>Which readings to trust, and what happens with the others | [<img src="images/quality-tab.png" width="420" alt="The Quality tab of a station with a broken road sensor">](data-quality.md) |
+| [Data delivery and uptime](data-delivery.md)<br>Monthly figures for a contract: expected and received, feed, outages | [<img src="images/delivery-preview.png" width="420" alt="A report with the delivery, feed and uptime of eight weather stations">](data-delivery.md) |
 | [Running a server](administration.md)<br>Users, quotas, safety, backups, updates | [<img src="images/admin.png" width="420" alt="The Admin page">](administration.md) |
 
 ## Where to start
