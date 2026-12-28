@@ -134,7 +134,7 @@ mosquitto_pub -h localhost -u <device-token> -t sm/v1/images -f photo.jpg
 
 Cameras that upload by themselves can use the same address with the token as password (Basic
 sign-in), and may send the picture as a form file. Cameras that only serve a picture on their own
-network are read by the [edge node](#edge-node-modbus-opc-ua-and-bacnet). The same picture sent
+network are read by the [edge node](#edge-node-plcs-modbus-opc-ua-and-bacnet). The same picture sent
 twice for the same time is stored once.
 
 **Looking at them.** The Cameras page shows the newest picture of every camera. A device's Pictures tab
@@ -154,7 +154,7 @@ Pictures are stored as sent, including any location the camera wrote into the fi
 
 #### Live video and pan-tilt-zoom (ONVIF)
 
-The [edge node](#edge-node-modbus-opc-ua-and-bacnet) reaches cameras on its network over ONVIF (Profile S, and
+The [edge node](#edge-node-plcs-modbus-opc-ua-and-bacnet) reaches cameras on its network over ONVIF (Profile S, and
 the media service of Profile T), so the server needs no way in to them:
 
 ```yaml
@@ -289,9 +289,9 @@ SHA-256 and reports the result like any command. The next wave starts after the 
 once the current one has finished. If more of a wave fails than the limit you set, the rollout pauses
 with the reason shown; resuming accepts that wave and carries on.
 
-### Edge node: Modbus, OPC UA and BACnet
+### Edge node: PLCs, Modbus, OPC UA and BACnet
 
-`smedge` runs next to the equipment (a Raspberry Pi is plenty). It polls Modbus TCP units, OPC UA
+`smedge` runs next to the equipment (a Raspberry Pi is plenty). It polls PLCs, Modbus TCP units, OPC UA
 servers, BACnet/IP controllers, roadside equipment (NTCIP) and flashing beacons (HTTP), accepts readings from local devices on the LAN, keeps everything
 in a disk buffer while the link to the server is down, and sends it in order, with the original
 times, when the link is back. Each unit, server or controller maps to one SignalsMesh device by its
@@ -309,6 +309,8 @@ smedge run -config deploy/edge/edge.example.yaml
 (`uint16` default, `int16`, `uint32`, `int32`, `float32`, `uint64`, `int64`, `float64`), `wordSwap`
 for meters that put the low word first, and `scale`/`offset`. Neighbouring points are read in one
 request.
+
+**PLCs** are read in their maker's own protocol; see [below](#plcs).
 
 **OPC UA** devices give an `endpoint` (`opc.tcp://host:4840`) and points with a `node` id
 (`ns=2;s=Boiler1.Temperature`). Security is `none`, `sign` or `encrypt` (Basic256Sha256 unless
@@ -337,7 +339,8 @@ right away. Pictures wait on disk while the link is down, up to `maxImageBufferM
 Points marked `writable` can be set from the server with a `write` command:
 `{"stream": "setpoint", "value": 21.5}`. Scale and offset are undone before writing; OPC UA writes
 use the node's own type, and BACnet writes go at `priority` 16 unless the point says otherwise
-(`"value": null` releases that priority). `modbus_write` still works as a name for the same command.
+(`"value": null` releases that priority). `min` and `max` on a point are the lowest and highest number that the edge node
+writes there, in the units of the stream, whoever sends it. `modbus_write` still works as a name for the same command.
 
 With `listen` set, local devices post to the edge exactly as they would to the server
 (`POST /api/v1/ingest` with their device token), and `GET /status` shows each buffer's backlog and
@@ -345,6 +348,49 @@ the last error. The buffer is capped by `maxBufferMB`; past it the oldest data g
 server refuses as invalid is dropped so it cannot block newer data; anything else (offline, 5xx,
 quota) is kept and retried. Give the edge its own `token` to get `edge.backlog_bytes`,
 `edge.dropped_samples` and `edge.poll_errors` as streams you can alarm on.
+
+#### PLCs
+
+```yaml
+plc:
+  - name: tank-1
+    kind: s7
+    address: 192.168.1.50
+    token: smd_replace_me
+    every: 5s
+    points:
+      - {stream: level, address: DB5.DBD0, type: real}
+      - {stream: setpoint, address: DB5.DBD12, type: real, writable: true, min: 0, max: 80}
+      - {stream: pump, address: DB5.DBX16.0, writable: true}
+```
+
+| `kind` | PLCs | Port | Addresses, as in the programming tool | Set up in the PLC first |
+| --- | --- | --- | --- | --- |
+| `s7` | Siemens S7-300, 400, 1200, 1500 | 102 | `DB5.DBD0`, `DB5.DBW4`, `DB5.DBX6.1`, `MW10`, `M0.1`, `IW64`, `Q0.0` | S7-1200 and 1500: permit PUT/GET communication, and turn off *optimized block access* of the data blocks |
+| `logix` | Rockwell ControlLogix, CompactLogix | 44818 | tags: `Level`, `Tank[2].Level`, `Program:Main.Level`, `Status.3` | the tag's external access: read, or read/write |
+| `micro800` | Rockwell Micro800 | 44818 | tags, as above | |
+| `melsec` | Mitsubishi iQ-R, Q, L | yours | `D100`, `D100.A`, `W1F`, `R0`, `ZR0`, `M20`, `X1F`, `Y10`, `TN5` | a TCP port for the MC protocol (SLMP) in binary, with writing in RUN if you want to write |
+| `melsec-fx` | Mitsubishi iQ-F (FX5) | yours | the same, with X and Y in octal | the same |
+| `omron-fins` | Omron CS, CJ, CP | 9600 | `D100`, `D100.03`, `CIO0.01`, `W10`, `H5`, `A392`, `E0_100` | FINS/TCP on |
+| `omron-nj` | Omron NJ, NX | 44818 | tags, as above | publish the variables to the network |
+
+- **Other makes** mostly speak Modbus TCP or OPC UA, such as Schneider Modicon and ABB AC500; use `modbus` or `opcua` for those.
+  Newer PLCs of the makers above have an OPC UA server too. Prefer it where you can: it can sign in and encrypt.
+- `slot` is where the CPU is: 1 unless given for `s7` (2 for an S7-300, as in the hardware configuration for an S7-400, which may
+  need `rack` too), 0 for `logix`.
+- `type` is as in PLC programs (`bool`, `byte`, `sint`, `int`, `uint`, `word`, `dint`, `udint`, `dword`, `lint`, `real`, `lreal`) or as for Modbus,
+  and `bcd16` or `bcd32`. Tags say their type themselves. Without a type, a word is a whole number from 0. Numbers of 32 and 64
+  bits are put together in the order usual for the make; `wordSwap: true` is for programs that do it the other way round.
+- Neighbouring addresses are read in one request, so keep what you read together in the PLC's memory.
+- **Not possible yet:** text, whole structures, arrays of BOOL in Logix, timers and counters in S7 and FINS. One bit of a word can be read
+  everywhere, and written in S7 and FINS only.
+
+These protocols have **no password and no encryption**. Keep PLCs on a network of their own with the edge node, and leave `writable`
+out where you only want to read. The edge node cannot stop a PLC or change its program. It does **not** replace the PLC, its interlocks or a safety
+system: a command can come late or not at all, so the PLC must stay safe without it.
+
+This has been tried with simulated PLCs only, not with real ones. Start with a point that you only read, and compare it with the
+programming tool, before you write anything.
 
 #### Flashing beacons (HTTP)
 
@@ -1994,7 +2040,7 @@ cmd/signalsmesh        server entry point
 cmd/smctl              command-line tool (sync, ThingsBoard import, CSV import, packs, secrets)
 cmd/smload             load test tool
 cmd/smbeacon           simulated flashing beacon that takes HTTP requests, with a web page to watch and break it
-cmd/smedge             edge node: Modbus TCP, OPC UA, BACnet and NTCIP polling, cameras, disk buffer, local ingest
+cmd/smedge             edge node: PLC, Modbus TCP, OPC UA, BACnet and NTCIP polling, cameras, disk buffer, local ingest
 internal/auth        passwords (Argon2id), TOTP two-factor codes, secret sealing (AES-GCM)
 internal/convert     declarative converters for integrations (TTN, ChirpStack, generic JSON)
 internal/secrets     workspace secrets and ${secret:NAME} expansion
@@ -2010,6 +2056,7 @@ internal/mqtt        embedded MQTT broker for device ingest and commands
 internal/edge        edge node agent (buffer, pollers, forwarding)
 internal/images      camera picture checks and previews
 internal/modbus      Modbus TCP client and in-memory server
+internal/plc         PLC clients: Siemens S7, EtherNet/IP tags (Rockwell, Omron), MELSEC and FINS
 internal/bacnet      BACnet/IP client (Who-Is, ReadProperty(Multiple), WriteProperty, segmentation) and test device
 internal/ntcip       NTCIP client for signs, detectors, counters, ramp meters, weather stations, lighting and roadside units, and test device
 internal/signalperf  event logs of traffic signals and the measures worked out from them

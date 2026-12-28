@@ -95,7 +95,7 @@ can be drawn on a map.
 
 | You have | Use |
 | --- | --- |
-| Modbus, OPC UA or BACnet equipment, cameras, NTCIP roadside equipment | the [edge node](#the-edge-node) next to it |
+| PLCs (Siemens, Rockwell, Mitsubishi, Omron and others), Modbus, OPC UA or BACnet equipment, cameras, NTCIP roadside equipment | the [edge node](#the-edge-node) next to it |
 | The Things Network, ChirpStack, or a service with webhooks | an [integration](#integrations) |
 | LoRaWAN gateways without a network server | the [built-in one](../README.md#lorawan-network-server) |
 | ThingsBoard | [`smctl import-thingsboard`](../README.md#moving-from-thingsboard) |
@@ -119,8 +119,29 @@ Then, in a second window:
 2. `./smedge check -config my-edge.yaml` reads every point once and prints it. Repeat until the values are right.
 3. `./smedge run -config my-edge.yaml` keeps going.
 
-Nothing can be written to the equipment unless its point says `writable: true`. All settings are in the
-[README](../README.md#edge-node-modbus-opc-ua-and-bacnet).
+Nothing can be written to the equipment unless its point says `writable: true`. Add `min` and `max` to a number, so that nobody can
+write a value beyond them. All settings are in the [README](../README.md#edge-node-plcs-modbus-opc-ua-and-bacnet).
+
+### PLCs
+
+The edge node reads PLCs of Siemens, Rockwell, Mitsubishi and Omron directly, with the addresses or tag names of the PLC's program:
+
+```yaml
+plc:
+  - name: tank-1
+    kind: s7                       # or logix, micro800, melsec, melsec-fx, omron-fins, omron-nj
+    address: 192.168.1.50
+    token: smd_replace_me
+    points:
+      - {stream: level, address: DB5.DBD0, type: real}
+      - {stream: setpoint, address: DB5.DBD12, type: real, writable: true, min: 0, max: 80}
+```
+
+Most PLCs need a setting changed before they answer. The [README](../README.md#plcs) says which, for each make. Use
+`smedge check` to compare the values with the programming tool before you go on.
+
+This has been tried with simulated PLCs only. SignalsMesh watches over a PLC and gives it setpoints; it does not replace the PLC or a
+safety system.
 
 ### Integrations
 

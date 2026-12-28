@@ -10,6 +10,7 @@ import (
 	"io"
 	"log/slog"
 	"maps"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -379,6 +380,11 @@ func Read(c *modbus.Client, d *ModbusDevice) (map[string]any, []error) {
 				errs = append(errs, fmt.Errorf("%s: %w", p.Stream, err))
 				continue
 			}
+			if math.IsNaN(v) || math.IsInf(v, 0) {
+				// JSON has no such number, and the whole reading would be lost.
+				errs = append(errs, fmt.Errorf("%s: not a finite number", p.Stream))
+				continue
+			}
 			values[p.Stream] = v*p.Scale + p.Offset
 		}
 	}
@@ -699,7 +705,7 @@ func (a *Agent) trim() {
 // ---- commands ----
 
 // WriteCommand is what the edge node does with commands: set a writable
-// point on a Modbus, OPC UA or BACnet source, or the message, a font or a
+// point on a PLC or a Modbus, OPC UA or BACnet source, or the message, a font or a
 // graphic on a sign.
 // Params: {"stream": "setpoint", "value": 21.5}. The older name modbus_write is still taken.
 const WriteCommand = "write"
