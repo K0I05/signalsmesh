@@ -5,10 +5,10 @@ import { api, type Alarm, type Bucket, type Camera, type CameraImage, type Devic
 // opens what its dashboard shows.
 export interface Reader {
   latestMany(q: { labels?: Record<string, string>; devices?: string[]; streams?: string[]; assets?: boolean }): Promise<LatestRows>
-  buckets(device: string, stream: string, q: { from: number; to: number; bucket: string; fn?: string; tz: string }): Promise<{ buckets: Bucket[] }>
+  buckets(device: string, stream: string, q: { from: number; to: number; bucket: string; fn?: string; tz: string }): Promise<{ buckets: Bucket[]; lost?: { ts: string; bad: number }[] }>
   points(device: string, stream: string, from: string, to: string, limit: number): Promise<Point[]>
   mapSettings(): Promise<{ tiles: string; attribution: string }>
-  openAlarms(workspace: string): Promise<Pick<Alarm, 'id' | 'severity' | 'ruleName' | 'resourceName' | 'workspaceId' | 'workspaceName' | 'raisedAt' | 'ackedAt' | 'shelved'>[]>
+  openAlarms(workspace: string): Promise<Pick<Alarm, 'id' | 'severity' | 'ruleName' | 'resourceName' | 'workspaceId' | 'workspaceName' | 'raisedAt' | 'ackedAt' | 'shelved' | 'suspect' | 'unsure'>[]>
   listDevices(labels?: Record<string, string>): Promise<Pick<Device, 'id' | 'name' | 'labels'>[]>
   listAssets(): Promise<Pick<Device, 'id' | 'name' | 'labels'>[]>
   cameras(ids: string[]): Promise<Camera[]>

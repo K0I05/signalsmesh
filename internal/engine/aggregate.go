@@ -13,6 +13,8 @@ type Sample struct {
 	Num float64
 	Txt string
 	IsN bool // Num is valid
+	// Suspect: the quality checks found that something may be wrong with it.
+	Suspect bool
 }
 
 func (s Sample) equals(state any) bool {

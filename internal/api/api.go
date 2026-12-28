@@ -306,6 +306,7 @@ func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options
 	auth("DELETE /api/v1/alarm-rules/{id}", s.deleteAlarmRule)
 	auth("GET /api/v1/workspaces/{id}/alarms", s.listAlarms)
 	s.operationRoutes(auth)
+	s.qualityRoutes(auth)
 
 	auth("POST /api/v1/grants", s.createGrant)
 	auth("GET /api/v1/grants/received", s.listGrantsReceived)

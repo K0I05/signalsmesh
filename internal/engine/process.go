@@ -93,6 +93,9 @@ func (e *Engine) newBatch(ctx context.Context) (*batch, error) {
 			continue
 		}
 		c.Processor = p
+		if c.spec.Kind == CalcQuality {
+			continue // these ran before the values came here
+		}
 		b.calcs = append(b.calcs, c)
 	}
 	autos, err := e.db.EnabledProcessors(ctx, store.Automations)
@@ -391,17 +394,39 @@ func evalErr(where string, err error) error {
 	return evalError{fmt.Errorf("%s: %w", where, err)}
 }
 
+// fresh is the values that just arrived, and which of them are suspect.
+type fresh struct {
+	values  map[string]any
+	suspect []string
+}
+
+func freshOf(it store.QueueItem) fresh {
+	if it.Kind != "data" {
+		return fresh{}
+	}
+	return fresh{it.Values, it.Suspect}
+}
+
+// doubt is the name under which env tells that an input is suspect. It is
+// not a name that expressions can use.
+const doubt = "?suspect"
+
+func doubtful(env map[string]any) bool { return env[doubt] == true }
+
 // env builds the variables for r at time ts. fresh holds the values that
 // just arrived. only limits which inputs are read; nil reads all.
-func (b *batch) env(ctx context.Context, ws string, r *model.Resource, ts time.Time, fresh map[string]any, inputs map[string]Input, only []string) (map[string]any, error) {
-	env := map[string]any{"ts": float64(ts.UnixMilli()), "device": deviceVar(r)}
+func (b *batch) env(ctx context.Context, ws string, r *model.Resource, ts time.Time, fresh fresh, inputs map[string]Input, only []string) (map[string]any, error) {
+	env := map[string]any{"ts": float64(ts.UnixMilli()), "device": deviceVar(r), doubt: false}
 	for name, in := range inputs {
 		if only != nil && !slices.Contains(only, name) {
 			continue
 		}
-		v, err := b.input(ctx, ws, r, ts, fresh, in)
+		v, suspect, err := b.input(ctx, ws, r, ts, fresh, in)
 		if err != nil {
 			return nil, err
+		}
+		if suspect {
+			env[doubt] = true
 		}
 		if v == nil {
 			v = in.Default
@@ -419,21 +444,23 @@ func deviceVar(r *model.Resource) map[string]any {
 	return map[string]any{"id": r.ID, "name": r.Name, "labels": labels}
 }
 
-func (b *batch) input(ctx context.Context, ws string, r *model.Resource, ts time.Time, fresh map[string]any, in Input) (any, error) {
+// input reads one input, and tells whether it is suspect. One that is bad
+// counts as missing.
+func (b *batch) input(ctx context.Context, ws string, r *model.Resource, ts time.Time, fresh fresh, in Input) (any, bool, error) {
 	id := r.ID
 	if in.From != nil {
 		rs, err := b.targets(ctx, ws, in.From, r)
 		if err != nil || len(rs) == 0 {
-			return nil, err
+			return nil, false, err
 		}
 		id = rs[0].ID
 	}
 	if in.Attribute != "" {
 		attrs, err := b.e.db.AttributesOf(ctx, []string{id}, []string{in.Attribute})
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
-		return attrValue(attrs[id][in.Scope+"/"+in.Attribute].Value), nil
+		return attrValue(attrs[id][in.Scope+"/"+in.Attribute].Value), false, nil
 	}
 	if in.Window != 0 {
 		limit := in.Max
@@ -442,24 +469,24 @@ func (b *batch) input(ctx context.Context, ws string, r *model.Resource, ts time
 		}
 		pts, err := b.e.db.RecentPoints(ctx, id, in.Stream, ts.Add(-in.Window.D()), ts, limit)
 		if err != nil || len(pts) == 0 {
-			return nil, err
+			return nil, false, err
 		}
 		out := make(expr.Series, len(pts))
 		for i, p := range pts {
 			out[i] = expr.Point{TS: p.TS, Value: p.Value()}
 		}
-		return out, nil
+		return out, slices.ContainsFunc(pts, store.RawPoint.Suspect), nil
 	}
 	if id == r.ID {
-		if v, ok := fresh[in.Stream]; ok {
-			return v, nil
+		if v, ok := fresh.values[in.Stream]; ok {
+			return v, slices.Contains(fresh.suspect, in.Stream), nil
 		}
 	}
 	p, err := b.e.db.ValueAt(ctx, id, in.Stream, ts)
 	if err != nil || p == nil || (in.MaxAge != 0 && ts.Sub(p.TS) > in.MaxAge.D()) {
-		return nil, err
+		return nil, false, err
 	}
-	return p.Value(), nil
+	return p.Value(), p.Suspect(), nil
 }
 
 func attrValue(raw json.RawMessage) any {
@@ -475,6 +502,7 @@ func attrValue(raw json.RawMessage) any {
 type results struct {
 	streams map[string]any
 	attrs   map[string]map[string]any
+	suspect bool // worked out from suspect readings
 }
 
 func (o *results) add(out Output, v any) error {
@@ -508,6 +536,9 @@ func (o *results) add(out Output, v any) error {
 // write stores results on each target. Attributes that already have the
 // value are left alone, so shared ones are not sent to devices again.
 func (e *Engine) write(ctx context.Context, targets []model.Resource, ts time.Time, o results) error {
+	if o.suspect {
+		ctx = store.WithSuspect(ctx)
+	}
 	for _, t := range targets {
 		if len(o.streams) > 0 {
 			if err := e.db.WritePoints(ctx, t.ID, ts, o.streams); err != nil {
@@ -570,10 +601,7 @@ func (b *batch) calculate(ctx context.Context, c *calculation, r *model.Resource
 		}
 		return nil
 	}
-	fresh := it.Values
-	if it.Kind != "data" {
-		fresh = nil
-	}
+	fresh := freshOf(it)
 	var o results
 	var err error
 	switch c.spec.Kind {
@@ -607,12 +635,13 @@ func (b *batch) calculate(ctx context.Context, c *calculation, r *model.Resource
 	return nil
 }
 
-func (b *batch) expressions(ctx context.Context, c *calculation, r *model.Resource, ts time.Time, fresh map[string]any) (results, map[string]any, error) {
+func (b *batch) expressions(ctx context.Context, c *calculation, r *model.Resource, ts time.Time, fresh fresh) (results, map[string]any, error) {
 	var o results
 	env, err := b.env(ctx, c.WorkspaceID, r, ts, fresh, c.inputs, nil)
 	if err != nil {
 		return o, nil, err
 	}
+	o.suspect = doubtful(env)
 	if c.when != nil {
 		v, err := c.when.Eval(env)
 		if err != nil {
@@ -637,13 +666,14 @@ func (b *batch) expressions(ctx context.Context, c *calculation, r *model.Resour
 	return o, env, nil
 }
 
-func (b *batch) geofence(ctx context.Context, c *calculation, r *model.Resource, ts time.Time, fresh map[string]any) (results, map[string]any, error) {
+func (b *batch) geofence(ctx context.Context, c *calculation, r *model.Resource, ts time.Time, fresh fresh) (results, map[string]any, error) {
 	var o results
 	pos := c.spec.Position
 	env, err := b.env(ctx, c.WorkspaceID, r, ts, fresh, map[string]Input{pos.Lat: {Stream: pos.Lat}, pos.Lon: {Stream: pos.Lon}}, nil)
 	if err != nil {
 		return o, nil, err
 	}
+	o.suspect = doubtful(env)
 	lat, ok1 := env[pos.Lat].(float64)
 	lon, ok2 := env[pos.Lon].(float64)
 	if !ok1 || !ok2 || !goodPoint(lat, lon) {
@@ -778,6 +808,7 @@ func (b *batch) combineMembers(ctx context.Context, c *calculation, target *mode
 	for i := range members {
 		m := &members[i]
 		env := map[string]any{"ts": float64(b.now.UnixMilli()), "device": deviceVar(m)}
+		doubts := false
 		for name, in := range c.inputs {
 			v := in.Default
 			if in.Attribute != "" {
@@ -788,8 +819,9 @@ func (b *batch) combineMembers(ctx context.Context, c *calculation, target *mode
 				if p.TS.After(newest) {
 					newest = p.TS
 				}
-				if in.MaxAge == 0 || b.now.Sub(p.TS) <= in.MaxAge.D() {
+				if !p.Bad() && (in.MaxAge == 0 || b.now.Sub(p.TS) <= in.MaxAge.D()) {
 					v = p.Value()
+					doubts = doubts || p.Suspect()
 				}
 			}
 			env[name] = v
@@ -804,6 +836,7 @@ func (b *batch) combineMembers(ctx context.Context, c *calculation, target *mode
 			}
 		}
 		used++
+		o.suspect = o.suspect || doubts
 		for j, p := range c.outputs {
 			v, err := p.Eval(env)
 			if err != nil {
@@ -859,6 +892,9 @@ func (e *Engine) BackfillCalc(ctx context.Context, ws, id string, from time.Time
 	streams := c.triggers("data")
 	if c.spec.Kind == CalcRollup {
 		return 0, &store.InvalidError{Msg: "a rollup uses latest values and has no history to work out; use a flow for past windows"}
+	}
+	if c.spec.Kind == CalcQuality {
+		return 0, &store.InvalidError{Msg: "readings are checked as they arrive; try the checks to see what they make of past ones"}
 	}
 	if c.spec.Kind == CalcLevels {
 		return 0, &store.InvalidError{Msg: "levels follow new readings and have no history to work out"}

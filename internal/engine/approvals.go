@@ -242,11 +242,7 @@ func (b *batch) endLive(ctx context.Context, a *automation, r *model.Resource, i
 			b.count(store.Automations, a.ID, 0, fmt.Errorf("%s: end.when: %w", r.Name, err))
 			continue
 		}
-		var fresh map[string]any
-		if it.Kind == "data" {
-			fresh = it.Values
-		}
-		env, err := b.env(ctx, a.WorkspaceID, r, it.TS, fresh, inputs, p.Vars())
+		env, err := b.env(ctx, a.WorkspaceID, r, it.TS, freshOf(it), inputs, p.Vars())
 		if err != nil {
 			return err
 		}

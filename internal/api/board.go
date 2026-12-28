@@ -284,6 +284,8 @@ func (s *Server) boardAlarms(w http.ResponseWriter, r *http.Request, c *caller) 
 		Severity     string     `json:"severity"`
 		RaisedAt     time.Time  `json:"raisedAt"`
 		AckedAt      *time.Time `json:"ackedAt"`
+		Suspect      bool       `json:"suspect,omitempty"`
+		Unsure       bool       `json:"unsure,omitempty"`
 	}
 	out := []item{}
 	gate := &streamGate{s: s, c: c, grants: map[string][]access.Grant{}}
@@ -301,7 +303,7 @@ func (s *Server) boardAlarms(w http.ResponseWriter, r *http.Request, c *caller) 
 			return
 		}
 		if ok {
-			out = append(out, item{a.ID, a.RuleName, a.ResourceName, a.Severity, a.RaisedAt, a.AckedAt})
+			out = append(out, item{a.ID, a.RuleName, a.ResourceName, a.Severity, a.RaisedAt, a.AckedAt, a.Suspect, a.Unsure})
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": out})

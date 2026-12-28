@@ -137,7 +137,7 @@ func TestShelfEndsAsAnAlarmComes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, err := f.db.RaiseAlarm(f.ctx, rule, id, "major", f.now, nil)
+	first, err := f.db.RaiseAlarm(f.ctx, rule, id, "major", f.now, nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestShelfEndsAsAnAlarmComes(t *testing.T) {
 	}
 	f.now = f.now.Add(2 * time.Minute)
 	err = f.db.InTx(f.ctx, func(tx *store.Store) error {
-		a, err := tx.RaiseAlarm(f.ctx, rule, id, "major", f.now, nil)
+		a, err := tx.RaiseAlarm(f.ctx, rule, id, "major", f.now, nil, false)
 		if err != nil {
 			return err
 		}

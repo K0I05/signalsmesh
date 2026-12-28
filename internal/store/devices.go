@@ -11,6 +11,7 @@ import (
 	"github.com/K0I05/signalsmesh/internal/access"
 	"github.com/K0I05/signalsmesh/internal/ingest"
 	"github.com/K0I05/signalsmesh/internal/model"
+	"github.com/K0I05/signalsmesh/internal/quality"
 )
 
 const resourceCols = `id::text, kind, owner_workspace::text, name, labels, device_type_id::text, created_at`
@@ -264,6 +265,10 @@ type Point struct {
 	TS    time.Time `json:"ts"`
 	Value any       `json:"value"`
 	Scope string    `json:"scope,omitempty"` // of an attribute
+	// What the quality checks made of it, and which ones it failed; nil when
+	// nothing checked it.
+	Mark   *quality.Mark `json:"mark,omitempty"`
+	Checks []string      `json:"checks,omitempty"`
 }
 
 // WritePoints stores samples for a device and updates latest values.
@@ -278,7 +283,7 @@ func (s *Store) WriteSamples(ctx context.Context, resourceID string, samples []i
 	for _, sm := range samples {
 		n += len(sm.Values)
 	}
-	err := s.store(ctx, &write{resource: resourceID, samples: samples, trail: trailOf(ctx), work: workOf(ctx), points: n})
+	err := s.store(ctx, &write{resource: resourceID, samples: samples, trail: trailOf(ctx), work: workOf(ctx), points: n, suspect: suspectOf(ctx)})
 	if err == nil {
 		s.touch(ChangeData, resourceID)
 	}
@@ -330,7 +335,7 @@ func (s *Store) LatestMany(ctx context.Context, resourceIDs, streams []string) (
 	if len(streams) == 0 {
 		streams = nil
 	}
-	rows, err := s.db.Query(ctx, `SELECT resource_id::text, stream, ts, num, txt FROM stream_latest
+	rows, err := s.db.Query(ctx, `SELECT resource_id::text, stream, ts, num, txt, mark, checks FROM stream_latest
 		WHERE resource_id = ANY($1::uuid[]) AND ($2::text[] IS NULL OR stream = ANY($2))`, uids(resourceIDs), streams)
 	if err != nil {
 		return nil, err
@@ -342,7 +347,7 @@ func (s *Store) LatestMany(ctx context.Context, resourceIDs, streams []string) (
 		var p Point
 		var num *float64
 		var txt *string
-		if err := rows.Scan(&id, &stream, &p.TS, &num, &txt); err != nil {
+		if err := rows.Scan(&id, &stream, &p.TS, &num, &txt, &p.Mark, &p.Checks); err != nil {
 			return nil, err
 		}
 		p.Value = joinValue(num, txt)
@@ -357,7 +362,7 @@ func (s *Store) LatestMany(ctx context.Context, resourceIDs, streams []string) (
 // Points returns samples of one stream in [from, to), oldest first.
 func (s *Store) Points(ctx context.Context, resourceID, stream string, from, to time.Time, limit int) ([]Point, error) {
 	rows, err := s.db.Query(ctx, `
-		SELECT ts, num, txt FROM stream_points
+		SELECT ts, num, txt, mark, checks FROM stream_points
 		WHERE resource_id = $1::uuid AND stream = $2 AND ts >= $3 AND ts < $4
 		ORDER BY ts LIMIT $5`, uid(resourceID), stream, from, to, limit)
 	if err != nil {
@@ -367,7 +372,7 @@ func (s *Store) Points(ctx context.Context, resourceID, stream string, from, to 
 		var p Point
 		var num *float64
 		var txt *string
-		err := r.Scan(&p.TS, &num, &txt)
+		err := r.Scan(&p.TS, &num, &txt, &p.Mark, &p.Checks)
 		p.Value = joinValue(num, txt)
 		return p, err
 	})

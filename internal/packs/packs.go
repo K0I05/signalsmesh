@@ -28,7 +28,7 @@ var All = []Pack{
 		Description: "Wind speed and direction (m/s, degrees), temperature, humidity and pressure: 2-minute, 10-minute and hourly wind statistics, a gale alarm, and a dashboard.",
 		Label:       "kind=weather-station"},
 	{Name: "road-weather", Title: "Road weather",
-		Description: "Roadside weather stations (NTCIP 1204): ice, freezing, visibility, gust and fault alarms, road surface temperatures, and a dashboard with a map.",
+		Description: "Roadside weather stations (NTCIP 1204): ice, freezing, visibility, gust and fault alarms, road surface temperatures, checks that mark suspect and bad readings, and a dashboard with a map.",
 		Label:       "kind=road-weather"},
 	{Name: "weather-radar", Title: "Weather radar",
 		Description: "Warnings up to an hour before rain, snow or freezing rain reaches a road, from the public weather radar of North America. Switch it on in the tab Radar of each stretch of road (an asset with a line) or weather station.",

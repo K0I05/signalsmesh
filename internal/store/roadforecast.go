@@ -161,7 +161,7 @@ func (s *Store) RoadWeather(ctx context.Context, cell string) (w []roadcast.Weat
 func (s *Store) RoadReadings(ctx context.Context, id string, setup roadcast.Setup, from, to time.Time) (list []roadcast.Reading, last time.Time, err error) {
 	rows, err := s.db.Query(ctx, `SELECT date_bin($5::interval, ts, 'epoch'::timestamptz) AS bin, stream, max(ts),
 			avg(num) FILTER (WHERE num <> 'NaN'), (array_agg(txt ORDER BY ts DESC) FILTER (WHERE txt IS NOT NULL))[1]
-		FROM stream_points WHERE resource_id = $1::uuid AND stream = ANY($2) AND ts > $3 AND ts <= $4
+		FROM stream_points WHERE resource_id = $1::uuid AND stream = ANY($2) AND ts > $3 AND ts <= $4 AND `+notBad+`
 		GROUP BY 1, 2 ORDER BY 1`, uid(id), setup.Reads(), from, to, roadBin.String())
 	if err != nil {
 		return nil, last, mapErr(err)

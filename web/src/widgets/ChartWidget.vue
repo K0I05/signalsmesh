@@ -24,6 +24,8 @@ interface Pt {
   v: number
   y0: number // where the mark starts: 0, or the top of the series below
   y1: number
+  suspect: number // how many readings the quality checks marked
+  bad: number // left out of v
 }
 interface Series {
   key: string
@@ -32,6 +34,7 @@ interface Series {
   right: boolean
   earlier: boolean // the compared period
   pts: Pt[]
+  lost: { t: number; bad: number }[] // times with bad readings only
 }
 const loaded = ref<Series[]>([])
 const shown = ref<{ w: TimeWindow; bucket: number }>({ w: props.window, bucket: 60 })
@@ -72,7 +75,8 @@ async function load() {
               index: i,
               right: isRight(s),
               earlier: back > 0,
-              pts: r.buckets.map((b) => ({ t: new Date(b.ts).getTime() + back, v: b.value, y0: 0, y1: b.value })),
+              pts: r.buckets.map((b) => ({ t: new Date(b.ts).getTime() + back, v: b.value, y0: 0, y1: b.value, suspect: b.suspect ?? 0, bad: b.bad ?? 0 })),
+              lost: (r.lost ?? []).map((b) => ({ t: new Date(b.ts).getTime() + back, bad: b.bad })),
             }))
             .catch(() => null),
         )
@@ -102,13 +106,13 @@ const series = computed(() => {
   const down = new Map<number, number>()
   const times = [...new Set(vis.flatMap((s) => s.pts.map((p) => p.t)))].sort((a, b) => a - b)
   return vis.map((s) => {
-    const have = new Map(s.pts.map((p) => [p.t, p.v]))
+    const have = new Map(s.pts.map((p) => [p.t, p]))
     const pts = (style.value === 'area' ? times : s.pts.map((p) => p.t)).map((t) => {
-      const v = have.get(t) ?? 0
+      const v = have.get(t)?.v ?? 0
       const m = v < 0 ? down : up
       const y0 = m.get(t) ?? 0
       m.set(t, y0 + v)
-      return { t, v, y0, y1: y0 + v }
+      return { t, v, y0, y1: y0 + v, suspect: have.get(t)?.suspect ?? 0, bad: have.get(t)?.bad ?? 0 }
     })
     return { ...s, pts }
   })
@@ -229,6 +233,25 @@ const bars = computed(() => {
     }),
   )
 })
+// What the quality checks marked: suspect readings on the line itself, and
+// bad ones, which are left out of it, along the bottom. Close ones share a
+// mark, so that a long fault does not hide the chart.
+const marks = computed(() => {
+  const thin = (list: { x: number; y: number }[]) => {
+    const out: typeof list = []
+    for (const m of list) if (!out.length || m.x - out[out.length - 1]!.x >= 10) out.push(m)
+    return out
+  }
+  const now = series.value.filter((s) => !s.earlier)
+  const middle = (t: number) => (style.value === 'bar' ? x(t + shown.value.bucket * 500) : x(t))
+  return {
+    suspect: now.flatMap((s) => thin(s.pts.filter((p) => p.suspect).map((p) => ({ x: middle(p.t), y: clampY(y(p.y1, s.right)) })))),
+    bad: thin(
+      now.flatMap((s) => [...s.pts.filter((p) => p.bad).map((p) => p.t), ...s.lost.map((l) => l.t)]).sort((a, b) => a - b)
+        .map((t) => ({ x: middle(t), y: pad.value.t + plot.value.h - 5 })),
+    ),
+  }
+})
 const empty = computed(() => !loaded.value.some((s) => s.pts.length))
 
 // ---- Pointer: read values, drag to zoom ----
@@ -260,6 +283,8 @@ const reading = computed(() => {
   const t = hover.value.t
   const bucket = shown.value.bucket * 1000
   let at: number | null = null
+  // A stretch of bad readings only has nothing on the line to point at.
+  for (const s of series.value) for (const l of s.earlier ? [] : s.lost) if (Math.abs(l.t - t) <= bucket / 2) at = l.t
   const nearest = series.value.map((s) => {
     let best: Pt | undefined
     // A bar is read under the pointer; a line at the closest point.
@@ -275,6 +300,8 @@ const reading = computed(() => {
   return {
     at: at as number,
     title: fmtTime(at, props.timezone, o),
+    // Bad readings around here, also where a series has no good ones.
+    lost: series.value.filter((s) => !s.earlier).flatMap((s) => s.lost.filter((l) => Math.abs(l.t - at!) < bucket).slice(0, 1).map((l) => ({ key: s.key, label: s.label, bad: l.bad }))),
     rows: list.map(({ s, p }) => ({
       key: s.key,
       label: s.label,
@@ -283,6 +310,7 @@ const reading = computed(() => {
       text: fmt(p.v, s.right ? { ...props.widget, options: { ...opts.value, unit: opts.value.rightUnit } } : props.widget),
       cx: x(p.t),
       cy: y(p.y1, s.right),
+      note: [p.suspect && `${p.suspect} suspect`, p.bad && `${p.bad} bad left out`].filter(Boolean).join(', '),
     })),
   }
 })
@@ -360,6 +388,10 @@ defineExpose({ csv, everything })
               <circle v-for="d in l.dots" :key="d.cx" :cx="d.cx" :cy="d.cy" r="3" :fill="colorOf(l.s.index)" />
             </g>
           </svg>
+          <g class="marks">
+            <path v-for="(m, i) in marks.suspect" :key="'s' + i" class="suspect" :d="`M${m.x} ${m.y - 5}l5 5l-5 5l-5 -5z`" />
+            <path v-for="(m, i) in marks.bad" :key="'b' + i" class="bad" :d="`M${m.x - 3.5} ${m.y - 3.5}l7 7m0 -7l-7 7`" />
+          </g>
           <g class="limit">
             <text v-for="t in thresholds" :key="'n' + t.value + t.label" :x="pad.l + plot.w - 4" :y="y(t.value) - 4" text-anchor="end">{{ t.label ? t.label + ' ' : '' }}{{ fmt(t.value, widget) }}</text>
           </g>
@@ -371,11 +403,16 @@ defineExpose({ csv, everything })
           </template>
           <rect v-if="drag" class="zoom" :x="Math.min(drag.a, drag.b)" :width="Math.abs(drag.a - drag.b)" :y="pad.t" :height="plot.h" />
         </svg>
-        <p v-if="empty" class="muted w-none">No data in this period.</p>
+        <p v-if="empty" class="muted w-none">{{ marks.bad.length ? 'No good readings in this period.' : 'No data in this period.' }}</p>
         <div v-if="reading && !drag && hover" class="tip" :style="hover.px > size.w / 2 ? { right: `${size.w - hover.px + 14}px` } : { left: `${hover.px + 14}px` }">
           <div class="tip-time">{{ reading.title }}</div>
-          <div v-for="r in reading.rows" :key="r.key"><i :style="{ background: colorOf(r.index), opacity: r.earlier ? 0.5 : 1 }"></i>{{ r.label }}: <b>{{ r.text }}</b></div>
+          <div v-for="r in reading.rows" :key="r.key"><i :style="{ background: colorOf(r.index), opacity: r.earlier ? 0.5 : 1 }"></i>{{ r.label }}: <b>{{ r.text }}</b><span v-if="r.note" class="tip-note"> ({{ r.note }})</span></div>
+          <div v-for="l in reading.lost" :key="'x' + l.key">{{ l.label }}: <b>{{ l.bad }} bad left out</b></div>
         </div>
+      </div>
+      <div v-if="marks.suspect.length || marks.bad.length" class="legend marks">
+        <span v-if="marks.suspect.length"><svg width="12" height="12" aria-hidden="true"><path class="suspect" d="M6 1l5 5l-5 5l-5 -5z" /></svg>suspect readings</span>
+        <span v-if="marks.bad.length"><svg width="12" height="12" aria-hidden="true"><path class="bad" d="M2.5 2.5l7 7m0 -7l-7 7" /></svg>bad readings, left out</span>
       </div>
       <div v-if="loaded.length > 1" class="legend">
         <button v-for="s in loaded" :key="s.key" type="button" :class="{ off: hidden.has(s.key) }" :aria-pressed="!hidden.has(s.key)" title="Show or hide" @click.stop="toggle(s.key)">

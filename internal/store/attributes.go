@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/K0I05/signalsmesh/internal/model"
+	"github.com/K0I05/signalsmesh/internal/quality"
 	"github.com/K0I05/signalsmesh/internal/radar"
 	"github.com/K0I05/signalsmesh/internal/roadcast"
 	"github.com/K0I05/signalsmesh/internal/signalperf"
@@ -67,6 +68,9 @@ func (s *Store) SetAttributes(ctx context.Context, deviceID, scope string, value
 		return nil
 	}
 	defer s.touch(ChangeAttributes, deviceID)
+	if _, ok := values[quality.LimitsKey]; ok {
+		defer s.quality.forget()
+	}
 	// A device that describes itself as a camera is listed with the cameras
 	// before its first picture.
 	isCamera := scope == ScopeClient && bytes.HasPrefix(bytes.TrimSpace(values["camera"]), []byte("{"))
@@ -150,6 +154,9 @@ func (s *Store) SetAttributes(ctx context.Context, deviceID, scope string, value
 // attribute does not exist.
 func (s *Store) DeleteAttribute(ctx context.Context, deviceID, scope, key string) error {
 	defer s.touch(ChangeAttributes, deviceID)
+	if key == quality.LimitsKey {
+		defer s.quality.forget()
+	}
 	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		if scope == ScopeShared {
 			if err := stopped(ctx, tx, deviceID); err != nil {

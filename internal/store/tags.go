@@ -216,7 +216,9 @@ func (s *Store) readings(ctx context.Context, deviceID string, ls []model.Interl
 		return nil, now, err
 	}
 	for name, p := range latest[deviceID] {
-		out[name] = model.Reading{Value: p.Value(), TS: p.TS}
+		if !p.Bad() {
+			out[name] = model.Reading{Value: p.Value(), TS: p.TS}
+		}
 	}
 	set, err := s.AttributesOf(ctx, []string{deviceID}, attrs)
 	if err != nil {

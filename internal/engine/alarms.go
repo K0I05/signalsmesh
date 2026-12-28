@@ -167,7 +167,7 @@ func (e *Engine) RunAlarms(ctx context.Context) error {
 // RunAlarmRule checks the latest value of each matching device. A condition
 // must hold for the rule's "for" duration before an alarm is raised; the
 // alarm clears as soon as the condition stops holding, or the rule no longer
-// covers the device.
+// covers the device. While the latest value is bad, nothing changes.
 func (e *Engine) RunAlarmRule(ctx context.Context, r store.AlarmRule) error {
 	spec, err := DecodeAlarmSpec(r.Spec)
 	if err != nil {
@@ -217,8 +217,9 @@ func (e *Engine) RunAlarmRule(ctx context.Context, r store.AlarmRule) error {
 	}
 	var begins []begin
 	type raise struct {
-		device string
-		value  *float64
+		device  string
+		value   *float64
+		suspect bool
 	}
 	var raises []raise
 	for id := range pending {
@@ -241,6 +242,9 @@ func (e *Engine) RunAlarmRule(ctx context.Context, r store.AlarmRule) error {
 	}
 	for _, d := range devs {
 		p, ok := latest[d.ID][spec.Source.Stream]
+		if p.Bad() && spec.Condition.Op != opSilent {
+			continue // it tells nothing: what is on stays on, and nothing starts
+		}
 		v, isNum := toFloat(p.Value())
 		holds := ok && isNum && spec.Condition.Holds(v)
 		if spec.Condition.Op == opSilent {
@@ -272,7 +276,7 @@ func (e *Engine) RunAlarmRule(ctx context.Context, r store.AlarmRule) error {
 		if !isNum {
 			value = nil
 		}
-		raises = append(raises, raise{d.ID, value})
+		raises = append(raises, raise{d.ID, value, isNum && p.Suspect()})
 	}
 	if len(forget)+len(clear)+len(begins)+len(raises) == 0 {
 		return nil
@@ -302,7 +306,7 @@ func (e *Engine) RunAlarmRule(ctx context.Context, r store.AlarmRule) error {
 			}
 		}
 		for _, x := range raises {
-			raised, err := tx.RaiseAlarm(ctx, r, x.device, spec.Severity, now, x.value)
+			raised, err := tx.RaiseAlarm(ctx, r, x.device, spec.Severity, now, x.value, x.suspect)
 			if errors.Is(err, store.ErrConflict) {
 				continue
 			} else if err != nil {
@@ -320,7 +324,7 @@ func (e *Engine) RunAlarmRule(ctx context.Context, r store.AlarmRule) error {
 // systems that the rule notifies.
 func (e *Engine) tell(ctx context.Context, tx *store.Store, spec AlarmSpec, ev Event) error {
 	now := e.Now().UTC()
-	vals := map[string]any{"kind": ev.Kind, "alarm": ev.Alarm.RuleName, "severity": ev.Alarm.Severity, "value": nil}
+	vals := map[string]any{"kind": ev.Kind, "alarm": ev.Alarm.RuleName, "severity": ev.Alarm.Severity, "value": nil, "suspect": ev.Alarm.Suspect}
 	if ev.Alarm.RaiseValue != nil {
 		vals["value"] = *ev.Alarm.RaiseValue
 	}

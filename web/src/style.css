@@ -121,6 +121,9 @@ h2 { margin-top: 32px; }
 .pill { margin-left: 6px; }
 .sev-critical, .sev-major { background: var(--bad-bg); color: var(--bad-text); }
 .sev-minor, .sev-warning { background: var(--warn-bg); color: var(--warn-text); }
+.mark-good { background: var(--good-bg); color: var(--good-text); }
+.mark-suspect { background: var(--warn-bg); color: var(--warn-text); }
+.mark-bad { background: var(--bad-bg); color: var(--bad-text); }
 .sev-info { background: var(--info-bg); color: var(--info-text); }
 textarea { padding: 6px 8px; border: 1px solid var(--line-strong); border-radius: 6px; font: 13px ui-monospace, monospace; }
 .actions { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -155,6 +158,11 @@ textarea { padding: 6px 8px; border: 1px solid var(--line-strong); border-radius
 .w-plot .limit line { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 6 4; }
 .w-plot .limit text { fill: var(--text-2); paint-order: stroke; stroke: var(--surface); stroke-width: 3px; }
 .w-plot .cursor { stroke: var(--axis); }
+.w-plot .marks .suspect, .legend .suspect { fill: var(--surface); stroke: var(--warn-line); stroke-width: 2; }
+.w-plot .marks .bad, .legend .bad { fill: none; stroke: var(--bad); stroke-width: 2; stroke-linecap: round; }
+.legend.marks span { display: inline-flex; gap: 5px; align-items: center; font-size: 12px; color: var(--text-3); }
+.tip-note { color: var(--warn-text); }
+.w-table td small { margin-left: 4px; }
 .w-plot .zoom { fill: var(--accent); opacity: 0.15; }
 .w-none { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; pointer-events: none; }
 .legend { display: flex; gap: 2px 12px; flex-wrap: wrap; max-height: 40%; overflow: auto; flex: none; }
@@ -824,7 +832,8 @@ html:has(dialog[open]) { overflow: hidden; }
 .lost { position: sticky; top: 0; z-index: 1500; margin: 0; padding: 8px 16px; background: var(--bad-fill); color: #fff; }
 .w-value.old .w-big, .w-light.old b, td.old { color: var(--faint-2); }
 .w-value.old .w-big, .w-light.old > span > b { font-weight: 400; text-decoration: underline dotted; text-underline-offset: 4px; }
-.w-value.old .hint b, .w-light.old small b, td.old small { color: var(--warn-text); }
+.w-value.bad .w-big { color: var(--faint-2); text-decoration: line-through; text-decoration-thickness: 2px; }
+.w-value .doubt, .w-table td small, .w-value.old .hint b, .w-light.old small b, td.old small { color: var(--warn-text); }
 .w-light.old i { box-shadow: inset 0 0 0 2px var(--off); }
 .w-dial.old .big, .w-gbar.old b { opacity: 0.55; }
 .w-dial.old figcaption, .w-gbar.old .hint { color: var(--warn-text); }
