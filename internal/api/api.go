@@ -49,6 +49,7 @@ type Options struct {
 	AIModel    string        // Claude model for the assistant (default DefaultAssistantModel)
 	AIBaseURL  string        // Anthropic API address override (tests, proxies)
 	Live       *live.Hub     // change notices for GET /api/v1/live; nil turns live updates off
+	Trackers   *TrackerInfo  // set when GPS trackers can connect
 	LoRaWAN    *LoRaWANInfo  // set when the LoRaWAN network server runs
 	// MapTiles is the tile address for map tiles, like
 	// https://tile.example.com/{z}/{x}/{y}.png; empty draws maps without a
@@ -290,6 +291,7 @@ func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options
 
 	s.incidentRoutes(auth)
 	s.overviewRoutes(auth)
+	s.vehicleRoutes(auth)
 	s.systemRoutes(auth)
 
 	auth("GET /api/v1/workspaces/{id}/alarm-rules", s.listAlarmRules)

@@ -15,6 +15,7 @@ import (
 	"github.com/K0I05/signalsmesh/internal/model"
 	"github.com/K0I05/signalsmesh/internal/secrets"
 	"github.com/K0I05/signalsmesh/internal/store"
+	"github.com/K0I05/signalsmesh/internal/vehicle"
 )
 
 // ---- Secrets ----
@@ -427,6 +428,9 @@ func (s *Server) hookDevice(r *http.Request, x store.Integration, sp convert.Spe
 		return d, "", err
 	}
 	labels := map[string]string{}
+	if sp.Preset == "traccar" { // vehicles, which may stand for a night or a weekend
+		labels["kind"], labels["quiet_after"] = "vehicle", "2d"
+	}
 	for k, v := range sp.Labels {
 		labels[k] = v
 	}
@@ -445,6 +449,11 @@ func (s *Server) hookDevice(r *http.Request, x store.Integration, sp convert.Spe
 	if errors.Is(err, store.ErrConflict) { // created by a concurrent post, or a name clash with a label match
 		if d, err = s.db.DeviceByName(ctx, x.WorkspaceID, key); err == nil {
 			return d, "", nil
+		}
+	}
+	if err == nil && sp.Preset == "traccar" { // all it has are vehicles
+		if err := s.db.SetAttributes(ctx, d.ID, store.ScopeServer, map[string]json.RawMessage{vehicle.SetupKey: json.RawMessage("{}")}); err != nil {
+			return d, "", err
 		}
 	}
 	if err == nil {

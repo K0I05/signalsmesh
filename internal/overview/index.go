@@ -18,6 +18,7 @@ import (
 	"github.com/K0I05/signalsmesh/internal/access"
 	"github.com/K0I05/signalsmesh/internal/model"
 	"github.com/K0I05/signalsmesh/internal/store"
+	"github.com/K0I05/signalsmesh/internal/vehicle"
 )
 
 // Status is how something is doing.
@@ -52,7 +53,7 @@ var positions = [][2]string{{"latitude", "longitude"}, {"lat", "lon"}, {"lat", "
 // PositionStreams and PositionNotes are what an Index needs to place things.
 var (
 	PositionStreams = []string{"latitude", "longitude", "lat", "lon", "lng"}
-	PositionNotes   = append(slices.Clone(PositionStreams), model.PathAttribute)
+	PositionNotes   = append(slices.Clone(PositionStreams), model.PathAttribute, vehicle.SetupKey)
 )
 
 // setScopes are the scopes of attributes that people set, the one that counts
@@ -211,6 +212,11 @@ func (it *Item) place(streams map[string]store.Point, notes map[string]store.Att
 			it.sent, it.streams, it.sentAt = &Place{lat, lon}, p[:], streams[p[0]].TS
 			break
 		}
+	}
+	// But a vehicle is where it says it is, not where someone once put it.
+	if _, ok := notes[store.ScopeServer+"/"+vehicle.SetupKey]; ok && it.sent != nil {
+		it.at = it.sent
+		return
 	}
 	for _, scope := range setScopes {
 		if it.at = noted(notes, scope); it.at != nil {

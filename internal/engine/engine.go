@@ -36,6 +36,7 @@ type Engine struct {
 	member      membership
 	MailPerHour int // most emails of automations and reports a workspace sends in an hour; 0 is any number
 	mailed      mailCount
+	roads       roadNets
 }
 
 // DefaultKeepImages is how many days pictures are kept unless set otherwise.
@@ -73,6 +74,9 @@ func (e *Engine) RunOnce(ctx context.Context) error {
 		return err
 	}
 	if err := e.RunRoads(ctx); err != nil {
+		return err
+	}
+	if err := e.RunVehicles(ctx); err != nil {
 		return err
 	}
 	if err := e.EndShelves(ctx); err != nil {

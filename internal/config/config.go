@@ -31,6 +31,8 @@ type Config struct {
 	LoRaWANAddr    string        // SIGNALSMESH_LORAWAN_ADDR, UDP address for gateways (like :1700); empty is off
 	LoRaWANRegion  string        // SIGNALSMESH_LORAWAN_REGION, US915 (default) or EU868
 	LoRaWANNetID   string        // SIGNALSMESH_LORAWAN_NETID, 6 hex digits (default 000000, for private networks)
+	TrackerAddr    string        // SIGNALSMESH_TRACKER_ADDR, TCP address for GPS trackers of vehicles (like :5027); empty is off
+	TrackerTLSAddr string        // SIGNALSMESH_TRACKER_TLS_ADDR, the same encrypted, with the certificate of MQTT; empty is off
 	MapTiles       string        // SIGNALSMESH_MAP_TILES, tile address for map tiles; default OpenStreetMap, "off" for none
 	MapAttribution string        // SIGNALSMESH_MAP_ATTRIBUTION, credit shown on maps, as HTML
 	KeepSignals    int           // SIGNALSMESH_SIGNAL_LOG_DAYS, days the logs of traffic signals are kept, default 90; 0 keeps them
@@ -66,6 +68,8 @@ func FromEnv() Config {
 		LoRaWANAddr:    os.Getenv("SIGNALSMESH_LORAWAN_ADDR"),
 		LoRaWANRegion:  env("SIGNALSMESH_LORAWAN_REGION", "US915"),
 		LoRaWANNetID:   env("SIGNALSMESH_LORAWAN_NETID", "000000"),
+		TrackerAddr:    os.Getenv("SIGNALSMESH_TRACKER_ADDR"),
+		TrackerTLSAddr: os.Getenv("SIGNALSMESH_TRACKER_TLS_ADDR"),
 		MapTiles:       env("SIGNALSMESH_MAP_TILES", "https://tile.openstreetmap.org/{z}/{x}/{y}.png"),
 		MapAttribution: env("SIGNALSMESH_MAP_ATTRIBUTION", `© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors`),
 		KeepSignals:    max(0, envInt("SIGNALSMESH_SIGNAL_LOG_DAYS", 90)),

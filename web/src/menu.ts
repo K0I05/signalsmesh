@@ -17,6 +17,7 @@ export const MENU: { title: string; pages: Page[] }[] = [
       { to: '/assets', name: 'Assets', icon: 'assets', also: 'sites roads segments buildings map position' },
       { to: '/cameras', name: 'Cameras', icon: 'cameras', also: 'pictures images photos snapshots' },
       { to: '/signals', name: 'Signals', icon: 'signals', also: 'traffic lights performance split phase green arrivals coordination' },
+      { to: '/vehicles', name: 'Vehicles', icon: 'vehicles', also: 'fleet trucks avl gps tracker trips plow salt spreader winter maintenance roads teltonika traccar' },
       { to: '/alarms', name: 'Alarms', icon: 'alarms', also: 'rules alerts notifications shelve acknowledge' },
       { to: '/log', name: 'Operator log', icon: 'log', also: 'logbook shift handover notes history who did what commands tags audit' },
       { to: '/incidents', name: 'Incidents', icon: 'incidents', also: 'crash accident event response plan log emergency' },

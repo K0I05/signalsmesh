@@ -11,6 +11,7 @@ import (
 	"github.com/K0I05/signalsmesh/internal/quality"
 	"github.com/K0I05/signalsmesh/internal/roadcast"
 	"github.com/K0I05/signalsmesh/internal/signalperf"
+	"github.com/K0I05/signalsmesh/internal/vehicle"
 )
 
 // Attribute scopes.
@@ -132,6 +133,13 @@ func (s *Store) SetAttributes(ctx context.Context, deviceID, scope string, value
 			ON CONFLICT (resource_id, scope, key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
 			deviceID, scope, keys, vals); err != nil {
 			return mapErr(err)
+		}
+		if _, ok := values[vehicle.SetupKey]; ok && scope == ScopeServer {
+			// A new vehicle has been on roads before, if it sent where it was.
+			if _, err := tx.Exec(ctx, `INSERT INTO vehicle_changes (resource_id, from_ts, to_ts) VALUES ($1::uuid, now() - interval '1 day', now())
+				ON CONFLICT DO NOTHING`, uid(deviceID)); err != nil {
+				return mapErr(err)
+			}
 		}
 		if scope == ScopeShared {
 			if _, err := tx.Exec(ctx, `UPDATE resources SET shared_attrs_at = clock_timestamp() WHERE id = $1::uuid`, uid(deviceID)); err != nil {

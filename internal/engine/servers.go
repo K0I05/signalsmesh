@@ -32,6 +32,7 @@ const (
 	signalParts = 8 // the signals are divided into this many jobs
 	reportParts = 4 // and the reports
 	roadParts   = 4 // and the road forecasts
+	fleetParts  = 4 // and the vehicles
 	// clockTolerance is how far a server's clock may be off before it warns.
 	// Windows close by the clock of the server that works them out.
 	clockTolerance = 2 * time.Second
@@ -151,12 +152,15 @@ func pause(ctx context.Context, d time.Duration) {
 
 // jobs are what the install needs done besides flows, rules and the queue.
 func jobs() []string {
-	out := []string{"rollouts", "incidents", "shelves", "cleanup", "roadweather"}
+	out := []string{"rollouts", "incidents", "shelves", "cleanup", "roadweather", "roadservice"}
 	for i := range signalParts {
 		out = append(out, "signals/"+strconv.Itoa(i))
 	}
 	for i := range roadParts {
 		out = append(out, "roads/"+strconv.Itoa(i))
+	}
+	for i := range fleetParts {
+		out = append(out, "vehicles/"+strconv.Itoa(i))
 	}
 	for i := range reportParts {
 		out = append(out, "reports/"+strconv.Itoa(i))
@@ -277,6 +281,8 @@ func (e *Engine) jobWork(every time.Duration) worker {
 			began = began.Add(time.Hour - every)
 		} else if w.ID == "roadweather" {
 			began = began.Add(max(weatherEvery-every, 0))
+		} else if w.ID == "roadservice" {
+			began = began.Add(max(serviceEvery-every, 0))
 		}
 		e.finish(ctx, began.Add(every), w)
 	}}
@@ -294,6 +300,8 @@ func (e *Engine) job(ctx context.Context, name string) error {
 		return e.cleanUp(ctx)
 	case "roadweather":
 		return e.runRoadWeather(ctx)
+	case "roadservice":
+		return e.runRoadService(ctx)
 	}
 	var part int
 	if _, err := fmt.Sscanf(name, "signals/%d", &part); err == nil {
@@ -301,6 +309,9 @@ func (e *Engine) job(ctx context.Context, name string) error {
 	}
 	if _, err := fmt.Sscanf(name, "roads/%d", &part); err == nil {
 		return e.runRoads(ctx, part, roadParts)
+	}
+	if _, err := fmt.Sscanf(name, "vehicles/%d", &part); err == nil {
+		return e.runVehicles(ctx, part, fleetParts)
 	}
 	if _, err := fmt.Sscanf(name, "reports/%d", &part); err == nil {
 		return e.runReports(ctx, part, reportParts)

@@ -31,6 +31,7 @@ import LoRaWAN from './views/LoRaWAN.vue'
 import Assistant from './views/Assistant.vue'
 import Systems from './views/Systems.vue'
 import SystemPage from './views/System.vue'
+import Vehicles from './views/Vehicles.vue'
 import SharedLink from './views/SharedLink.vue'
 import AcceptInvite from './views/AcceptInvite.vue'
 import { auth } from './api'
@@ -52,6 +53,7 @@ const router = createRouter({
     { path: '/cameras', component: Cameras },
     { path: '/signals', component: Signals },
     { path: '/signals/:id', component: SignalPage },
+    { path: '/vehicles', component: Vehicles },
     { path: '/sharing', component: Sharing },
     { path: '/device-types', component: DeviceTypes },
     { path: '/flows', component: Flows },
