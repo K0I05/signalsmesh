@@ -77,12 +77,15 @@ type Bucket struct {
 	Min   float64   `json:"min"`
 	Max   float64   `json:"max"`
 	Count int64     `json:"count"`
+	// How many samples the quality checks marked. Bad ones count nowhere else.
+	Suspect int64 `json:"suspect,omitempty"`
+	Bad     int64 `json:"bad,omitempty"`
 }
 
 // BucketFns are the functions Buckets accepts for Value.
 var BucketFns = map[string]string{
 	"avg": "avg(num)", "min": "min(num)", "max": "max(num)", "sum": "sum(num)",
-	"count": "count(num)::double precision", "last": "(array_agg(num ORDER BY ts DESC))[1]",
+	"count": "count(num)::double precision", "last": "(array_agg(num ORDER BY ts DESC) FILTER (WHERE num IS NOT NULL))[1]",
 }
 
 // Buckets downsamples numeric samples in [from, to) into fixed intervals
@@ -95,6 +98,19 @@ func (s *Store) Buckets(ctx context.Context, resourceID, stream string, from, to
 // daily bucket is a local day (23 or 25 hours when the clocks change) and
 // a 7-day one starts on Monday.
 func (s *Store) BucketsIn(ctx context.Context, resourceID, stream string, from, to time.Time, every time.Duration, fn string, loc *time.Location) ([]Bucket, error) {
+	list, _, err := s.MarkedBuckets(ctx, resourceID, stream, from, to, every, fn, loc)
+	return list, err
+}
+
+// LostBucket is an interval in which every sample was bad.
+type LostBucket struct {
+	TS  time.Time `json:"ts"`
+	Bad int64     `json:"bad"`
+}
+
+// MarkedBuckets is BucketsIn, and also returns the intervals that have bad
+// samples only.
+func (s *Store) MarkedBuckets(ctx context.Context, resourceID, stream string, from, to time.Time, every time.Duration, fn string, loc *time.Location) ([]Bucket, []LostBucket, error) {
 	expr, ok := BucketFns[fn]
 	if !ok {
 		expr = BucketFns["avg"]
@@ -110,16 +126,24 @@ func (s *Store) BucketsIn(ctx context.Context, resourceID, stream string, from, 
 		bin = `date_bin($5::interval, ts AT TIME ZONE $6::text, '2001-01-01'::timestamp) AT TIME ZONE $6::text`
 	}
 	rows, err := s.db.Query(ctx, `
-		SELECT `+bin+` AS b, `+expr+`, min(num), max(num), count(num)
-		FROM stream_points
-		WHERE resource_id = $1::uuid AND stream = $2 AND ts >= $3 AND ts < $4 AND num IS NOT NULL
+		SELECT `+bin+` AS b, COALESCE(`+expr+`, 0), COALESCE(min(num), 0), COALESCE(max(num), 0), count(num),
+			count(*) FILTER (WHERE mark = 1), count(*) FILTER (WHERE mark = 2)
+		FROM (SELECT ts, CASE WHEN `+notBad+` THEN num END AS num, mark FROM stream_points
+			WHERE resource_id = $1::uuid AND stream = $2 AND ts >= $3 AND ts < $4 AND num IS NOT NULL) x
 		GROUP BY b ORDER BY b`, uid(resourceID), stream, from, to, every, origin)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Bucket, error) {
-		var b Bucket
-		err := r.Scan(&b.TS, &b.Value, &b.Min, &b.Max, &b.Count)
-		return b, err
+	var list []Bucket
+	var lost []LostBucket
+	var b Bucket
+	_, err = pgx.ForEachRow(rows, []any{&b.TS, &b.Value, &b.Min, &b.Max, &b.Count, &b.Suspect, &b.Bad}, func() error {
+		if b.Count == 0 {
+			lost = append(lost, LostBucket{b.TS, b.Bad})
+		} else {
+			list = append(list, b)
+		}
+		return nil
 	})
+	return list, lost, err
 }

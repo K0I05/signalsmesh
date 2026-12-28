@@ -35,6 +35,8 @@ every setting.
 | [Workspaces and sharing](docs/sharing.md) | roles, and sharing devices with other organizations |
 | [A highway corridor](docs/highway-corridor.md) | signs, weather, signals, cameras, approvals, incidents |
 | [High wind warnings](docs/high-wind.md) | gusts on signs, beacons above a limit |
+| [Road forecast](docs/road-forecast.md) | ice and grip in the next 24 hours |
+| [Data quality](docs/data-quality.md) | which readings to trust, and what happens with the others |
 | [Running a server](docs/administration.md) | users, quotas, safety, backups, updates |
 
 > Status: in development. The features on this page are built and tested, the roadside equipment with simulators only.
@@ -1032,6 +1034,9 @@ token or a sign-in session).
 | POST | `/api/v1/alarms/{id}/ack` | Acknowledge an alarm, with an optional `{"note"}` |
 | POST | `/api/v1/alarms/{id}/shelve` | Set an open alarm aside: `{"for": "8h", "reason": "..."}`, up to 168h |
 | GET | `/api/v1/workspaces/{id}/shelves` | What is shelved now (`?below=true`); `DELETE /api/v1/shelves/{id}` ends one early |
+| GET | `/api/v1/devices/{id}/quality` | What the [quality checks](#quality-checks) make of a device's streams: marks, reasons, limits, shares of good readings |
+| PUT | `/api/v1/devices/{id}/quality/limits` | Its own limits: `{"limits": {"temperature": {"min": -40}}}`; `{}` goes back to the usual ones |
+| PUT, DELETE | `/api/v1/devices/{id}/quality/holds/{stream}` | Take a stream out of use or trust it: `{"mark": "bad"\|"good", "note", "since", "until"}`; `DELETE` ends it, with `?undo=true` also for readings already marked |
 | GET | `/api/v1/devices/{id}/control` | What stands in the way of commands to a device: tags and interlocks |
 | POST | `/api/v1/devices/{id}/tags` | Tag a device: `{"kind": "stop"\|"caution", "note"}`; `POST /api/v1/tags/{id}/remove` takes it off |
 | GET | `/api/v1/workspaces/{id}/tags` | Tags on the workspace's devices (`?below=true`) |
@@ -1341,7 +1346,7 @@ SignalsMesh mark; the logo files (app tile, mark, favicon, maskable icon) are in
 ## Starter packs
 
 Ready-made device types, flows, alarm rules and dashboards: **environment monitoring**
-(`kind=environment`), **weather station** (`kind=weather-station`), **road weather** (`kind=road-weather`, with a warning before ice where [road forecasts](#road-forecasts) are on), **highway corridor** (`corridor=...`, see below), **high wind warning** (`kind=wind-warning`, see [High wind warnings](#high-wind-warnings)), **energy metering** (`kind=energy-meter`) and **cold chain**
+(`kind=environment`), **weather station** (`kind=weather-station`), **road weather** (`kind=road-weather`, with [quality checks](#quality-checks), and a warning before ice where [road forecasts](#road-forecasts) are on), **highway corridor** (`corridor=...`, see below), **high wind warning** (`kind=wind-warning`, see [High wind warnings](#high-wind-warnings)), **energy metering** (`kind=energy-meter`) and **cold chain**
 (`kind=cold-storage`). A pack works on every device in the workspace with its label. Install from the
 web app or `smctl packs install cold-chain my-site`.
 
@@ -1736,6 +1741,7 @@ outputs:
   calculation or read from an attribute, so each site can hold its own) and writes `<zone>.inside`
   (1 or 0) and `<zone>.event` (`entered` or `left`).
 - **`kind: levels`** turns a value into a level of warning, such as none, advisory and warning.
+- **`kind: quality`** marks readings that cannot be right or look doubtful, see [Quality checks](#quality-checks).
 
 ```yaml
 # levels: advisory, then warning, without switching back and forth near a limit
@@ -1764,6 +1770,46 @@ input gives no result instead of a wrong one.
 Late data is worked out with the values of its own time. **Backfill** does the same for stored
 history. A value that did not change starts nothing, and a chain of calculations that comes back to
 one it already passed stops there. **Try** shows the result for a device before anything is saved.
+
+### Quality checks
+
+`kind: quality` looks at each reading before anything else uses it and marks it good, suspect or bad. The
+[guide](docs/data-quality.md) shows it with pictures; the Road weather pack brings limits for road weather stations.
+
+```yaml
+kind: quality
+source: {labels: {kind: road-weather}}
+quality:
+  streams:                                # one * stands for any letters and digits
+    temperature:
+      min: -60                            # outside min and max: bad
+      max: 57
+      usual: [{months: [12, 1, 2], max: 20}]              # outside: suspect, as for all below
+      jump: [{by: 5, in: 5m}, {by: 20, in: 1h}]           # the most it can change in a time
+      stuck: {for: 6h, by: 0.1}                           # must change by this much within this time
+      near: 10                                            # at most this far from the neighbours' middle value
+    wind_direction: {min: 0, max: 360, stuck: {for: 6h, by: 10, while: {stream: wind_speed, above: 0.5}}}
+    pavement*.surface_temperature: {min: -60, max: 80, stuck: {for: 6h, by: 0.1, except: {min: -0.5, max: 0.5}}}
+  agree:                                  # must be true between readings of one device
+    - {name: Dew point is above the air temperature, ok: dewpoint <= temperature + 0.5}
+    - {name: The station says this road sensor fails, ok: state == 'ok', inputs: {state: "pavement*.sensor"}, marks: ["pavement*.surface_temperature"], mark: bad}
+  near: {km: 30, height: 200, atLeast: 2, within: 90m}    # which devices are neighbours
+  derived: {road_surface_min: ["pavement*.surface_temperature"]}   # worked out by the device from these
+```
+
+- **Bad** readings are stored and shown, but alarms, calculations, flows, reports and road forecasts leave them out. They neither
+  raise nor clear an alarm. **Suspect** ones count; alarms and results that rest on them are marked too.
+- A device is checked by one calculation: the one for that device alone, else the one with the most labels that fit.
+- Each report with checked readings adds the streams `quality.bad`, `quality.suspect` (how many now) and `quality.good_percent`,
+  for alarms, flows and dashboards. What the device worked out itself (`derived`) does not count in them.
+- A device's own limits are its server attribute `quality_limits`, such as `{"temperature": {"min": -40, "stuck": null}}`. What it
+  names replaces that part of the limits, `null` takes it away, and `{"off": true}` leaves a stream unchecked.
+- Changed checks, limits and decisions count at once on the server that took them, and within 10 seconds on others. Positions and
+  readings of neighbours are up to 30 seconds old.
+- Late readings are checked against what was known at their arrival, not again when others follow. There is no backfill; **Try**
+  shows what the checks make of the last 7 days, without the neighbours.
+- Checking costs time: on 4 cores with the database on the same machine, a server that took 20,000 messages a second (3 values each)
+  without checks kept up with 8,000 when every device was checked.
 
 ## Automations
 
@@ -1956,6 +2002,7 @@ internal/packs       starter packs (embedded YAML bundles)
 internal/engine      flow runner, aggregation functions, calculations, automations, alarm rules and notifications
 internal/expr        the expression language of calculations and automations
 internal/ai          the AI step of automations (Claude Messages API)
+internal/quality     checks of readings: possible, stuck, jumping, at odds with others
 internal/access      grant evaluation: who may do what, on which stream, from when
 internal/ingest      device payload parsing shared by HTTP and MQTT
 internal/tlscert     certificates from files, read again when renewed

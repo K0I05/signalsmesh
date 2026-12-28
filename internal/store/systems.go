@@ -278,13 +278,14 @@ func (g *Glance) DesignOf(y model.System) model.SystemDesign {
 	return model.SystemDesign{}
 }
 
-// latestOf returns the last values of some streams, of every resource.
+// latestOf returns the last values of some streams, of every resource, without
+// bad ones.
 func (s *Store) latestOf(ctx context.Context, streams []string) (map[string]map[string]Point, error) {
 	out := map[string]map[string]Point{}
 	if len(streams) == 0 {
 		return out, nil
 	}
-	rows, err := s.db.Query(ctx, `SELECT resource_id::text, stream, ts, num, txt FROM stream_latest WHERE stream = ANY($1)`, streams)
+	rows, err := s.db.Query(ctx, `SELECT resource_id::text, stream, ts, num, txt FROM stream_latest WHERE stream = ANY($1) AND `+notBad, streams)
 	if err != nil {
 		return nil, err
 	}

@@ -18,10 +18,11 @@ const (
 	LogShelf    = "shelf"    // an alarm was set aside, or came back
 	LogNoteText = "note"     // written by a person
 	LogHandover = "handover" // a note for the next shift
+	LogQuality  = "quality"  // someone trusted a sensor, or took it out of use
 )
 
 // OperatorLogKinds are all of them.
-var OperatorLogKinds = []string{LogAlarm, LogCommand, LogTag, LogShelf, LogNoteText, LogHandover}
+var OperatorLogKinds = []string{LogAlarm, LogCommand, LogTag, LogShelf, LogNoteText, LogHandover, LogQuality}
 
 // LogLine is one entry of the operator log.
 type LogLine struct {

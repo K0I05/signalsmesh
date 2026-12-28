@@ -119,6 +119,7 @@ type Alarm struct {
 	Severity      string     `json:"severity"`
 	RaisedAt      time.Time  `json:"raisedAt"`
 	RaiseValue    *float64   `json:"raiseValue"`
+	Suspect       bool       `json:"suspect,omitempty"` // raised by a suspect reading
 	ClearedAt     *time.Time `json:"clearedAt"`
 	AckedAt       *time.Time `json:"ackedAt"`
 	AckedBy       *string    `json:"ackedBy"`
@@ -126,6 +127,9 @@ type Alarm struct {
 	AckNote       string     `json:"ackNote,omitempty"`
 	// Shelved is set while the alarm is set aside.
 	Shelved *AlarmShelf `json:"shelved,omitempty"`
+	// Unsure is set while the newest reading of an open alarm is bad, so that
+	// nobody can tell whether it is over.
+	Unsure bool `json:"unsure,omitempty"`
 }
 
 // AlarmShelf is for how long an alarm is set aside, and why.
@@ -137,19 +141,21 @@ type AlarmShelf struct {
 }
 
 const alarmSelect = `SELECT a.id::text, a.rule_id::text, r.name, a.workspace_id::text, w.name, a.resource_id::text, res.name,
-	a.severity, a.raised_at, a.raise_value, a.cleared_at, a.acked_at, a.acked_by::text, COALESCE(au.email, ''), a.ack_note,
-	sh.id::text, sh.until, sh.reason, sh.set_by_name
+	a.severity, a.raised_at, a.raise_value, a.suspect, a.cleared_at, a.acked_at, a.acked_by::text, COALESCE(au.email, ''), a.ack_note,
+	sh.id::text, sh.until, sh.reason, sh.set_by_name,
+	a.cleared_at IS NULL AND r.spec->'condition'->>'op' <> 'silent' AND COALESCE(l.mark = 2, false)
 	FROM alarms a JOIN alarm_rules r ON r.id = a.rule_id JOIN resources res ON res.id = a.resource_id JOIN workspaces w ON w.id = a.workspace_id
 	LEFT JOIN users au ON au.id = a.acked_by
-	LEFT JOIN alarm_shelves sh ON sh.rule_id = a.rule_id AND sh.resource_id = a.resource_id AND sh.until > now() AND a.cleared_at IS NULL `
+	LEFT JOIN alarm_shelves sh ON sh.rule_id = a.rule_id AND sh.resource_id = a.resource_id AND sh.until > now() AND a.cleared_at IS NULL
+	LEFT JOIN stream_latest l ON a.cleared_at IS NULL AND l.resource_id = a.resource_id AND l.stream = r.spec->'source'->>'stream' `
 
 func scanAlarm(r pgx.Row) (Alarm, error) {
 	var a Alarm
 	var id, reason, by *string
 	var until *time.Time
 	err := r.Scan(&a.ID, &a.RuleID, &a.RuleName, &a.WorkspaceID, &a.WorkspaceName, &a.ResourceID, &a.ResourceName,
-		&a.Severity, &a.RaisedAt, &a.RaiseValue, &a.ClearedAt, &a.AckedAt, &a.AckedBy, &a.AckedByName, &a.AckNote,
-		&id, &until, &reason, &by)
+		&a.Severity, &a.RaisedAt, &a.RaiseValue, &a.Suspect, &a.ClearedAt, &a.AckedAt, &a.AckedBy, &a.AckedByName, &a.AckNote,
+		&id, &until, &reason, &by, &a.Unsure)
 	if err == nil && id != nil {
 		a.Shelved = &AlarmShelf{ID: *id, Until: *until, Reason: *reason, SetBy: *by}
 	}
@@ -170,12 +176,13 @@ func (s *Store) OpenAlarms(ctx context.Context, ruleID string) (map[string]Alarm
 	return out, err
 }
 
-// RaiseAlarm opens an alarm; ErrConflict if one is already open.
-func (s *Store) RaiseAlarm(ctx context.Context, rule AlarmRule, resourceID, severity string, at time.Time, value *float64) (Alarm, error) {
+// RaiseAlarm opens an alarm, which suspect says a suspect reading raised;
+// ErrConflict if one is already open.
+func (s *Store) RaiseAlarm(ctx context.Context, rule AlarmRule, resourceID, severity string, at time.Time, value *float64, suspect bool) (Alarm, error) {
 	var id string
-	err := s.db.QueryRow(ctx, `INSERT INTO alarms (rule_id, workspace_id, resource_id, severity, raised_at, raise_value)
-		VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (rule_id, resource_id) WHERE cleared_at IS NULL DO NOTHING
-		RETURNING id::text`, rule.ID, rule.WorkspaceID, resourceID, severity, at, value).Scan(&id)
+	err := s.db.QueryRow(ctx, `INSERT INTO alarms (rule_id, workspace_id, resource_id, severity, raised_at, raise_value, suspect)
+		VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (rule_id, resource_id) WHERE cleared_at IS NULL DO NOTHING
+		RETURNING id::text`, rule.ID, rule.WorkspaceID, resourceID, severity, at, value, suspect).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Alarm{}, ErrConflict
 	} else if err != nil {

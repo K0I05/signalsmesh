@@ -38,6 +38,7 @@ The preview runs on readings you already have. The result is a stream like any o
 
 A calculation is one formula that runs on each new value and writes a stream. Test it on a device before you save. The
 [README](../README.md#calculations) lists the functions and the ready-made kinds, such as levels and geofences.
+One kind checks whether readings can be trusted; see [Data quality](data-quality.md).
 
 ## Let something happen
 

@@ -6,6 +6,7 @@ import { debounce, useLive, type Change } from '../live'
 import { pulseOf, PULSE } from '../attention'
 import { hasRole, nameOf, workspaces } from '../workspace'
 import { when } from '../composables'
+import { doubt, doubtful, MARK } from '../quality'
 import { ago, fmt, toNumber } from '../widgets/format'
 import { browserZone, resolveRange } from '../widgets/timerange'
 import ChartWidget from '../widgets/ChartWidget.vue'
@@ -17,6 +18,7 @@ import ForecastPanel from './ForecastPanel.vue'
 import LightingPanel from './LightingPanel.vue'
 import LoRaWANPanel from './LoRaWANPanel.vue'
 import PicturesPanel from './PicturesPanel.vue'
+import QualityPanel from './QualityPanel.vue'
 import RampPanel from './RampPanel.vue'
 import RoadsidePanel from './RoadsidePanel.vue'
 import MasterPanel from './MasterPanel.vue'
@@ -33,12 +35,13 @@ const owned = computed(() => props.device.access === 'owner')
 const canEdit = computed(() => owned.value && hasRole(props.device.ownerWorkspace, 'editor'))
 const error = ref('')
 const loading = ref(true)
-const TABS = { readings: 'Readings', pictures: 'Pictures', attributes: 'Attributes', commands: 'Commands', sign: 'Sign', beacon: 'Beacon', wind: 'Wind warning', ramp: 'Ramp meter', station: 'Station', forecast: 'Road forecast', lighting: 'Lighting', roadside: 'Roadside unit', signal: 'Signal', master: 'Signals', lorawan: 'LoRaWAN', settings: 'Settings' }
+const TABS = { readings: 'Readings', quality: 'Quality', pictures: 'Pictures', attributes: 'Attributes', commands: 'Commands', sign: 'Sign', beacon: 'Beacon', wind: 'Wind warning', ramp: 'Ramp meter', station: 'Station', forecast: 'Road forecast', lighting: 'Lighting', roadside: 'Roadside unit', signal: 'Signal', master: 'Signals', lorawan: 'LoRaWAN', settings: 'Settings' }
 type Tab = keyof typeof TABS
 const tab = ref<Tab>(props.start ?? 'readings')
 // Tabs that only some devices have.
 const has: Partial<Record<Tab, () => boolean>> = {
   settings: () => canEdit.value,
+  quality: () => Object.values(latest.value).some((p) => p.mark) || props.device.labels?.kind === 'road-weather',
   commands: () => owned.value || !!canCommand.value,
   sign: () => !!latest.value.message_multi,
   beacon: () => (!!latest.value.wanted && !!latest.value.reasons) || (!!latest.value.flashing && !!latest.value.answering),
@@ -127,6 +130,13 @@ useLive(computed(() => [props.device.id]), onLive, () => {
   refreshCommands()
   loadControl()
   attrBump.value++
+})
+
+// The Station tab shows values without their marks, so it says once that some are in doubt.
+const doubted = computed(() => {
+  const n = (m: string) => Object.entries(latest.value).filter(([s, p]) => p.mark === m && !s.startsWith('quality.')).length
+  const [bad, suspect] = [n('bad'), n('suspect')]
+  return bad || suspect ? `${[bad && `${bad} bad`, suspect && `${suspect} suspect`].filter(Boolean).join(' and ')} reading${bad + suspect === 1 ? '' : 's'} here.` : ''
 })
 
 // ---- commands ----
@@ -230,7 +240,7 @@ async function remove() {
         <tbody>
           <tr v-for="s in streams" :key="s" :class="{ clickable: drawable(s), on: s === stream }" @click="drawable(s) && (picked = s)">
             <td><button v-if="drawable(s)" class="link code" :aria-pressed="s === stream" title="Show its chart">{{ s }}</button><code v-else>{{ s }}</code></td>
-            <td class="n">{{ show(s) }}</td>
+            <td class="n">{{ show(s) }}<div v-if="doubt(latest[s])"><button type="button" class="pill" :class="`mark-${latest[s]!.mark}`" :title="doubtful(latest[s])" @click.stop="tab = 'quality'">{{ MARK[doubt(latest[s])!] }}</button></div></td>
             <td :title="when(latest[s]!.ts)">{{ ago(latest[s]!.ts) }}</td>
           </tr>
           <tr v-if="!streams.length"><td colspan="3" class="empty">{{ loading ? 'Loading…' : 'No data you can see yet.' }}</td></tr>
@@ -238,6 +248,7 @@ async function remove() {
       </table>
     </template>
 
+    <QualityPanel v-else-if="tab === 'quality'" :device="device.id" :bump="attrBump + tick" :unit-of="unitOf" />
     <template v-else-if="tab === 'pictures'">
       <CameraPanel :device="device.id" :name="device.name" :can-edit="canEdit" :shared="!owned" :commands="commands" :bump="attrBump" @commanded="refreshCommands" />
       <PicturesPanel :device="device.id" :name="device.name" :can-edit="canEdit" :bump="pictures" @commanded="refreshCommands" />
@@ -249,7 +260,10 @@ async function remove() {
     <BeaconPanel v-else-if="tab === 'beacon'" :device="device.id" :latest="latest" :commands="commands" :bump="attrBump" @sent="refreshCommands" />
     <WindPanel v-else-if="tab === 'wind'" :device="device.id" :latest="latest" :commands="commands" :bump="attrBump" @sent="refreshCommands" />
     <RampPanel v-else-if="tab === 'ramp'" :device="device.id" :latest="latest" :commands="commands" :bump="attrBump" @sent="refreshCommands" />
-    <StationPanel v-else-if="tab === 'station'" :device="device.id" :latest="latest" :commands="commands" :bump="attrBump" :can-edit="canEdit" @sent="refreshCommands" />
+    <template v-else-if="tab === 'station'">
+      <p v-if="doubted" class="card notice">{{ doubted }} <button type="button" class="link" @click="tab = 'quality'">See its quality</button></p>
+      <StationPanel :device="device.id" :latest="latest" :commands="commands" :bump="attrBump" :can-edit="canEdit" @sent="refreshCommands" />
+    </template>
     <ForecastPanel v-else-if="tab === 'forecast'" :device="device.id" :can-edit="canEdit" :bump="attrBump + tick" />
     <LightingPanel v-else-if="tab === 'lighting'" :device="device.id" :latest="latest" :commands="commands" :bump="attrBump" @sent="refreshCommands" />
     <RoadsidePanel v-else-if="tab === 'roadside'" :device="device.id" :latest="latest" :commands="commands" :bump="attrBump" @sent="refreshCommands" />

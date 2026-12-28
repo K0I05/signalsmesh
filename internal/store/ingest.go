@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"iter"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -13,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/K0I05/signalsmesh/internal/ingest"
+	"github.com/K0I05/signalsmesh/internal/quality"
 )
 
 // Samples are saved in groups. A transaction per message would spend most of
@@ -33,6 +36,8 @@ const (
 // errClosed reports a write to a store that is shutting down.
 var errClosed = errors.New("the server is shutting down")
 
+type sample = ingest.Sample
+
 // write is the samples of one resource, saved whole or not at all.
 type write struct {
 	resource string
@@ -44,6 +49,10 @@ type write struct {
 	top    string
 	limit  *int64
 	points int
+	// suspect: worked out from suspect readings. marks is what the quality
+	// checks made of each sample, set while it is saved; nil: none did.
+	suspect bool
+	marks   []marked
 
 	ctx  context.Context
 	done chan error
@@ -157,7 +166,7 @@ func (s *Store) save(ctx context.Context, group []*write) {
 	lock := false
 	for range 5 {
 		tctx, cancel := context.WithTimeout(ctx, groupTimeout)
-		err = pgx.BeginFunc(tctx, s.db, func(tx pgx.Tx) error { return saveGroup(tctx, tx, group, lock) })
+		err = pgx.BeginFunc(tctx, s.db, func(tx pgx.Tx) error { return s.saveGroup(tctx, tx, group, lock) })
 		cancel()
 		if err == nil {
 			return
@@ -185,13 +194,16 @@ func (s *Store) save(ctx context.Context, group []*write) {
 	}
 }
 
-func saveGroup(ctx context.Context, tx pgx.Tx, group []*write, lock bool) error {
+func (s *Store) saveGroup(ctx context.Context, tx pgx.Tx, group []*write, lock bool) error {
 	held, err := ofWorkHeld(ctx, tx, group)
 	if err != nil || len(held) == 0 {
 		return err
 	}
 	accepted, use, err := withinQuota(ctx, tx, held, lock)
 	if err != nil || len(accepted) == 0 {
+		return err
+	}
+	if err := s.check(ctx, tx, accepted); err != nil {
 		return err
 	}
 	batch := &pgx.Batch{}
@@ -353,6 +365,17 @@ type value struct {
 	seq              int // which sample it belongs to
 	trail            string
 	backfill         bool
+	mark             *int16 // nil: not checked
+	checks           *string
+	state            *string // what the checks remember, for the newest value
+}
+
+// betweenChecks separates the names of checks on the way to Postgres.
+const betweenChecks = "\x1f"
+
+func (v *value) judged(r quality.Result) {
+	mark, checks, state := int16(r.Mark), strings.Join(r.Checks, betweenChecks), r.State.Encode()
+	v.mark, v.checks, v.state = &mark, &checks, &state
 }
 
 type valueKey struct {
@@ -381,20 +404,27 @@ func queueSamples(batch *pgx.Batch, writes []*write) {
 	seq := 0
 	for _, w := range writes {
 		trail := "{" + strings.Join(w.trail.IDs, ",") + "}" // IDs are UUIDs, nothing to quote
-		for _, sm := range w.samples {
+		for i, sm := range w.samples {
+			var found marked
+			if w.marks != nil {
+				found = w.marks[i]
+			}
 			// One statement cannot write a row twice, and what changed is
 			// worked out against the value before.
 			full := len(set) >= groupValues
-			for stream := range sm.Values {
+			for stream := range allKeys(sm.Values, found.extra) {
 				full = full || seen[valueKey{w.resource, stream, sm.TS.UnixMicro()}]
 			}
 			if full {
 				flush()
 			}
 			seq++
-			for _, stream := range sortedKeys(sm.Values) {
-				num, txt := splitValue(sm.Values[stream])
-				v := value{w.resource, stream, sm.TS, num, txt, seq, trail, w.trail.Backfill}
+			for stream, x := range allKeys(sm.Values, found.extra) {
+				num, txt := splitValue(x)
+				v := value{resource: w.resource, stream: stream, ts: sm.TS, num: num, txt: txt, seq: seq, trail: trail, backfill: w.trail.Backfill}
+				if r, ok := found.results[stream]; ok {
+					v.judged(r)
+				}
 				set = append(set, v)
 				seen[valueKey{w.resource, stream, sm.TS.UnixMicro()}] = true
 				k := streamKey{w.resource, stream}
@@ -411,10 +441,14 @@ func queueSamples(batch *pgx.Batch, writes []*write) {
 	}
 	c := columnsOf(last)
 	// A value from a clock that ran ahead does not hold up what comes after.
-	batch.Queue(`INSERT INTO stream_latest (resource_id, stream, ts, num, txt)
-		SELECT * FROM unnest($1::uuid[], $2::text[], $3::timestamptz[], $4::float8[], $5::text[])
-		ON CONFLICT (resource_id, stream) DO UPDATE SET ts = EXCLUDED.ts, num = EXCLUDED.num, txt = EXCLUDED.txt
-		WHERE stream_latest.ts <= EXCLUDED.ts OR stream_latest.ts > now() + interval '5 minutes'`, c.resources, c.streams, c.times, c.nums, c.txts)
+	batch.Queue(`INSERT INTO stream_latest (resource_id, stream, ts, num, txt, mark, checks, quality)
+		SELECT resource, stream, ts, num, txt, mark, string_to_array(checks, E'\x1f'), quality::jsonb
+		FROM unnest($1::uuid[], $2::text[], $3::timestamptz[], $4::float8[], $5::text[], $6::smallint[], $7::text[], $8::text[])
+			AS n(resource, stream, ts, num, txt, mark, checks, quality)
+		ON CONFLICT (resource_id, stream) DO UPDATE SET ts = EXCLUDED.ts, num = EXCLUDED.num, txt = EXCLUDED.txt,
+			mark = EXCLUDED.mark, checks = EXCLUDED.checks, quality = EXCLUDED.quality
+		WHERE stream_latest.ts <= EXCLUDED.ts OR stream_latest.ts > now() + interval '5 minutes'`,
+		c.resources, c.streams, c.times, c.nums, c.txts, c.marks, c.checks, c.states)
 }
 
 // anyProcessor is true while something would read the queue. Being
@@ -424,24 +458,28 @@ const anyProcessor = `(SELECT EXISTS (SELECT 1 FROM calculations WHERE enabled) 
 // queueValues writes values that are all different rows. First it puts those
 // that differ from what is stored on the processing queue, one entry per
 // sample. Values written again unchanged (a flow recomputing a window, a
-// device sending twice) are not processed twice.
+// device sending twice) are not processed twice. Bad values are left out:
+// nothing is worked out from them.
 func queueValues(batch *pgx.Batch, vals []value) {
 	c := columnsOf(vals)
 	// The bounds let Postgres skip the chunks of other days.
-	batch.Queue(`INSERT INTO data_queue (resource_id, kind, ts, vals, trail, backfill)
+	batch.Queue(`INSERT INTO data_queue (resource_id, kind, ts, vals, trail, backfill, suspect)
 		SELECT n.resource, 'data', n.ts,
-			jsonb_object_agg(n.stream, CASE WHEN n.num IS NOT NULL THEN to_jsonb(n.num) ELSE to_jsonb(n.txt) END), n.trail::text[], n.backfill
-		FROM unnest($1::uuid[], $2::text[], $3::timestamptz[], $4::float8[], $5::text[], $6::int[], $7::text[], $8::bool[])
-			AS n(resource, stream, ts, num, txt, seq, trail, backfill)
+			jsonb_object_agg(n.stream, CASE WHEN n.num IS NOT NULL THEN to_jsonb(n.num) ELSE to_jsonb(n.txt) END), n.trail::text[], n.backfill,
+			array_agg(n.stream) FILTER (WHERE n.mark = 1)
+		FROM unnest($1::uuid[], $2::text[], $3::timestamptz[], $4::float8[], $5::text[], $6::int[], $7::text[], $8::bool[], $11::smallint[])
+			AS n(resource, stream, ts, num, txt, seq, trail, backfill, mark)
 		LEFT JOIN LATERAL (SELECT ts, num, txt FROM stream_points
 			WHERE resource_id = n.resource AND stream = n.stream AND ts = n.ts AND ts BETWEEN $9 AND $10 LIMIT 1) p ON true
-		WHERE `+anyProcessor+` AND (p.ts IS NULL OR p.num IS DISTINCT FROM n.num OR p.txt IS DISTINCT FROM n.txt)
+		WHERE `+anyProcessor+` AND n.mark IS DISTINCT FROM 2 AND (p.ts IS NULL OR p.num IS DISTINCT FROM n.num OR p.txt IS DISTINCT FROM n.txt)
 		GROUP BY n.seq, n.resource, n.ts, n.trail, n.backfill ORDER BY n.seq`,
-		c.resources, c.streams, c.times, c.nums, c.txts, c.seqs, c.trails, c.backfills, c.from, c.to)
-	batch.Queue(`INSERT INTO stream_points (resource_id, stream, ts, num, txt)
-		SELECT * FROM unnest($1::uuid[], $2::text[], $3::timestamptz[], $4::float8[], $5::text[])
-		ON CONFLICT (resource_id, stream, ts) DO UPDATE SET num = EXCLUDED.num, txt = EXCLUDED.txt`,
-		c.resources, c.streams, c.times, c.nums, c.txts)
+		c.resources, c.streams, c.times, c.nums, c.txts, c.seqs, c.trails, c.backfills, c.from, c.to, c.marks)
+	batch.Queue(`INSERT INTO stream_points (resource_id, stream, ts, num, txt, mark, checks)
+		SELECT resource, stream, ts, num, txt, mark, string_to_array(checks, E'\x1f')
+		FROM unnest($1::uuid[], $2::text[], $3::timestamptz[], $4::float8[], $5::text[], $6::smallint[], $7::text[])
+			AS n(resource, stream, ts, num, txt, mark, checks)
+		ON CONFLICT (resource_id, stream, ts) DO UPDATE SET num = EXCLUDED.num, txt = EXCLUDED.txt, mark = EXCLUDED.mark, checks = EXCLUDED.checks`,
+		c.resources, c.streams, c.times, c.nums, c.txts, c.marks, c.checks)
 }
 
 // columns is values as one array per column.
@@ -452,6 +490,8 @@ type columns struct {
 	txts                       []*string
 	seqs                       []int32
 	backfills                  []bool
+	marks                      []*int16
+	checks, states             []*string
 	from, to                   time.Time
 }
 
@@ -467,6 +507,9 @@ func columnsOf(vals []value) columns {
 		c.txts = append(c.txts, v.txt)
 		c.seqs = append(c.seqs, int32(v.seq))
 		c.backfills = append(c.backfills, v.backfill)
+		c.marks = append(c.marks, v.mark)
+		c.checks = append(c.checks, v.checks)
+		c.states = append(c.states, v.state)
 		if i == 0 || v.ts.Before(c.from) {
 			c.from = v.ts
 		}
@@ -477,11 +520,29 @@ func columnsOf(vals []value) columns {
 	return c
 }
 
+// allKeys goes through the values of a and b in the order of their streams.
+func allKeys(a, b map[string]any) iter.Seq2[string, any] {
+	return func(yield func(string, any) bool) {
+		if len(b) > 0 {
+			all := make(map[string]any, len(a)+len(b))
+			maps.Copy(all, a)
+			maps.Copy(all, b)
+			a = all
+		}
+		for _, k := range sortedKeys(a) {
+			if !yield(k, a[k]) {
+				return
+			}
+		}
+	}
+}
+
 // ResourceValues is values of one resource at one time.
 type ResourceValues struct {
 	ResourceID string
 	TS         time.Time
 	Values     map[string]any
+	Suspect    bool // worked out from suspect readings
 }
 
 // WriteMany stores results for many resources, some hundreds in each
@@ -490,7 +551,7 @@ func (s *Store) WriteMany(ctx context.Context, results []ResourceValues) error {
 	for part := range slices.Chunk(results, groupWrites) {
 		group := make([]*write, len(part))
 		for i, r := range part {
-			group[i] = &write{resource: r.ResourceID, samples: []ingest.Sample{{TS: r.TS, Values: r.Values}}, trail: trailOf(ctx), work: workOf(ctx), points: len(r.Values)}
+			group[i] = &write{resource: r.ResourceID, samples: []ingest.Sample{{TS: r.TS, Values: r.Values}}, trail: trailOf(ctx), work: workOf(ctx), points: len(r.Values), suspect: r.Suspect || suspectOf(ctx)}
 		}
 		s.save(ctx, group)
 		var failed error
