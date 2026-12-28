@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"sort"
 	"strconv"
@@ -192,6 +193,7 @@ func init() {
 		"day":     clock(func(t time.Time) float64 { return float64(t.Day()) }),
 		"month":   clock(func(t time.Time) float64 { return float64(t.Month()) }),
 	}
+	maps.Copy(functions, environ())
 }
 
 func notNumber(v any) error {

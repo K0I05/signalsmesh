@@ -1,0 +1,175 @@
+apiVersion: signalsmesh/v1
+# Outdoor air monitoring stations and small sensors. The indexes come from hourly averages, which the flows below
+# make first, so a new index is there some minutes after each full hour. It has the time at which that hour began.
+deviceTypes:
+- name: Air quality station
+  description: Outdoor air monitor. Gases in ppb (carbon monoxide in ppm) and particles in µg/m³. It may measure only some of them.
+  spec:
+    strict: false
+    streams:
+    - {name: pm25, type: number, unit: µg/m³}
+    - {name: pm10, type: number, unit: µg/m³}
+    - {name: o3, type: number, unit: ppb}
+    - {name: no2, type: number, unit: ppb}
+    - {name: so2, type: number, unit: ppb}
+    - {name: co, type: number, unit: ppm}
+    - {name: temperature, type: number, unit: "°C"}
+    - {name: humidity, type: number, unit: "%"}
+    - {name: pm25_1h, type: number, unit: µg/m³}
+    - {name: pm25_1d, type: number, unit: µg/m³}
+    - {name: pm10_1h, type: number, unit: µg/m³}
+    - {name: o3_1h, type: number, unit: ppb}
+    - {name: no2_1h, type: number, unit: ppb}
+    - {name: so2_1h, type: number, unit: ppb}
+    - {name: co_1h, type: number, unit: ppm}
+    - {name: aqhi, type: number}
+    - {name: aqi, type: number}
+calculations:
+- name: Air sensor checks
+  spec:
+    kind: quality
+    source: {labels: {kind: air-quality}}
+    quality:
+      streams:
+        # Clean air reads a little below 0 on many instruments, which is right: cutting it off would raise the averages.
+        pm25: {min: -10, max: 2000, stuck: {for: 6h}}
+        pm10: {min: -10, max: 5000, stuck: {for: 6h}}
+        o3: {min: -5, max: 500, stuck: {for: 12h}}
+        no2: {min: -5, max: 2000, stuck: {for: 12h}}
+        so2: {min: -5, max: 5000, stuck: {for: 24h}}
+        co: {min: -1, max: 100, stuck: {for: 24h}}
+        temperature: {min: -60, max: 57, stuck: {for: 6h, by: 0.1}}
+        humidity: {min: 0, max: 103}
+      agree:
+      # Fine particles are part of the coarse ones. The rest allows for the noise of two sensors.
+      - {name: More fine than coarse particles, ok: pm25 <= pm10 * 1.2 + 5}
+- name: Air Quality Health Index
+  spec:
+    # Canada. The higher of two: ozone, nitrogen dioxide and fine particles over 3 hours, and fine particles of the last
+    # hour alone, which follows smoke better. A station without all three gases and particles gets only the second.
+    kind: expression
+    source: {labels: {kind: air-quality}}
+    inputs:
+      o3: {stream: o3_1h, window: 3h}
+      no2: {stream: no2_1h, window: 3h}
+      pm25: {stream: pm25_1h, window: 3h}
+    outputs:
+    - {stream: aqhi, expr: "max(aqhi(o3, no2, pm25), aqhiSmoke(last(pm25)))"}
+- name: Air Quality Index (US)
+  spec:
+    # Of each pollutant, and the highest of them: 8 hours of ozone and carbon monoxide (6 must be there), the NowCast of
+    # particles, and the last hour of the others.
+    kind: expression
+    source: {labels: {kind: air-quality}}
+    inputs:
+      pm25: {stream: pm25_1h, window: 12h}
+      pm10: {stream: pm10_1h, window: 12h}
+      o3: {stream: o3_1h, window: 8h}
+      co: {stream: co_1h, window: 8h}
+      no2: {stream: no2_1h, maxAge: 1h}
+      so2: {stream: so2_1h, maxAge: 1h}
+    outputs:
+    - {stream: aqi_pm25, expr: "aqi('pm25', nowcast(pm25))"}
+    - {stream: aqi_pm10, expr: "aqi('pm10', nowcast(pm10))"}
+    - {stream: aqi_o3, expr: "count(o3) >= 6 ? aqi('o3', avg(o3)) : null"}
+    - {stream: aqi_co, expr: "count(co) >= 6 ? aqi('co', avg(co)) : null"}
+    - {stream: aqi_no2, expr: "aqi('no2', no2)"}
+    - {stream: aqi_so2, expr: "aqi('so2', so2)"}
+    - {stream: aqi, expr: "max(aqi_pm25, aqi_pm10, aqi_o3, aqi_co, aqi_no2, aqi_so2)"}
+    - {stream: aqi_from, expr: "aqi == null ? null : aqi == aqi_pm25 ? 'fine particles' : aqi == aqi_o3 ? 'ozone' : aqi == aqi_pm10 ? 'coarse particles' : aqi == aqi_no2 ? 'nitrogen dioxide' : aqi == aqi_so2 ? 'sulphur dioxide' : 'carbon monoxide'"}
+- name: Health risk (Canada)
+  spec:
+    kind: levels
+    source: {labels: {kind: air-quality}}
+    levels:
+      value: aqhi
+      stream: aqhi_risk
+      steps: [{name: moderate, at: 4}, {name: high, at: 7}, {name: very high, at: 11}]
+- name: Air quality category (US)
+  spec:
+    kind: levels
+    source: {labels: {kind: air-quality}}
+    levels:
+      value: aqi
+      stream: aqi_category
+      steps: [{name: moderate, at: 51}, {name: unhealthy for sensitive groups, at: 101}, {name: unhealthy, at: 151}, {name: very unhealthy, at: 201}, {name: hazardous, at: 301}]
+flows:
+- name: Fine particles hourly
+  spec:
+    source: {labels: {kind: air-quality}, stream: pm25}
+    aggregate: {fn: avg, window: 1h, across: device, grace: 5m}
+    output: {stream: pm25_1h}
+- name: Coarse particles hourly
+  spec:
+    source: {labels: {kind: air-quality}, stream: pm10}
+    aggregate: {fn: avg, window: 1h, across: device, grace: 5m}
+    output: {stream: pm10_1h}
+- name: Ozone hourly
+  spec:
+    source: {labels: {kind: air-quality}, stream: o3}
+    aggregate: {fn: avg, window: 1h, across: device, grace: 5m}
+    output: {stream: o3_1h}
+- name: Nitrogen dioxide hourly
+  spec:
+    source: {labels: {kind: air-quality}, stream: no2}
+    aggregate: {fn: avg, window: 1h, across: device, grace: 5m}
+    output: {stream: no2_1h}
+- name: Sulphur dioxide hourly
+  spec:
+    source: {labels: {kind: air-quality}, stream: so2}
+    aggregate: {fn: avg, window: 1h, across: device, grace: 5m}
+    output: {stream: so2_1h}
+- name: Carbon monoxide hourly
+  spec:
+    source: {labels: {kind: air-quality}, stream: co}
+    aggregate: {fn: avg, window: 1h, across: device, grace: 5m}
+    output: {stream: co_1h}
+- name: Fine particles per day
+  spec:
+    source: {labels: {kind: air-quality}, stream: pm25}
+    aggregate: {fn: avg, window: 24h, across: device, grace: 15m}
+    output: {stream: pm25_1d}
+alarmRules:
+# Stations with the label country=us raise the alarms of the US index, all others those of the Canadian one.
+- name: High health risk from air pollution
+  spec:
+    source: {labels: {kind: air-quality}, stream: aqhi_risk}
+    except: {country: us}
+    condition: {op: eq, value: 2}
+    severity: major
+- name: Very high health risk from air pollution
+  spec:
+    source: {labels: {kind: air-quality}, stream: aqhi_risk}
+    except: {country: us}
+    condition: {op: gte, value: 3}
+    severity: critical
+- name: Unhealthy air
+  spec:
+    source: {labels: {kind: air-quality, country: us}, stream: aqi_category}
+    condition: {op: eq, value: 3}
+    severity: major
+- name: Very unhealthy or hazardous air
+  spec:
+    source: {labels: {kind: air-quality, country: us}, stream: aqi_category}
+    condition: {op: gte, value: 4}
+    severity: critical
+- name: Air sensor sends impossible readings
+  spec:
+    source: {labels: {kind: air-quality}, stream: quality.bad}
+    condition: {op: gt, value: 0}
+    for: 15m
+    severity: warning
+dashboards:
+- name: Air quality
+  spec:
+    range: 24h
+    variables:
+    - {name: station, title: Station, labels: {kind: air-quality}}
+    widgets:
+    - {id: now, type: value, title: Now, x: 0, y: 0, w: 4, h: 4, source: {variable: station}, streams: [aqhi, aqhi_risk.name, aqi, aqi_category.name, aqi_from]}
+    - {id: map, type: map, title: Air Quality Health Index, x: 4, y: 0, w: 8, h: 4, source: {labels: {kind: air-quality}}, streams: [aqhi], options: {rules: '> 10 #7a1f1f "Very high", >= 7 #d64545 "High", >= 4 #f2a600 "Moderate", < 4 #2b7bd6 "Low"'}}
+    - {id: index, type: chart, title: Both indexes, x: 0, y: 4, w: 6, h: 3, source: {variable: station}, streams: [aqhi, aqi], options: {fn: last, right: [aqi]}}
+    - {id: dust, type: chart, title: Particles, x: 6, y: 4, w: 6, h: 3, source: {variable: station}, streams: [pm25_1h, pm10_1h]}
+    - {id: gases, type: chart, title: "Ozone, nitrogen dioxide and sulphur dioxide", x: 0, y: 7, w: 6, h: 3, source: {variable: station}, streams: [o3_1h, no2_1h, so2_1h]}
+    - {id: alarms, type: alarms, title: Open alarms, x: 6, y: 7, w: 6, h: 3, source: {}}
+    - {id: all, type: table, title: All stations, x: 0, y: 10, w: 12, h: 4, source: {labels: {kind: air-quality}}, streams: [aqhi, aqhi_risk.name, aqi, aqi_from, pm25_1h, o3_1h, no2_1h, pm25_1d]}
