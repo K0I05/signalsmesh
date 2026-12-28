@@ -126,6 +126,7 @@ async function save() {
       <template v-if="block === 'devices'">
         <DeviceFields v-model="form" :devices="devices" :names="names" :rows="rows" :looked="looked" />
         <label v-if="form.pick === 'labels'" class="wide">Except those with labels <input v-model="form.except" placeholder="None, or labels such as storage=freezer" /></label>
+        <label v-if="form.pick === 'labels'" class="check full"><input v-model="form.assets" type="checkbox" /> Also assets with these labels, such as stretches of road</label>
       </template>
       <template v-else-if="block === 'reading'">
         <label>Stream <input v-model="form.stream" placeholder="temperature" /></label>

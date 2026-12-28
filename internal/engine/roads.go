@@ -35,10 +35,19 @@ const (
 	weatherEvery = time.Minute      // how often the public weather is looked after
 	weatherCheck = 10 * time.Minute // how often the service is asked for something newer
 	weatherRound = 30 * time.Second // like roadRound; one area takes about 20 s
-	// weatherPerDay is the most requests in a day for the whole install. The
-	// service wants to hear from whoever makes 86,400.
-	weatherPerDay = 60000
+	// The service wants to hear from whoever makes 86,400 requests in a day.
+	// Of what the whole install made that day, forecasts go up to the first,
+	// the radar for warnings to the second, and radar maps, which are only
+	// looked at, stop at RadarMapRequests.
+	forecastRequests = 80000
+	radarRequests    = 70000
 )
+
+// RadarMapRequests is up to how many requests to the weather service in a day
+// radar maps go on.
+const RadarMapRequests = 50000
+
+var errUsedUp = errors.New("today's share of requests to the weather service is used up")
 
 // RoadLeads are the hours ahead at which forecasts are compared with what
 // happened.
@@ -155,9 +164,6 @@ func (e *Engine) runRoadWeather(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if today := now.Truncate(24 * time.Hour); !state.Day.Equal(today) {
-		state.Day, state.Requests = today, 0
-	}
 	rested := now.Sub(state.CheckedAt) >= weatherCheck || now.Before(state.CheckedAt)
 	if state.Problem != "" && !rested {
 		return nil // it was asked a moment ago
@@ -168,7 +174,11 @@ func (e *Engine) runRoadWeather(ctx context.Context) error {
 		return e.db.SetRoadWeatherState(ctx, state)
 	}
 	if rested {
-		state.Requests++
+		if ok, err := e.db.TakeWeatherRequests(ctx, now, 1, forecastRequests); err != nil {
+			return err
+		} else if !ok {
+			return fail(errUsedUp)
+		}
 		run, err := e.Weather.Latest(ctx)
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -197,11 +207,11 @@ func (e *Engine) runRoadWeather(ctx context.Context) error {
 		if time.Since(began) > weatherRound {
 			return nil // the next round goes on
 		}
-		n := geomet.Requests(state.Run, now)
-		if state.Requests+n > weatherPerDay {
-			return fail(errors.New("today's share of requests to the forecast service is used up"))
+		if ok, err := e.db.TakeWeatherRequests(ctx, now, geomet.Requests(state.Run, now), forecastRequests); err != nil {
+			return err
+		} else if !ok {
+			return fail(errUsedUp)
 		}
-		state.Requests += n
 		all, err := e.Weather.Fetch(ctx, group, state.Run, now)
 		switch {
 		case ctx.Err() != nil:
@@ -216,9 +226,6 @@ func (e *Engine) runRoadWeather(ctx context.Context) error {
 			if err := e.db.SetRoadWeather(ctx, cell, state.Run, all[i]); err != nil {
 				return err
 			}
-		}
-		if err := e.db.SetRoadWeatherState(ctx, state); err != nil {
-			return err
 		}
 	}
 	return nil
