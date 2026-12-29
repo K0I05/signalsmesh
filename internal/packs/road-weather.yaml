@@ -136,6 +136,19 @@ alarmRules:
     source: {labels: {kind: road-weather}, stream: forecast.salt_soon}
     condition: {op: eq, value: 1}
     severity: warning
+- name: Ice likely on the road within 6 hours
+  spec:
+    # The same for roads that are forecast stretch by stretch (page Road forecast). Where on the road is in forecast.ice_where.
+    source: {labels: {kind: road-segment}, stream: forecast.ice_soon}
+    assets: true
+    condition: {op: eq, value: 1}
+    severity: warning
+- name: Road freezes within 6 hours unless salted
+  spec:
+    source: {labels: {kind: road-segment}, stream: forecast.salt_soon}
+    assets: true
+    condition: {op: eq, value: 1}
+    severity: warning
 - name: Poor visibility
   spec:
     source: {labels: {kind: road-weather}, stream: visibility}

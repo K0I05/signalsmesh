@@ -83,6 +83,11 @@ func parseTIFF(b []byte) (*grid, error) {
 		if o+l > size || l%4 != 0 {
 			return nil, errTIFF
 		}
+		if i == len(offsets)-1 {
+			// The last strip may be as long as the others, with rows that are
+			// not part of the map. It is where nothing falls.
+			l = min(l, uint64(max(g.w*g.h-len(g.values), 0))*4)
+		}
 		for ; l > 0; o, l = o+4, l-4 {
 			g.values = append(g.values, math.Float32frombits(le.Uint32(b[o:])))
 		}

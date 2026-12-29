@@ -37,6 +37,7 @@ every setting.
 | [Incidents and work zones across agencies](docs/across-agencies.md) | share a live incident, plan road work, read and publish work zone feeds |
 | [High wind warnings](docs/high-wind.md) | gusts on signs, beacons above a limit |
 | [Road forecast](docs/road-forecast.md) | ice and grip in the next 24 hours |
+| [Road forecast for a network](docs/road-network.md) | which kilometre freezes first, on a map by the hour |
 | [Air, water and sea](docs/air-water-sea.md) | air quality indexes, river and lake probes, buoys and tide gauges |
 | [Data quality](docs/data-quality.md) | which readings to trust, and what happens with the others |
 | [Data delivery and uptime](docs/data-delivery.md) | monthly figures for a contract: expected and received, feed, outages |
@@ -960,6 +961,36 @@ The server asks Environment Canada for a small area around the stations, four ti
 contains information licenced under the [Data Server End-use Licence](https://eccc-msc.github.io/open-data/licence/readme_en) of
 Environment and Climate Change Canada; keep that credit where you show it to others.
 
+
+### Road forecasts for a network
+
+Roads can be forecast stretch by stretch, also where there is no station. The [guide](docs/road-network.md) says how to add and read them
+and how well it does. A road is an asset with the attribute `path` and the server attribute `road_stretches`:
+
+```json
+{"enabled": true, "length": 1000, "surface": "asphalt", "salt": "yes",
+ "parts": [{"from": 5200, "to": 5260, "bridge": true}, {"from": 8000, "to": 9500, "surface": "concrete", "skyView": 0.6}]}
+```
+
+| Setting | |
+| --- | --- |
+| `length` | of a stretch in m, 200 to 5000; 1000 if left out. Bridges and other parts begin and end one. A road has at most 1000 |
+| `surface` | `asphalt` (if left out) or `concrete` |
+| `skyView` | how much of the sky is open, 0.1 to 1. Left out, it follows from the hills around |
+| `salt` | `yes`, `no`, or left out: as at the nearest station |
+| `traffic` | 0 to 5; 1 is a normal highway |
+| `parts` | what differs, from and to in m from the beginning of the `path` |
+
+Every hour at about six minutes past, the server forecasts each road from the stations in its workspace and those below that have a road
+forecast. It writes `forecast.ice_soon`, `forecast.salt_soon`, `forecast.ice_chance_6h` (%), `forecast.ice_km_6h`, `forecast.ice_where` and
+`forecast.road_min_24h` to the asset, for alarms (`"assets": true`) and charts. To share only the forecast, share the stream `road_stretches`.
+
+| | |
+| --- | --- |
+| `GET /api/v1/resources/{id}/stretches` | one road: for each stretch its line, height, distance to the nearest station, and lists with an entry for each of the 25 hours from `at` on |
+| `GET /api/v1/stretches?workspace=` | all roads for a map: `codes` has a digit for each hour, the place in `conditions` |
+| `POST /api/v1/workspaces/{id}/roads` | makes roads of the lines in a GeoJSON file. `?dryRun=true` only lists them, `only=` (as often as needed) picks some by name, `name=` says which property has the name |
+
 ### Weather radar
 
 Maps can show the weather radar of North America, a picture every 6 minutes of the last hour and of about the next one: with the button
@@ -1129,6 +1160,7 @@ and regions other than US915 and EU868.
 | `SIGNALSMESH_IMAGE_KEEP_DAYS` | `30` (days camera pictures are kept; `0` keeps them for good) |
 | `SIGNALSMESH_SIGNAL_LOG_DAYS` | `90` (days the event logs of traffic signals are kept; `0` keeps them for good) |
 | `SIGNALSMESH_WEATHER_URL` | `https://geo.weather.gc.ca/geomet`, the public weather service for [road forecasts](#road-forecasts) and the [radar](#weather-radar); `off` for none |
+| `SIGNALSMESH_TERRAIN_URL` | `https://elevation-tiles-prod.s3.amazonaws.com/terrarium`, heights of the land for [roads](#road-forecasts-for-a-network), as terrarium tiles; `off` for none |
 | `SIGNALSMESH_STATION_FEEDS` | `true`; `false` to leave out [public stations](#public-stations), and the American and airport forecasts for [road forecasts](#road-forecasts) |
 | `SIGNALSMESH_MAP_TILES` | `https://tile.openstreetmap.org/{z}/{x}/{y}.png`; your own tile server for private or offline sites, `off` for no background |
 | `SIGNALSMESH_MAP_ATTRIBUTION` | OpenStreetMap's credit; the credit your tile server asks for, as HTML |

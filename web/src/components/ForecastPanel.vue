@@ -149,7 +149,7 @@ const warm = (s: RoadScore) => (Math.abs(s.warm) < 0.3 ? '' : s.warm > 0 ? 'too 
           </template>
         </template>
       </TimePlot>
-      <p class="road-key">
+      <p class="road-legend">
         <span><i class="l seen"></i> Road, measured</span><span><i class="l ahead"></i> Road, forecast</span><span><i class="b"></i> Likely range</span><span><i class="l air"></i> Air</span>
         <span v-for="c in used" :key="c"><i class="b" :style="{ background: CONDITION_COLOR[c], opacity: 1 }"></i> {{ CONDITION[c] }}</span>
       </p>
@@ -241,24 +241,6 @@ const warm = (s: RoadScore) => (Math.abs(s.warm) < 0.3 ? '' : s.warm > 0 ? 'too 
 </template>
 
 <style scoped>
-.road-outlook { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border-radius: 8px; margin: 4px 0 12px; border: 1px solid var(--line); background: var(--raised); }
-.road-outlook strong { font-size: 17px; }
-.road-outlook.bad { background: var(--bad-bg); color: var(--bad-text); border-color: var(--bad-line); }
-.road-outlook.warn { background: var(--warn-bg); color: var(--warn-text); border-color: var(--warn-line); }
-.road-source { flex-wrap: wrap; }
-.road-pick { display: flex; align-items: center; gap: 8px; font-size: 14px; }
-.road-band { fill: #257de0; opacity: 0.18; }
-.road-seen { fill: none; stroke: var(--strong); stroke-width: 2; }
-.road-ahead { fill: none; stroke: #257de0; stroke-width: 2.5; }
-.road-air { fill: none; stroke: #f47230; stroke-width: 1.5; stroke-dasharray: 4 3; }
-.road-now { stroke: var(--muted); stroke-dasharray: 2 3; }
-.road-zero { stroke: var(--axis); }
-.road-key { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--text-2); margin: 4px 0 0; }
-.road-key i { display: inline-block; width: 16px; vertical-align: middle; margin-right: 4px; }
-.road-key .l { height: 0; border-top: 2.5px solid #257de0; }
-.road-key .l.seen { border-color: var(--strong); }
-.road-key .l.air { border-top: 2px dashed #f47230; }
-.road-key .b { height: 10px; background: #257de0; opacity: 0.25; border-radius: 2px; }
 .road-hours td { vertical-align: top; }
 td.n { white-space: nowrap; }
 </style>

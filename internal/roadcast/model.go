@@ -435,7 +435,7 @@ func (r Road) settle(s *State) {
 	t := s.Ground[0]
 	if t > o.Freeze()+0.2 {
 		// A sensor just above freezing can still have ice around it.
-		mm := min(o.Frost+o.Snow+o.Ice, 40*t*stepS/fusion+0.002)
+		mm := min(o.Frost+o.Snow+o.Ice, 40*(t-o.Freeze())*stepS/fusion+0.002)
 		for _, part := range []*float64{&o.Frost, &o.Snow, &o.Ice} {
 			take := min(mm, *part)
 			*part -= take

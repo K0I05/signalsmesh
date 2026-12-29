@@ -13,6 +13,7 @@ import (
 	"github.com/K0I05/signalsmesh/internal/radar"
 	"github.com/K0I05/signalsmesh/internal/roadcast"
 	"github.com/K0I05/signalsmesh/internal/signalperf"
+	"github.com/K0I05/signalsmesh/internal/stretch"
 	"github.com/K0I05/signalsmesh/internal/vehicle"
 )
 
@@ -133,6 +134,11 @@ func (s *Store) SetAttributes(ctx context.Context, deviceID, scope string, value
 		_, drawn := values[model.PathAttribute]
 		if _, ok := values[radar.SetupKey]; (ok || moved || drawn) && scope == ScopeServer {
 			if _, err := tx.Exec(ctx, `UPDATE radar_watches SET at = 'epoch' WHERE resource_id = $1::uuid`, uid(deviceID)); err != nil {
+				return mapErr(err)
+			}
+		}
+		if _, ok := values[stretch.SetupKey]; (ok || drawn) && scope == ScopeServer {
+			if _, err := tx.Exec(ctx, `UPDATE road_lines SET due = 'epoch' WHERE resource_id = $1::uuid`, uid(deviceID)); err != nil {
 				return mapErr(err)
 			}
 		}

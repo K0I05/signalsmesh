@@ -18,6 +18,7 @@ import (
 	"github.com/K0I05/signalsmesh/internal/model"
 	"github.com/K0I05/signalsmesh/internal/secrets"
 	"github.com/K0I05/signalsmesh/internal/store"
+	"github.com/K0I05/signalsmesh/internal/terrain"
 )
 
 // Engine runs flows and alarm rules on a schedule.
@@ -26,15 +27,16 @@ type Engine struct {
 	Now         func() time.Time
 	MaxWindows  int // windows computed per flow per run, bounds backfills
 	Notify      Notifier
-	Secrets     *secrets.Vault // expands ${secret:NAME} in notifications; nil leaves references as they are
-	Mail        Mailer         // sends scheduled reports
-	AI          AI             // answers the AI step of automations; nil fails those steps
-	Weather     *geomet.Client // the public weather forecast and radar; nil for none
-	Feeds       *feeds.Client  // public weather, road and tide stations; nil for none
-	HTTP        *http.Client   // sends webhooks of automations and reads feeds of work zones; nil uses a client with a 15s timeout
-	KeepImages  int            // days pictures of cameras without their own setting are kept; 0 is for good
-	KeepSignals int            // days the logs of traffic signals are kept; 0 is for good
-	Version     string         // shown to the other servers
+	Secrets     *secrets.Vault  // expands ${secret:NAME} in notifications; nil leaves references as they are
+	Mail        Mailer          // sends scheduled reports
+	AI          AI              // answers the AI step of automations; nil fails those steps
+	Weather     *geomet.Client  // the public weather forecast and radar; nil for none
+	Feeds       *feeds.Client   // public weather, road and tide stations; nil for none
+	Terrain     *terrain.Client // how high places are, for road forecasts; nil for none
+	HTTP        *http.Client    // sends webhooks of automations and reads feeds of work zones; nil uses a client with a 15s timeout
+	KeepImages  int             // days pictures of cameras without their own setting are kept; 0 is for good
+	KeepSignals int             // days the logs of traffic signals are kept; 0 is for good
+	Version     string          // shown to the other servers
 	member      membership
 	MailPerHour int // most emails of automations and reports a workspace sends in an hour; 0 is any number
 	mailed      mailCount
