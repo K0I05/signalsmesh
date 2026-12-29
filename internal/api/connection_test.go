@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"net"
 	"testing"
 
 	"github.com/K0I05/signalsmesh/internal/store"
@@ -61,4 +62,15 @@ func TestDeviceConnection(t *testing.T) {
 	get("edge")
 	path = "/api/v1/devices/" + node + "/connection"
 	get("node")
+}
+
+func TestNetworkAddress(t *testing.T) {
+	for _, server := range []string{"https://iot.example.com", "http://192.168.2.5:8090", "http://localhost.example.com"} {
+		if a := networkAddress(server); a != "" {
+			t.Errorf("%s: %s, though devices can use the address itself", server, a)
+		}
+	}
+	if a := networkAddress("http://localhost:8090"); a != "" && net.ParseIP(a).IsLoopback() {
+		t.Errorf("a device can't use %s", a)
+	}
 }

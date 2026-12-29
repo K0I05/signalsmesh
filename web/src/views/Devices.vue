@@ -5,6 +5,7 @@ import { api, parseLabels, type Device, type DeviceType } from '../api'
 import { PULSE, pulseOf } from '../attention'
 import { when } from '../composables'
 import { confirm, copyText, say } from '../dialogs'
+import { applied } from '../profiles'
 import { ago } from '../widgets/format'
 import { current, hasRole, loadWorkspaces, nameOf, tree } from '../workspace'
 import DevicePanel from '../components/DevicePanel.vue'
@@ -149,6 +150,8 @@ watch(picked, async (ids) => {
 async function runBulk(action: 'label' | 'set_type' | 'delete') {
   const ids = picked.value
   if (action === 'delete' && !(await confirm(ids.length === 1 ? 'Delete 1 device?' : `Delete ${ids.length} devices?`, { text: 'All their data goes too. This cannot be undone.' }))) return
+  const type = action === 'set_type' ? bulkTypes.value.find((t) => t.id === bulk.value.typeId) : undefined
+  const connect = !!type?.spec.connection && (await confirm(`Also give them the connection profile of ${type.name}?`, { text: 'They then share how they are read and how often they should send. Each keeps its own address, user name, password and keys. Without it, they only get the type.', action: 'Give them the profile', danger: false }))
   error.value = ''
   try {
     const res = await api.bulkDevices({
@@ -159,6 +162,7 @@ async function runBulk(action: 'label' | 'set_type' | 'delete') {
       deviceTypeId: action === 'set_type' ? bulk.value.typeId : undefined,
     })
     say(`${res.changed} of ${ids.length} devices changed.`)
+    if (connect) applied(await api.applyDeviceType(type!.id, ids))
     picked.value = []
     bulk.value = { add: '', remove: '', typeId: '' }
     await load()

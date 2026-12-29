@@ -110,7 +110,8 @@ can still operate it on site.
 A **device type** says which streams a kind of device has, with their units, and which commands it takes. Packs bring their
 own; add yours under **Device types**. (Other platforms call this a device profile.)
 
-Click a type to see all of it, and press **Give it to devices** to choose which devices are of that type. For message signs, detectors,
+Click a type to see all of it, and press **Give to devices** to choose which devices are of that type, as many at once as you like.
+**Choose all** takes those that the search finds. On the page **Devices** you can also tick devices and press **Set type**. For message signs, detectors,
 signals and other road equipment, install the pack **Roadside equipment types**: its types know which label their devices have, so
 those are chosen already. A type of a workspace above is used here too, and is changed there.
 
@@ -120,7 +121,7 @@ A type can also say how its devices connect. Many devices then share one set of 
 
 1. Connect one device, and give it the type under **Settings**.
 2. On its tab **Connection**, press **Make this the profile**. Or press **Set up** next to the type under **Device types** and fill in the form.
-3. Give the type to other devices with **Give it to devices**, and leave *Also give them its connection profile* ticked. When you add new
+3. Give the type to other devices with **Give to devices**, and leave *Also give them its connection profile* ticked. When you add new
    equipment to an edge node, the type is offered first, and you only type the address.
 
 ![The connection profile of a meter: what to read, and how often](images/connection-profile.png)

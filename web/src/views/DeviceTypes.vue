@@ -208,7 +208,7 @@ async function remove(t: DeviceType) {
     <p v-else class="hint">None yet. With one, many devices share how they are read, and one change reaches all of them.</p>
     <p v-if="!canChange(looking)" class="hint">Editors of {{ nameOf(looking.workspaceId) || 'its workspace' }} can change it.</p>
     <div class="modal-foot">
-      <button v-if="canEdit" type="button" class="secondary" @click="give(looking)">Give it to devices</button>
+      <button v-if="canEdit" type="button" class="secondary" @click="give(looking)">Give to devices</button>
       <button v-if="canChange(looking)" type="button" class="secondary" @click="connect(looking)">{{ looking.spec.connection ? 'Change the connection' : 'Set up a connection' }}</button>
       <button v-if="canChange(looking)" type="button" @click="change(looking)">Change</button>
     </div>
@@ -222,6 +222,10 @@ async function remove(t: DeviceType) {
       <p v-if="giving.spec.strict" class="card notice full">This type is strict: readings of these devices with streams that it does not list will be refused.</p>
       <label v-if="giving.spec.connection" class="check full"><input v-model="withProfile" type="checkbox" /> Also give them its connection profile: {{ connection(giving) }}. They keep their addresses, passwords and keys.</label>
       <label class="full">Find <input v-model="search" type="search" placeholder="name or label" /></label>
+      <div v-if="candidates.length > 1" class="full actions connection-acts">
+        <button type="button" class="small secondary" @click="chosen = [...new Set([...chosen, ...candidates.map((d) => d.id)])]">{{ search ? `Choose all ${candidates.length} found` : `Choose all ${candidates.length}` }}</button>
+        <button v-if="chosen.length" type="button" class="link" @click="chosen = []">Choose none</button>
+      </div>
       <div class="full type-devices">
         <label v-for="d in candidates" :key="d.id"><input v-model="chosen" type="checkbox" :value="d.id" /> <span>{{ d.name }} <span class="hint">{{ [d.labels?.kind && `kind=${d.labels.kind}`, typeName(d) && `now ${typeName(d)}`].filter(Boolean).join(', ') }}</span></span></label>
         <p v-if="!candidates.length" class="empty">No other devices here.</p>
@@ -238,8 +242,9 @@ async function remove(t: DeviceType) {
         <td>{{ t.spec.streams.slice(0, 8).map((s) => s.name + (s.unit ? ` (${s.unit})` : '')).join(', ') }}<button v-if="t.spec.streams.length > 8" type="button" class="link hint" @click="looking = t">, and {{ t.spec.streams.length - 8 }} more</button><div v-if="t.spec.strict" class="hint">strict: no others</div></td>
         <td class="opt">{{ (t.spec.commands ?? []).map((c) => c.name).join(', ') }}<div v-if="locked(t)" class="hint">{{ locked(t) }} with interlocks</div></td>
         <td class="opt"><button v-if="canChange(t)" type="button" class="link" :title="`How ${t.name} devices connect`" @click="connect(t)">{{ connection(t) || 'Set up' }}</button><template v-else>{{ connection(t) }}</template></td>
-        <td class="n"><button v-if="canEdit" type="button" class="link" :title="`Give ${t.name} to devices`" @click="give(t)">{{ countOf(t) }}</button><template v-else>{{ countOf(t) }}</template></td>
+        <td class="n">{{ countOf(t) }}</td>
         <td class="actions">
+          <button v-if="canEdit" class="small secondary" :title="`Choose which devices are of the type ${t.name}`" @click="give(t)">Give to devices</button>
           <button v-if="canChange(t)" class="small" @click="open(t)">Change</button>
           <button v-else class="small secondary" @click="looking = t">Show</button>
           <button v-if="canEdit && t.workspaceId === current" class="danger small" @click="remove(t)">Delete</button>

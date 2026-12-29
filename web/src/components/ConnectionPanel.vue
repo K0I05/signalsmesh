@@ -66,7 +66,13 @@ async function stop(d: EdgeDevice) {
 
 // ---- By itself, with a token ----
 const local = computed(() => /\/\/(localhost|127\.|\[::1\])/.test(info.value?.server ?? ''))
-const host = computed(() => new URL(info.value!.server).hostname)
+// What a device has to use: localhost would be the device itself.
+const server = computed(() => {
+  const u = new URL(info.value!.server)
+  if (local.value && info.value!.network) u.hostname = info.value!.network
+  return u
+})
+const host = computed(() => server.value.hostname)
 const port = (addr?: string) => addr?.split(':').pop()
 const VIA: Record<string, string> = { mqtt: 'MQTT', http: 'HTTP', integration: 'an integration', tracker: 'a GPS tracker' }
 const example = computed(() => {
@@ -208,7 +214,7 @@ async function saveOften() {
     <template v-else-if="info.how === 'lorawan'">
       <p>
         Over LoRaWAN. <template v-if="info.lorawan">The network server of SignalsMesh runs in region <strong>{{ info.lorawan.region }}</strong>, which is the same for all devices and set where the server starts.</template>
-        <template v-else>The network server of SignalsMesh is off, so nothing comes in.</template>
+        <template v-else>The network server of SignalsMesh is off, so nothing comes in.</template>{{ ' ' }}
         <RouterLink to="/lorawan">Gateways</RouterLink>
       </p>
       <LoRaWANPanel :device-id="device.id" :can-manage="canEdit" @sent="emit('sent')" @changed="changed" />
@@ -230,7 +236,10 @@ async function saveOften() {
         <template v-else-if="device.lastSeen">It sends by itself, over MQTT or HTTP.</template>
         <template v-else>It has not sent anything yet. Enter this in the device, or choose another way below.</template>
       </p>
-      <p v-if="local" class="hint">
+      <p v-if="local && info.network" class="hint">
+        You opened SignalsMesh as <code>localhost</code>, so this shows the address of its computer in your network, <code>{{ info.network }}</code>. If the router gives that computer a new address, the device needs the new one.
+      </p>
+      <p v-else-if="local" class="hint">
         You opened SignalsMesh on the computer it runs on. In the device, use the address of that computer in your network in place of <code>{{ host }}</code>.
       </p>
       <h3>Over MQTT</h3>
@@ -247,7 +256,7 @@ async function saveOften() {
       <p v-else class="hint">MQTT is off on this server.</p>
       <h3>Or over HTTP</h3>
       <dl class="connection-facts">
-        <dt>POST to</dt><dd><code>{{ info.server }}/api/v1/ingest</code></dd>
+        <dt>POST to</dt><dd><code>{{ server.origin }}/api/v1/ingest</code></dd>
         <dt>Header</dt><dd><code>Authorization: Device &lt;token&gt;</code></dd>
       </dl>
       <h3>What a message looks like</h3>

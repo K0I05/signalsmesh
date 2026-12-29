@@ -742,6 +742,7 @@ export interface DeviceConnection {
   viaAt?: string
   refused: { ts: string; reason: string }[]
   server: string
+  network?: string // the server's address in its network, when it was opened as localhost
   mqtt?: { addr?: string; tlsAddr?: string }
   topics: { streams: string; attributes: string; commands: string; results: string; shared: string; images: string }
   lorawan?: { region: string; addr: string }

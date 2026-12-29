@@ -2,7 +2,10 @@ package api
 
 import (
 	"errors"
+	"net"
 	"net/http"
+	"net/url"
+	"os"
 	"time"
 
 	"github.com/K0I05/signalsmesh/internal/mqtt"
@@ -64,16 +67,46 @@ func (s *Server) deviceConnection(w http.ResponseWriter, r *http.Request, c *cal
 		s.fail(w, r, err)
 		return
 	}
+	server := s.publicURL(r)
 	writeJSON(w, http.StatusOK, struct {
 		How string `json:"how"`
 		store.Connection
 		Server  string            `json:"server"`
+		Network string            `json:"network,omitempty"`
 		MQTT    *MQTTInfo         `json:"mqtt,omitempty"`
 		Topics  map[string]string `json:"topics"`
 		LoRaWAN *LoRaWANInfo      `json:"lorawan,omitempty"`
 		Profile *profileView      `json:"profile,omitempty"`
-	}{how, known, s.publicURL(r), s.opts.MQTT, map[string]string{"streams": mqtt.StreamsTopic, "attributes": mqtt.AttributesTopic,
+	}{how, known, server, networkAddress(server), s.opts.MQTT, map[string]string{"streams": mqtt.StreamsTopic, "attributes": mqtt.AttributesTopic,
 		"commands": mqtt.CommandsPrefix + d.ID, "results": mqtt.CommandResultTopic, "shared": mqtt.AttributesPrefix + d.ID, "images": mqtt.ImagesTopic}, s.opts.LoRaWAN, profile})
+}
+
+// networkAddress is where other computers reach this one, when somebody opened
+// it as localhost: that name is of no use in a device. It is empty when it is
+// not known, as in a container, which has an address that only its host knows.
+func networkAddress(server string) string {
+	u, err := url.Parse(server)
+	if err != nil {
+		return ""
+	}
+	if ip := net.ParseIP(u.Hostname()); u.Hostname() != "localhost" && (ip == nil || !ip.IsLoopback()) {
+		return ""
+	}
+	if _, err := os.Stat("/.dockerenv"); err == nil || os.Getenv("KUBERNETES_SERVICE_HOST") != "" {
+		return ""
+	}
+	// Nothing is sent: this only asks which of its addresses the computer
+	// would use to reach others.
+	conn, err := net.Dial("udp4", "192.0.2.1:9")
+	if err != nil {
+		return ""
+	}
+	defer conn.Close()
+	a, ok := conn.LocalAddr().(*net.UDPAddr)
+	if !ok || a.IP.IsLoopback() || a.IP.IsUnspecified() {
+		return ""
+	}
+	return a.IP.String()
 }
 
 // nodesForDevice lists the edge nodes that could read a device: those of its
