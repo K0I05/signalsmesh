@@ -72,8 +72,8 @@ func (s *Server) createGrant(w http.ResponseWriter, r *http.Request, c *caller) 
 			writeError(w, http.StatusBadRequest, msg)
 			return
 		}
-		if !slices.Contains([]model.Kind{"", model.KindDevice, model.KindAsset, model.KindDashboard, model.KindSystem}, in.Selector.Kind) {
-			writeError(w, http.StatusBadRequest, "selector kind must be device, asset, dashboard or system")
+		if !slices.Contains([]model.Kind{"", model.KindDevice, model.KindAsset, model.KindDashboard, model.KindSystem, model.KindWorkZone}, in.Selector.Kind) {
+			writeError(w, http.StatusBadRequest, "selector kind must be device, asset, dashboard, system or work_zone")
 			return
 		}
 	default:

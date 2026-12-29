@@ -49,9 +49,10 @@ function choose(v: 'map' | 'summary') {
   if (v === 'map') reload()
 }
 const sum = (n?: Partial<Record<Status, number>>) => Object.values(n ?? {}).reduce((a, b) => a + b, 0)
-const anything = computed(() => over.value && (sum(over.value.totals.systems) + sum(over.value.totals.devices) + sum(over.value.totals.assets) > 0 || filtered.value))
+const incidents = computed(() => (over.value?.needs ?? []).filter((n) => n.kind === 'incident' && n.lat !== undefined && n.lon !== undefined))
+const anything = computed(() => over.value && (incidents.value.length || sum(over.value.totals.systems) + sum(over.value.totals.devices) + sum(over.value.totals.assets) > 0 || filtered.value))
 // Without anything that has a place, a map says nothing.
-const shown = computed(() => (!over.value ? '' : !anything.value ? 'summary' : wanted.value || (over.value.totals.placed || filtered.value ? 'map' : 'summary')))
+const shown = computed(() => (!over.value ? '' : !anything.value ? 'summary' : wanted.value || (over.value.totals.placed || incidents.value.length || filtered.value ? 'map' : 'summary')))
 
 // ---- where the map looks ----
 const mapEl = ref<InstanceType<typeof LandingMap>>()
@@ -66,6 +67,11 @@ watch(over, (o) => {
     view.value = saved
     saved = null
   } else if (o.totals.bounds) view.value = { bounds: o.totals.bounds }
+  else if (incidents.value.length) {
+    // Those who only follow an incident of others look at where it is.
+    const [lat, lon] = [incidents.value.map((n) => n.lat!), incidents.value.map((n) => n.lon!)]
+    view.value = { bounds: [Math.min(...lat), Math.min(...lon), Math.max(...lat), Math.max(...lon)] }
+  } else fitted = ''
 })
 let saved: { center: number[]; zoom?: number } | null = null
 function showView(v: MapView | null, first: boolean) {
@@ -192,7 +198,7 @@ const mayAdd = computed(() => [...scope.value].some((id) => hasRole(id, 'editor'
     <p v-if="error" class="error landing-error" role="alert">{{ error }}</p>
     <div class="landing-body">
       <div class="landing-main">
-        <LandingMap ref="mapEl" :workspace="current" :filter="filter" :tick="tick" :picked="systemId" :view="view" @pick="pickMarker" @group="(l) => ((group = l), systemId && back())" @error="(m) => (error = m)" />
+        <LandingMap ref="mapEl" :workspace="current" :filter="filter" :tick="tick" :picked="systemId" :view="view" @pick="pickMarker" @group="(l) => ((group = l), systemId && back())" @error="(m) => (error = m)" :incidents="incidents" @incident="(id) => router.push(`/incidents/${id}`)" @work="(id) => router.push({ path: '/work-zones', query: { zone: id } })" />
         <div class="landing-counts" role="group" aria-label="Only with this status">
           <button v-for="c in counts" :key="c.s" type="button" :aria-pressed="!!c.on" :title="STATUS[c.s].about" @click="toggle(c.s)">
             <StatusDot :status="c.s" /><b>{{ STATUS[c.s].name }}</b>

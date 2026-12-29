@@ -23,6 +23,7 @@ export const MENU: { title: string; pages: Page[] }[] = [
       { to: '/log', name: 'Operator log', icon: 'log', also: 'logbook shift handover notes history who did what commands tags audit' },
       { to: '/calibrations', name: 'Calibrations', icon: 'calibrations', also: 'instruments certificates due overdue maintenance' },
       { to: '/incidents', name: 'Incidents', icon: 'incidents', also: 'crash accident event response plan log emergency' },
+      { to: '/work-zones', name: 'Work zones', icon: 'work', also: 'road work construction lanes closed closures wzdx feed roadwork' },
       { to: '/approvals', name: 'Approvals', icon: 'approvals', also: 'approve proposals operator signs automatic live messages override hold take down' },
       { to: '/assistant', name: 'Ask', icon: 'ask', also: 'assistant ai chat' },
     ],

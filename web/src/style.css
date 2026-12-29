@@ -808,6 +808,61 @@ html:has(dialog[open]) { overflow: hidden; }
 .respond-devices .check input { width: auto; }
 .respond-devices .pill { margin: 0; }
 .plan-contact { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) auto; gap: 8px; align-items: center; }
+.incident-shared { padding: 10px 14px; border-radius: 8px; background: var(--info-bg); color: var(--info-text); margin: 0 0 16px; }
+.incident-shares li { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line-soft); }
+.incident-shares li:first-child { border-top: 0; }
+.incident-shares .hint { margin-top: 2px; }
+.incident-tell { display: inline-flex; gap: 8px; font-size: 14px; margin-top: 8px; }
+.ask label.check { flex-direction: row; align-items: flex-start; gap: 8px; }
+.ask label.check input { width: auto; flex: none; margin-top: 3px; }
+.ask > .link { align-self: flex-start; }
+.ask-field { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+
+/* Work zones */
+td > .pill { white-space: nowrap; }
+.hint .pill, .incident-log .pill { display: inline-block; }
+:root {
+  --work: light-dark(#d9730d, #f08a3c);
+  --work-shut: light-dark(#c52707, #ef5350);
+  --work-later: light-dark(#8a6d3b, #c9a86a);
+}
+.map-layers { position: absolute; left: 10px; right: 10px; bottom: 24px; z-index: 1; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px; pointer-events: none; }
+.map-layers .radar { position: static; pointer-events: auto; max-width: 100%; }
+.work-line { stroke: var(--work); stroke-dasharray: 14 9; stroke-linecap: butt; }
+.work-edge { stroke: #fff; stroke-width: 11px; stroke-linecap: butt; opacity: 0.95; }
+.work-line.shut { stroke: var(--work-shut); }
+.work-line.planned { stroke: var(--work-later); }
+.work-pin { box-sizing: border-box; background: var(--work); border: 2px solid #fff; border-radius: 4px; transform-origin: center; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5); }
+.work-pin::after { content: ''; position: absolute; inset: 2px; background: #fff; clip-path: polygon(42% 5%, 58% 5%, 64% 34%, 36% 34%, 33% 46%, 67% 46%, 74% 76%, 26% 76%, 24% 84%, 8% 84%, 8% 96%, 92% 96%, 92% 84%, 24% 84%, 33% 46%); }
+.work-pin.shut { background: var(--work-shut); }
+.work-pin.planned { background: var(--work-later); }
+.work-tip { max-width: 260px; white-space: normal; width: max-content; }
+.work-map { height: 300px; margin: 8px 0; border-radius: 6px; background: var(--track); z-index: 0; }
+.placing > .work-map { cursor: crosshair; }
+.corner.first { border-color: #1f9d6b; }
+.lanes { display: inline-flex; border-inline: 3px solid var(--text-3); background: var(--text-3); gap: 2px; vertical-align: middle; }
+.lanes span { width: 24px; height: 26px; display: grid; place-items: center; font: 700 14px/1 system-ui, sans-serif; background: var(--good-bg); color: var(--good-text); }
+.lanes .closed { background: var(--bad-bg); color: var(--bad-text); }
+.lanes .moved { background: var(--warn-bg); color: var(--warn-text); }
+.lanes .narrow { width: 16px; font-size: 11px; }
+.form .work-part { display: block; flex: 1 1 100%; min-width: 0; border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px 14px; margin: 0; }
+.work-part > .hint { margin: 0 0 6px; }
+.form .work-part > label { margin-top: 10px; }
+.work-part > .lanes { display: inline-flex; }
+.work-part select { font-size: 14px; }
+.form .work-part > label.check { display: inline-flex; margin: 4px 16px 4px 0; }
+.work-lane { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+.work-sets { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 8px; }
+.work-devices { display: flex; flex-wrap: wrap; gap: 6px 10px; margin: 0 0 8px; }
+.work-form textarea { width: 100%; box-sizing: border-box; font: inherit; }
+.work-form .full { flex: 1 1 100%; }
+.work-do { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
+.work-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 18px; margin: 16px 0; }
+.work-facts dt { color: var(--muted); }
+.work-facts dd { margin: 0; }
+.work-about { white-space: pre-wrap; overflow-wrap: anywhere; }
+.work-address { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.work-address code { overflow-wrap: anywhere; }
 @media (max-width: 960px) { .incident { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 760px) { .plan-contact { grid-template-columns: 1fr 1fr; } }
 

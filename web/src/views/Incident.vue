@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { api, type Device, type IncidentAction, type IncidentDetail, type IncidentTask, type IncidentTime } from '../api'
+import { ApiError, api, type Device, type IncidentAction, type IncidentDetail, type IncidentTask, type IncidentTime } from '../api'
 import { clock, says } from '../approval'
 import { countIncidents } from '../attention'
 import { when } from '../composables'
@@ -13,6 +13,7 @@ import type { LatLon } from '../map'
 import CameraWidget from '../widgets/CameraWidget.vue'
 import IncidentForm from '../components/IncidentForm.vue'
 import IncidentMap from '../components/IncidentMap.vue'
+import IncidentShares from '../components/IncidentShares.vue'
 import Modal from '../components/Modal.vue'
 import RespondModal from '../components/RespondModal.vue'
 
@@ -22,7 +23,9 @@ const it = ref<IncidentDetail | null>(null)
 const error = ref('')
 const now = ref(Date.now())
 const tick = ref(0)
+let ended = false // nothing left to follow
 async function load() {
+  if (ended) return
   const asked = id.value
   try {
     const got = await api.incident(asked)
@@ -30,10 +33,17 @@ async function load() {
     it.value = got
   } catch (e) {
     error.value = (e as Error).message
+    // Its owner ended the share: what was seen goes too.
+    if (it.value?.shared && e instanceof ApiError && e.status === 404) {
+      error.value = `${it.value.shared.by} no longer shares this incident with you.`
+      ended = true
+      it.value = null
+      countIncidents()
+    }
   }
 }
 onMounted(() => loadWorkspaces().catch(() => {}))
-watch(id, () => ((it.value = null), load()), { immediate: true })
+watch(id, () => ((it.value = null), (ended = false), (error.value = ''), load()), { immediate: true })
 const soon = debounce(load, 300)
 const devices = computed(() => [...new Set((it.value?.actions ?? []).map((a) => a.deviceId).filter((d): d is string => !!d))])
 useLive(computed(() => [id.value, ...devices.value]), soon, soon)
@@ -125,8 +135,13 @@ const redraw = ref(0)
 
 // ---- Log ----
 const note = ref('')
+const forPartners = ref(false)
+const partners = computed(() => (it.value?.shares ?? []).filter((s) => !s.endedAt && (!s.expiresAt || Date.parse(s.expiresAt) > now.value)))
 async function write() {
-  if (await attempt(() => api.addIncidentNote(id.value, note.value))) note.value = ''
+  if (await attempt(() => api.addIncidentNote(id.value, note.value, forPartners.value && partners.value.length > 0))) {
+    note.value = ''
+    forPartners.value = false // the next one stays inside unless they say so again
+  }
 }
 const log = computed(() => [...(it.value?.log ?? [])].reverse())
 
@@ -177,14 +192,14 @@ const undone = computed(() => (it.value?.tasks ?? []).filter((t) => !t.doneAt).l
   <template v-else>
     <header class="page-head">
       <div>
-        <p class="page-scope"><RouterLink to="/incidents">Incidents</RouterLink> · {{ nameOf(it.workspaceId) }}</p>
+        <p class="page-scope"><RouterLink to="/incidents">Incidents</RouterLink> · {{ it.shared?.by ?? nameOf(it.workspaceId) }}</p>
         <h1>{{ it.number }}. {{ it.title }}</h1>
         <p class="incident-facts">
           <span class="pill" :class="severityClass(it.severity)">{{ it.severity }}</span>
           <span>{{ kindName(it.kind) }}</span>
           <span v-if="it.location">{{ it.location }}</span>
           <strong v-if="it.lanes">{{ it.lanes }}</strong>
-          <span v-if="it.closedAt" class="pill done">{{ OUTCOMES.find(([k]) => k === it!.outcome)?.[1] }}, closed {{ clock(it.closedAt) }} by {{ it.closedBy }}</span>
+          <span v-if="it.closedAt" class="pill done">{{ OUTCOMES.find(([k]) => k === it!.outcome)?.[1] }}, closed {{ clock(it.closedAt) }}{{ it.closedBy ? ` by ${it.closedBy}` : '' }}</span>
         </p>
       </div>
       <div v-if="it.canEdit" class="page-actions">
@@ -195,11 +210,15 @@ const undone = computed(() => (it.value?.tasks ?? []).filter((t) => !t.doneAt).l
         <button v-else type="button" class="secondary" @click="reopen">Open again</button>
       </div>
     </header>
+    <p v-if="it.shared" class="incident-shared" role="note">
+      <strong>{{ it.shared.by }}</strong> shares this incident with {{ it.shared.with }}{{ it.shared.expiresAt ? ` until ${when(it.shared.expiresAt)}` : '' }}.
+      {{ it.shared.notes ? 'You see it live, and what you write in the log reaches them.' : 'You see it live.' }} {{ it.shared.by }} runs it and can end the share.
+    </p>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
 
     <div class="incident">
       <div>
-        <section class="card incident-part">
+        <section v-if="!it.shared || it.shared.response" class="card incident-part">
           <div class="incident-head">
             <h2>Response</h2>
             <button v-if="mayChange && inEffect.length > 1" type="button" class="secondary small" :disabled="busy" @click="takeBack(inEffect, 'all of it')">Take back all {{ inEffect.length }}</button>
@@ -240,7 +259,7 @@ const undone = computed(() => (it.value?.tasks ?? []).filter((t) => !t.doneAt).l
           </details>
         </section>
 
-        <section class="card incident-part">
+        <section v-if="!it.shared" class="card incident-part">
           <h2>Tasks and calls <small v-if="undone" class="muted">{{ undone }} to do</small></h2>
           <ul :key="redraw" class="incident-tasks">
             <li v-for="t in it.tasks" :key="t.id">
@@ -261,19 +280,21 @@ const undone = computed(() => (it.value?.tasks ?? []).filter((t) => !t.doneAt).l
 
         <section class="card incident-part">
           <h2>Log</h2>
-          <form v-if="it.canEdit" class="incident-add" @submit.prevent="write">
-            <textarea v-model="note" rows="2" required maxlength="2000" placeholder="What you saw, heard or decided" aria-label="Note"></textarea><button type="submit" :disabled="busy">Add note</button>
+          <form v-if="it.canEdit || it.shared?.notes" class="incident-add" @submit.prevent="write">
+            <textarea v-model="note" rows="2" required maxlength="2000" :placeholder="it.shared ? `What ${it.shared.by} should know` : 'What you saw, heard or decided'" aria-label="Note"></textarea><button type="submit" :disabled="busy">Add note</button>
           </form>
+          <label v-if="it.canEdit && partners.length" class="check incident-tell"><input v-model="forPartners" type="checkbox" /> {{ partners.map((p) => p.workspaceName).join(', ') }} may read this note</label>
           <ol class="incident-log">
             <li v-for="e in log" :key="e.id" :class="e.kind">
               <time :datetime="e.at" :title="when(e.at)">{{ clock(e.at) }}</time>
-              <span><span class="incident-said">{{ e.text }}</span> <small class="hint">{{ e.by || 'by itself' }}</small></span>
+              <span><span class="incident-said">{{ e.text }}</span> <small class="hint">{{ [e.by || (e.from ? '' : 'by itself'), e.from].filter(Boolean).join(', ') }}</small><small v-if="e.shared && e.kind === 'note' && it.shares?.length" class="pill shared">partners see it</small></span>
             </li>
           </ol>
         </section>
       </div>
 
       <div>
+        <IncidentShares v-if="it.shares && (it.canEdit || it.shares.length)" :incident="it" :now="now" @changed="load" />
         <section class="card incident-part">
           <h2>Times</h2>
           <ol class="incident-times">

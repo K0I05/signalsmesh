@@ -1115,6 +1115,26 @@ export interface Incident {
   closedBy?: string
   outcome?: 'resolved' | 'false-alarm' | 'duplicate'
   active: number // devices that do something for it now
+  sharedBy?: string // the workspace that shares it, if it is not one's own
+}
+// How an incident is shared with another workspace.
+export interface IncidentShare {
+  id: string
+  workspaceId: string
+  workspaceName: string
+  response: boolean
+  notes: boolean
+  expiresAt?: string
+  createdAt: string
+  createdBy: string
+  endedAt?: string
+  endedBy?: string
+}
+export interface IncidentPartner {
+  workspaceId: string
+  name: string
+  addedAt: string
+  addedBy: string
 }
 export interface IncidentInput {
   title?: string
@@ -1170,9 +1190,92 @@ export interface IncidentDetail extends Incident {
   canEdit: boolean
   actions: IncidentAction[]
   tasks: IncidentTask[]
-  log: { id: number; at: string; by?: string; kind: 'note' | 'status' | 'change' | 'action' | 'task'; text: string }[]
+  log: { id: number; at: string; by?: string; kind: 'note' | 'status' | 'change' | 'action' | 'task' | 'share'; text: string; shared?: boolean; from?: string }[]
   plans: { id: string; name: string; about?: string; suggested: boolean }[]
   alarm?: Alarm
+  shares?: IncidentShare[] // only for the owner
+  shared?: { by: string; with: string; response: boolean; notes: boolean; expiresAt?: string } // only for the others
+}
+
+// A stretch of road where people work.
+export type WorkState = 'planned' | 'active' | 'overdue' | 'ended' | 'cancelled'
+export interface WorkLane {
+  type: string
+  status: string
+}
+export interface WorkZoneSpec {
+  description?: string
+  roads?: string[]
+  direction?: string
+  path: [number, number][]
+  starts: string
+  ends?: string
+  beganAt?: string
+  endedAt?: string
+  cancelled?: boolean
+  lanes?: WorkLane[]
+  impact?: string
+  moves?: string
+  work?: string[]
+  workers?: boolean
+  workersAt?: string
+  speedKph?: number
+  from?: string
+  to?: string
+  devices?: string[]
+  publish?: boolean
+}
+export interface WorkZone {
+  id: string
+  ownerWorkspace: string
+  name: string
+  labels: Record<string, string>
+  spec: WorkZoneSpec
+  state: WorkState
+  effect: string
+  sharedBy?: string
+  updatedAt: string
+}
+export interface WorkZoneDetail extends WorkZone {
+  canEdit: boolean
+  devices: { id: string; name: string }[]
+}
+export interface MapWorkZone {
+  id?: string // missing for those of feeds
+  name: string
+  state: WorkState
+  effect: string
+  path: [number, number][]
+  starts: string
+  ends?: string
+  description?: string
+  workers?: boolean
+  lanes?: WorkLane[]
+  from?: string
+}
+// The feed of work zones a workspace publishes, and those it reads.
+export interface WorkZoneOutput {
+  token: string // empty for viewers
+  publisher: string
+  contactName: string
+  contactEmail: string
+  publicDomain: boolean
+  readAt?: string
+}
+export interface WorkZoneSource {
+  id: string
+  workspaceId: string
+  name: string
+  url?: string // only for admins
+  area?: number[]
+  enabled: boolean
+  checkedAt?: string
+  readAt?: string
+  problem?: string
+  publisher?: string
+  version?: string
+  skipped?: number
+  zones: number
 }
 export interface PlanAction {
   title: string
@@ -1921,7 +2024,32 @@ export const api = {
   incident: (id: string) => request<IncidentDetail>(`/api/v1/incidents/${id}`),
   openIncident: (ws: string, i: IncidentInput) => post<Incident>(`/api/v1/workspaces/${ws}/incidents`, i),
   updateIncident: (id: string, i: IncidentInput) => request<Incident>(`/api/v1/incidents/${id}`, { method: 'PATCH', body: JSON.stringify(i) }),
-  addIncidentNote: (id: string, text: string) => post<void>(`/api/v1/incidents/${id}/notes`, { text }),
+  addIncidentNote: (id: string, text: string, shared = false) => post<void>(`/api/v1/incidents/${id}/notes`, { text, shared }),
+  shareIncident: (id: string, s: { workspaceId: string; response: boolean; notes: boolean; expiresAt?: string; partner?: boolean }) =>
+    post<void>(`/api/v1/incidents/${id}/shares`, s),
+  endIncidentShare: (id: string, share: string) => request<void>(`/api/v1/incidents/${id}/shares/${share}`, { method: 'DELETE' }),
+  incidentPartners: (ws: string) => items<IncidentPartner>(`/api/v1/workspaces/${ws}/incident-partners`),
+  addIncidentPartner: (ws: string, partner: string) => request<void>(`/api/v1/workspaces/${ws}/incident-partners/${partner}`, { method: 'PUT' }),
+  removeIncidentPartner: (ws: string, partner: string) => request<void>(`/api/v1/workspaces/${ws}/incident-partners/${partner}`, { method: 'DELETE' }),
+
+  workZones: (ws: string, over = false) => items<WorkZone>(`/api/v1/workspaces/${ws}/work-zones?below=true&over=${over}`),
+  workZone: (id: string) => request<WorkZoneDetail>(`/api/v1/work-zones/${id}`),
+  workZoneMap: (ws: string, bbox: number[]) =>
+    request<{ items: MapWorkZone[]; more: boolean }>(`/api/v1/workspaces/${ws}/work-zones/map?below=true&bbox=${bbox.map((n) => n.toFixed(5)).join(',')}`),
+  createWorkZone: (ws: string, z: Pick<WorkZone, 'name' | 'labels' | 'spec'>) => post<WorkZone>(`/api/v1/workspaces/${ws}/work-zones`, z),
+  updateWorkZone: (id: string, z: Pick<WorkZone, 'name' | 'labels' | 'spec'>) => put<WorkZone>(`/api/v1/work-zones/${id}`, z),
+  progressWorkZone: (id: string, p: { beganAt?: string | null; endedAt?: string | null; workers?: boolean | null; cancelled?: boolean }) =>
+    request<WorkZone>(`/api/v1/work-zones/${id}`, { method: 'PATCH', body: JSON.stringify(p) }),
+  deleteWorkZone: (id: string) => request<void>(`/api/v1/work-zones/${id}`, { method: 'DELETE' }),
+  workZoneOutput: (ws: string) => request<{ feed: WorkZoneOutput | null }>(`/api/v1/workspaces/${ws}/work-zone-feed`).then((r) => r.feed),
+  publishWorkZones: (ws: string, o: { publisher: string; contactName: string; contactEmail: string; publicDomain: boolean; renew?: boolean }) =>
+    put<{ feed: WorkZoneOutput }>(`/api/v1/workspaces/${ws}/work-zone-feed`, o).then((r) => r.feed),
+  stopWorkZoneOutput: (ws: string) => request<void>(`/api/v1/workspaces/${ws}/work-zone-feed`, { method: 'DELETE' }),
+  workZoneSources: (ws: string) => items<WorkZoneSource>(`/api/v1/workspaces/${ws}/work-zone-sources`),
+  createWorkZoneSource: (ws: string, f: { name: string; url: string; area?: number[]; enabled: boolean }) => post<WorkZoneSource>(`/api/v1/workspaces/${ws}/work-zone-sources`, f),
+  updateWorkZoneSource: (id: string, f: { name: string; url: string; area?: number[]; enabled: boolean }) => put<WorkZoneSource>(`/api/v1/work-zone-sources/${id}`, f),
+  deleteWorkZoneSource: (id: string) => request<void>(`/api/v1/work-zone-sources/${id}`, { method: 'DELETE' }),
+  readWorkZoneSource: (id: string) => post<WorkZoneSource>(`/api/v1/work-zone-sources/${id}/read`),
   addIncidentTask: (id: string, t: { title?: string; contact?: PlanContact }) => post<void>(`/api/v1/incidents/${id}/tasks`, t),
   finishIncidentTask: (id: string, task: string, done: boolean, result = '') => put<void>(`/api/v1/incidents/${id}/tasks/${task}`, { done, result }),
   proposeResponse: (id: string, plan: string) =>
