@@ -1,6 +1,7 @@
 package model
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -55,6 +56,33 @@ type DeviceTypeSpec struct {
 	Attributes []AttributeSpec `json:"attributes,omitempty"`
 	Commands   []CommandSpec   `json:"commands,omitempty"`
 	Strict     bool            `json:"strict"`
+	// Connection is how devices of the type connect, as far as that is the
+	// same for all of them.
+	Connection *ConnectionProfile `json:"connection,omitempty"`
+}
+
+// ConnectionProfile is what the connections of many devices have in common.
+// It has no addresses, keys or passwords: each device has its own.
+type ConnectionProfile struct {
+	Edge    *EdgeProfile `json:"edge,omitempty"`    // read by an edge node
+	LoRaWAN *LoRaProfile `json:"lorawan,omitempty"` // sending over LoRaWAN
+	// How often such a device sends, as in the labels quiet_after and
+	// report_every.
+	QuietAfter  string `json:"quietAfter,omitempty"`
+	ReportEvery string `json:"reportEvery,omitempty"`
+}
+
+// EdgeProfile is how an edge node reads a kind of device, such as its
+// registers.
+type EdgeProfile struct {
+	Section string          `json:"section"`
+	Spec    json.RawMessage `json:"spec"`
+}
+
+// LoRaProfile is how a kind of LoRaWAN device behaves.
+type LoRaProfile struct {
+	Class string          `json:"class"`
+	Codec json.RawMessage `json:"codec"`
 }
 
 // DeviceType is a template shared by many devices. Changing it changes every

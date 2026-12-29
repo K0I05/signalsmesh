@@ -321,3 +321,20 @@ export function deviceState(n: EdgeNode, d: EdgeDevice): { mark: string; text: s
   if (!live) return { mark: 'waiting', text: 'unknown' }
   return r.lastPoll ? { mark: 'succeeded', text: 'works' } : { mark: 'waiting', text: 'not read yet' }
 }
+
+// What each device has for itself, so that the others of its kind can share
+// the rest. The server has the same list (internal/edge/profile.go).
+const OWN: Record<string, string[]> = {
+  modbus: ['address', 'unit'], plc: ['address'], dnp3: ['address', 'outstation'], opcua: ['endpoint', 'username'], bacnet: ['address', 'network', 'mac'],
+  ntcip: ['address', 'username', 'ftpUsername'], sensors: ['address', 'port', 'id'], cameras: ['onvif', 'url', 'username'],
+}
+export const canShare = (section: string) => !!OWN[section]
+export const isOwn = (section: string, f: Pick<Field, 'key' | 'kind'>) => f.kind === 'secret' || f.key === 'headers' || !!OWN[section]?.includes(f.key)
+const ownKeys = (section: string) => [...(OWN[section] ?? []), 'headers', ...PROTOCOLS[section]!.fields.filter((f) => f.kind === 'secret').map((f) => f.key)]
+
+// withShared gives a device the settings of a profile and keeps its own.
+export function withShared(section: string, own: Spec, shared: Spec): Spec {
+  const out: Spec = JSON.parse(JSON.stringify(shared))
+  for (const k of ownKeys(section)) if (own[k] !== undefined) out[k] = own[k]
+  return out
+}

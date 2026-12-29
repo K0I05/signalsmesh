@@ -42,9 +42,10 @@ func newMaster(t *testing.T) (*ssmsim.Master, *ascsim.Controller, *Client) {
 	c := NewClient(Options{Address: conn.LocalAddr().String()})
 	t.Cleanup(c.Close)
 	for range 50 {
-		if time.Sleep(100 * time.Millisecond); m.State().Intersections[1].Communication == "responding" {
+		if i := m.State().Intersections; i[0].Communication == "responding" && i[1].Communication == "responding" {
 			return m, first, c
 		}
+		time.Sleep(100 * time.Millisecond)
 	}
 	t.Fatal("the master doesn't reach its controllers")
 	return nil, nil, nil

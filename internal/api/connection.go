@@ -59,6 +59,11 @@ func (s *Server) deviceConnection(w http.ResponseWriter, r *http.Request, c *cal
 			how = "integration"
 		}
 	}
+	profile, err := s.profileOf(r, d)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, struct {
 		How string `json:"how"`
 		store.Connection
@@ -66,8 +71,9 @@ func (s *Server) deviceConnection(w http.ResponseWriter, r *http.Request, c *cal
 		MQTT    *MQTTInfo         `json:"mqtt,omitempty"`
 		Topics  map[string]string `json:"topics"`
 		LoRaWAN *LoRaWANInfo      `json:"lorawan,omitempty"`
+		Profile *profileView      `json:"profile,omitempty"`
 	}{how, known, s.publicURL(r), s.opts.MQTT, map[string]string{"streams": mqtt.StreamsTopic, "attributes": mqtt.AttributesTopic,
-		"commands": mqtt.CommandsPrefix + d.ID, "results": mqtt.CommandResultTopic, "shared": mqtt.AttributesPrefix + d.ID, "images": mqtt.ImagesTopic}, s.opts.LoRaWAN})
+		"commands": mqtt.CommandsPrefix + d.ID, "results": mqtt.CommandResultTopic, "shared": mqtt.AttributesPrefix + d.ID, "images": mqtt.ImagesTopic}, s.opts.LoRaWAN, profile})
 }
 
 // nodesForDevice lists the edge nodes that could read a device: those of its

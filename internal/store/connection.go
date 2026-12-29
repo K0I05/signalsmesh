@@ -2,9 +2,12 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 	"sync"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // Ways in which a device sends data.
@@ -87,4 +90,39 @@ func (s *Store) DeviceConnection(ctx context.Context, id string, since time.Time
 		c.Refused = append(c.Refused, f)
 	}
 	return c, rows.Err()
+}
+
+// TypeConnection is how a device of a type is connected.
+type TypeConnection struct {
+	ID          string
+	Name        string
+	WorkspaceID string
+	Labels      map[string]string
+	NodeID      string // the edge node that reads it as the app says
+	LoRa        bool
+}
+
+// ConnectionsOfType lists the devices of a type.
+func (s *Store) ConnectionsOfType(ctx context.Context, typeID string) ([]TypeConnection, error) {
+	rows, err := s.db.Query(ctx, `SELECT r.id::text, r.name, r.owner_workspace::text, r.labels, coalesce(e.node_id::text, ''), l.resource_id IS NOT NULL
+		FROM resources r LEFT JOIN edge_devices e ON e.resource_id = r.id LEFT JOIN lorawan_devices l ON l.resource_id = r.id
+		WHERE r.device_type_id = $1::uuid AND r.kind = 'device' ORDER BY r.name, r.id`, uid(typeID))
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (TypeConnection, error) {
+		var d TypeConnection
+		var labels []byte
+		if err := r.Scan(&d.ID, &d.Name, &d.WorkspaceID, &labels, &d.NodeID, &d.LoRa); err != nil {
+			return d, err
+		}
+		return d, json.Unmarshal(labels, &d.Labels)
+	})
+}
+
+// SetLoRaProfile changes the class and payload format of a LoRaWAN device. It
+// keeps its keys and its session.
+func (s *Store) SetLoRaProfile(ctx context.Context, id, class string, codec json.RawMessage) error {
+	_, err := s.db.Exec(ctx, `UPDATE lorawan_devices SET class = $2, codec = $3::jsonb WHERE resource_id = $1::uuid`, uid(id), class, string(codec))
+	return err
 }

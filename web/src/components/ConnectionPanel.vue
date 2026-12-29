@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
-import { api, type Device, type DeviceConnection, type DeviceFeed, type EdgeDevice, type EdgeFileDevice, type EdgeNode, type Point } from '../api'
+import { api, type ConnectionProfile, type Device, type DeviceConnection, type DeviceFeed, type EdgeDevice, type EdgeFileDevice, type EdgeNode, type Point } from '../api'
 import { when } from '../composables'
 import { confirm, copyText, say } from '../dialogs'
-import { deviceState, nodeState, protocolName, usedBy } from '../edge'
+import { canShare, deviceState, nodeState, protocolName, usedBy } from '../edge'
+import { applied } from '../profiles'
 import { ago } from '../widgets/format'
 import { hasRole, nameOf } from '../workspace'
 import EdgeForm from './EdgeForm.vue'
@@ -78,6 +79,49 @@ async function newToken() {
     await run(async () => (token.value = (await api.newDeviceToken(props.device.id)).token))
 }
 
+// ---- The profile of its type ----
+const profile = computed(() => info.value?.profile)
+const DIFFERS = { edge: 'how it is read', lorawan: 'its class or payload format', times: 'how often it should send' }
+const differs = computed(() => profile.value?.differs.map((d) => DIFFERS[d]).join(' and ') ?? '')
+const follows = computed(() => profile.value?.has && !profile.value.differs.length)
+const typeProfile = ref<ConnectionProfile>()
+watch(() => profile.value?.has && profile.value.typeId, async (id) => (typeProfile.value = id ? (await api.deviceType(id).catch(() => undefined))?.spec.connection : undefined))
+async function useProfile() {
+  const p = profile.value!
+  if (!(await confirm(`Give ${props.device.name} the connection of ${p.typeName}?`, { text: `It gets the settings that all devices of this type share. Its address, user name, password and keys stay. This replaces ${differs.value}.`, action: 'Use the profile' }))) return
+  if (await run(async () => applied(await api.applyDeviceType(p.typeId, [props.device.id])))) emit('changed')
+}
+// What this device has becomes the profile, for the others to follow.
+const typeWorkspace = ref('')
+watch(() => profile.value?.typeId, async (id) => (typeWorkspace.value = id ? ((await api.deviceType(id).catch(() => undefined))?.workspaceId ?? '') : ''))
+const canMake = computed(() => {
+  if (!profile.value || !hasRole(typeWorkspace.value, 'admin')) return false
+  const part = info.value!.how === 'edge' ? 'edge' : info.value!.how === 'lorawan' ? 'lorawan' : undefined
+  const read = mine.value ?? inFile.value
+  if (part === 'edge' && !(read?.spec && canShare(read.section))) return false
+  return !!part && (!typeProfile.value?.[part] || (!!mine.value && profile.value.differs.includes(part)) || (part === 'lorawan' && profile.value.differs.includes(part)))
+})
+async function makeProfile() {
+  const p = profile.value!
+  if (!(await confirm(`Have all devices of the type ${p.typeName} connect like this one?`, { text: 'Its settings become the connection profile of the type, without its address, user name, password and keys. Devices that have the profile as it is now get the new settings. Those with settings of their own are left alone.', action: 'Make it the profile' }))) return
+  await run(async () => {
+    const t = await api.deviceType(p.typeId)
+    const c: ConnectionProfile = { ...t.spec.connection }
+    const read = mine.value ?? inFile.value
+    if (read) c.edge = { section: read.section, spec: read.spec ?? {} }
+    else {
+      const l = await api.lorawanDevice(props.device.id)
+      c.lorawan = { class: l.class || 'A', codec: l.codec ?? { format: 'hex' } }
+    }
+    const { quiet_after: quiet, report_every: every } = props.device.labels ?? {}
+    if (quiet) c.quietAfter ??= quiet
+    if (every) c.reportEvery ??= every
+    const r = await api.updateDeviceType({ ...t, spec: { ...t.spec, connection: c } })
+    applied(r.applied)
+    typeProfile.value = r.spec.connection
+  })
+}
+
 // ---- Another way ----
 const setting = ref<'' | 'lorawan' | 'edge'>('')
 const nodes = ref<EdgeNode[]>()
@@ -117,6 +161,17 @@ async function saveOften() {
 <template>
   <p v-if="error" class="error">{{ error }}</p>
   <template v-if="info && edge">
+    <div v-if="profile && (profile.has || canMake)" class="card connection-profile">
+      <span v-if="profile.has && inFile">Its type <strong>{{ profile.typeName }}</strong> has a connection profile. This device is read as the file on the edge computer says, so the profile does not reach it{{ inFile.canTake && node ? ' until the app takes it over: press Change below and save' : '' }}.</span>
+      <span v-else-if="follows">Has the connection profile of the type <strong>{{ profile.typeName }}</strong>. Changes of the profile reach this device too.</span>
+      <span v-else-if="profile.has">Its type <strong>{{ profile.typeName }}</strong> has a connection profile, but this device has its own setting for {{ differs }}.</span>
+      <span v-else>Other devices of the type <strong>{{ profile.typeName }}</strong> can share these settings.</span>
+      <span class="actions connection-acts">
+        <button v-if="canEdit && profile.differs.length && !inFile" type="button" class="small" @click="useProfile">Use the profile</button>
+        <button v-if="canMake" type="button" class="small secondary" @click="makeProfile">Make this the profile</button>
+        <RouterLink :to="`/device-types?type=${profile.typeId}`">Show the type</RouterLink>
+      </span>
+    </div>
     <template v-if="info.how === 'station'">
       <p>A public station. This server reads it from <strong>{{ feed?.from?.name ?? 'its owner' }}</strong><template v-if="feed?.from"> every {{ Math.round(feed.from.every / 60) }} minutes</template>.</p>
       <dl v-if="feed?.feed" class="connection-facts"><dt>Station</dt><dd><code>{{ feed.feed.station }}</code></dd><template v-if="feed.feed.checkedAt"><dt>Last looked</dt><dd>{{ ago(feed.feed.checkedAt) }}</dd></template></dl>
@@ -232,7 +287,7 @@ async function saveOften() {
         <button type="button" class="secondary" :aria-pressed="setting === 'lorawan'" @click="setting = 'lorawan'">Over LoRaWAN</button>
       </div>
       <p v-if="!setting" class="hint">An edge node reads equipment that speaks Modbus, NTCIP, OPC UA, BACnet, DNP3 or PLC protocols, and cameras.<template v-if="!hasRole(device.ownerWorkspace, 'admin')"> An admin of the workspace can choose that.</template></p>
-      <LoRaWANPanel v-if="setting === 'lorawan'" :key="device.id" :device-id="device.id" can-manage start @changed="changed" />
+      <LoRaWANPanel v-if="setting === 'lorawan'" :key="device.id" :device-id="device.id" can-manage start :profile="typeProfile?.lorawan" @changed="changed" />
       <template v-if="setting === 'edge' && nodes">
         <form v-if="nodes.length" class="actions connection-acts" @submit.prevent="pickNode">
           <select v-model="target" required aria-label="Edge node"><option value="" disabled>Which edge node?</option><option v-for="n in nodes" :key="n.id" :value="n.id">{{ n.name }}{{ nodeState(n) === 'live' ? '' : ' (not connected)' }}</option></select>

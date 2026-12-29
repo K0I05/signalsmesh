@@ -24,6 +24,9 @@ func (in *deviceTypeInput) check() string {
 	if err := in.Spec.Validate(); err != nil {
 		return err.Error()
 	}
+	if err := checkProfile(in.Spec.Connection); err != nil {
+		return err.Error()
+	}
 	return ""
 }
 
@@ -104,6 +107,11 @@ func (s *Server) updateDeviceType(w http.ResponseWriter, r *http.Request, c *cal
 		writeError(w, http.StatusBadRequest, msg)
 		return
 	}
+	old := t.Spec.Connection
+	if !sameJSON(edgeOf(old), edgeOf(in.Spec.Connection)) && !c.can(t.WorkspaceID, "admin") {
+		writeError(w, http.StatusForbidden, "you need the admin role on this workspace to change how an edge node reads devices of this type")
+		return
+	}
 	t.Name, t.Description, t.Spec = in.Name, in.Description, in.Spec
 	t, err := s.db.UpdateDeviceType(r.Context(), t)
 	if errors.Is(err, store.ErrConflict) {
@@ -114,7 +122,19 @@ func (s *Server) updateDeviceType(w http.ResponseWriter, r *http.Request, c *cal
 		return
 	}
 	s.audit(r, c, t.WorkspaceID, "device_type.update", "device_type:"+t.ID, nil, nil)
-	writeJSON(w, http.StatusOK, t)
+	out := struct {
+		model.DeviceType
+		Applied *profileResult `json:"applied,omitempty"`
+	}{DeviceType: t}
+	if !sameJSON(old, t.Spec.Connection) {
+		res, err := s.applyProfile(r, c, t, old, nil)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		out.Applied = &res
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) deleteDeviceType(w http.ResponseWriter, r *http.Request, c *caller) {

@@ -3,16 +3,21 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { api, type CommandSpec, type Device, type DeviceType, type StreamSpec, type ValueType } from '../api'
 import { useWorkspace } from '../composables'
+import EdgeSettings from '../components/EdgeSettings.vue'
+import ProfileForm from '../components/ProfileForm.vue'
 import InsideHint from '../components/InsideHint.vue'
 import PageHead from '../components/PageHead.vue'
 import { confirm, say } from '../dialogs'
+import { protocolName } from '../edge'
+import { fieldsText } from '../lorawan'
+import { applied } from '../profiles'
 import { hasRole, nameOf, pick, scope } from '../workspace'
 import Modal from '../components/Modal.vue'
 
 const route = useRoute()
 const types = ref<DeviceType[]>([])
 const devices = ref<Device[]>([])
-const { workspaces, current, error, ready, canEdit, attempt } = useWorkspace(async (ws) => {
+const { workspaces, current, error, ready, canEdit, reload, attempt } = useWorkspace(async (ws) => {
   const [t, d] = await Promise.all([api.deviceTypes(ws), api.listDevices().catch(() => [])])
   types.value = t
   devices.value = d
@@ -55,6 +60,16 @@ onMounted(async () => {
     error.value = (e as Error).message
   }
 })
+// How its devices connect.
+const connecting = ref<DeviceType | null>(null)
+function connect(t: DeviceType) {
+  looking.value = null
+  connecting.value = t
+}
+const connection = (t: DeviceType) => {
+  const c = t.spec.connection
+  return [c?.edge && protocolName(c.edge.section), c?.lorawan && 'LoRaWAN', c?.quietAfter && `quiet after ${c.quietAfter}`, c?.reportEvery && `every ${c.reportEvery}`].filter(Boolean).join(', ')
+}
 function change(t: DeviceType) {
   looking.value = null
   open(t)
@@ -83,11 +98,13 @@ function give(t: DeviceType) {
   search.value = ''
   chosen.value = candidates.value.filter((d) => suits(d) && !d.deviceTypeId).map((d) => d.id)
 }
+const withProfile = ref(true)
 async function giveNow() {
   const t = giving.value!
   let n = 0
   const ok = await attempt(async () => {
     n = (await api.bulkDevices({ ids: chosen.value, action: 'set_type', deviceTypeId: t.id })).changed
+    if (t.spec.connection && withProfile.value) applied(await api.applyDeviceType(t.id, chosen.value))
   })
   if (ok) {
     say(n === 1 ? `1 device has the type ${t.name} now.` : `${n} devices have the type ${t.name} now.`)
@@ -177,17 +194,33 @@ async function remove(t: DeviceType) {
         </tbody>
       </table>
     </template>
+    <h3>Connection profile</h3>
+    <template v-if="looking.spec.connection">
+      <p class="hint">Its devices share these settings. Each has its own address, user name, password and keys.</p>
+      <template v-if="looking.spec.connection.edge">
+        <p>Read by an edge node: <strong>{{ protocolName(looking.spec.connection.edge.section) }}</strong></p>
+        <EdgeSettings :section="looking.spec.connection.edge.section" :spec="looking.spec.connection.edge.spec" />
+      </template>
+      <p v-if="looking.spec.connection.lorawan">LoRaWAN, class {{ looking.spec.connection.lorawan.class }}, payload {{ looking.spec.connection.lorawan.codec.format || 'hex' }}
+        <code v-if="looking.spec.connection.lorawan.codec.fields" class="token">{{ fieldsText(looking.spec.connection.lorawan.codec.fields) }}</code></p>
+      <p v-if="looking.spec.connection.quietAfter || looking.spec.connection.reportEvery">{{ [looking.spec.connection.quietAfter && `Quiet after ${looking.spec.connection.quietAfter}`, looking.spec.connection.reportEvery && `expected every ${looking.spec.connection.reportEvery}`].filter(Boolean).join(', ') }}</p>
+    </template>
+    <p v-else class="hint">None yet. With one, many devices share how they are read, and one change reaches all of them.</p>
     <p v-if="!canChange(looking)" class="hint">Editors of {{ nameOf(looking.workspaceId) || 'its workspace' }} can change it.</p>
     <div class="modal-foot">
       <button v-if="canEdit" type="button" class="secondary" @click="give(looking)">Give it to devices</button>
+      <button v-if="canChange(looking)" type="button" class="secondary" @click="connect(looking)">{{ looking.spec.connection ? 'Change the connection' : 'Set up a connection' }}</button>
       <button v-if="canChange(looking)" type="button" @click="change(looking)">Change</button>
     </div>
   </Modal>
+
+  <ProfileForm v-if="connecting" :key="connecting.id" :type="connecting" @close="connecting = null" @saved="reload" />
 
   <Modal v-if="giving" :title="`Which devices are of the type ${giving.name}?`" v-model:error="error" @close="giving = null">
     <form class="form" @submit.prevent="giveNow">
       <p v-if="kindOf(giving)" class="hint full">Those with the label <code>kind={{ kindOf(giving) }}</code> and no type yet are chosen already.</p>
       <p v-if="giving.spec.strict" class="card notice full">This type is strict: readings of these devices with streams that it does not list will be refused.</p>
+      <label v-if="giving.spec.connection" class="check full"><input v-model="withProfile" type="checkbox" /> Also give them its connection profile: {{ connection(giving) }}. They keep their addresses, passwords and keys.</label>
       <label class="full">Find <input v-model="search" type="search" placeholder="name or label" /></label>
       <div class="full type-devices">
         <label v-for="d in candidates" :key="d.id"><input v-model="chosen" type="checkbox" :value="d.id" /> <span>{{ d.name }} <span class="hint">{{ [d.labels?.kind && `kind=${d.labels.kind}`, typeName(d) && `now ${typeName(d)}`].filter(Boolean).join(', ') }}</span></span></label>
@@ -198,12 +231,13 @@ async function remove(t: DeviceType) {
   </Modal>
 
   <table class="card">
-    <thead><tr><th>Name</th><th>Streams</th><th class="opt">Commands</th><th class="n">Devices</th><th></th></tr></thead>
+    <thead><tr><th>Name</th><th>Streams</th><th class="opt">Commands</th><th class="opt">Connection</th><th class="n">Devices</th><th></th></tr></thead>
     <tbody>
       <tr v-for="t in types" :key="t.id">
         <td><button type="button" class="link name" @click="looking = t">{{ t.name }}</button><div class="hint">{{ t.description }}</div></td>
         <td>{{ t.spec.streams.slice(0, 8).map((s) => s.name + (s.unit ? ` (${s.unit})` : '')).join(', ') }}<button v-if="t.spec.streams.length > 8" type="button" class="link hint" @click="looking = t">, and {{ t.spec.streams.length - 8 }} more</button><div v-if="t.spec.strict" class="hint">strict: no others</div></td>
         <td class="opt">{{ (t.spec.commands ?? []).map((c) => c.name).join(', ') }}<div v-if="locked(t)" class="hint">{{ locked(t) }} with interlocks</div></td>
+        <td class="opt"><button v-if="canChange(t)" type="button" class="link" :title="`How ${t.name} devices connect`" @click="connect(t)">{{ connection(t) || 'Set up' }}</button><template v-else>{{ connection(t) }}</template></td>
         <td class="n"><button v-if="canEdit" type="button" class="link" :title="`Give ${t.name} to devices`" @click="give(t)">{{ countOf(t) }}</button><template v-else>{{ countOf(t) }}</template></td>
         <td class="actions">
           <button v-if="canChange(t)" class="small" @click="open(t)">Change</button>
@@ -212,7 +246,7 @@ async function remove(t: DeviceType) {
           <button v-else-if="t.workspaceId !== current" class="link muted" @click="pick(t.workspaceId)">from {{ nameOf(t.workspaceId) || 'a parent' }}</button>
         </td>
       </tr>
-      <tr v-if="!types.length"><td colspan="5" class="empty">
+      <tr v-if="!types.length"><td colspan="6" class="empty">
         No device types yet. <RouterLink to="/packs">Starter packs</RouterLink> bring some: for road equipment, <em>Roadside equipment types</em>.
       </td></tr>
     </tbody>
