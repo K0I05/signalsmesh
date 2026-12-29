@@ -72,6 +72,8 @@ type pollState struct {
 	attrs map[string][]byte // to report to the server
 	told  map[string][]byte // what it has
 
+	counters *counters // of its totals, if it has any
+
 	tendErr string // so that the same trouble is logged once
 }
 
@@ -90,7 +92,13 @@ func New(cfg *Config, log *slog.Logger) (*Agent, error) {
 		if _, err := a.queue(src.Token(), src.Name()); err != nil {
 			return nil, err
 		}
-		a.polls[src.Name()] = &pollState{src: src}
+		ps := &pollState{src: src}
+		if t, ok := src.(totaller); ok && len(t.totals()) > 0 {
+			if ps.counters, err = openCounters(cfg.DataDir, src.Name()); err != nil {
+				return nil, err
+			}
+		}
+		a.polls[src.Name()] = ps
 		if err := a.openFailures(src.Token(), src.Name()); err != nil {
 			return nil, err
 		}
@@ -388,7 +396,7 @@ func Read(c *modbus.Client, d *ModbusDevice) (map[string]any, []error) {
 				errs = append(errs, fmt.Errorf("%s: not a finite number", p.Stream))
 				continue
 			}
-			values[p.Stream] = v*p.Scale + p.Offset
+			p.put(values, p.Stream, v, p.Scale, p.Offset)
 		}
 	}
 	return values, errs
@@ -568,6 +576,12 @@ func (a *Agent) record(ps *pollState, ts time.Time, values map[string]any, errs 
 	}
 	if len(values) == 0 {
 		return
+	}
+	if ps.counters != nil {
+		longest := max(5*ps.src.Every(), time.Minute)
+		if err := ps.counters.add(ts, values, ps.src.(totaller).totals(), longest); err != nil {
+			a.log.Error("could not save the totals", "device", ps.src.Name(), "err", err)
+		}
 	}
 	// Before buffering, so that a full disk does not stop the rules.
 	a.observe(ps, ts, values)

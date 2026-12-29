@@ -107,14 +107,6 @@ func OpenSources(cfg *Config) []Source {
 	return out
 }
 
-// scaled applies value = raw*scale + offset to numbers.
-func scaled(v any, scale, offset float64) any {
-	if f, ok := v.(float64); ok {
-		return f*scale + offset
-	}
-	return v
-}
-
 // ---- Modbus ----
 
 type modbusSource struct {
@@ -122,10 +114,13 @@ type modbusSource struct {
 	client *modbus.Client
 }
 
-func (s *modbusSource) Kind() string                    { return "modbus" }
-func (s *modbusSource) Name() string                    { return s.dev.Name }
-func (s *modbusSource) Address() string                 { return s.dev.Address }
-func (s *modbusSource) Token() string                   { return s.dev.Token }
+func (s *modbusSource) Kind() string    { return "modbus" }
+func (s *modbusSource) Name() string    { return s.dev.Name }
+func (s *modbusSource) Address() string { return s.dev.Address }
+func (s *modbusSource) Token() string   { return s.dev.Token }
+func (s *modbusSource) totals() map[string]*Total {
+	return totalsOf(s.dev.Points, func(p *ModbusPoint) (string, *Total) { return p.Stream, p.Total })
+}
 func (s *modbusSource) Every() time.Duration            { return s.dev.Every.or(10 * time.Second) }
 func (s *modbusSource) Read() (map[string]any, []error) { return Read(s.client, s.dev) }
 func (s *modbusSource) Close()                          { s.client.Close() }
@@ -169,10 +164,13 @@ type bacnetSource struct {
 	client *bacnet.Client
 }
 
-func (s *bacnetSource) Kind() string         { return "bacnet" }
-func (s *bacnetSource) Name() string         { return s.dev.Name }
-func (s *bacnetSource) Address() string      { return bacnet.WithPort(s.dev.Address) }
-func (s *bacnetSource) Token() string        { return s.dev.Token }
+func (s *bacnetSource) Kind() string    { return "bacnet" }
+func (s *bacnetSource) Name() string    { return s.dev.Name }
+func (s *bacnetSource) Address() string { return bacnet.WithPort(s.dev.Address) }
+func (s *bacnetSource) Token() string   { return s.dev.Token }
+func (s *bacnetSource) totals() map[string]*Total {
+	return totalsOf(s.dev.Points, func(p *BACnetPoint) (string, *Total) { return p.Stream, p.Total })
+}
 func (s *bacnetSource) Every() time.Duration { return s.dev.Every.or(30 * time.Second) }
 func (s *bacnetSource) Close()               { s.client.Close() }
 
@@ -198,7 +196,7 @@ func (s *bacnetSource) Read() (map[string]any, []error) {
 		if r.Value == nil {
 			continue // NULL: nothing to report
 		}
-		values[p.Stream] = scaled(r.Value, p.Scale, p.Offset)
+		p.put(values, p.Stream, r.Value, p.Scale, p.Offset)
 	}
 	return values, errs
 }
@@ -245,10 +243,13 @@ type opcuaSource struct {
 	types  map[string]ua.TypeID // variant type of each writable node, learned on read
 }
 
-func (s *opcuaSource) Kind() string         { return "opcua" }
-func (s *opcuaSource) Name() string         { return s.dev.Name }
-func (s *opcuaSource) Address() string      { return s.dev.Endpoint }
-func (s *opcuaSource) Token() string        { return s.dev.Token }
+func (s *opcuaSource) Kind() string    { return "opcua" }
+func (s *opcuaSource) Name() string    { return s.dev.Name }
+func (s *opcuaSource) Address() string { return s.dev.Endpoint }
+func (s *opcuaSource) Token() string   { return s.dev.Token }
+func (s *opcuaSource) totals() map[string]*Total {
+	return totalsOf(s.dev.Points, func(p *OPCUAPoint) (string, *Total) { return p.Stream, p.Total })
+}
 func (s *opcuaSource) Every() time.Duration { return s.dev.Every.or(10 * time.Second) }
 
 func (s *opcuaSource) Close() {
@@ -371,7 +372,7 @@ func (s *opcuaSource) Read() (map[string]any, []error) {
 			errs = append(errs, fmt.Errorf("%s (%s): %w", p.Stream, p.Node, err))
 			continue
 		}
-		values[p.Stream] = scaled(v, p.Scale, p.Offset)
+		p.put(values, p.Stream, v, p.Scale, p.Offset)
 	}
 	return values, errs
 }
@@ -497,7 +498,14 @@ func (s *opcuaSource) watchOnce(ctx context.Context, report func(map[string]any,
 						errs = append(errs, fmt.Errorf("%s (%s): %w", p.Stream, p.Node, err))
 						continue
 					}
-					val = scaled(val, p.Scale, p.Offset)
+					got := map[string]any{}
+					p.put(got, p.Stream, val, p.Scale, p.Offset)
+					if fault, ok := got[faultStream(p.Stream)]; ok {
+						values[faultStream(p.Stream)] = fault
+					}
+					if val = got[p.Stream]; val == nil {
+						continue // a fault of the signal
+					}
 					if f, isNum := val.(float64); isNum && p.Deadband > 0 {
 						if prev, seen := last[p.Stream]; seen && math.Abs(f-prev) < p.Deadband {
 							continue // the server may not apply deadbands itself

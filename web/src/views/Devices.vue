@@ -76,7 +76,7 @@ watch(() => sorted.value.length, (n) => page.value * SIZE >= n && (page.value = 
 // ---- One device, in the address so it can be linked to ----
 const outside = ref<Device | null>(null) // opened by link, not in the list
 const selected = computed(() => devices.value.find((d) => d.id === route.query.device) ?? (outside.value?.id === route.query.device ? outside.value : null))
-const open = (d: Device) => router.push({ query: { ...route.query, device: d.id } })
+const open = (d: Device) => router.push({ query: { ...route.query, device: d.id, tab: undefined } })
 const close = () => router.replace({ query: { ...route.query, device: undefined } })
 watch(
   [() => route.query.device, loading],
@@ -270,7 +270,7 @@ onMounted(async () => {
   </table>
   <Pager v-model="page" :total="sorted.length" :size="SIZE" />
 
-  <DevicePanel v-if="selected" :key="selected.id" :device="selected" @close="close" @changed="load" />
+  <DevicePanel v-if="selected" :key="selected.id" :device="selected" :start="route.query.tab === 'calibration' ? 'calibration' : undefined" @close="close" @changed="load" />
 
   <StationFinder v-if="finding" :workspace="form.workspaceId" @close="finding = false" @added="load" />
 

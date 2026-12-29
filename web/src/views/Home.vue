@@ -141,6 +141,10 @@ function pickMarker(m: Marker) {
 function pickNeed(n: Need) {
   if (n.kind === 'approval') return router.push('/approvals')
   if (n.kind === 'incident') return router.push(`/incidents/${n.id}`)
+  if (n.kind === 'calibration') {
+    if (n.workspaceId !== current.value && nameOf(n.workspaceId)) pick(n.workspaceId)
+    return router.push({ path: '/calibrations', query: { state: 'due' } })
+  }
   if (n.kind === 'quiet') {
     if (n.workspaceId !== current.value && nameOf(n.workspaceId)) pick(n.workspaceId)
     return router.push({ path: '/devices', query: { status: 'quiet' } })

@@ -144,6 +144,8 @@ Most PLCs need a setting changed before they answer. The [README](../README.md#p
 This has been tried with simulated PLCs only. SignalsMesh watches over a PLC and gives it setpoints; it does not replace the PLC or a
 safety system.
 
+[Measurement and calibration](measurement.md) shows how to read 4-20 mA signals, tanks and flow meters.
+
 ### Integrations
 
 ![A new integration](images/integration-new.png)

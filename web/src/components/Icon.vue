@@ -5,6 +5,7 @@ const SHAPES: Record<string, string> = {
   systems: 'M10 7.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 1 0 0-5M3 3h3.5v3.5H3zM13.5 3H17v3.5h-3.5zM3 13.5h3.5V17H3zM13.5 13.5H17V17h-3.5zM6.5 6.5l1.7 1.7M13.5 6.5l-1.7 1.7M6.5 13.5l1.7-1.7M13.5 13.5l-1.7-1.7',
   dashboards: 'M3 3.5h6v7H3zM11 3.5h6v4h-6zM11 9.5h6v7h-6zM3 12.5h6v4H3z',
   alarms: 'M5 13.5V9a5 5 0 0 1 10 0v4.5l1.5 1.5h-13zM8.5 17h3',
+  calibrations: 'M3 14a7 7 0 0 1 14 0M10 14l3-5M10 4.5v1.5M4 14h1M15 14h1',
   log: 'M4 3h10.5v14H4zM7 7h4.5M7 10h4.5M7 13h3M16.5 5v9',
   approvals: 'M3 4h14v9H9.5L6 16.5V13H3zM7 8.3l2.2 2.2 4-4',
   incidents: 'M10 3.5 17.5 16.5h-15zM10 8.5v3.5M10 14.2v.1',

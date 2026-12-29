@@ -319,6 +319,7 @@ func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options
 	auth("GET /api/v1/workspaces/{id}/alarms", s.listAlarms)
 	s.operationRoutes(auth)
 	s.qualityRoutes(auth)
+	s.calibrationRoutes(auth)
 
 	auth("POST /api/v1/grants", s.createGrant)
 	auth("GET /api/v1/grants/received", s.listGrantsReceived)

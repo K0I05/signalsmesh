@@ -10,12 +10,14 @@ import { ago } from '../widgets/format'
 const devices = ref<Device[]>([])
 const alarms = ref<Alarm[]>([])
 const dashboards = ref<Dashboard[]>([])
+const uncalibrated = ref(0) // instruments whose calibration failed or is overdue
 const live = ref<Approval[]>([]) // what automations did that is in effect
 // Counts, alarms and dashboards of the workspace, without a map.
 const { workspaces, current, error, ready, canEdit, attempt, reload } = useWorkspace(async (ws) => {
-  const [d, a, b, l] = await Promise.all([api.listDevices({}, true), api.alarms(ws, { open: true, below: true, limit: 1000 }), api.dashboards(),
-    api.approvals(ws, { live: true, below: true }).catch(() => [])])
+  const [d, a, b, l, c] = await Promise.all([api.listDevices({}, true), api.alarms(ws, { open: true, below: true, limit: 1000 }), api.dashboards(),
+    api.approvals(ws, { live: true, below: true }).catch(() => []), api.workspaceCalibrations(ws).catch(() => [])])
   if (ws !== current.value) return
+  uncalibrated.value = c.filter((x) => x.state === 'failed' || x.state === 'overdue').length
   ;[devices.value, alarms.value, dashboards.value, live.value] = [d, a, b, l]
 })
 const timer = setInterval(() => !document.hidden && reload(), 60000)
@@ -100,6 +102,10 @@ const parts = computed(() => (['live', 'quiet', 'never'] as const).filter((k) =>
     <p v-if="live.length" class="card notice">
       <strong>{{ live.length === 1 ? 'One automatic action is' : `${live.length} automatic actions are` }} in effect.</strong>{{ ' ' }}
       <RouterLink :to="{ path: '/approvals', query: { view: 'live' } }">See {{ live.length === 1 ? 'it' : 'them' }}</RouterLink>
+    </p>
+    <p v-if="uncalibrated" class="card notice">
+      <strong>{{ uncalibrated === 1 ? 'One calibration is' : `${uncalibrated} calibrations are` }} overdue or failed.</strong>{{ ' ' }}
+      <RouterLink :to="{ path: '/calibrations', query: { state: 'due' } }">See {{ uncalibrated === 1 ? 'it' : 'them' }}</RouterLink>
     </p>
     <div class="stats">
       <RouterLink to="/devices" class="card stat">

@@ -106,6 +106,7 @@ type OPCUAPoint struct {
 	Offset   float64 `json:"offset"`
 	Writable bool    `json:"writable"`
 	Limits
+	Measure
 	// Deadband skips changes smaller than this (in the stream's units)
 	// when subscribed.
 	Deadband float64 `json:"deadband"`
@@ -137,6 +138,7 @@ type BACnetPoint struct {
 	Offset   float64 `json:"offset"`
 	Writable bool    `json:"writable"`
 	Limits
+	Measure
 	Priority int `json:"priority"` // write priority 1-16, default 16
 
 	object   bacnet.ObjectID
@@ -164,6 +166,7 @@ type ModbusPoint struct {
 	Offset   float64 `json:"offset"`
 	Writable bool    `json:"writable"` // the server may set it with a write command
 	Limits
+	Measure
 }
 
 // Duration is a time.Duration written as "10s" in YAML.
@@ -314,6 +317,12 @@ func (c *Config) checkOPCUA(names map[string]bool) error {
 				return fmt.Errorf("%s point %s: bad node id %q", where, p.Stream, p.Node)
 			}
 			p.node = id
+			if err := p.Measure.check(p.Stream, streams, p.Scale != 0 || p.Offset != 0, p.Writable); err != nil {
+				return fmt.Errorf("%s point %s: %w", where, p.Stream, err)
+			}
+			if p.Total != nil && d.Subscribe {
+				return fmt.Errorf("%s point %s: a total needs regular readings, so leave out subscribe", where, p.Stream)
+			}
 			if p.Scale == 0 {
 				p.Scale = 1
 			}
@@ -368,6 +377,9 @@ func (c *Config) checkBACnet(names map[string]bool) error {
 				return fmt.Errorf("%s: %v", pw, err)
 			}
 			p.object, p.property = o, prop
+			if err := p.Measure.check(p.Stream, streams, p.Scale != 0 || p.Offset != 0, p.Writable); err != nil {
+				return fmt.Errorf("%s: %w", pw, err)
+			}
 			if p.Scale == 0 {
 				p.Scale = 1
 			}
@@ -434,6 +446,9 @@ func (c *Config) checkModbus(names map[string]bool) error {
 				p.Type = "bool"
 			default:
 				return fmt.Errorf("%s: table must be holding, input, coil or discrete", pw)
+			}
+			if err := p.Measure.check(p.Stream, streams, p.Scale != 0 || p.Offset != 0, p.Writable); err != nil {
+				return fmt.Errorf("%s: %w", pw, err)
 			}
 			if p.Scale == 0 {
 				p.Scale = 1

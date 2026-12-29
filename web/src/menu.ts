@@ -20,6 +20,7 @@ export const MENU: { title: string; pages: Page[] }[] = [
       { to: '/vehicles', name: 'Vehicles', icon: 'vehicles', also: 'fleet trucks avl gps tracker trips plow salt spreader winter maintenance roads teltonika traccar' },
       { to: '/alarms', name: 'Alarms', icon: 'alarms', also: 'rules alerts notifications shelve acknowledge' },
       { to: '/log', name: 'Operator log', icon: 'log', also: 'logbook shift handover notes history who did what commands tags audit' },
+      { to: '/calibrations', name: 'Calibrations', icon: 'calibrations', also: 'instruments certificates due overdue maintenance' },
       { to: '/incidents', name: 'Incidents', icon: 'incidents', also: 'crash accident event response plan log emergency' },
       { to: '/work-zones', name: 'Work zones', icon: 'work', also: 'road work construction lanes closed closures wzdx feed roadwork' },
       { to: '/approvals', name: 'Approvals', icon: 'approvals', also: 'approve proposals operator signs automatic live messages override hold take down' },
