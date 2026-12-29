@@ -1197,6 +1197,7 @@ export interface Approval {
   automationName: string
   resourceId?: string
   resourceName: string
+  resourceKind?: string
   note: string
   values: Record<string, unknown>
   command: string
@@ -1801,6 +1802,7 @@ export interface SystemDesign {
   parts: SystemPart[]
   state?: { parts: string[]; stream: string; rules: StateRule[]; maxAge?: string }
   settings?: SystemSetting[]
+  warning?: WarningSpec
 }
 export interface SystemSpec {
   design?: SystemDesign
@@ -1850,6 +1852,93 @@ export interface SystemDetail extends SystemRow {
   parts: (SystemPart & { count: number; statuses: Partial<Record<Status, number>>; items: SystemItem[] })[]
   openAlarms: { id: string; workspaceId: string; rule?: string; severity: string; raisedAt: string; acked?: boolean; deviceId: string; deviceName: string }[]
 }
+// ---- the warning of a system ----
+
+export interface WarningInput {
+  key: string
+  name?: string
+  unit?: string
+  part: string
+  devices?: string[] // only these of the part
+  stream: string
+  over?: string // a period, such as "10m"; without it the newest reading counts
+  fn?: 'max' | 'min' | 'avg' | 'median' | 'sum' | 'change'
+  combine?: 'max' | 'min' | 'avg' | 'median' | 'sum'
+  maxAge?: string
+  atLeast?: number
+  lost?: 'keep' | 'yes' | 'no'
+  skipSuspect?: boolean
+}
+export type ConditionOp = 'lt' | 'lte' | 'gt' | 'gte' | 'eq' | 'ne' | 'in' | 'contains'
+export interface WarningCondition { input?: string; op?: ConditionOp; value?: number | string | (number | string)[]; end?: number; expr?: string }
+export interface WarningGroup { need?: number; of: WarningCondition[] }
+export interface WarningLevel { key: string; name: string; severity: 'advisory' | 'warning'; any: WarningGroup[]; raiseAfter?: string; clearAfter?: string }
+export type WarningAction = 'message' | 'beacon' | 'camera' | 'snapshot' | 'command' | 'email'
+export interface WarningResponse {
+  key: string
+  name?: string
+  levels: string[]
+  action: WarningAction
+  part?: string
+  devices?: string[]
+  labels?: Record<string, string>
+  text?: string
+  minutes?: number
+  priority?: number
+  flash?: boolean
+  preset?: string
+  endPreset?: string
+  command?: string
+  params?: Record<string, unknown>
+  endParams?: Record<string, unknown>
+  emails?: string[]
+  subject?: string
+  repeat?: string
+}
+export interface WarningSpec { inputs: WarningInput[]; levels: WarningLevel[]; responses?: WarningResponse[]; keep?: string; timezone?: string }
+export type WarningMode = '' | 'watch' | 'on'
+export interface WarningNow {
+  level: number // with what a person set
+  worked: number // what the readings say
+  missing: string[]
+  levels: { key: string; on: boolean; turning?: string; any: { met: boolean; known: boolean; error?: string }[][] }[]
+  inputs: Record<string, { value: number | string | null; at?: string; from: number; devices: number }>
+}
+export interface WarningDoes {
+  key: string
+  automationId?: string
+  targets: { id: string; name: string }[]
+  asks: boolean
+  automatic: boolean
+  setBy?: string
+  setAt?: string
+  canSet: boolean
+  lastRunAt?: string
+  lastError?: string
+}
+export interface SystemWarning {
+  mode: WarningMode
+  own: boolean // false: it follows the template
+  template: WarningSpec | null
+  warning: WarningSpec | null
+  now?: WarningNow
+  since?: string
+  lookedAt?: string
+  problem?: string
+  manual?: { level: string; until: string; by: string; reason?: string; setAt: string }
+  canEdit: boolean
+  canLevel: boolean
+  responses: WarningDoes[]
+  changes: { at: string; level: number; name: string }[]
+}
+export interface WarningTrial {
+  now: WarningNow
+  from: string
+  to: string
+  spans: { from: string; to: string; level: number; name: string }[]
+  does: { key: string; targets: { id: string; name: string }[]; text: string }[]
+}
+
 export interface SystemInput { workspaceId: string; name: string; labels: Record<string, string>; templateId?: string; spec: SystemSpec }
 export interface SystemTemplate { id: string; ownerWorkspace: string; name: string; design: SystemDesign; updatedAt: string; systems: number }
 export interface Site { value: string; parts: Record<string, number>; system?: string }
@@ -1939,6 +2028,10 @@ export const api = {
   createSystem: (y: SystemInput) => post<{ id: string }>('/api/v1/systems', y),
   updateSystem: (id: string, y: SystemInput) => put<{ id: string }>(`/api/v1/systems/${id}`, y),
   deleteSystem: (id: string) => del(`/api/v1/systems/${id}`),
+  systemWarning: (id: string) => request<SystemWarning>(`/api/v1/systems/${id}/warning`),
+  setSystemWarning: (id: string, w: { mode: WarningMode; warning: WarningSpec | null }) => put<SystemWarning>(`/api/v1/systems/${id}/warning`, w),
+  setWarningLevel: (id: string, l: { level: string | null; for?: string; reason?: string }) => put<SystemWarning>(`/api/v1/systems/${id}/warning/level`, l),
+  tryWarning: (id: string, t: { warning: WarningSpec | null; hours?: number; values?: Record<string, number | string | null> }) => post<WarningTrial>(`/api/v1/systems/${id}/warning/try`, t),
   systemTemplates: (ws: string) => items<SystemTemplate>(`/api/v1/workspaces/${ws}/system-templates`),
   createSystemTemplate: (ws: string, t: { name: string; design: SystemDesign }) => post<SystemTemplate>(`/api/v1/workspaces/${ws}/system-templates`, t),
   updateSystemTemplate: (id: string, t: { name: string; design: SystemDesign }) => put<SystemTemplate>(`/api/v1/system-templates/${id}`, t),

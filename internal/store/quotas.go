@@ -76,7 +76,7 @@ func (s *Store) CountInTree(ctx context.Context, topID, kind string) (int, error
 	count := `SELECT count(*) FROM resources WHERE kind = $2 AND owner_workspace IN (SELECT id FROM tree)`
 	if kind == "flow" { // these live in their own tables and share one quota
 		count = `SELECT count(*) FROM (SELECT workspace_id FROM flows UNION ALL SELECT workspace_id FROM calculations
-			UNION ALL SELECT workspace_id FROM automations) f WHERE $2 = 'flow' AND workspace_id IN (SELECT id FROM tree)`
+			UNION ALL SELECT workspace_id FROM automations WHERE system_id IS NULL) f WHERE $2 = 'flow' AND workspace_id IN (SELECT id FROM tree)`
 	}
 	err := s.db.QueryRow(ctx, `
 		WITH RECURSIVE tree AS (

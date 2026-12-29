@@ -103,7 +103,7 @@ async function remove(t: SystemTemplate) {
           </template>
         </td>
       </tr>
-      <tr v-if="!templates.length"><td colspan="5" class="empty">{{ ready ? 'No templates yet. The starter packs “High wind warning” and “Highway corridor” bring one.' : 'Loading…' }}</td></tr>
+      <tr v-if="!templates.length"><td colspan="5" class="empty">{{ ready ? 'No templates yet. The starter packs “Road condition warning”, “High wind warning” and “Highway corridor” bring one.' : 'Loading…' }}</td></tr>
     </tbody>
   </table>
 

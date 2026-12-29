@@ -1,0 +1,31 @@
+# One site of the Road condition warning starter pack, with simulators in place
+# of the equipment (see docs/warnings.md). The server works out the warning and
+# sends the messages, so this only connects the equipment.
+# Downloads of the simulators: https://github.com/K0I05/its-simulators/releases
+# Run: smedge run -config road-condition.yaml
+server: http://localhost:8080
+dataDir: ./road-condition-data
+forwardEvery: 2s
+commandsEvery: 2s
+
+# Every device has the label site=alder-pass in SignalsMesh. The comments say
+# which others each needs. Put their tokens in place of smd_….
+ntcip:
+  # smsign -ntcip-version 2 -count 4
+  # kind=message-sign and sign=ahead, far ahead of the site on each side
+  - {name: sign-km-8, kind: sign, address: "127.0.0.1:1161", token: smd_sign_8, every: 10s, writable: true}
+  - {name: sign-km-19, kind: sign, address: "127.0.0.1:1164", token: smd_sign_19, every: 10s, writable: true}
+  # kind=message-sign and sign=near, close to it
+  - {name: sign-km-12, kind: sign, address: "127.0.0.1:1162", token: smd_sign_12, every: 10s, writable: true}
+  - {name: sign-km-15, kind: sign, address: "127.0.0.1:1163", token: smd_sign_15, every: 10s, writable: true}
+  # kind=road-weather: smess -weather clear
+  - {name: weather-station, kind: weather, address: "127.0.0.1:11204", token: smd_weather, every: 30s}
+  # kind=visibility-sensor: smess -weather clear -listen :11205 -web localhost:8225
+  # A sensor without NTCIP can also send visibility and precipitation_type over MQTT or HTTP.
+  - {name: visibility-sensor, kind: weather, address: "127.0.0.1:11205", token: smd_visibility, every: 30s}
+
+cameras:
+  # kind=camera and camera=traffic: smcam
+  - {name: traffic-camera, onvif: "127.0.0.1:8081", username: admin, password: smcam, token: smd_traffic_camera, every: 10m}
+  # kind=camera and camera=station: smcam -listen :8082 -rtsp-port 8555 -web localhost:8216
+  - {name: station-camera, onvif: "127.0.0.1:8082", username: admin, password: smcam, token: smd_station_camera, every: 10m}

@@ -414,7 +414,7 @@ func (s *Server) listAutomatic(w http.ResponseWriter, r *http.Request, c *caller
 		if !c.visibleWorkspace(ws) {
 			continue
 		}
-		list, err := s.db.Processors(ctx, store.Automations, ws)
+		list, err := s.db.AllAutomations(ctx, ws)
 		if err != nil {
 			s.fail(w, r, err)
 			return

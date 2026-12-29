@@ -47,6 +47,7 @@ type Approval struct {
 	Step           int               `json:"-"`
 	ResourceID     *string           `json:"resourceId,omitempty"`
 	ResourceName   string            `json:"resourceName"`
+	ResourceKind   string            `json:"resourceKind,omitempty"` // "system" for the warning of one
 	Note           string            `json:"note"`
 	Values         json.RawMessage   `json:"values"`
 	Command        string            `json:"command"`
@@ -81,14 +82,14 @@ func commandsJSON(ids string) string {
 }
 
 var approvalCols = `a.id::text, a.workspace_id::text, a.automation_id::text, a.automation_name, a.run_id::text, a.step,
-	a.resource_id::text, a.resource_name, a.note, a.vals, a.command, a.params, a.ttl_seconds, a.targets, a.status, a.created_at,
+	a.resource_id::text, a.resource_name, COALESCE((SELECT r.kind FROM resources r WHERE r.id = a.resource_id), ''), a.note, a.vals, a.command, a.params, a.ttl_seconds, a.targets, a.status, a.created_at,
 	a.expires_at, a.decided_at, a.decided_by::text, a.decided_by_name, a.reason, a.sent_params, a.undo, a.end_when, a.lasts_until,
 	a.ended_at, a.ended_by_name, a.end_reason, ` + commandsJSON("command_ids") + `, ` + commandsJSON("end_command_ids")
 
 func scanApproval(r pgx.Row) (Approval, error) {
 	var a Approval
 	var ttl int
-	err := r.Scan(&a.ID, &a.WorkspaceID, &a.AutomationID, &a.AutomationName, &a.RunID, &a.Step, &a.ResourceID, &a.ResourceName,
+	err := r.Scan(&a.ID, &a.WorkspaceID, &a.AutomationID, &a.AutomationName, &a.RunID, &a.Step, &a.ResourceID, &a.ResourceName, &a.ResourceKind,
 		&a.Note, &a.Values, &a.Command, &a.Params, &ttl, &a.Targets, &a.Status, &a.CreatedAt, &a.ExpiresAt, &a.DecidedAt,
 		&a.DecidedBy, &a.DecidedByName, &a.Reason, &a.SentParams, &a.Undo, &a.EndWhen, &a.LastsUntil,
 		&a.EndedAt, &a.EndedBy, &a.EndReason, &a.Commands, &a.EndCommands)

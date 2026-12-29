@@ -24,6 +24,10 @@ type Processor struct {
 	LastRunAt   *time.Time      `json:"lastRunAt"`
 	LastError   string          `json:"lastError"`
 	CreatedAt   time.Time       `json:"createdAt"`
+	// SystemID is set on an automation that the engine keeps for the warning of
+	// a system, and Response says for which of its responses.
+	SystemID *string `json:"systemId,omitempty"`
+	Response string  `json:"response,omitempty"`
 }
 
 // ProcessorKind picks the table a Processor lives in.
@@ -34,11 +38,17 @@ const (
 	Automations  ProcessorKind = "automations"
 )
 
-const processorCols = `id::text, workspace_id::text, name, spec, enabled, runs, last_run_at, last_error, created_at`
+func processorCols(k ProcessorKind) string {
+	cols := `id::text, workspace_id::text, name, spec, enabled, runs, last_run_at, last_error, created_at, `
+	if k == Automations {
+		return cols + `system_id::text, response`
+	}
+	return cols + `NULL::text, ''`
+}
 
 func scanProcessor(r pgx.Row) (Processor, error) {
 	var p Processor
-	err := r.Scan(&p.ID, &p.WorkspaceID, &p.Name, &p.Spec, &p.Enabled, &p.Runs, &p.LastRunAt, &p.LastError, &p.CreatedAt)
+	err := r.Scan(&p.ID, &p.WorkspaceID, &p.Name, &p.Spec, &p.Enabled, &p.Runs, &p.LastRunAt, &p.LastError, &p.CreatedAt, &p.SystemID, &p.Response)
 	return p, mapErr(err)
 }
 
@@ -54,7 +64,7 @@ func (s *Store) processors(ctx context.Context, sql string, args ...any) ([]Proc
 func (s *Store) CreateProcessor(ctx context.Context, k ProcessorKind, p Processor) (Processor, error) {
 	defer s.quality.forget()
 	return scanProcessor(s.db.QueryRow(ctx, `INSERT INTO `+string(k)+` (workspace_id, name, spec, enabled)
-		VALUES ($1, $2, $3, $4) RETURNING `+processorCols, p.WorkspaceID, p.Name, p.Spec, p.Enabled))
+		VALUES ($1, $2, $3, $4) RETURNING `+processorCols(k), p.WorkspaceID, p.Name, p.Spec, p.Enabled))
 }
 
 // UpdateProcessor replaces a name, spec and enabled flag. What was
@@ -66,7 +76,7 @@ func (s *Store) UpdateProcessor(ctx context.Context, k ProcessorKind, p Processo
 		tx := st.db
 		var err error
 		out, err = scanProcessor(tx.QueryRow(ctx, `UPDATE `+string(k)+` SET name = $2, spec = $3, enabled = $4,
-			last_error = '', updated_at = now() WHERE id::text = $1 RETURNING `+processorCols, p.ID, p.Name, p.Spec, p.Enabled))
+			last_error = '', updated_at = now() WHERE id::text = $1 RETURNING `+processorCols(k), p.ID, p.Name, p.Spec, p.Enabled))
 		if err != nil {
 			return err
 		}
@@ -86,7 +96,7 @@ func (s *Store) UpdateProcessor(ctx context.Context, k ProcessorKind, p Processo
 
 // GetProcessor returns one calculation or automation.
 func (s *Store) GetProcessor(ctx context.Context, k ProcessorKind, id string) (Processor, error) {
-	return scanProcessor(s.db.QueryRow(ctx, `SELECT `+processorCols+` FROM `+string(k)+` WHERE id::text = $1`, id))
+	return scanProcessor(s.db.QueryRow(ctx, `SELECT `+processorCols(k)+` FROM `+string(k)+` WHERE id::text = $1`, id))
 }
 
 // DeleteProcessor removes a calculation (its results stay) or an
@@ -107,14 +117,24 @@ func (s *Store) DeleteProcessor(ctx context.Context, k ProcessorKind, id string)
 	})
 }
 
-// Processors lists a workspace's calculations or automations.
+// Processors lists a workspace's calculations or automations, without those
+// that belong to the warning of a system.
 func (s *Store) Processors(ctx context.Context, k ProcessorKind, workspaceID string) ([]Processor, error) {
-	return s.processors(ctx, `SELECT `+processorCols+` FROM `+string(k)+` WHERE workspace_id::text = $1 ORDER BY name`, workspaceID)
+	own := ``
+	if k == Automations {
+		own = ` AND system_id IS NULL`
+	}
+	return s.processors(ctx, `SELECT `+processorCols(k)+` FROM `+string(k)+` WHERE workspace_id::text = $1`+own+` ORDER BY name`, workspaceID)
+}
+
+// AllAutomations lists a workspace's automations with those of warnings.
+func (s *Store) AllAutomations(ctx context.Context, workspaceID string) ([]Processor, error) {
+	return s.processors(ctx, `SELECT `+processorCols(Automations)+` FROM automations WHERE workspace_id::text = $1 ORDER BY name, id`, workspaceID)
 }
 
 // EnabledProcessors lists every enabled one on the install, oldest first.
 func (s *Store) EnabledProcessors(ctx context.Context, k ProcessorKind) ([]Processor, error) {
-	return s.processors(ctx, `SELECT `+processorCols+` FROM `+string(k)+` WHERE enabled ORDER BY created_at, id`)
+	return s.processors(ctx, `SELECT `+processorCols(k)+` FROM `+string(k)+` WHERE enabled ORDER BY created_at, id`)
 }
 
 // CountRuns adds to a processor's counters. An empty lastErr clears the

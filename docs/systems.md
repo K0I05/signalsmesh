@@ -61,7 +61,7 @@ A limit is changed in one place for the whole system. It asks before it sends an
 
 ## Set up systems
 
-The starter packs **High wind warning** and **Highway corridor** bring a template each. If you installed one before it had a template,
+The starter packs **Road condition warning**, **High wind warning** and **Highway corridor** bring a template each. If you installed one before it had a template,
 install it again: your devices stay as they are, but limits you changed on the pack's own rules go back to its own.
 
 **Many at once.** Give all equipment of a site the same label, such as `site=km-12`. A [CSV import](devices.md#many-devices-at-once) does
@@ -77,6 +77,11 @@ A device that gets the label later joins its system by itself. A change to the t
 
 **One at a time.** Press **Add system** and pick a template or describe it yourself. Take all equipment of the workspace, all with a
 label, or pick it by hand.
+
+## Have a system warn
+
+A system can work out a warning from its readings and put messages on signs, flash beacons or turn cameras. You choose the readings, the
+levels and the words. [Warnings you set up yourself](warnings.md) shows how.
 
 ## Make your own template
 

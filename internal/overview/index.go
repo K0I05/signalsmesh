@@ -19,6 +19,7 @@ import (
 	"github.com/K0I05/signalsmesh/internal/model"
 	"github.com/K0I05/signalsmesh/internal/store"
 	"github.com/K0I05/signalsmesh/internal/vehicle"
+	"github.com/K0I05/signalsmesh/internal/warning"
 )
 
 // Status is how something is doing.
@@ -421,6 +422,11 @@ func (y *System) tell(states map[string]map[string]store.Point, now time.Time) {
 	if y.Silent > 0 {
 		y.Status = worse(y.Status, Attention)
 	}
+	if spec := y.Spec.WarningOf(y.Design); spec != nil && y.Spec.WarningMode != model.WarningOff {
+		y.warned(spec, states[y.ID], now)
+		y.lead()
+		return
+	}
 	st := y.Design.State
 	if st == nil {
 		return
@@ -466,6 +472,44 @@ func (y *System) tell(states map[string]map[string]store.Point, now time.Time) {
 	default:
 		y.Level, y.Label = LevelUnknown, "No data yet"
 	}
+	y.lead()
+}
+
+// warningAge is after how long the level of a warning says nothing any more.
+// It is written each minute.
+const warningAge = 5 * time.Minute
+
+// warned takes the state from the system's own warning.
+func (y *System) warned(spec *warning.Spec, latest map[string]store.Point, now time.Time) {
+	p, ok := latest[warning.StreamLevel]
+	n, isNumber := p.Value.(float64)
+	switch {
+	case !ok || !isNumber:
+		y.Level, y.Label = LevelUnknown, "No data yet"
+		return
+	case now.Sub(p.TS) > warningAge:
+		y.Level, y.Label, y.StateAt = LevelUnknown, "No recent data", p.TS
+		y.Status = worse(y.Status, Attention)
+		return
+	}
+	missing, _ := latest[warning.StreamMissing].Value.(float64)
+	y.Level, y.Label, y.StateAt = model.LevelNormal, "Normal", p.TS
+	if i := int(n); i >= 1 && i <= len(spec.Levels) {
+		y.Level, y.Label = spec.Levels[i-1].Severity, spec.Levels[i-1].Name
+	} else if missing > 0 {
+		y.Level, y.Label = model.LevelFault, "A reading is missing"
+	}
+	if missing > 0 {
+		y.Status = worse(y.Status, Attention)
+	}
+	if y.Spec.WarningMode == model.WarningWatch {
+		y.Label += " (only watching)"
+	}
+	y.Status = worse(worse(y.Status, OK), ofLevel(y.Level))
+}
+
+// lead has the assets that show the state of the system follow it.
+func (y *System) lead() {
 	for i, p := range y.Design.Parts {
 		if !p.Follows {
 			continue

@@ -429,8 +429,8 @@ func (a *automation) checkStep(s *Step, known *[]string) error {
 		if s.To != nil && s.To.Kind != "device" {
 			return errors.New("commands go to devices")
 		}
-		if s.To == nil && a.spec.Source.Kind == "asset" {
-			return errors.New("assets take no commands: give to")
+		if s.To == nil && a.spec.Source.Kind != "device" {
+			return errors.New("only devices take commands: give to")
 		}
 		if ap := s.Approval; ap != nil {
 			if ap.Within == 0 {
@@ -507,7 +507,7 @@ func (a *automation) refs() []string {
 	ids := append(inputRefs(a.spec.Inputs), a.spec.Source.ResourceID)
 	anyStep(a.spec.Steps, func(s Step) bool {
 		if s.To != nil {
-			ids = append(ids, s.To.ResourceID)
+			ids = append(append(ids, s.To.ResourceID), s.To.ResourceIDs...)
 		}
 		return false
 	})

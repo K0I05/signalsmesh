@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/K0I05/signalsmesh/internal/warning"
 )
 
 // SystemDesign says what systems of one sort are made of and how their state
@@ -18,6 +20,9 @@ type SystemDesign struct {
 	Parts    []SystemPart    `json:"parts"`
 	State    *SystemState    `json:"state,omitempty"` // without it, alarms and silent devices tell the state
 	Settings []SystemSetting `json:"settings,omitempty"`
+	// Warning is the logic that works out a level of warning from readings and
+	// says what the equipment does then. It tells the state instead of State.
+	Warning *warning.Spec `json:"warning,omitempty"`
 }
 
 // SystemPart is one sort of equipment in a system, such as its signs.
@@ -141,6 +146,25 @@ type SystemSpec struct {
 	Whole    bool                `json:"whole,omitempty"`    // instead: everything in the workspace, and in those inside it
 	Members  map[string][]string `json:"members,omitempty"`  // picked by hand: devices and assets by the key of the part
 	Position []float64           `json:"position,omitempty"` // empty: in the middle of its equipment
+	// Warning is the system's own logic, in place of that of its design.
+	Warning     *warning.Spec `json:"warning,omitempty"`
+	WarningMode string        `json:"warningMode,omitempty"`
+}
+
+// What the warning of a system may do.
+const (
+	WarningOff   = ""      // nothing is worked out
+	WarningWatch = "watch" // the level is worked out, and nothing is sent
+	WarningOn    = "on"
+)
+
+// WarningOf returns the logic that a system with this design follows, nil if
+// there is none.
+func (s *SystemSpec) WarningOf(d SystemDesign) *warning.Spec {
+	if s.Warning != nil {
+		return s.Warning
+	}
+	return d.Warning
 }
 
 // System is a resource of kind system. Design is that of its template, if it
@@ -205,7 +229,7 @@ func (d *SystemDesign) Validate() error {
 		if !openTab.MatchString(p.Open) {
 			return fmt.Errorf("part %s: open is the name of a tab", p.Key)
 		}
-		if p.Follows && (d.State == nil || slices.Contains(d.State.Parts, p.Key)) {
+		if p.Follows && d.State != nil && slices.Contains(d.State.Parts, p.Key) {
 			return fmt.Errorf("part %s: only a part that does not tell the state can follow it", p.Key)
 		}
 	}
@@ -246,6 +270,11 @@ func (d *SystemDesign) Validate() error {
 			}
 		}
 	}
+	if d.Warning != nil {
+		if err := d.Warning.Validate(d.keys(), true); err != nil {
+			return err
+		}
+	}
 	if len(d.Settings) > 20 {
 		return errors.New("at most 20 settings")
 	}
@@ -270,8 +299,30 @@ func (d *SystemDesign) Validate() error {
 	return nil
 }
 
+func (d SystemDesign) keys() []string {
+	out := make([]string, len(d.Parts))
+	for i, p := range d.Parts {
+		out[i] = p.Key
+	}
+	return out
+}
+
 // Validate checks what a system says for itself, against its design.
 func (s *SystemSpec) Validate(d SystemDesign) error {
+	if s.Warning != nil {
+		if err := s.Warning.Validate(d.keys(), false); err != nil {
+			return err
+		}
+	}
+	switch s.WarningMode {
+	case WarningOff:
+	case WarningWatch, WarningOn:
+		if s.WarningOf(d) == nil {
+			return errors.New("there is no warning to switch on")
+		}
+	default:
+		return errors.New("warningMode is empty, watch or on")
+	}
 	if s.Whole && len(s.Site) > 0 {
 		return errors.New("give either site or whole")
 	}

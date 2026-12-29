@@ -33,6 +33,7 @@ const (
 	reportParts = 4 // and the reports
 	roadParts   = 4 // and the road forecasts
 	fleetParts  = 4 // and the vehicles
+	alertParts  = 4 // and the warnings of systems
 	// clockTolerance is how far a server's clock may be off before it warns.
 	// Windows close by the clock of the server that works them out.
 	clockTolerance = 2 * time.Second
@@ -164,6 +165,9 @@ func jobs() []string {
 	}
 	for i := range fleetParts {
 		out = append(out, "vehicles/"+strconv.Itoa(i))
+	}
+	for i := range alertParts {
+		out = append(out, "warnings/"+strconv.Itoa(i))
 	}
 	for i := range reportParts {
 		out = append(out, "reports/"+strconv.Itoa(i))
@@ -329,6 +333,9 @@ func (e *Engine) job(ctx context.Context, name string) error {
 	}
 	if _, err := fmt.Sscanf(name, "vehicles/%d", &part); err == nil {
 		return e.runVehicles(ctx, part, fleetParts)
+	}
+	if _, err := fmt.Sscanf(name, "warnings/%d", &part); err == nil {
+		return e.runWarnings(ctx, part, alertParts)
 	}
 	if _, err := fmt.Sscanf(name, "reports/%d", &part); err == nil {
 		return e.runReports(ctx, part, reportParts)

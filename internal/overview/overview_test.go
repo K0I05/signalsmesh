@@ -10,6 +10,7 @@ import (
 
 	"github.com/K0I05/signalsmesh/internal/model"
 	"github.com/K0I05/signalsmesh/internal/store"
+	"github.com/K0I05/signalsmesh/internal/warning"
 )
 
 var now = time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
@@ -407,5 +408,37 @@ func TestFollows(t *testing.T) {
 	}
 	if s, l := road("high", everything("site")); s != OK || l != "" {
 		t.Error("someone who may not see the system:", s, l)
+	}
+}
+
+func TestWarningTellsState(t *testing.T) {
+	w := newWorld()
+	w.add("device", "r1", "top", map[string]string{"site": "a", "kind": "rule"}, 0, 45, -63)
+	w.add("asset", "road", "top", map[string]string{"site": "a", "kind": "road"}, -1, 0, 0)
+	d := wind
+	d.State, d.Parts = nil, append([]model.SystemPart{{Key: "road", Name: "Road", Labels: map[string]string{"kind": "road"}, Follows: true}}, wind.Parts...)
+	d.Warning = &warning.Spec{Levels: []warning.Level{{Name: "Icy", Severity: warning.Advisory}, {Name: "Closed", Severity: warning.Warning}}}
+	w.system("A", "top", "a")
+	w.Systems[0].Spec.Design = &d
+	at := func(level, missing float64, ago time.Duration) *System {
+		p := now.Add(-ago)
+		w.States["A"] = map[string]store.Point{warning.StreamLevel: {TS: p, Value: level}, warning.StreamMissing: {TS: p, Value: missing}}
+		return Build(w.Glance, now).System("A")
+	}
+	if y := at(2, 0, 0); y.Level != "" || y.Status != OK {
+		t.Errorf("switched off: %v %v", y.Level, y.Status)
+	}
+	w.Systems[0].Spec.WarningMode = model.WarningOn
+	for _, c := range []struct {
+		level, missing float64
+		ago            time.Duration
+		want, label    string
+		status         Status
+	}{{0, 0, 0, "normal", "Normal", OK}, {1, 0, 0, "advisory", "Icy", Attention}, {2, 1, 0, "warning", "Closed", Urgent},
+		{0, 1, 0, "fault", "A reading is missing", Attention}, {2, 0, time.Hour, LevelUnknown, "No recent data", Attention}} {
+		y := at(c.level, c.missing, c.ago)
+		if y.Level != c.want || y.Label != c.label || y.Status != c.status || len(y.Parts[0][0].follows) != 1 {
+			t.Errorf("%+v: %v %v %v", c, y.Level, y.Label, y.Status)
+		}
 	}
 }

@@ -213,6 +213,19 @@ func (b *batch) targets(ctx context.Context, ws string, t *Target, r *model.Reso
 		}
 		return []model.Resource{*x}, nil
 	}
+	if len(t.ResourceIDs) > 0 {
+		var out []model.Resource
+		for _, id := range t.ResourceIDs {
+			x, err := b.resource(ctx, id)
+			if err != nil {
+				return nil, err
+			}
+			if x != nil && b.inWorkspace(x.OwnerWorkspace, ws) {
+				out = append(out, *x)
+			}
+		}
+		return out, nil
+	}
 	v, ok := r.Labels[t.Label]
 	if !ok {
 		return nil, nil

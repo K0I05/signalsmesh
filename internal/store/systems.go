@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/K0I05/signalsmesh/internal/model"
+	"github.com/K0I05/signalsmesh/internal/warning"
 )
 
 // ErrInUse means that something still needs what was to be deleted.
@@ -254,7 +255,7 @@ func (s *Store) LookAround(ctx context.Context, positions, notes []string) (*Gla
 	for _, t := range templates {
 		g.Templates[t.ID] = t.Design
 	}
-	var telling []string
+	telling := []string{warning.StreamLevel, warning.StreamMissing}
 	for _, y := range g.Systems {
 		if d := g.DesignOf(y); d.State != nil && !slices.Contains(telling, d.State.Stream) {
 			telling = append(telling, d.State.Stream)

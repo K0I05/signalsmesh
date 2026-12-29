@@ -1,0 +1,104 @@
+apiVersion: signalsmesh/v1
+# Watches the road surface and the visibility at one site, and warns drivers with a few signs. All
+# of it is a start to change: the limits, the times, the words of each sign, and what else it looks
+# at or does. That is under Systems, in the template for all sites or on a system's page for one.
+#
+# Give all equipment of a site the same label, such as site=alder-pass, and the kinds below. Signs
+# far ahead of the site have the label sign=ahead, those close to it sign=near.
+deviceTypes:
+- name: Present weather and visibility sensor
+  description: Tells how far one can see and what is falling. Give it the label kind=visibility-sensor.
+  spec:
+    strict: false
+    streams:
+    - {name: visibility, type: number, unit: m}
+    - {name: precipitation_rate, type: number, unit: mm/h}
+alarmRules:
+- name: Visibility sensor silent
+  spec:
+    # The warning then keeps what it last knew for a while, and shows that a reading is missing.
+    source: {labels: {kind: visibility-sensor}, stream: visibility}
+    condition: {op: silent}
+    for: 15m
+    severity: major
+systemTemplates:
+- name: Road condition warning
+  design:
+    type: Road condition warning
+    about: Watches the road surface and the visibility, and warns drivers with signs of what is ahead. Switch the warning on for each system on its page.
+    by: site
+    parts:
+    - {key: signs, name: Message signs, labels: {kind: message-sign}, streams: [message, minutes_left], open: sign}
+    - {key: weather, name: Weather station, labels: {kind: road-weather}, streams: [road_surface_min, road_icy, temperature, wind_gust], open: station}
+    - {key: visibility, name: Present weather and visibility, labels: {kind: visibility-sensor}, streams: [visibility, precipitation_type]}
+    - {key: traffic_camera, name: Traffic camera, labels: {kind: camera, camera: traffic}, open: pictures}
+    - {key: station_camera, name: Camera at the station, labels: {kind: camera, camera: station}, open: pictures}
+    - {key: road, name: Road, labels: {kind: road-segment}, follows: true}
+    warning:
+      inputs:
+      - {key: visibility, name: Visibility, unit: m, part: visibility, stream: visibility, combine: min}
+      - {key: precipitation, name: Precipitation, part: visibility, stream: precipitation_type}
+      - {key: surface, name: Coldest road surface, unit: "°C", part: weather, stream: road_surface_min, combine: min}
+      # 1 when a road sensor sees ice, snow, slush or frost, and when one expects it.
+      - {key: icy, name: Ice on the road, part: weather, stream: road_icy}
+      - {key: ice_risk, name: Risk of ice, part: weather, stream: road_ice_risk}
+      # The most severe level that is met counts, so what goes on the signs is about that.
+      levels:
+      - key: may_freeze
+        name: Road may freeze
+        severity: advisory
+        raiseAfter: 2m
+        clearAfter: 10m
+        any:
+        - of: [{input: ice_risk, op: eq, value: 1}]
+        - of:
+          - {input: surface, op: lte, value: 1, end: 2}
+          - {input: precipitation, op: in, value: [slight, moderate, heavy, rain_slight, rain_moderate, rain_heavy, snow_slight, snow_moderate, snow_heavy]}
+      - key: low_visibility
+        name: Low visibility
+        severity: advisory
+        raiseAfter: 2m
+        clearAfter: 10m
+        any:
+        - of: [{input: visibility, op: lt, value: 500, end: 650}]
+      - key: icy_road
+        name: Icy road
+        severity: warning
+        raiseAfter: 1m
+        clearAfter: 10m
+        any:
+        - of: [{input: icy, op: eq, value: 1}]
+        - of:
+          - {input: surface, op: lte, value: 0, end: 1}
+          - {input: precipitation, op: contains, value: frozen}
+      - key: dense_fog
+        name: Very low visibility
+        severity: warning
+        raiseAfter: 1m
+        clearAfter: 10m
+        any:
+        - of: [{input: visibility, op: lt, value: 200, end: 300}]
+      - key: ice_and_fog
+        name: Ice and very low visibility
+        severity: warning
+        raiseAfter: 1m
+        clearAfter: 10m
+        any:
+        - of:
+          - {input: icy, op: eq, value: 1}
+          - {input: visibility, op: lt, value: 200, end: 300}
+      responses:
+      - {key: freeze_ahead, levels: [may_freeze], action: message, part: signs, labels: {sign: ahead}, text: "ROAD MAY\nFREEZE\nAHEAD"}
+      - {key: freeze_near, levels: [may_freeze], action: message, part: signs, labels: {sign: near}, text: "ROAD MAY\nFREEZE\nTAKE CARE"}
+      - {key: low_ahead, levels: [low_visibility], action: message, part: signs, labels: {sign: ahead}, text: "LOW\nVISIBILITY\nAHEAD"}
+      - {key: low_near, levels: [low_visibility], action: message, part: signs, labels: {sign: near}, text: "LOW\nVISIBILITY\nLIGHTS ON"}
+      - {key: icy_ahead, levels: [icy_road], action: message, part: signs, labels: {sign: ahead}, text: "ICY ROAD\nAHEAD\nREDUCE SPEED"}
+      - {key: icy_near, levels: [icy_road], action: message, part: signs, labels: {sign: near}, text: "ICY ROAD\nSLOW DOWN"}
+      - {key: fog_ahead, levels: [dense_fog], action: message, part: signs, labels: {sign: ahead}, text: "VERY LOW\nVISIBILITY\nAHEAD"}
+      - {key: fog_near, levels: [dense_fog], action: message, part: signs, labels: {sign: near}, text: "VISIBILITY\n{{round(visibility / 10) * 10}} M\nSLOW DOWN"}
+      - {key: both_ahead, levels: [ice_and_fog], action: message, part: signs, labels: {sign: ahead}, text: "ICE AND FOG\nAHEAD\nREDUCE SPEED"}
+      - {key: both_near, levels: [ice_and_fog], action: message, part: signs, labels: {sign: near}, text: "ICE AND FOG\nSLOW DOWN"}
+      # Pictures for whoever is asked. To turn a camera as well, add a response with the name of one
+      # of its saved positions.
+      - {key: see_traffic, levels: [may_freeze, low_visibility, icy_road, dense_fog, ice_and_fog], action: snapshot, part: traffic_camera, repeat: 10m}
+      - {key: see_station, levels: [may_freeze, low_visibility, icy_road, dense_fog, ice_and_fog], action: snapshot, part: station_camera, repeat: 10m}

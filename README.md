@@ -28,6 +28,7 @@ every setting.
 | [Getting started](docs/getting-started.md) | install it, add a device, see its readings |
 | [Finding your way](docs/finding-your-way.md) | menu, workspaces, search, your account, on a phone |
 | [The map and systems](docs/systems.md) | hundreds of devices on one map, systems, templates, saved views |
+| [Warnings you set up yourself](docs/warnings.md) | which readings, which levels, what each sign shows, tried on past readings |
 | [Devices](docs/devices.md) | labels, CSV import, attributes, commands, tags, other networks |
 | [Dashboards](docs/dashboards.md) | tiles, pickers, drawings, public links |
 | [Alarms](docs/alarms.md) | rules, acknowledging, shelving, the operator log |
@@ -1325,6 +1326,9 @@ token or a sign-in session).
 | GET, POST | `/api/v1/systems` | List systems with their state (same filters), create one |
 | GET, PUT, DELETE | `/api/v1/systems/{id}` | A system with its equipment, readings, limits and alarms; change or delete it |
 | GET | `/api/v1/systems/{id}/events` | What happened with its equipment |
+| GET, PUT | `/api/v1/systems/{id}/warning` | Its [warning](#warnings-of-a-system) with the present level, readings, responses and changes; set it (`{"mode": "watch", "warning": null}`, null for that of the template) |
+| PUT | `/api/v1/systems/{id}/warning/level` | Set the level by hand (`{"level": "none", "for": "1h", "reason": "..."}`); `"level": null` lets the readings decide |
+| POST | `/api/v1/systems/{id}/warning/try` | Work it out without sending or saving (`{"warning": null, "values": {"visibility": 150}, "hours": 24}`) |
 | GET, POST | `/api/v1/workspaces/{id}/system-templates` | Templates this workspace can use, create one |
 | GET, PUT, DELETE | `/api/v1/system-templates/{id}` | One template; one that systems follow cannot be deleted |
 | GET | `/api/v1/system-templates/{id}/sites?workspace=&by=` | The values of a label and the equipment each would have |
@@ -1641,6 +1645,47 @@ systems:
 - **Equipment** may be in the system's workspace or in one inside it. A template can be used in its workspace and all inside it.
 - **Sharing** a system by its labels shows others its state, but not its equipment: share those devices as well for that.
 
+### Warnings of a system
+
+A system, or its template, can have a warning: what it looks at, when it warns and what it does. The [guide](docs/warnings.md) shows
+how to set it up in the app. In YAML it is part of the design of a template or of a system:
+
+```yaml
+design:
+  parts:
+    - {key: signs, name: Signs, labels: {kind: message-sign}}
+    - {key: weather, name: Weather, labels: {kind: road-weather}}
+  warning:
+    keep: 15m                   # how long a condition stays as it was without a reading
+    timezone: America/Halifax   # for hour, weekday and month in formulas
+    inputs:                     # up to 16
+      - {key: visibility, name: Visibility, unit: m, part: weather, stream: visibility, combine: min}
+      - {key: gust, name: Gust, unit: km/h, part: weather, stream: wind_gust, over: 10m, fn: max, maxAge: 5m, atLeast: 1, lost: keep}
+    levels:                     # up to 6, the least severe first
+      - key: fog
+        name: Fog
+        severity: warning       # or advisory
+        raiseAfter: 1m
+        clearAfter: 10m
+        any:                    # one group is enough
+          - of: [{input: visibility, op: lt, value: 200, end: 300}]
+          - need: 1             # how many of these; without it all
+            of: [{expr: "visibility < 400 && hour < 6"}, {input: gust, op: gte, value: 90}]
+    responses:                  # up to 24
+      - {key: words, levels: [fog], action: message, part: signs, labels: {sign: near}, text: "FOG\n{{visibility}} M", minutes: 60, priority: 90}
+```
+
+- **`op`** is `lt`, `lte`, `gt`, `gte`, `eq`, `ne`, `in` or `contains`. **`fn`** and **`combine`** are `max`, `min`, `avg`, `median` or
+  `sum`, and `fn` also `change`. **`lost`** is `keep`, `yes` or `no`. `devices` limits an input or a response to some devices by ID, but
+  not in a template. `skipSuspect: true` leaves out readings that the quality checks doubt.
+- **`action`** is `message` (`text`, `minutes`, `priority`, `flash`), `beacon` (`minutes`), `camera` (`preset`, `endPreset`), `snapshot`,
+  `command` (`command`, `params`, `endParams`) or `email` (`emails`, `subject`, `text`). `repeat` does it again while the level lasts.
+- **A system** has `warningMode: watch` or `on` in its `spec`, and `warning:` there if it has its own. Without a mode the warning is off.
+- **Every 10 seconds** the server works it out. It keeps `warning_level` (0 for none), `warning_level.name`, `warning_missing` and
+  each input on the system, for charts and alarm rules.
+- **Each response** runs as an [automation](#automations) of the system, so asking first, sending automatically, taking down and overriding work
+  the same. Change it through the warning; it is not in the list of automations.
+
 ### Diagrams (SCADA view)
 
 A **diagram** tile shows an SVG picture (drawn in Inkscape, draw.io or any editor) whose elements,
@@ -1756,7 +1801,7 @@ SignalsMesh mark; the logo files (app tile, mark, favicon, maskable icon) are in
 ## Starter packs
 
 Ready-made device types, flows, alarm rules and dashboards: **environment monitoring**
-(`kind=environment`), **weather station** (`kind=weather-station`), **air quality** (`kind=air-quality`), **water quality** (`kind=water-quality`), **met-ocean** (`kind=met-ocean`, for all three see the [guide](docs/air-water-sea.md)), **road weather** (`kind=road-weather`, with [quality checks](#quality-checks), and a warning before ice where [road forecasts](#road-forecasts) are on), **highway corridor** (`corridor=...`, see below), **high wind warning** (`kind=wind-warning`, see [High wind warnings](#high-wind-warnings)), **energy metering** (`kind=energy-meter`) and **cold chain**
+(`kind=environment`), **weather station** (`kind=weather-station`), **air quality** (`kind=air-quality`), **water quality** (`kind=water-quality`), **met-ocean** (`kind=met-ocean`, for all three see the [guide](docs/air-water-sea.md)), **road weather** (`kind=road-weather`, with [quality checks](#quality-checks), and a warning before ice where [road forecasts](#road-forecasts) are on), **highway corridor** (`corridor=...`, see below), **road condition warning** (`kind=visibility-sensor` and more, see its [guide](docs/warnings.md)), **high wind warning** (`kind=wind-warning`, see [High wind warnings](#high-wind-warnings)), **energy metering** (`kind=energy-meter`) and **cold chain**
 (`kind=cold-storage`). A pack works on every device in the workspace with its label. Install from the
 web app or `smctl packs install cold-chain my-site`.
 
@@ -2246,6 +2291,8 @@ quality:
   without checks kept up with 8,000 when every device was checked.
 
 ## Automations
+
+For signs, beacons and cameras at one site that act together at several levels, a [warning of a system](#warnings-of-a-system) needs less work.
 
 An automation does something when a condition starts to hold (`mode: change`, the default), for every
 new value (`mode: every`), or when an alarm is raised or cleared (`on: alarm`):
