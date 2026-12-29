@@ -42,6 +42,10 @@ type Config struct {
 	// Token, if set, is a device token for the edge node itself; it reports
 	// edge.backlog_bytes and edge.forward_errors.
 	Token string `json:"token"`
+	// App, if there, has the edge node also read the devices that are set up
+	// for it in the web app. It needs Token.
+	App     *AppSettings `json:"app"`
+	fromApp bool         // these are those devices
 	// Modbus lists the Modbus TCP devices to poll.
 	Modbus []ModbusDevice `json:"modbus"`
 	// PLC lists the PLCs to read in their maker's own protocol.
@@ -237,6 +241,9 @@ func (c *Config) check() error {
 	}
 	if c.MaxImageBufferMB <= 0 {
 		c.MaxImageBufferMB = 512
+	}
+	if c.App != nil && c.Token == "" {
+		return errors.New("app needs token, the edge node's own: Edge nodes in the app shows it once")
 	}
 	names := map[string]bool{}
 	if err := c.checkModbus(names); err != nil {

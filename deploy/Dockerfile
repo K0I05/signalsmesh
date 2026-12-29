@@ -14,7 +14,7 @@ COPY --from=web /src/web/dist ./web/dist
 ARG VERSION=dev
 RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/K0I05/signalsmesh/internal/api.Version=${VERSION}" -o /signalsmesh ./cmd/signalsmesh
 RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /smctl ./cmd/smctl
-RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /smedge ./cmd/smedge
+RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/K0I05/signalsmesh/internal/edge.Version=${VERSION}" -o /smedge ./cmd/smedge
 
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=server /signalsmesh /signalsmesh

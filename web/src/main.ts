@@ -27,6 +27,8 @@ import Dashboards from './views/Dashboards.vue'
 import DashboardView from './views/Dashboard.vue'
 import Account from './views/Account.vue'
 import Admin from './views/Admin.vue'
+import EdgeNodes from './views/EdgeNodes.vue'
+import EdgeNodePage from './views/EdgeNode.vue'
 import Integrations from './views/Integrations.vue'
 import Reports from './views/Reports.vue'
 import Packs from './views/Packs.vue'
@@ -76,6 +78,8 @@ const router = createRouter({
     { path: '/dashboards/:id', component: DashboardView },
     { path: '/account', component: Account },
     { path: '/admin', component: Admin },
+    { path: '/edge-nodes', component: EdgeNodes },
+    { path: '/edge-nodes/:id', component: EdgeNodePage },
     { path: '/integrations', component: Integrations },
     { path: '/reports', component: Reports },
     { path: '/packs', component: Packs },

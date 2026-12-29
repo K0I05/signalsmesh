@@ -6,6 +6,9 @@ forwardEvery: 5s
 commandsEvery: 5s
 # listen: 192.168.1.5:8090        # local ingest (POST /api/v1/ingest) and GET /status
 # token: smd_...                  # the edge node's own device, for edge.* health streams
+# app:                            # also read what is set up under Edge nodes in the app; needs token
+#   allowWrites: false            # true lets the app write to that equipment, where it is set up as writable
+#   certDir: /var/lib/smedge/certs    # certificates for OPC UA that the app may name
 
 modbus:
   - name: boiler-room

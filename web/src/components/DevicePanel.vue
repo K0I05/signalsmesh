@@ -6,6 +6,7 @@ import { debounce, useLive, type Change } from '../live'
 import { pulseOf, PULSE } from '../attention'
 import { hasRole, nameOf, workspaces } from '../workspace'
 import { when } from '../composables'
+import { addressOf, protocolName } from '../edge'
 import { doubt, doubtful, MARK } from '../quality'
 import { ago, fmt, toNumber } from '../widgets/format'
 import { browserZone, resolveRange } from '../widgets/timerange'
@@ -39,12 +40,13 @@ const error = ref('')
 const loading = ref(true)
 // Kinds of devices that stand outside, where rain matters.
 const OUTSIDE = ['road-weather', 'weather-station', 'message-sign', 'camera', 'beacon', 'vehicle-detector']
-const TABS = { readings: 'Readings', quality: 'Quality', calibration: 'Calibration', pictures: 'Pictures', attributes: 'Attributes', commands: 'Commands', sign: 'Sign', beacon: 'Beacon', wind: 'Wind warning', ramp: 'Ramp meter', station: 'Station', forecast: 'Road forecast', radar: 'Radar', lighting: 'Lighting', roadside: 'Roadside unit', signal: 'Signal', master: 'Signals', lorawan: 'LoRaWAN', settings: 'Settings' }
+const TABS = { readings: 'Readings', quality: 'Quality', calibration: 'Calibration', pictures: 'Pictures', attributes: 'Attributes', commands: 'Commands', sign: 'Sign', beacon: 'Beacon', wind: 'Wind warning', ramp: 'Ramp meter', station: 'Station', forecast: 'Road forecast', radar: 'Radar', lighting: 'Lighting', roadside: 'Roadside unit', signal: 'Signal', master: 'Signals', lorawan: 'LoRaWAN', edge: 'Connection', settings: 'Settings' }
 type Tab = keyof typeof TABS
 const tab = ref<Tab>(props.start ?? 'readings')
 // Tabs that only some devices have.
 const has: Partial<Record<Tab, () => boolean>> = {
   settings: () => canEdit.value,
+  edge: () => !!edge.value?.device || !!edge.value?.isNode,
   quality: () => Object.values(latest.value).some((p) => p.mark) || props.device.labels?.kind === 'road-weather',
   calibration: () => owned.value && !feed.value?.feed,
   commands: () => !feed.value?.feed && (owned.value || !!canCommand.value),
@@ -63,6 +65,8 @@ const has: Partial<Record<Tab, () => boolean>> = {
 const tabs = computed(() => (Object.keys(TABS) as Tab[]).filter((t) => has[t]?.() ?? true))
 // A public station is only read: it has no token and takes no commands.
 const feed = ref<DeviceFeed>()
+// The edge node that reads it, if its setup is in the app.
+const edge = ref<Awaited<ReturnType<typeof api.deviceEdge>>>()
 // Whether this person may send commands. A share that does not include them
 // leaves out what was sent, too.
 const canCommand = ref<boolean>()
@@ -92,6 +96,7 @@ onMounted(async () => {
     api.getResource(props.device.id).then((d) => (canCommand.value = d.canCommand)).catch(() => {}),
     loadControl(),
     api.deviceFeed(props.device.id).then((f) => (feed.value = f)).catch(() => {}),
+    owned.value && api.deviceEdge(props.device.id).then((e) => (edge.value = e)).catch(() => {}),
     owned.value && api.deviceTypes(props.device.ownerWorkspace).then((t) => (types.value = t)).catch(() => {}),
   ])
   loading.value = false
@@ -284,6 +289,22 @@ async function remove() {
     <RoadsidePanel v-else-if="tab === 'roadside'" :device="device.id" :latest="latest" :commands="commands" :bump="attrBump" @sent="refreshCommands" />
     <SignalPanel v-else-if="tab === 'signal'" :device="device.id" :latest="latest" :commands="commands" :bump="attrBump" @sent="refreshCommands" />
     <MasterPanel v-else-if="tab === 'master'" :device="device.id" :latest="latest" :commands="commands" :bump="attrBump" @sent="refreshCommands" />
+
+    <template v-else-if="tab === 'edge'">
+      <template v-if="edge?.device">
+        <p>
+          The edge node <strong>{{ edge.nodeName }}</strong> reads it: {{ protocolName(edge.device.section) }}<template v-if="edge.device.spec"> at <code>{{ addressOf(edge.device.spec) }}</code></template>.
+          {{ edge.device.enabled ? '' : 'It is paused now.' }}
+        </p>
+        <p class="hint">Last changed on {{ when(edge.device.updatedAt) }} by {{ edge.device.updatedBy }}. It signs in through the edge node and needs no token of its own.</p>
+        <RouterLink v-if="edge.canEdit" class="button" :to="{ path: `/edge-nodes/${edge.device.nodeId}`, query: { device: device.id } }">Change how it is read</RouterLink>
+        <p v-else class="hint">Admins of the workspace of the edge node can change this.</p>
+      </template>
+      <template v-else>
+        <p>This device is an edge node itself. It reads other equipment and sends it here.</p>
+        <RouterLink class="button" :to="`/edge-nodes/${device.id}`">What it reads</RouterLink>
+      </template>
+    </template>
 
     <template v-else-if="tab === 'commands'">
       <p v-if="canCommand === false" class="hint">You can see what was sent, but not send commands.</p>

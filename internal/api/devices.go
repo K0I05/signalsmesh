@@ -465,7 +465,7 @@ func (s *Server) ingestHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "missing device token (Authorization: Device <token>)")
 		return
 	}
-	d, err := s.db.DeviceByToken(r.Context(), token)
+	d, err := s.db.SignedInDevice(r.Context(), token)
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusUnauthorized, "invalid device token")
 		return

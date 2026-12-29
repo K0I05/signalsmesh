@@ -46,6 +46,8 @@ type Agent struct {
 	boards    []*board
 	winds     []*windRule
 	windMu    sync.Mutex // held while their settings change
+
+	app func() *Agent // the one with the devices from the app, if any
 }
 
 type queueState struct {
@@ -124,6 +126,9 @@ func New(cfg *Config, log *slog.Logger) (*Agent, error) {
 		if _, err := a.queue(cfg.Token, "edge"); err != nil {
 			return nil, err
 		}
+	}
+	if cfg.fromApp {
+		return a, nil // no local devices post to it
 	}
 	// Reopen buffers left by local devices, so their data is sent even if
 	// they never post again.
@@ -994,6 +999,14 @@ func timePtr(t time.Time) *time.Time {
 	return &t
 }
 
+// own describes the sources of this agent alone.
+func (a *Agent) own() []PollStatus {
+	b := Agent{polls: a.polls, cameras: a.cameras}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return b.Status().Sources
+}
+
 func (a *Agent) Status() Status {
 	var s Status
 	for _, r := range a.rules {
@@ -1015,6 +1028,12 @@ func (a *Agent) Status() Status {
 	for _, c := range a.cameras {
 		b, p := c.status()
 		s.Buffers, s.Sources = append(s.Buffers, b), append(s.Sources, p)
+	}
+	if a.app != nil {
+		if b := a.app(); b != nil {
+			more := b.Status()
+			s.Buffers, s.Sources = append(s.Buffers, more.Buffers...), append(s.Sources, more.Sources...)
+		}
 	}
 	sort.Slice(s.Buffers, func(i, j int) bool { return s.Buffers[i].Name < s.Buffers[j].Name })
 	sort.Slice(s.Sources, func(i, j int) bool { return s.Sources[i].Name < s.Sources[j].Name })
