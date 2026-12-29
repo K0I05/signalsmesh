@@ -3,7 +3,7 @@ import { computed, onUnmounted, ref, watch } from 'vue'
 import { api, type RadarWatch } from '../api'
 import { say } from '../dialogs'
 import { FALLS, STRENGTHS } from '../radar'
-import { stop } from '../road'
+import { dayTime, stop } from '../road'
 
 // Whether rain or snow is about to reach a device or a stretch of road.
 const props = defineProps<{ resource: string; canEdit?: boolean; bump?: number }>()
@@ -50,7 +50,7 @@ const sentence = computed(() => {
   const what = FALLS[o.value.kind] ?? 'Rain or snow'
   if (o.value.now) return `${what} ${o.value.kind === 'mixed' ? 'are' : 'is'} here now.`
   if (o.value.when) return stop(`${what} should arrive around ${clock(o.value.when)}`)
-  return report.value!.soon ? 'The newest picture no longer shows it coming. If the next one agrees, the warning ends.' : 'Nothing is heading here in the next hour.'
+  return report.value!.soon ? 'The newest picture no longer shows it coming. If the next one agrees, the warning ends.' : (report.value!.problem ? `The last picture, from ${clock(o.value.moments[0]!.time)}, had nothing heading here.` : 'Nothing is heading here in the next hour.')
 })
 </script>
 
@@ -60,6 +60,7 @@ const sentence = computed(() => {
     <p v-if="!report.available" class="hint">This server does not use the weather radar.</p>
     <template v-else-if="report.enabled">
       <p v-if="report.problem" class="w-caution">{{ report.problem }}</p>
+      <p v-if="report.problem && !o"><strong>The radar cannot say now whether anything is coming.</strong>{{ report.at ? ` ${stop(`The last picture is from ${dayTime(report.at)}`)}` : '' }}</p>
       <template v-if="o">
         <p class="radar-says" :class="{ bad: report.freezing }"><strong>{{ sentence }}</strong></p>
         <table>

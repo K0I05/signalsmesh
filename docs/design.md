@@ -205,5 +205,10 @@ Summary of decisions so far (2026-12-20):
    check and the sending share a transaction that locks the devices, so nothing goes out after an operator put one on
    hold. A hold has what was taken down stay down and everything else ask first, rather than silencing a worse
    warning. Taking a message down names the text it replaces, so it never blanks something newer.)*
+   *(Edge setup in the app done: the server holds the settings of each device as `smedge`'s file would, checked by the same
+   code, and the edge node asks for them, so nothing has to reach into its network. They run in an agent of their own beside
+   the one for the file. The edge node keeps the last setup that worked and goes back to it when a new one fails; how it reaches
+   the server is never part of the setup. Writing also needs a yes in the file, so an account in the app is not enough to
+   move equipment that its owner did not open. A device signs in as `<token of the edge node>~<its ID>`.)*
    Next: exchange between centers (ngTMDD). Signal timing
    stays in the signal controllers.

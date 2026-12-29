@@ -63,7 +63,7 @@ func (s *Server) deviceEvents(w http.ResponseWriter, r *http.Request, d model.Re
 			return
 		case <-beat.C:
 			// The token may have been replaced meanwhile.
-			if again, err := s.db.DeviceByToken(ctx, strings.TrimPrefix(r.Header.Get("Authorization"), "Device ")); err != nil || again.ID != d.ID {
+			if again, err := s.db.SignedInDevice(ctx, strings.TrimPrefix(r.Header.Get("Authorization"), "Device ")); err != nil || again.ID != d.ID {
 				return
 			}
 			ok = send(": keep-alive\n\n")

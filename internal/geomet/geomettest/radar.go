@@ -32,6 +32,9 @@ func (s *Service) radar(w http.ResponseWriter, q url.Values) bool {
 		return false
 	}
 	newest := s.Radar().UTC()
+	if name == "Radar_1km_SfcPrecipType" {
+		newest = newest.Add(-s.TypeLate)
+	}
 	oldest := newest.Add(-3 * time.Hour)
 	projected := strings.HasSuffix(name, "-Extrapolation")
 	stamp := func(t time.Time) string { return t.Format(time.RFC3339) }

@@ -105,6 +105,7 @@ The log has the rest: `docker compose -f deploy/docker-compose.yml logs -f signa
 
 | You see | Look at |
 | --- | --- |
+| Equipment of an edge node has no data | its page under **Edge nodes** says what is wrong with each. *Not connected*: is `smedge` running there, does its file have `token` and `app`, and is it as new as the server? |
 | A device has no data | its token, and whether the clock of the device is right: times more than a day ahead are refused. `smedge check` prints what it reads |
 | A page is empty | the workspace list at the top left |
 | No emails | `SIGNALSMESH_SMTP_URL`, and the log of the server |

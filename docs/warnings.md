@@ -31,7 +31,8 @@ sensor, and a traffic camera. The place, Alder Pass, is made up, and it was trie
    A [CSV import](devices.md#many-devices-at-once) does it in one go.
 
 3. Connect the equipment. [`deploy/edge/road-condition.example.yaml`](../deploy/edge/road-condition.example.yaml) shows how an edge node does it, with
-   simulators to try it. A visibility sensor can also send `visibility` in metres and `precipitation_type` over MQTT or HTTP.
+   simulators to try it. You can also [set it up in the app](devices.md#set-it-up-in-the-app).
+   Signs must be allowed to be written to. A visibility sensor can also send `visibility` in metres and `precipitation_type` over MQTT or HTTP.
 
 4. Open **Systems**, the tab **Templates**, press **Make systems** and choose the label `site`.
 

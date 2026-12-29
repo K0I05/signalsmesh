@@ -119,6 +119,8 @@ func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options
 	mux.HandleFunc("POST /api/v1/device/failures", s.withDevice(s.deviceFailures))
 	mux.HandleFunc("GET /api/v1/device/events", s.withDevice(s.deviceEvents))
 	mux.HandleFunc("POST /api/v1/device/video", s.withDevice(s.deviceVideo))
+	mux.HandleFunc("POST /api/v1/device/edge", s.withDevice(s.edgeSync))
+	mux.HandleFunc("POST /api/v1/device/edge/jobs/{id}", s.withDevice(s.edgeJobResult))
 
 	mux.HandleFunc("GET /api/v1/auth/invites/{token}", s.showInvite)
 	mux.HandleFunc("POST /api/v1/auth/invites/{token}", s.acceptInvite)
@@ -324,6 +326,7 @@ func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options
 	s.operationRoutes(auth)
 	s.qualityRoutes(auth)
 	s.calibrationRoutes(auth)
+	s.edgeRoutes(auth)
 
 	auth("POST /api/v1/grants", s.createGrant)
 	auth("GET /api/v1/grants/received", s.listGrantsReceived)

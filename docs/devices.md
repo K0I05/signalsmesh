@@ -107,6 +107,38 @@ can be drawn on a map.
 `smedge` is a small program that runs on the same network as the equipment. It calls the server, so the equipment's network
 needs no way in. While the link is down it keeps the readings on disk and sends them later with their original times.
 
+What it reads is set up in the app, or in a file on its computer. Both work side by side.
+
+#### Set it up in the app
+
+You need to be an admin of the workspace.
+
+1. Open **Edge nodes** and press **Add edge node**. Give it a name, such as the building it stands in.
+2. Save the text it shows as `edge.yaml` on a computer near the equipment, and start `smedge` there:
+   `smedge run -config edge.yaml`. The page says *Connected* within seconds.
+3. Press **Add equipment** and pick what it speaks. For BACnet and cameras, **Find on its network** lists what is there.
+4. Fill in the address, and a line for each value you want. **More** opens limits, 4-20 mA signals, tank tables and totals.
+5. Press **Test connection**. The edge node reads everything once and shows the values. Nothing is saved or written yet.
+6. Press **Add**. The edge node takes it over by itself.
+
+![Adding a boiler that speaks Modbus, with the values of a test](images/edge-form.png)
+
+The page of the edge node says how each one does. **Pause** stops reading for a while; **Remove** forgets the connection, but
+keeps the device and its history. A device has the same settings on its tab **Connection**.
+
+![An edge node with six pieces of equipment, one of which does not answer](images/edge-node.png)
+
+**Writing to equipment** needs two people to agree, or one in two places: tick *Can be written* in the app, and set `allowWrites: true`
+in the file on the edge computer. Until then it only reads, whatever is ticked. Give every number that can be written a lowest and a highest value.
+
+If a change goes wrong, the edge node goes back to the settings before and the page says why. Its connection to the server is
+not part of what the app can change, so it stays reachable.
+
+If smedge runs already, choose **One that runs already** when you add it, and put `app: {}` in its file. All other rules are in the
+[README](../README.md#setting-it-up-in-the-app).
+
+#### Try it, or set it up in a file
+
 Try it with equipment that it makes up. You need Go for this:
 
 ```sh

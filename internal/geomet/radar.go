@@ -44,6 +44,7 @@ type Frame struct {
 type Radar struct {
 	Oldest time.Time
 	Newest time.Time // that the radar saw
+	Typed  time.Time // the newest that tells rain from snow, which may come later
 	Run    time.Time // of the newest projection
 	Until  time.Time // how far that goes
 }
@@ -165,7 +166,7 @@ func (d dimension) span() (from, until time.Time, ok bool) {
 }
 
 // RadarRequests is how many requests Radar makes.
-const RadarRequests = 2
+const RadarRequests = 3
 
 // Radar returns which pictures there are now.
 func (c *Client) Radar(ctx context.Context) (Radar, error) {
@@ -177,10 +178,17 @@ func (c *Client) Radar(ctx context.Context) (Radar, error) {
 	if err != nil {
 		return Radar{}, err
 	}
+	typed, err := c.dimensions(ctx, pictures[Kind].seen)
+	if err != nil {
+		return Radar{}, err
+	}
 	var r Radar
 	var ok bool
 	if r.Oldest, r.Newest, ok = seen["time"].span(); !ok {
 		return Radar{}, errors.New("the radar service does not say which pictures it has")
+	}
+	if _, until, ok := typed["time"].span(); ok {
+		r.Typed = until
 	}
 	// Without a projection there is still what the radar saw.
 	if run, err := time.Parse(time.RFC3339, ahead["reference_time"].newest); err == nil {
