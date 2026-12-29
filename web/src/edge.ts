@@ -206,6 +206,21 @@ export const PROTOCOLS: Record<string, Protocol> = {
       timeout('3s'),
     ],
   },
+  sensors: {
+    name: 'Visibility sensor', about: 'Campbell Scientific CS125 or CS120A on a serial line',
+    start: { kind: 'cs125' },
+    kind: () => 'visibility-sensor',
+    fields: [
+      { key: 'kind', label: 'What it is', kind: 'select', need: true, options: { cs125: 'Campbell Scientific CS125 or CS120A' } },
+      { key: 'address', label: 'Address of its serial converter', placeholder: '10.20.0.80:4001', hint: 'A box that puts the serial line on the network.', when: (s) => !s.port },
+      { key: 'port', label: 'Or the serial port of the edge node', placeholder: '/dev/ttyUSB0 or COM3', when: (s) => !s.address },
+      { key: 'baud', label: 'Bits per second', kind: 'number', placeholder: '38400', when: (s) => !!s.port },
+      { key: 'id', label: 'Sensor ID', kind: 'number', placeholder: '0' },
+      every('30s'),
+      { key: 'listen', label: 'Only listen, never ask', kind: 'check', more: true, hint: 'For a sensor that sends by itself and must not be asked, because something else is on the line.' },
+      timeout('3s'),
+    ],
+  },
   beacons: {
     name: 'Flashing beacon', about: 'Switched by web requests (HTTP)',
     start: { writable: true },
@@ -246,7 +261,7 @@ export const PROTOCOLS: Record<string, Protocol> = {
 }
 
 export const protocolName = (section: string) => PROTOCOLS[section]?.name ?? section
-export const addressOf = (s: Spec = {}): string => s.address || s.endpoint || s.onvif || s.url || s.status?.url || s.switchOn?.url || ''
+export const addressOf = (s: Spec = {}): string => s.address || s.port || s.endpoint || s.onvif || s.url || s.status?.url || s.switchOn?.url || ''
 
 // Reads and changes a setting by its path. Empty ones go, and so do the
 // groups they leave empty.

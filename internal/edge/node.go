@@ -636,6 +636,9 @@ func testDevice(ctx context.Context, cfg *Config) JobResult {
 				out.Values[k] = v
 			}
 		}
+		if len(values) == 0 && len(errs) == 0 {
+			out.Errors = append(out.Errors, "nothing came in during the test; equipment that only sends by itself may need longer")
+		}
 		for _, err := range errs[:min(len(errs), 50)] {
 			out.Errors = append(out.Errors, strings.TrimPrefix(err.Error(), "test: ")) // its name here
 		}

@@ -310,7 +310,7 @@ with the reason shown; resuming accepts that wave and carries on.
 ### Edge node: PLCs, Modbus, DNP3, OPC UA and BACnet
 
 `smedge` runs next to the equipment (a Raspberry Pi is plenty). It polls PLCs, Modbus TCP units, RTUs with DNP3, OPC UA
-servers, BACnet/IP controllers, roadside equipment (NTCIP) and flashing beacons (HTTP), accepts readings from local devices on the LAN, keeps everything
+servers, BACnet/IP controllers, roadside equipment (NTCIP), visibility sensors on a serial line and flashing beacons (HTTP), accepts readings from local devices on the LAN, keeps everything
 in a disk buffer while the link to the server is down, and sends it in order, with the original
 times, when the link is back. Each unit, server or controller maps to one SignalsMesh device by its
 token.
@@ -787,6 +787,34 @@ community included, unencrypted, so keep them on a private network or VPN, and u
 smedge simulate -ntcip :1161      # a sign, two detection zones with a queue now and then, a weather station
 ```
 
+#### Visibility sensors on a serial line
+
+`smedge` reads a Campbell Scientific CS125 (visibility and present weather) or CS120A (visibility) directly, without a weather station or
+data logger in between:
+
+```yaml
+sensors:
+  - name: pass-visibility
+    kind: cs125
+    token: smd_replace_me
+    port: /dev/ttyUSB0           # or COM3; or address: 10.20.0.80:4001, a converter from serial to TCP
+    baud: 38400                  # as the sensor is set up; 38400 unless given
+    id: 0                        # the sensor's ID, 0 to 9
+    every: 30s
+```
+
+- **Streams:** `visibility` (m), `precipitation_type` and `precipitation` (as a weather station names them), `precipitation_rate` (mm/h), `weather` in words,
+  `weather_code` (SYNOP), `weather_metar`, `particles` per minute, `temperature`, `humidity`, and about the sensor itself `sensor_status` (0 to 3) and
+  `sensor_faults`, such as a dirty lens. Which of them come depends on the message that the sensor is set to: 0 to 2 have no weather, and a basic one has only
+  visibility, status and the weather. The one it has from the factory, 5, has everything but the METAR code.
+- **Asked or not:** `smedge` asks for a message each time (`POLL`), and also takes one that the sensor sent by itself. `listen: true` never asks.
+- **Several on one line** (RS-485): give each an ID of its own, and an entry with the same `port` or `address`.
+- **The line** has 8 data bits, no parity and 1 stop bit. On Linux, the user of `smedge` must be in the group that owns the port, usually `dialout`.
+- A message with a wrong checksum is thrown away. `smedge` changes no setting of the sensor.
+
+It was written from the maker's [manual](https://s.campbellsci.com/documents/us/manuals/cs120a-cs125.pdf) and tried with a simulator, not
+yet with a real CS125.
+
 ##### Simulated equipment
 
 [its-simulators](https://github.com/K0I05/its-simulators) has stricter test equipment than `smedge simulate`, with a
@@ -802,6 +830,7 @@ what it does, where you can also break it.
 | [`smlight`](https://github.com/K0I05/its-simulators/tree/main/cmd/smlight) | street lighting controller (1213) |
 | [`smrsu`](https://github.com/K0I05/its-simulators/tree/main/cmd/smrsu) | roadside unit (1218) |
 | [`smcam`](https://github.com/K0I05/its-simulators/tree/main/cmd/smcam) | fixed or pan-tilt-zoom camera (ONVIF) |
+| [`smpwx`](https://github.com/K0I05/its-simulators/tree/main/cmd/smpwx) | visibility and present weather sensor (CS125) |
 
 The tests here run against them too. They share no code with `smedge`, so that a misreading of a standard on one side
 shows up when the two meet. None is a certified reference, and `smedge` has not been tried against real equipment.

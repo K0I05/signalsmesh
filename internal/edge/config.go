@@ -72,6 +72,8 @@ type Config struct {
 	windTaken    map[string]string // signs of the other rules, and which rule
 	// Beacons lists flashing beacons that are switched with HTTP requests.
 	Beacons []Beacon `json:"beacons"`
+	// Sensors lists instruments that send text over a serial line.
+	Sensors []Sensor `json:"sensors"`
 	// Cameras lists network cameras to take pictures with.
 	Cameras []Camera `json:"cameras"`
 	// MaxImageBufferMB caps the pictures waiting to be sent. Default 512.
@@ -265,6 +267,9 @@ func (c *Config) check() error {
 		return err
 	}
 	if err := c.checkBeacons(names); err != nil {
+		return err
+	}
+	if err := c.checkSensors(names); err != nil {
 		return err
 	}
 	if err := c.checkCameras(names); err != nil {

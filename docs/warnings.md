@@ -32,7 +32,10 @@ sensor, and a traffic camera. The place, Alder Pass, is made up, and it was trie
 
 3. Connect the equipment. [`deploy/edge/road-condition.example.yaml`](../deploy/edge/road-condition.example.yaml) shows how an edge node does it, with
    simulators to try it. You can also [set it up in the app](devices.md#set-it-up-in-the-app).
-   Signs must be allowed to be written to. A visibility sensor can also send `visibility` in metres and `precipitation_type` over MQTT or HTTP.
+   Signs must be allowed to be written to.
+
+   The edge node reads a Campbell Scientific CS125 [directly](devices.md#visibility-sensors). Does the weather station read the
+   sensor already? Then choose the weather station as the part for the inputs *Visibility* and *Precipitation* (see [below](#1-what-it-looks-at)). Another sensor can send `visibility` in metres and `precipitation_type` over MQTT or HTTP.
 
 4. Open **Systems**, the tab **Templates**, press **Make systems** and choose the label `site`.
 

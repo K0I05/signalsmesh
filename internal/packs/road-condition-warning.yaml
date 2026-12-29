@@ -13,6 +13,8 @@ deviceTypes:
     streams:
     - {name: visibility, type: number, unit: m}
     - {name: precipitation_rate, type: number, unit: mm/h}
+    - {name: temperature, type: number, unit: "°C"}
+    - {name: humidity, type: number, unit: "%"}
 alarmRules:
 - name: Visibility sensor silent
   spec:
@@ -21,6 +23,13 @@ alarmRules:
     condition: {op: silent}
     for: 15m
     severity: major
+- name: Visibility sensor needs maintenance
+  spec:
+    # What a CS125 says about itself: 0 no fault, 1 perhaps less exact, 2 less exact, 3 needs maintenance.
+    source: {labels: {kind: visibility-sensor}, stream: sensor_status}
+    condition: {op: gte, value: 2}
+    for: 10m
+    severity: minor
 systemTemplates:
 - name: Road condition warning
   design:

@@ -152,12 +152,12 @@ const editing = ref(false)
         <ul class="system-list">
           <li v-for="r in spec.responses" :key="r.key" :class="{ on: w.mode === 'on' && level && r.levels.includes(level.key) }">
             <span class="grow-name">
-              <strong>{{ doesText(r) }}</strong>
+              <strong :title="r.text?.includes('{{') ? 'What stands in [ ] is filled in with the reading when it is sent.' : ''">{{ doesText(r, spec!.inputs) }}</strong>
               <small><span v-for="l in levelsOf(r.levels)" :key="l.key" class="dot" :style="{ background: colorOf(l) }"></span> {{ r.levels.length > 1 && r.levels.length === spec.levels.length ? 'Every level' : levelsOf(r.levels).map((l) => l.name).join(' or ') }}{{ r.action === 'email' ? '' : `, ${names(does(r.key)?.targets ?? []) || 'no device fits'}` }}</small>
               <small v-if="does(r.key)?.lastError" class="bad">{{ does(r.key)!.lastError }}</small>
             </span>
             <template v-if="does(r.key)?.asks">
-              <select v-if="does(r.key)!.canSet && does(r.key)!.automationId" :value="String(does(r.key)!.automatic)" :disabled="busy" :aria-label="`${doesText(r)}: ask first or automatic`" :title="does(r.key)!.automatic ? `Set by ${does(r.key)!.setBy}, ${when(does(r.key)!.setAt)}` : ''" @change="choose(does(r.key)!, $event.target as HTMLSelectElement)">
+              <select v-if="does(r.key)!.canSet && does(r.key)!.automationId" :value="String(does(r.key)!.automatic)" :disabled="busy" :aria-label="`${doesText(r, spec!.inputs)}: ask first or automatic`" :title="does(r.key)!.automatic ? `Set by ${does(r.key)!.setBy}, ${when(does(r.key)!.setAt)}` : ''" @change="choose(does(r.key)!, $event.target as HTMLSelectElement)">
                 <option value="false">Ask first</option><option value="true">Automatic</option>
               </select>
               <small v-else class="muted">{{ does(r.key)!.automatic ? 'automatic' : 'asks first' }}</small>

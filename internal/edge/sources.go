@@ -112,6 +112,9 @@ func OpenSources(cfg *Config) []Source {
 	for i := range cfg.NTCIP {
 		out = append(out, newNTCIPSource(&cfg.NTCIP[i]))
 	}
+	for i := range cfg.Sensors {
+		out = append(out, &sensorSource{dev: &cfg.Sensors[i]})
+	}
 	for i := range cfg.Beacons {
 		out = append(out, newBeaconSource(cfg, &cfg.Beacons[i]))
 	}

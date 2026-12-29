@@ -2,6 +2,7 @@ package expr
 
 import (
 	"errors"
+	"slices"
 	"strings"
 )
 
@@ -58,6 +59,18 @@ func (t *Template) Value(env map[string]any) (any, error) {
 		}
 	}
 	return b.String(), nil
+}
+
+// Known says whether every part has a value. A part does not if it comes to
+// nothing, or fails because something it mentions is nothing.
+func (t *Template) Known(env map[string]any) bool {
+	for _, p := range t.progs {
+		v, err := p.Eval(env)
+		if err == nil && v == nil || err != nil && slices.ContainsFunc(p.Vars(), func(k string) bool { return env[k] == nil }) {
+			return false
+		}
+	}
+	return true
 }
 
 // Vars returns the top-level variables the template mentions.
