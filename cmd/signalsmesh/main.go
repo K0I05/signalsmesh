@@ -22,6 +22,7 @@ import (
 	"github.com/K0I05/signalsmesh/internal/config"
 	"github.com/K0I05/signalsmesh/internal/egress"
 	"github.com/K0I05/signalsmesh/internal/engine"
+	"github.com/K0I05/signalsmesh/internal/feeds"
 	"github.com/K0I05/signalsmesh/internal/geomet"
 	"github.com/K0I05/signalsmesh/internal/live"
 	"github.com/K0I05/signalsmesh/internal/lns"
@@ -137,6 +138,9 @@ func run() error {
 	eng.HTTP, eng.Notify = hooks, &engine.DefaultNotifier{Client: hooks}
 	if cfg.WeatherURL != "off" {
 		eng.Weather = &geomet.Client{HTTP: &http.Client{Timeout: 30 * time.Second}, URL: cfg.WeatherURL}
+	}
+	if cfg.StationFeeds {
+		eng.Feeds = &feeds.Client{HTTP: &http.Client{Timeout: 30 * time.Second}}
 	}
 	eng.Version = api.Version
 	engineDone := make(chan struct{})

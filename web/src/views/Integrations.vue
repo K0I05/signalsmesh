@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { api, parseLabels, type ConverterSpec, type Integration, type Secret } from '../api'
 import { useWorkspace, when } from '../composables'
 import InsideHint from '../components/InsideHint.vue'
 import PageHead from '../components/PageHead.vue'
-import { confirm, copyText } from '../dialogs'
+import { confirm, copyText, say } from '../dialogs'
 import Modal from '../components/Modal.vue'
 
 const list = ref<Integration[]>([])
@@ -25,11 +25,16 @@ const PRESETS = [
   { id: 'ttn', label: 'The Things Stack (TTN) uplinks' },
   { id: 'chirpstack', label: 'ChirpStack HTTP integration (JSON)' },
   { id: '', label: 'Any webhook (describe the JSON)' },
+  { id: 'fetch', label: 'Any web address, fetched on a schedule (describe the JSON)' },
 ] as const
 
 const blank = () => ({
   name: '',
-  preset: 'ttn' as '' | 'ttn' | 'chirpstack',
+  preset: 'ttn' as '' | 'ttn' | 'chirpstack' | 'fetch',
+  url: '',
+  minutes: 10,
+  header: '',
+  headerSecret: '',
   device: '',
   match: 'name',
   matchLabel: 'devEui',
@@ -48,12 +53,15 @@ const blank = () => ({
   remote: '',
 })
 const form = ref(blank())
+const described = computed(() => form.value.preset === '' || form.value.preset === 'fetch') // the paths are the person's own
 const adding = ref(false)
 const created = ref<{ name: string; url: string } | null>(null)
 
 function toSpec(): ConverterSpec {
   const f = form.value
-  const spec: ConverterSpec = { preset: f.preset, createDevices: f.createDevices }
+  const fetching = f.preset === 'fetch'
+  const spec: ConverterSpec = { preset: f.preset === 'fetch' ? '' : f.preset, createDevices: f.createDevices }
+  if (fetching) spec.fetch = { url: f.url.trim(), every: Math.round(f.minutes * 60), ...(f.header && f.headerSecret ? { headers: { [f.header.trim()]: `\${secret:${f.headerSecret}}` } } : {}) }
   if (f.device) spec.device = f.device
   if (f.match === 'label') spec.match = `label:${f.matchLabel}`
   if (f.time) spec.time = f.time
@@ -61,8 +69,8 @@ function toSpec(): ConverterSpec {
   if (f.items) spec.items = f.items
   if (f.fields.trim()) spec.fields = parseLabels(f.fields)
   if (f.labels.trim()) spec.labels = parseLabels(f.labels)
-  if (f.verifyHeader && f.verifySecret) spec.verify = { header: f.verifyHeader, secret: f.verifySecret }
-  if (f.downlinks) {
+  if (!fetching && f.verifyHeader && f.verifySecret) spec.verify = { header: f.verifyHeader, secret: f.verifySecret }
+  if (f.preset !== 'fetch' && f.downlinks) {
     const kind = f.preset === '' ? 'webhook' : f.preset
     spec.downlink = { kind, url: f.dlUrl.trim(), ...(f.dlSecret ? { secret: f.dlSecret } : {}), ...(kind === 'ttn' ? { webhook: f.dlWebhook.trim() } : {}) }
     if (!f.preset && f.remote) spec.remote = f.remote
@@ -73,7 +81,8 @@ function toSpec(): ConverterSpec {
 async function create() {
   await attempt(async () => {
     const res = await api.createIntegration(current.value, { name: form.value.name, spec: toSpec() })
-    created.value = { name: res.integration.name, url: res.url }
+    created.value = res.url ? { name: res.integration.name, url: res.url } : null
+    if (!res.url) say(`${res.integration.name} was added. The first data comes within a minute.`)
     form.value = blank()
     adding.value = false
   })
@@ -104,7 +113,7 @@ async function runTest() {
   })
 }
 const describe = (s: ConverterSpec) =>
-  (s.preset === 'ttn' ? 'TTN' : s.preset === 'chirpstack' ? 'ChirpStack' : 'Webhook') +
+  (s.fetch ? `Fetches ${s.fetch.url} every ${Math.round(s.fetch.every / 60)} min` : s.preset === 'ttn' ? 'TTN' : s.preset === 'chirpstack' ? 'ChirpStack' : 'Webhook') +
   (s.match?.startsWith('label:') ? `, matches ${s.match.slice(6)} label` : ', matches device name') +
   (s.createDevices ? ', adds new devices' : '') +
   (s.verify ? `, checks ${s.verify.header}` : '') +
@@ -124,8 +133,9 @@ async function dropSecret(s: Secret) {
 
 <template>
   <PageHead title="Integrations" scoped>
-    Receive data from LoRaWAN network servers and other systems. Each integration has a secret URL to paste into the
-    other system's webhook settings; a converter turns what it posts into device data. No code needed.
+    Receive data from LoRaWAN network servers and other systems. An integration has a secret URL to paste into the
+    other system's webhook settings, or fetches a web address on a schedule. A converter turns the data into device
+    readings. No code needed.
     <template #actions>
       <button v-if="isAdmin" @click="adding = true">New integration</button>
     </template>
@@ -154,11 +164,24 @@ async function dropSecret(s: Secret) {
       </select>
     </label>
     <label v-if="form.match === 'label'">Label key <input v-model="form.matchLabel" required size="10" /></label>
-    <label :class="{ wide: !form.preset }">
+    <template v-if="form.preset === 'fetch'">
+      <label class="full">Web address <input v-model="form.url" required placeholder="https://api.example.com/stations/latest?token=${secret:weather-key}" /></label>
+      <label>Fetch every (minutes) <input v-model.number="form.minutes" required type="number" min="1" max="1440" /></label>
+      <label>Header with a key <input v-model="form.header" placeholder="(none)" /></label>
+      <label>
+        is the secret
+        <select v-model="form.headerSecret" :required="!!form.header">
+          <option value="">(none)</option>
+          <option v-for="s in secrets" :key="s.name" :value="s.name">{{ s.name }}</option>
+        </select>
+      </label>
+      <p class="hint full">Keep a key out of the address: save it as a secret below, and write <code>${secret:NAME}</code> where it belongs.</p>
+    </template>
+    <label :class="{ wide: described }">
       Device key path
-      <input v-model="form.device" :required="!form.preset" :placeholder="form.preset === 'ttn' ? 'end_device_ids.device_id' : form.preset === 'chirpstack' ? 'deviceInfo.deviceName' : 'device.id'" />
+      <input v-model="form.device" :required="described" :placeholder="form.preset === 'ttn' ? 'end_device_ids.device_id' : form.preset === 'chirpstack' ? 'deviceInfo.deviceName' : 'device.id'" />
     </label>
-    <template v-if="!form.preset">
+    <template v-if="described">
       <label>Readings object path <input v-model="form.values" placeholder="data" /></label>
       <label>Time path <input v-model="form.time" placeholder="timestamp" /></label>
       <label>Array of messages path <input v-model="form.items" placeholder="(single message)" /></label>
@@ -166,6 +189,7 @@ async function dropSecret(s: Secret) {
     <label class="wide">Extra fields <input v-model="form.fields" placeholder="battery=status.battery, rssi=radio.rssi" /></label>
     <label class="check"><input v-model="form.createDevices" type="checkbox" /> Add unknown devices</label>
     <label v-if="form.createDevices" class="wide">Labels for new devices <input v-model="form.labels" placeholder="kind=environment, site=north" /></label>
+    <template v-if="form.preset !== 'fetch'">
     <label>Check header <input v-model="form.verifyHeader" placeholder="X-Webhook-Secret" /></label>
     <label>
       equals secret
@@ -199,13 +223,14 @@ async function dropSecret(s: Secret) {
         Devices are addressed with the IDs from their last uplink.
       </p>
     </template>
-    <p class="hint wide">Paths use dots and [n], like <code>uplink_message.rx_metadata[0].rssi</code>. Nested readings become streams like <code>battery.volts</code>.</p>
+    </template>
+    <p class="hint full">Paths use dots and [n], like <code>uplink_message.rx_metadata[0].rssi</code>. Nested readings become streams like <code>battery.volts</code>.</p>
     <div class="modal-foot"><button type="button" class="secondary" @click="adding = false">Cancel</button><button type="submit">Create integration</button></div>
   </form>
   </Modal>
 
   <table class="card">
-    <thead><tr><th>Integration</th><th>Received</th><th>Last post</th><th></th></tr></thead>
+    <thead><tr><th>Integration</th><th>Received</th><th>Last data</th><th></th></tr></thead>
     <tbody>
       <tr v-for="i in list" :key="i.id">
         <td>
@@ -221,7 +246,7 @@ async function dropSecret(s: Secret) {
           <button class="small" @click="testing = i; testOut = ''">Test</button>
           <template v-if="isAdmin">
             <button class="small" @click="toggle(i)">{{ i.enabled ? 'Turn off' : 'Turn on' }}</button>
-            <button class="small" @click="rotate(i)">New URL</button>
+            <button v-if="!i.spec.fetch" class="small" @click="rotate(i)">New URL</button>
             <button class="danger small" @click="remove(i)">Delete</button>
           </template>
         </td>
@@ -232,10 +257,11 @@ async function dropSecret(s: Secret) {
   <InsideHint v-if="ready && !list.length" />
 
   <Modal v-if="testing" :title="`Test ${testing.name}`" wide v-model:error="error" @close="testing = null">
-    <p class="hint">Paste a message the other system sends. Nothing is stored.</p>
+    <p v-if="testing.spec.fetch" class="hint">Fetch the data now, or paste an answer of the other system. Nothing is stored.</p>
+    <p v-else class="hint">Paste a message the other system sends. Nothing is stored.</p>
     <textarea v-model="sample" rows="8" style="width: 100%; box-sizing: border-box" placeholder='{"end_device_ids": {...}, "uplink_message": {...}}'></textarea>
     <pre v-if="testOut" class="token">{{ testOut }}</pre>
-    <div class="modal-foot"><button class="secondary" @click="testing = null">Close</button><button :disabled="!sample.trim()" @click="runTest">Convert</button></div>
+    <div class="modal-foot"><button class="secondary" @click="testing = null">Close</button><button :disabled="!sample.trim() && !testing.spec.fetch" @click="runTest">{{ sample.trim() ? 'Convert' : testing.spec.fetch ? 'Fetch now' : 'Convert' }}</button></div>
   </Modal>
 
   <template v-if="isAdmin">

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { api, formatLabels, parseLabels, type Command, type Device, type DeviceControl, type DeviceType, type Point, type Widget } from '../api'
+import { api, formatLabels, parseLabels, type Command, type Device, type DeviceControl, type DeviceFeed, type DeviceType, type Point, type Widget } from '../api'
 import { confirm, copyText, say } from '../dialogs'
 import { debounce, useLive, type Change } from '../live'
 import { pulseOf, PULSE } from '../attention'
@@ -46,8 +46,8 @@ const tab = ref<Tab>(props.start ?? 'readings')
 const has: Partial<Record<Tab, () => boolean>> = {
   settings: () => canEdit.value,
   quality: () => Object.values(latest.value).some((p) => p.mark) || props.device.labels?.kind === 'road-weather',
-  calibration: () => owned.value,
-  commands: () => owned.value || !!canCommand.value,
+  calibration: () => owned.value && !feed.value?.feed,
+  commands: () => !feed.value?.feed && (owned.value || !!canCommand.value),
   sign: () => !!latest.value.message_multi,
   beacon: () => (!!latest.value.wanted && !!latest.value.reasons) || (!!latest.value.flashing && !!latest.value.answering),
   wind: () => !!latest.value.wind_state && !!latest.value.beacons_on,
@@ -61,6 +61,8 @@ const has: Partial<Record<Tab, () => boolean>> = {
   master: () => Object.keys(latest.value).some((k) => /^section\d+\.mode$/.test(k)),
 }
 const tabs = computed(() => (Object.keys(TABS) as Tab[]).filter((t) => has[t]?.() ?? true))
+// A public station is only read: it has no token and takes no commands.
+const feed = ref<DeviceFeed>()
 // Whether this person may send commands. A share that does not include them
 // leaves out what was sent, too.
 const canCommand = ref<boolean>()
@@ -89,6 +91,7 @@ onMounted(async () => {
     refreshCommands(),
     api.getResource(props.device.id).then((d) => (canCommand.value = d.canCommand)).catch(() => {}),
     loadControl(),
+    api.deviceFeed(props.device.id).then((f) => (feed.value = f)).catch(() => {}),
     owned.value && api.deviceTypes(props.device.ownerWorkspace).then((t) => (types.value = t)).catch(() => {}),
   ])
   loading.value = false
@@ -105,7 +108,7 @@ const stopped = computed(() => !!control.value?.tags.some((t) => t.kind === 'sto
 // ---- readings ----
 const latest = ref<Record<string, Point>>({})
 const streams = computed(() => Object.keys(latest.value).sort())
-const unitOf = (s: string) => type.value?.spec.streams.find((x) => x.name === s)?.unit ?? (s === 'image' ? 'kB' : undefined)
+const unitOf = (s: string) => type.value?.spec.streams.find((x) => x.name === s)?.unit ?? (s === 'image' ? 'kB' : feed.value?.units?.[s])
 const drawable = (s: string) => typeof latest.value[s]?.value !== 'object' && toNumber(latest.value[s]?.value) !== null
 const picked = ref('')
 const stream = computed(() => (picked.value && latest.value[picked.value] ? picked.value : (streams.value.find(drawable) ?? '')))
@@ -230,6 +233,10 @@ async function remove() {
     <p v-if="canCommand === false && CONTROLS.includes(tab)" class="hint">You can see this device, but not send commands to it.</p>
 
     <template v-if="tab === 'readings'">
+      <p v-if="feed?.from" class="hint">
+        A public station, read every {{ Math.round(feed.from.every / 60) }} minutes. <a :href="feed.from.creditUrl" target="_blank" rel="noopener">{{ feed.from.credit }}</a>
+      </p>
+      <p v-if="feed?.feed?.problem" class="card notice">No new readings: {{ feed.feed.problem }}. Looked {{ ago(feed.feed.checkedAt) }}.</p>
       <template v-if="stream">
         <div class="section-head">
           <strong>{{ stream }}</strong>
@@ -331,6 +338,7 @@ async function remove() {
         <p class="hint wide">It shows as quiet after an hour without data. The label <code>quiet_after</code> changes that, such as <code>quiet_after=10m</code> or <code>quiet_after=26h</code>.</p>
         <button type="submit">Save changes</button>
       </form>
+      <template v-if="!feed?.feed">
       <h3>Access token</h3>
       <p class="hint">What the device signs in with. It is only shown when it is made.</p>
       <div v-if="token" class="card notice">
@@ -338,15 +346,16 @@ async function remove() {
         <button class="small" @click="copyText(token)">Copy</button>
       </div>
       <button v-else class="secondary small" @click="newToken">Make a new token</button>
+      </template>
       <template v-if="moveTargets.length">
         <h3>Move to another workspace</h3>
-        <p class="hint">Its access token stays the same, so that it keeps sending. Whoever knows it can still send in its name, so make a new one if people of this workspace should not.</p>
+        <p v-if="!feed?.feed" class="hint">Its access token stays the same, so that it keeps sending. Whoever knows it can still send in its name, so make a new one if people of this workspace should not.</p>
         <form class="actions" @submit.prevent="move">
           <select v-model="moveTo" required aria-label="Workspace">
             <option value="" disabled>Choose</option>
             <option v-for="w in moveTargets" :key="w.id" :value="w.id">{{ w.name }}</option>
           </select>
-          <label class="check" style="align-self: center"><input v-model="moveToken" type="checkbox" /> Make a new token</label>
+          <label v-if="!feed?.feed" class="check" style="align-self: center"><input v-model="moveToken" type="checkbox" /> Make a new token</label>
           <button type="submit" class="secondary" :disabled="!moveTo">Move</button>
         </form>
       </template>

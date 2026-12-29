@@ -11,6 +11,7 @@ import DevicePanel from '../components/DevicePanel.vue'
 import Modal from '../components/Modal.vue'
 import PageHead from '../components/PageHead.vue'
 import Pager from '../components/Pager.vue'
+import StationFinder from '../components/StationFinder.vue'
 import ScopeTabs, { type Scope } from '../components/ScopeTabs.vue'
 
 const route = useRoute()
@@ -125,6 +126,8 @@ const example = computed(
   () => `curl -X POST ${location.origin}/api/v1/ingest \\\n  -H "Authorization: Device ${newToken.value?.token}" \\\n  -d '{"temperature": 21.5}'`,
 )
 
+const finding = ref(false) // public stations
+
 // ---- Selecting many devices ----
 const picked = ref<string[]>([])
 const owned = computed(() => found.value.filter((d) => d.access === 'owner'))
@@ -207,6 +210,7 @@ onMounted(async () => {
   <PageHead title="Devices">
     <template v-if="editable.length" #actions>
       <button class="secondary" @click="useCurrent(), (importing = true)">Import from CSV</button>
+      <button class="secondary" @click="useCurrent(), (finding = true)">Add public stations</button>
       <button @click="startAdding">Add device</button>
     </template>
   </PageHead>
@@ -267,6 +271,8 @@ onMounted(async () => {
   <Pager v-model="page" :total="sorted.length" :size="SIZE" />
 
   <DevicePanel v-if="selected" :key="selected.id" :device="selected" :start="route.query.tab === 'calibration' ? 'calibration' : undefined" @close="close" @changed="load" />
+
+  <StationFinder v-if="finding" :workspace="form.workspaceId" @close="finding = false" @added="load" />
 
   <Modal v-if="adding" :title="newToken ? `${newToken.name} was added` : 'Add a device'" v-model:error="error" @close="adding = false">
     <template v-if="newToken">

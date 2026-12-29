@@ -544,6 +544,30 @@ export interface RoadReport {
   credit: string
   creditUrl: string
 }
+// Public stations that can become devices.
+export interface FeedSource {
+  id: string
+  name: string
+  about: string
+  every: number // seconds
+  credit: string
+  creditUrl: string
+}
+export interface FeedStation {
+  id: string
+  name: string
+  lat: number
+  lon: number
+  kind: string
+  owner?: string
+}
+// The public station that a device is read from; feed is null for our own.
+export interface DeviceFeed {
+  feed: { source: string; station: string; checkedAt?: string; problem?: string } | null
+  from?: FeedSource
+  units?: Record<string, string>
+}
+
 // The weather radar on maps.
 export type RadarPicture = 'rain' | 'snow' | 'type'
 export interface RadarFrame {
@@ -873,6 +897,7 @@ export interface ConverterSpec {
   remote?: string
   app?: string
   downlink?: { kind: 'ttn' | 'chirpstack' | 'webhook'; url: string; secret?: string; webhook?: string }
+  fetch?: { url: string; every: number; headers?: Record<string, string> } // every is in seconds
 }
 export interface Integration {
   id: string
@@ -1549,7 +1574,7 @@ export const api = {
   deleteSecret: (ws: string, name: string) => del(`/api/v1/workspaces/${ws}/secrets/${encodeURIComponent(name)}`),
   integrations: (ws: string) => items<Integration>(`/api/v1/workspaces/${ws}/integrations`),
   createIntegration: (ws: string, i: { name: string; spec: ConverterSpec; enabled?: boolean }) =>
-    post<{ integration: Integration; url: string }>(`/api/v1/workspaces/${ws}/integrations`, i),
+    post<{ integration: Integration; url?: string }>(`/api/v1/workspaces/${ws}/integrations`, i),
   updateIntegration: (i: Integration) =>
     put<Integration>(`/api/v1/integrations/${i.id}`, { name: i.name, spec: i.spec, enabled: i.enabled }),
   deleteIntegration: (id: string) => del(`/api/v1/integrations/${id}`),
@@ -1837,6 +1862,11 @@ export const api = {
     if (!res.ok) throw new ApiError((await res.json().catch(() => ({}))).error ?? `Request failed (${res.status})`, res.status)
     return res.blob()
   },
+  feedSources: () => items<FeedSource>('/api/v1/feeds'),
+  feedStations: (source: string, area: string) => request<{ items: FeedStation[]; more: boolean }>(`/api/v1/feeds/${source}/stations?area=${area}`),
+  addFeedStations: (ws: string, source: string, what: { area: string; stations: string[]; labels: Record<string, string> }) =>
+    post<{ items: Device[]; had: number }>(`/api/v1/workspaces/${ws}/feeds/${source}`, what),
+  deviceFeed: (id: string) => request<DeviceFeed>(`/api/v1/devices/${id}/feed`),
   radarWatch: (id: string) => request<RadarWatch>(`/api/v1/resources/${id}/radar`),
   // full is the picture as it was sent; otherwise a small one.
   picture: async (device: string, image: string, full: boolean, base = '/api/v1') => {
