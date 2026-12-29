@@ -45,6 +45,8 @@ Usage:
                                             (TB_USERNAME and TB_PASSWORD, or TB_TOKEN)
   smctl lorawan-sim --dev-eui EUI --app-key KEY [--server host:1700] [--gateway EUI] [--every 30s]
                                             play a LoRaWAN gateway and device against the built-in network server
+  smctl truck-sim --path "lat,lon lat,lon ..." [--server host:5027] [--imei IMEI] [--history 3h]
+                                            play the GPS tracker of a plow truck that drives along a road and back
   smctl version
 
 WORKSPACE is a workspace slug. SIGNALSMESH_SERVER and SIGNALSMESH_TOKEN override the saved login.
@@ -330,6 +332,9 @@ func run(args []string, stdout io.Writer) error {
 
 	case "lorawan-sim":
 		return cmdLoRaSim(rest, stdout)
+
+	case "truck-sim":
+		return cmdTruckSim(rest, stdout)
 
 	case "send":
 		token := fs.String("device-token", os.Getenv("SIGNALSMESH_DEVICE_TOKEN"), "device access token (smd_...)")

@@ -210,6 +210,7 @@ func (s *Store) saveGroup(ctx context.Context, tx pgx.Tx, group []*write, lock b
 	batch := &pgx.Batch{}
 	s.queueDelivery(batch, accepted, time.Now())
 	queueSamples(batch, accepted)
+	queueVehicles(batch, accepted)
 	if err := tx.SendBatch(ctx, batch).Close(); err != nil {
 		return err
 	}

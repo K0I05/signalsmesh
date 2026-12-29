@@ -24,13 +24,14 @@ const { current, error, ready, isAdmin, attempt } = useWorkspace(async (ws) => {
 const PRESETS = [
   { id: 'ttn', label: 'The Things Stack (TTN) uplinks' },
   { id: 'chirpstack', label: 'ChirpStack HTTP integration (JSON)' },
+  { id: 'traccar', label: 'Traccar: GPS trackers of vehicles' },
   { id: '', label: 'Any webhook (describe the JSON)' },
   { id: 'fetch', label: 'Any web address, fetched on a schedule (describe the JSON)' },
 ] as const
 
 const blank = () => ({
   name: '',
-  preset: 'ttn' as '' | 'ttn' | 'chirpstack' | 'fetch',
+  preset: 'ttn' as '' | 'ttn' | 'chirpstack' | 'traccar' | 'fetch',
   url: '',
   minutes: 10,
   header: '',
@@ -70,7 +71,7 @@ function toSpec(): ConverterSpec {
   if (f.fields.trim()) spec.fields = parseLabels(f.fields)
   if (f.labels.trim()) spec.labels = parseLabels(f.labels)
   if (!fetching && f.verifyHeader && f.verifySecret) spec.verify = { header: f.verifyHeader, secret: f.verifySecret }
-  if (f.preset !== 'fetch' && f.downlinks) {
+  if (f.preset !== 'fetch' && f.preset !== 'traccar' && f.downlinks) {
     const kind = f.preset === '' ? 'webhook' : f.preset
     spec.downlink = { kind, url: f.dlUrl.trim(), ...(f.dlSecret ? { secret: f.dlSecret } : {}), ...(kind === 'ttn' ? { webhook: f.dlWebhook.trim() } : {}) }
     if (!f.preset && f.remote) spec.remote = f.remote
@@ -113,7 +114,7 @@ async function runTest() {
   })
 }
 const describe = (s: ConverterSpec) =>
-  (s.fetch ? `Fetches ${s.fetch.url} every ${Math.round(s.fetch.every / 60)} min` : s.preset === 'ttn' ? 'TTN' : s.preset === 'chirpstack' ? 'ChirpStack' : 'Webhook') +
+  (s.fetch ? `Fetches ${s.fetch.url} every ${Math.round(s.fetch.every / 60)} min` : s.preset === 'traccar' ? 'Traccar' : s.preset === 'ttn' ? 'TTN' : s.preset === 'chirpstack' ? 'ChirpStack' : 'Webhook') +
   (s.match?.startsWith('label:') ? `, matches ${s.match.slice(6)} label` : ', matches device name') +
   (s.createDevices ? ', adds new devices' : '') +
   (s.verify ? `, checks ${s.verify.header}` : '') +
@@ -145,7 +146,7 @@ async function dropSecret(s: Secret) {
   <div v-if="created" class="notice card">
     <strong>{{ created.name }}</strong>: copy this URL into the other system now. It is not shown again.
     <code class="token">{{ created.url }}</code>
-    <span class="hint">For ChirpStack, set the event endpoint to this URL; only "up" events are stored.</span>
+    <span class="hint">For ChirpStack, set the event endpoint to this URL; only "up" events are stored. For Traccar, put it into its configuration file as forward.url, with forward.type set to json.</span>
     <div class="actions"><button class="small" @click="copyText(created.url)">Copy</button><button class="small" @click="created = null">Done</button></div>
   </div>
 
@@ -179,7 +180,7 @@ async function dropSecret(s: Secret) {
     </template>
     <label :class="{ wide: described }">
       Device key path
-      <input v-model="form.device" :required="described" :placeholder="form.preset === 'ttn' ? 'end_device_ids.device_id' : form.preset === 'chirpstack' ? 'deviceInfo.deviceName' : 'device.id'" />
+      <input v-model="form.device" :required="described" :placeholder="form.preset === 'ttn' ? 'end_device_ids.device_id' : form.preset === 'chirpstack' ? 'deviceInfo.deviceName' : form.preset === 'traccar' ? 'device.name' : 'device.id'" />
     </label>
     <template v-if="described">
       <label>Readings object path <input v-model="form.values" placeholder="data" /></label>
@@ -198,8 +199,8 @@ async function dropSecret(s: Secret) {
         <option v-for="s in secrets" :key="s.name" :value="s.name">{{ s.name }}</option>
       </select>
     </label>
-    <label class="check wide"><input v-model="form.downlinks" type="checkbox" /> Send <code>downlink</code> commands back through this integration</label>
-    <template v-if="form.downlinks">
+    <label v-if="form.preset !== 'traccar'" class="check wide"><input v-model="form.downlinks" type="checkbox" /> Send <code>downlink</code> commands back through this integration</label>
+    <template v-if="form.downlinks && form.preset !== 'traccar'">
       <label class="wide">
         {{ form.preset === 'ttn' ? 'Cluster address' : form.preset === 'chirpstack' ? 'ChirpStack REST API address' : 'POST downlinks to' }}
         <input

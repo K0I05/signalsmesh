@@ -32,6 +32,7 @@ import (
 	"github.com/K0I05/signalsmesh/internal/secrets"
 	"github.com/K0I05/signalsmesh/internal/store"
 	"github.com/K0I05/signalsmesh/internal/tlscert"
+	"github.com/K0I05/signalsmesh/internal/tracker"
 	"github.com/K0I05/signalsmesh/web"
 )
 
@@ -88,10 +89,13 @@ func run() error {
 	if (cfg.MQTTCert == "") != (cfg.MQTTKey == "") {
 		return errors.New("SIGNALSMESH_MQTT_TLS_CERT and SIGNALSMESH_MQTT_TLS_KEY go together")
 	}
+	if cfg.MQTTCert != "" {
+		if mqttTLS, err = tlscert.Config(cfg.MQTTCert, cfg.MQTTKey); err != nil {
+			return fmt.Errorf("SIGNALSMESH_MQTT_TLS_CERT: %w", err)
+		}
+	}
 	if cfg.MQTTCert == "" || cfg.MQTTTLSAddr == "off" {
 		cfg.MQTTTLSAddr = ""
-	} else if mqttTLS, err = tlscert.Config(cfg.MQTTCert, cfg.MQTTKey); err != nil {
-		return fmt.Errorf("SIGNALSMESH_MQTT_TLS_CERT: %w", err)
 	}
 	if cfg.MQTTAddr != "" || cfg.MQTTTLSAddr != "" {
 		broker, err := mqtt.StartTLS(cfg.MQTTAddr, cfg.MQTTTLSAddr, mqttTLS, db)
@@ -103,6 +107,27 @@ func run() error {
 		if cfg.MQTTAddr != "" {
 			slog.Warn("mqtt without encryption is on: device tokens can be read on the network; see \"Running it safely\" in the README")
 		}
+	}
+
+	var trackers *api.TrackerInfo
+	if cfg.TrackerAddr == "off" {
+		cfg.TrackerAddr = ""
+	}
+	if cfg.TrackerTLSAddr == "off" {
+		cfg.TrackerTLSAddr = ""
+	}
+	if cfg.TrackerTLSAddr != "" && mqttTLS == nil {
+		return errors.New("SIGNALSMESH_TRACKER_TLS_ADDR needs a certificate: SIGNALSMESH_MQTT_TLS_CERT and SIGNALSMESH_MQTT_TLS_KEY")
+	}
+	if cfg.TrackerAddr != "" || cfg.TrackerTLSAddr != "" {
+		srv, err := tracker.Listen(cfg.TrackerAddr, cfg.TrackerTLSAddr, mqttTLS, db, slog.Default())
+		if err != nil {
+			return fmt.Errorf("trackers: %w", err)
+		}
+		defer srv.Close()
+		trackers = &api.TrackerInfo{Addr: cfg.TrackerAddr, TLSAddr: cfg.TrackerTLSAddr}
+		slog.Info("listening for trackers of vehicles", "addr", cfg.TrackerAddr, "encrypted", cfg.TrackerTLSAddr)
+		slog.Warn("trackers sign in with their IMEI alone, which is no secret; see \"Vehicles\" in the README")
 	}
 
 	var lora *api.LoRaWANInfo
@@ -165,7 +190,7 @@ func run() error {
 	}
 	srv := &http.Server{Addr: cfg.HTTPAddr, Handler: api.NewWithOptions(db, eng, ui, api.Options{
 		Sealer: sealer, SessionTTL: cfg.SessionTTL, PublicURL: cfg.PublicURL, SSO: sso,
-		AIKey: cfg.AIKey, AIModel: cfg.AIModel, AIBaseURL: cfg.AIBaseURL, LoRaWAN: lora,
+		AIKey: cfg.AIKey, AIModel: cfg.AIModel, AIBaseURL: cfg.AIBaseURL, LoRaWAN: lora, Trackers: trackers,
 		MapTiles: cfg.MapTiles, MapAttribution: cfg.MapAttribution,
 		FrameAncestors: cfg.FrameAncestors,
 		Live:           live.Start(ctx, db.Pool()),

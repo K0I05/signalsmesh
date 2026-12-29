@@ -46,3 +46,24 @@ spec:
   ports:
     - { name: lorawan, port: {{ .Values.lorawan.service.port }}, targetPort: lorawan, protocol: UDP }
 {{- end }}
+{{- if .Values.tracker.enabled }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "signalsmesh.fullname" . }}-tracker
+  labels: {{- include "signalsmesh.labels" . | nindent 4 }}
+  {{- with .Values.tracker.service.annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.tracker.service.type }}
+  selector: {{- include "signalsmesh.selector" . | nindent 4 }}
+  ports:
+    {{- if .Values.tracker.plain }}
+    - { name: tracker, port: {{ .Values.tracker.service.port }}, targetPort: tracker }
+    {{- end }}
+    {{- if .Values.tracker.tls.enabled }}
+    - { name: trackers, port: {{ .Values.tracker.tls.port }}, targetPort: trackers }
+    {{- end }}
+{{- end }}
