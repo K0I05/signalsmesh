@@ -182,7 +182,7 @@ func (s *Server) withDevice(h func(http.ResponseWriter, *http.Request, model.Res
 			writeError(w, http.StatusUnauthorized, "missing device token (Authorization: Device <token>)")
 			return
 		}
-		d, err := s.db.DeviceByToken(r.Context(), token)
+		d, err := s.db.SignedInDevice(r.Context(), token)
 		if errors.Is(err, store.ErrNotFound) {
 			writeError(w, http.StatusUnauthorized, "invalid device token")
 			return

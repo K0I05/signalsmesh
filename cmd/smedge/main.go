@@ -111,15 +111,11 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	a, err := edge.New(cfg, slog.Default())
-	if err != nil {
-		return err
-	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	slog.Info("smedge started", "server", cfg.Server, "modbus", len(cfg.Modbus), "plc", len(cfg.PLC), "dnp3", len(cfg.DNP3), "opcua", len(cfg.OPCUA),
-		"bacnet", len(cfg.BACnet), "ntcip", len(cfg.NTCIP), "cameras", len(cfg.Cameras), "beacons", len(cfg.Beacons), "rules", len(cfg.QueueWarnings)+len(cfg.StoppedVehicles)+len(cfg.WrongWay)+len(cfg.WindWarnings), "buffer", cfg.DataDir)
-	return a.Run(ctx)
+		"bacnet", len(cfg.BACnet), "ntcip", len(cfg.NTCIP), "cameras", len(cfg.Cameras), "beacons", len(cfg.Beacons), "rules", len(cfg.QueueWarnings)+len(cfg.StoppedVehicles)+len(cfg.WrongWay)+len(cfg.WindWarnings), "app", cfg.App != nil, "buffer", cfg.DataDir)
+	return edge.Run(ctx, cfg, slog.Default())
 }
 
 func check(args []string) error {

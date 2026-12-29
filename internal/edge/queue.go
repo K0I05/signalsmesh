@@ -32,8 +32,12 @@ type Queue struct {
 }
 
 // QueueDir is where a device's queue lives under dataDir. The directory name
-// is a hash so the token itself is not in a path.
+// is a hash so the token itself is not in a path. For a device from the app it
+// goes by the device, so that a new token of the edge node loses nothing.
 func QueueDir(dataDir, token string) string {
+	if _, id, ok := strings.Cut(token, tokenJoin); ok {
+		token = id
+	}
 	h := sha256.Sum256([]byte(token))
 	return filepath.Join(dataDir, "queue", hex.EncodeToString(h[:8]))
 }

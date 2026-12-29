@@ -337,6 +337,9 @@ func (s *Server) moveDevice(w http.ResponseWriter, r *http.Request, c *caller) {
 	case errors.Is(err, store.ErrInRollout):
 		writeError(w, http.StatusConflict, err.Error()+"; finish or cancel it first")
 		return
+	case errors.Is(err, store.ErrEdgeNode):
+		writeError(w, http.StatusConflict, err.Error()+"; take those off it first")
+		return
 	case errors.Is(err, store.ErrConflict):
 		writeError(w, http.StatusConflict, "that workspace already has a device with this name")
 		return

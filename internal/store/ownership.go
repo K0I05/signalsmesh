@@ -45,6 +45,9 @@ func (s *Store) DeleteWorkspace(ctx context.Context, id string) error {
 	return err
 }
 
+// ErrEdgeNode means that an edge node still reads devices.
+var ErrEdgeNode = errors.New("this edge node reads devices that were set up in the app")
+
 // MoveDevice gives a device, with its data, to another workspace. newChain is
 // that workspace and its ancestors. Shares of the device by the old owner
 // end, as do alarms from rules that no longer cover it and the link to the
@@ -86,7 +89,18 @@ func (s *Store) MoveDevice(ctx context.Context, id string, newChain []string, ke
 			AND p.resource_id::text = $1 AND NOT r.workspace_id::text = ANY($2)`, id, newChain); err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `DELETE FROM integration_devices WHERE resource_id::text = $1`, id)
+		if _, err := tx.Exec(ctx, `DELETE FROM integration_devices WHERE resource_id::text = $1`, id); err != nil {
+			return err
+		}
+		// Edge nodes read devices of their own workspace and of those in it.
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM edge_devices WHERE node_id::text = $1)`, id).Scan(&busy); err != nil {
+			return err
+		}
+		if busy {
+			return ErrEdgeNode
+		}
+		_, err = tx.Exec(ctx, `DELETE FROM edge_devices e USING resources n WHERE n.id = e.node_id
+			AND e.resource_id::text = $1 AND NOT n.owner_workspace::text = ANY($2)`, id, newChain)
 		return err
 	})
 	return d, mapErr(err)
