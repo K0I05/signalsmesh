@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/K0I05/signalsmesh/internal/feeds"
 	"github.com/K0I05/signalsmesh/internal/model"
 	"github.com/K0I05/signalsmesh/internal/store"
 )
@@ -29,6 +30,9 @@ const (
 	usualLate      = 15 * time.Minute
 	deliveryAtOnce = 4 // devices read at the same time
 	maxEvery       = 7 * 24 * time.Hour
+	lateLabel      = "late_after"  // on a device: when its data is late
+	maxUsual       = 6 * time.Hour // no public source is that slow
+	enoughTimes    = 10            // messages of a new device that tell how often it sends
 )
 
 // Targets are the least percentages that a contract asks for; 0 is none.
@@ -227,23 +231,31 @@ const (
 
 // deviceDelivery is how one device did.
 type deviceDelivery struct {
-	id, name string
-	every    time.Duration  // 0: not known, because it sent next to nothing
-	source   string         // where that comes from: label, report, estimate, or others, which it is taken to be like
-	starting bool           // added within a day, with too few messages to tell how often it sends
-	from     time.Time      // later than the period's for a new device
-	rows     []deliveryRow  // messages, readings, and streams if the report names some
-	bad      int            // of the readings that came, those marked bad
-	failures []failure      // what did not come as it should
-	cut      bool           // there are more
-	causes   map[string]int // reasons for missing messages, with how many
-	late     int
-	down     []timeSpan // the device sent nothing
-	feedDown []timeSpan // nothing came in time, for whatever reason
-	log      *deliveryLog
+	id, name  string
+	every     time.Duration // 0: not known, because it sent next to nothing
+	source    string        // where that comes from: label, report, estimate, or others, which it is taken to be like
+	starting  bool          // added within a day, with too few messages to tell how often it sends
+	to        time.Time     // what was measured later may still be on its way
+	lateAfter time.Duration
+	public    bool           // read from a public source
+	from      time.Time      // later than the period's for a new device
+	rows      []deliveryRow  // messages, readings, and streams if the report names some
+	bad       int            // of the readings that came, those marked bad
+	failures  []failure      // what did not come as it should
+	cut       bool           // there are more
+	causes    map[string]int // reasons for missing messages, with how many
+	late      int
+	down      []timeSpan // the device sent nothing
+	feedDown  []timeSpan // nothing came in time, for whatever reason
+	log       *deliveryLog
 }
 
-func (d deviceDelivery) counted(to time.Time) time.Duration { return max(0, to.Sub(d.from)) }
+func (d deviceDelivery) counted(to time.Time) time.Duration {
+	if d.starting {
+		return 0
+	}
+	return max(0, to.Sub(d.from))
+}
 
 func (d deviceDelivery) uptime(to time.Time) float64 {
 	all := d.counted(to)
@@ -365,6 +377,23 @@ func typical(times []time.Time) time.Duration {
 	return max(time.Second, steps[len(steps)/2].Round(time.Second))
 }
 
+// usualDelay is the middle of how long the data of a device took to arrive.
+func usualDelay(times []time.Time, arrived map[int64]time.Time) time.Duration {
+	if len(times) == 0 {
+		return 0
+	}
+	all := make([]time.Duration, 0, len(times))
+	for _, t := range times {
+		d := time.Duration(0)
+		if at, late := arrived[t.UnixMicro()]; late {
+			d = at.Sub(t)
+		}
+		all = append(all, d)
+	}
+	slices.Sort(all)
+	return min(all[len(all)/2], maxUsual)
+}
+
 // deviceDelivery works out how one device did. others is how often others send,
 // for one of which nothing tells; 0 for not known. The log is kept if asked for.
 func (e *Engine) deviceDelivery(ctx context.Context, d *delivery, dev model.Resource, now time.Time, others time.Duration, keepLog bool) (deviceDelivery, error) {
@@ -373,6 +402,16 @@ func (e *Engine) deviceDelivery(ctx context.Context, d *delivery, dev model.Reso
 	if err != nil {
 		return x, err
 	}
+	look := time.Duration(0) // how often a public station is read
+	if feed, err := e.db.Feed(ctx, dev.ID); err == nil {
+		x.public = true
+		if source := feeds.Get(feed.Source); source != nil {
+			look = time.Duration(source.Every) * time.Second
+		}
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return x, err
+	}
+	known := 0 // times that the estimate is made from
 	if every, ok := parseSpan(dev.Labels[everyLabel]); ok {
 		x.every, x.source = every, "label"
 	} else if every, ok := parseSpan(d.spec.Every); ok {
@@ -393,17 +432,21 @@ func (e *Engine) deviceDelivery(ctx context.Context, d *delivery, dev model.Reso
 			if err != nil {
 				return x, err
 			}
-			x.every, x.source = typical(times), "estimate"
+			x.every, x.source, known = typical(times), "estimate", len(times)
 		}
 		if x.every == 0 { // too little in the period, but maybe before
 			times, err := e.db.LastTimes(ctx, dev.ID, streams, d.to, 50)
 			if err != nil {
 				return x, err
 			}
-			if x.every, x.source = typical(times), "estimate"; x.every == 0 {
-				x.source = ""
-			}
-			x.starting = len(times) > 0 && d.to.Sub(dev.CreatedAt) < 24*time.Hour
+			x.every, x.source, known = typical(times), "estimate", len(times)
+		}
+		// The first few of a new device can be anything.
+		x.starting = known > 0 && known < enoughTimes && d.to.Sub(dev.CreatedAt) < 24*time.Hour
+		if x.every == 0 || x.starting {
+			x.every, x.source = 0, ""
+		} else if look > x.every {
+			x.every = look // what comes between two looks is never seen
 		}
 	}
 	every := cmp.Or(x.every, time.Hour) // only to tell when it was silent
@@ -430,6 +473,27 @@ func (e *Engine) deviceDelivery(ctx context.Context, d *delivery, dev model.Reso
 		}
 	}
 
+	// Public stations are published some time after they measure, and read
+	// some time after that. That is as it should be; what takes longer than
+	// it usually does is late.
+	x.lateAfter = d.lateAfter
+	usual := time.Duration(0)
+	if after, ok := parseSpan(dev.Labels[lateLabel]); ok && after >= time.Minute {
+		x.lateAfter = after
+	} else if x.public {
+		usual = usualDelay(times, lateAt)
+		x.lateAfter += usual
+	}
+	// Nor is what is still on its way missing.
+	x.to = d.to
+	if usual > 0 && !d.to.Before(now) {
+		x.to = later(d.to.Add(-usual), x.from)
+		if n := len(times); n > 0 {
+			x.to = earlier(d.to, later(x.to, times[n-1].Add(time.Microsecond)))
+		}
+		until = x.to
+	}
+
 	x.down = clamp(silences(times, every, limit, x.from, until), x.from, d.to)
 	inTime := make([]time.Time, 0, len(times))
 	for _, t := range times {
@@ -437,8 +501,8 @@ func (e *Engine) deviceDelivery(ctx context.Context, d *delivery, dev model.Reso
 		switch {
 		case !late:
 			inTime = append(inTime, t)
-		case at.Sub(t) <= d.lateAfter:
-			inTime = append(inTime, at)
+		case at.Sub(t) <= x.lateAfter:
+			inTime = append(inTime, later(t, at.Add(-usual)))
 		case !t.Before(x.from) && t.Before(d.to):
 			x.late++
 		}
@@ -446,6 +510,9 @@ func (e *Engine) deviceDelivery(ctx context.Context, d *delivery, dev model.Reso
 	slices.SortFunc(inTime, time.Time.Compare)
 	x.feedDown = union(append(clamp(silences(inTime, every, limit, x.from, until), x.from, d.to), x.down...))
 
+	if x.starting {
+		x.down, x.feedDown, x.late = nil, nil, 0
+	}
 	if x.every == 0 {
 		x.rows = append(x.rows, deliveryRow{stream: rowMessages, days: make([]tally, len(d.days))}, deliveryRow{stream: rowReadings, days: make([]tally, len(d.days))})
 		return x, nil
@@ -463,6 +530,7 @@ func (e *Engine) deviceDelivery(ctx context.Context, d *delivery, dev model.Reso
 
 // allDown returns when nothing came in time from any of the devices.
 func allDown(devices []deviceDelivery, to time.Time) []timeSpan {
+	devices = slices.DeleteFunc(slices.Clone(devices), func(x deviceDelivery) bool { return x.starting })
 	if len(devices) == 0 {
 		return nil
 	}
@@ -612,6 +680,9 @@ func (d *delivery) notes() []string {
 	}
 	if unknown > 0 {
 		out = append(out, fmt.Sprintf("Expected data is not known for %s, which sent next to nothing yet. Set how often it should send, in the report or with the label %s.", devicesWord(unknown), everyLabel))
+	}
+	if public := slices.IndexFunc(d.devices, func(x deviceDelivery) bool { return x.public }); public >= 0 {
+		out = append(out, "Public stations are published with a delay. For them, late is what took longer than it usually does.")
 	}
 	if d.lateSince.After(d.from) {
 		out = append(out, "Late data has only been recorded since "+d.lateSince.In(d.loc).Format(windTimeLayout)+". Before that, all data counts as in time.")

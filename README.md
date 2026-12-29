@@ -1692,11 +1692,13 @@ With `"kind": "delivery"` a report compares the data that came with what a contr
 | --- | --- |
 | **Delivery** | what came, of what was expected: one message for each `every`, and in it one reading of each stream that the device sends itself. The target is for both. Late data counts. More than expected does not make up for a gap (it is `extra` in the CSV), and what comes less than half an `every` apart counts as one. Expected is always received and missing together |
 | **Uptime** | the share of time in which the device was not silent for longer than `downAfter` (default three times `every`). An outage begins when the first missing value was due |
-| **Feed** | the share of time in which its data also arrived in time, at most `lateAfter` (default `15m`, at least `1m`) after it was measured |
+| **Feed** | the share of time in which its data also arrived in time, at most `lateAfter` (default `15m`, at least `1m`) after it was measured. The label `late_after` of a device goes first |
 
 - `every` comes from the label `report_every` of a device, else from the report. If neither says, it is estimated from what the
   device sent in the period or before, or from the other devices for one that sent next to nothing, and the report says so. A device
-  added within a day that has sent too little to tell is left out of the totals. For a contract, set it.
+  added within a day that has sent fewer than 10 messages is left out of the totals.
+- [Public stations](docs/public-stations.md) are published with a delay, so for them `lateAfter` is added to the time their data usually takes, and
+  what may still be on its way is not missing. They are not expected more often than they are read. For a contract, set it.
 - `streams` names the ones whose readings count, each on a line of its own; `["*"]` is all of them with a line for each. Each is expected at
   every interval, so leave out those that are only sent on a change. A stream that a working device adds in the period counts from its first value on.
   Uptime and feed always go by all that a device sends. Results that the server adds to a device never count.

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -304,17 +305,88 @@ func TestDeliveryEstimate(t *testing.T) {
 	}
 	send("often", 60*day, often...)
 	send("just added", 40*time.Minute, 32*time.Minute)
+	send("a few", 5*time.Hour, 4*time.Hour, 232*time.Minute, 208*time.Minute, 200*time.Minute)
 	send("stopped long ago", 60*day, 40*day, 40*day+time.Hour, 40*day+2*time.Hour, 40*day+3*time.Hour)
 	send("never came", 60*day)
 	rep := e.root.must(201, "POST", "/api/v1/workspaces/"+ws+"/reports", map[string]any{"name": "Contract", "spec": map[string]any{
 		"kind": "delivery", "labels": labels, "period": "week", "recipients": []string{"ops@example.com"}}})["id"].(string)
 	p := e.root.must(200, "GET", "/api/v1/reports/"+rep+"/preview?current=true", nil)
-	for _, w := range []string{"often,messages,30s,estimate,", "often,readings,30s,estimate," + fmt.Sprint(int(math.Round(now.Sub(now.Truncate(day).Add(-6*day)).Seconds()/30))) + ",100,", "just added,messages,,,,", "stopped long ago,messages,1h,estimate,", "never came,messages,1h,others,"} {
+	for _, w := range []string{"often,messages,30s,estimate,", "often,readings,30s,estimate," + fmt.Sprint(int(math.Round(now.Sub(now.Truncate(day).Add(-6*day)).Seconds()/30))) + ",100,", "just added,messages,,,,,,,,0,,,0,", "a few,messages,,,,,,,,0,,,0,", "stopped long ago,messages,1h,estimate,", "never came,messages,1h,others,"} {
 		if !strings.Contains("\n"+p["csv"].(string), "\n"+w) {
 			t.Errorf("lacks %q: %s", w, p["csv"])
 		}
 	}
-	if !strings.Contains(p["text"].(string), "not known for 1 device") {
+	if !strings.Contains(p["text"].(string), "not known for 2 devices") {
 		t.Error(p["text"])
+	}
+}
+
+// A public station is published late every time, and read less often than it
+// may measure. Neither is a fault.
+func TestDeliveryPublicStation(t *testing.T) {
+	e := newEnv(t, "api_delivery_public")
+	now := time.Now().UTC().Truncate(time.Minute)
+	e.eng.Now = func() time.Time { return now }
+	ws := e.workspace("Roads", "roads")
+	labels := map[string]string{"kind": "road-weather"}
+	id, token := e.device(ws, "Public", labels, "")
+	own, ownToken := e.device(ws, "Own", labels, "")
+	const delay = 25 * time.Minute
+	var batch []map[string]any
+	for ago := 5 * 24 * time.Hour; ago >= delay; ago -= 8 * time.Minute {
+		if ago < 30*time.Hour && ago > 26*time.Hour {
+			continue // four hours in which nothing came
+		}
+		batch = append(batch, map[string]any{"ts": now.Add(-ago).UnixMilli(), "values": map[string]any{"a": 1}})
+	}
+	for _, tok := range []string{token, ownToken} {
+		e.as("Device "+tok).must(202, "POST", "/api/v1/ingest", batch)
+	}
+	for _, q := range []string{
+		`UPDATE late_samples SET arrived_at = ts + interval '25 minutes'`,
+		// Once the source was slow.
+		`UPDATE late_samples SET arrived_at = ts + interval '3 hours' WHERE ts > now() - interval '60 hours' AND ts < now() - interval '58 hours'`,
+		`UPDATE schema_migrations SET applied_at = now() - interval '60 days'`,
+		`UPDATE resources SET created_at = now() - interval '5 days'`,
+	} {
+		if _, err := e.dbExec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := e.dbExec(`INSERT INTO feed_stations (resource_id, source, station) VALUES ($1, 'canada', 'x')`, id); err != nil {
+		t.Fatal(err)
+	}
+	rep := e.root.must(201, "POST", "/api/v1/workspaces/"+ws+"/reports", map[string]any{"name": "Contract", "spec": map[string]any{
+		"kind": "delivery", "labels": labels, "period": "week", "recipients": []string{"ops@example.com"}}})["id"].(string)
+	row := func(name string) []string {
+		csv := e.root.must(200, "GET", "/api/v1/reports/"+rep+"/preview?current=true", nil)["csv"].(string)
+		for _, l := range strings.Split(csv, "\n") {
+			if strings.HasPrefix(l, name+",messages,") {
+				return strings.Split(l, ",")
+			}
+		}
+		t.Fatal(csv)
+		return nil
+	}
+	num := func(s string) float64 {
+		f, err := strconv.ParseFloat(s, 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f
+	}
+	// every, missing, late, feed, uptime
+	r := row("Public")
+	if r[2] != "10m" || num(r[6]) < 22 || num(r[6]) > 25 || num(r[9]) < 14 || num(r[9]) > 16 || num(r[10]) < 93 || num(r[10]) > 96 || num(r[11]) < 96 || num(r[11]) > 97.5 {
+		t.Error(r)
+	}
+	if r := row("Own"); r[2] != "8m" || r[10] != "0.00" {
+		t.Error(r)
+	}
+	if _, err := e.dbExec(`UPDATE resources SET labels = labels || '{"late_after": "30m"}' WHERE id = $1`, own); err != nil {
+		t.Fatal(err)
+	}
+	if r := row("Own"); num(r[10]) < 90 {
+		t.Error(r)
 	}
 }
