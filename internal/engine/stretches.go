@@ -222,7 +222,7 @@ func (e *Engine) runLine(ctx context.Context, id string, now time.Time) error {
 			return stop(r.err.Error())
 		}
 		p := pieces[i]
-		s := stretch.Stretch{From: math.Round(p.From), To: math.Round(p.To), Bridge: p.Bridge, Concrete: p.Concrete, Sky: roads[i].SkyView, Km: math.Round(10*r.f.Km) / 10, Hours: stretch.List(r.f.Hours)}
+		s := stretch.Stretch{From: math.Round(p.From), To: math.Round(p.To), Bridge: p.Bridge, Concrete: p.Concrete, Sky: roads[i].SkyView, Km: math.Round(10*r.f.Km) / 10, On: r.f.Memory.On, Hours: stretch.List(r.f.Hours)}
 		if r.f.Km < 0 {
 			s.Km = -1
 		}

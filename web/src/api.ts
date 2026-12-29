@@ -619,6 +619,87 @@ export interface MapRoad extends StretchState {
   stretches: MapStretch[]
 }
 export interface StretchMap { roads: MapRoad[]; conditions: string[]; sureKm: number; credits: Credit[] }
+// Winter maintenance: routes, the advice for each and the record of both.
+export type WinterMaterial = 'salt' | 'brine' | 'sand'
+export interface WinterSetup {
+  enabled: boolean
+  roads: string[]
+  lanes?: number
+  target?: 'bare' | 'wheels' | 'snow'
+  trucks?: number
+  load?: number // t
+  speed?: number // km/h
+  round?: number // hours, 0 or left out is worked out
+  salt: boolean
+  brine?: boolean
+  sand?: boolean
+  dry?: boolean
+}
+export interface WinterPart { road: string; from: number; to: number } // m
+export interface WinterAct {
+  at: string
+  hours: number
+  plow: boolean
+  material?: WinterMaterial
+  rate?: number // kg on a km of lane
+  litres?: number // of brine on a km of lane
+  whole: boolean
+  parts?: WinterPart[]
+  laneKm: number
+  kg?: number
+  why: { kind: string; temp: number; water: number; from: string; condition: string; snowCm?: number; least?: number; most?: number; cold?: boolean; noHelp?: boolean }
+}
+export interface WinterOption {
+  key: 'advised' | 'now' | 'wait' | 'plow' | 'nothing'
+  wait?: number
+  same?: boolean
+  acts: WinterAct[]
+  hours: { good: number; snow: number; ice: number; grip: number }[]
+  bad: number // hours
+  ice: number
+  salt: number // t
+  sand: number
+  laneKm: number
+}
+export interface WinterRoute {
+  id: string
+  name: string
+  workspaceId: string
+  setup?: WinterSetup
+  at?: string
+  problem?: string
+  note?: string
+  km?: number
+  round?: number
+  options?: WinterOption[]
+  risk?: { at: string; chance: number }
+}
+export interface WinterRate { kind: string; from: number; to: number; least: number; most: number }
+export interface WinterGuide { rates: WinterRate[]; sand: number; plough: number; between: number }
+export interface WinterRouteReport extends WinterRoute {
+  roads: { id: string; name: string; km?: number; forecast: boolean }[]
+  guide: WinterGuide
+  canEdit: boolean
+  credits: Credit[]
+}
+export interface WinterEntry {
+  id: string
+  kind: 'advice' | 'done'
+  at: string
+  again?: string
+  act: WinterAct
+  decision?: 'follow' | 'change' | 'decline'
+  note?: string
+  by?: string
+  saidAt?: string
+  served?: { plowed: number; treated: number; kg: number; litres?: number; first?: string }
+}
+export interface WinterLog {
+  items: WinterEntry[]
+  sums: { advisedKg: number; spreadKg: number; recordedKg: number; advised: number; followed: number; changed: number; declined: number; vehicleKm: number; amountKnown: boolean }
+  more: boolean
+}
+export interface WinterGuideReport { guide: WinterGuide & { workspace?: string; updatedBy?: string; updatedAt?: string }; usual: WinterGuide; canEdit: boolean }
 export interface RoadFile {
   roads: { name: string; km: number; bridges: number; id?: string; skipped?: string }[]
   nameless: number
@@ -2196,6 +2277,16 @@ export const api = {
   radarWatch: (id: string) => request<RadarWatch>(`/api/v1/resources/${id}/radar`),
   roadStretches: (id: string) => request<StretchReport>(`/api/v1/resources/${id}/stretches`),
   stretches: (ws: string) => request<StretchMap>(`/api/v1/stretches${ws ? `?workspace=${ws}` : ''}`),
+  winterRoutes: (ws: string) => items<WinterRoute>(`/api/v1/winter-routes?workspace=${ws}`),
+  winterRoute: (id: string, wait: number) => request<WinterRouteReport>(`/api/v1/winter-routes/${id}?wait=${wait}`),
+  winterLog: (id: string, from: Date, to: Date) => request<WinterLog>(`/api/v1/winter-routes/${id}/log?${new URLSearchParams({ from: from.toISOString(), to: to.toISOString() })}`),
+  winterLogCsv: (id: string, from: Date, to: Date) => requestText(`/api/v1/winter-routes/${id}/log.csv?${new URLSearchParams({ from: from.toISOString(), to: to.toISOString() })}`),
+  addWinterRound: (id: string, r: { at: string; plow: boolean; material: string; rate: number; note: string }) => post<WinterEntry>(`/api/v1/winter-routes/${id}/log`, r),
+  decideWinter: (id: string, entry: string, decision: string, note: string) => put<WinterEntry>(`/api/v1/winter-routes/${id}/log/${entry}`, { decision, note }),
+  deleteWinterRound: (id: string, entry: string) => del(`/api/v1/winter-routes/${id}/log/${entry}`),
+  winterGuide: (ws: string) => request<WinterGuideReport>(`/api/v1/workspaces/${ws}/winter-guide`),
+  setWinterGuide: (ws: string, g: WinterGuide) => put<WinterGuideReport>(`/api/v1/workspaces/${ws}/winter-guide`, g),
+  resetWinterGuide: (ws: string) => request<WinterGuideReport>(`/api/v1/workspaces/${ws}/winter-guide`, { method: 'DELETE' }),
   importRoads: (ws: string, file: File, o: { name?: string; dryRun?: boolean; only?: string[] }) => {
     const q = new URLSearchParams([...(o.name ? [['name', o.name]] : []), ...(o.dryRun ? [['dryRun', 'true']] : []), ...(o.only ?? []).map((n) => ['only', n])])
     return requestText(`/api/v1/workspaces/${ws}/roads?${q}`, { method: 'POST', body: file, headers: { 'Content-Type': 'application/geo+json' } }).then((t) => JSON.parse(t) as RoadFile)

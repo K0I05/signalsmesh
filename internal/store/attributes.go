@@ -15,6 +15,7 @@ import (
 	"github.com/K0I05/signalsmesh/internal/signalperf"
 	"github.com/K0I05/signalsmesh/internal/stretch"
 	"github.com/K0I05/signalsmesh/internal/vehicle"
+	"github.com/K0I05/signalsmesh/internal/winter"
 )
 
 // Attribute scopes.
@@ -139,6 +140,11 @@ func (s *Store) SetAttributes(ctx context.Context, deviceID, scope string, value
 		}
 		if _, ok := values[stretch.SetupKey]; (ok || drawn) && scope == ScopeServer {
 			if _, err := tx.Exec(ctx, `UPDATE road_lines SET due = 'epoch' WHERE resource_id = $1::uuid`, uid(deviceID)); err != nil {
+				return mapErr(err)
+			}
+		}
+		if _, ok := values[winter.SetupKey]; ok && scope == ScopeServer {
+			if _, err := tx.Exec(ctx, `UPDATE winter_routes SET due = 'epoch', state = NULL WHERE resource_id = $1::uuid`, uid(deviceID)); err != nil {
 				return mapErr(err)
 			}
 		}

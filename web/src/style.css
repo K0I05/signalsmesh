@@ -1152,3 +1152,31 @@ td > .pill { white-space: nowrap; }
 .track-legend .spread { border-color: #f2a600; }
 .track-legend .both { border-color: #00b894; }
 .track-legend .gap { border-top-style: dotted; }
+
+/* Winter maintenance */
+.winter-back { margin: 0 0 4px; font-size: 14px; }
+.winter-says { display: flex; gap: 10px; }
+.winter-head { max-width: 860px; }
+.winter-acts { list-style: none; margin: 16px 0 0; padding: 4px 18px; }
+.winter-acts li { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 4px 16px; padding: 12px 0; border-bottom: 1px solid var(--line-soft); }
+.winter-acts li:last-child { border-bottom: 0; }
+.winter-acts time { font-weight: 600; font-variant-numeric: tabular-nums; }
+.winter-acts li > div { display: flex; flex-direction: column; gap: 3px; }
+.winter-acts small { font-size: 13px; color: var(--text-3); }
+.winter-strip { width: 36%; min-width: 180px; }
+.winter-strip svg { display: block; width: 100%; height: 30px; }
+.winter-clear { fill: var(--soft); }
+.winter-axis td { padding-top: 0; border-top: 0; font-size: 12px; color: var(--muted); }
+.winter-axis span { display: inline-block; width: 24%; font-variant-numeric: tabular-nums; }
+.winter-tools { margin: 0; }
+@media (max-width: 700px) {
+  .winter-acts li { grid-template-columns: minmax(0, 1fr); }
+  .section-head:has(.winter-tools) { flex-wrap: wrap; }
+}
+.winter-decide { display: flex; flex-wrap: wrap; gap: 6px; }
+.winter-roads { max-height: 220px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.winter-nth { margin-left: 6px; padding: 0 7px; border-radius: 9px; background: var(--info-bg); color: var(--info-text); }
+.winter-guide fieldset { display: block; border: 0; padding: 0; margin: 0; flex: 1 1 100%; min-width: 0; overflow-x: auto; }
+.winter-guide td { padding: 4px 6px 4px 0; }
+.winter-guide td input { width: 84px; }
+.winter-more { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 16px; }

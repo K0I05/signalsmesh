@@ -14,6 +14,7 @@ import Assets from './views/Assets.vue'
 import Cameras from './views/Cameras.vue'
 import SignalPage from './views/Signal.vue'
 import Roads from './views/Roads.vue'
+import Winter from './views/Winter.vue'
 import Signals from './views/Signals.vue'
 import Alarms from './views/Alarms.vue'
 import Calibrations from './views/Calibrations.vue'
@@ -55,6 +56,7 @@ const router = createRouter({
     { path: '/assets', component: Assets },
     { path: '/cameras', component: Cameras },
     { path: '/roads', component: Roads },
+    { path: '/winter', component: Winter },
     { path: '/signals', component: Signals },
     { path: '/signals/:id', component: SignalPage },
     { path: '/vehicles', component: Vehicles },

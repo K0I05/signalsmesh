@@ -228,8 +228,10 @@ type Hours struct {
 	Grip      []float64 `json:"grip"`
 	Ice       []float64 `json:"ice"` // how likely something frozen is on it, 0 to 1
 	Air       []float64 `json:"air"`
-	Precip    []float64 `json:"precip"` // mm/h of water
-	Snow      []float64 `json:"snow"`   // share of it
+	Dew       []float64 `json:"dew,omitempty"`  // dew point
+	Wind      []float64 `json:"wind,omitempty"` // m/s
+	Precip    []float64 `json:"precip"`         // mm/h of water
+	Snow      []float64 `json:"snow"`           // share of it
 	Reason    []string  `json:"reason,omitempty"`
 }
 
@@ -243,6 +245,8 @@ type Stretch struct {
 	Sky      float64      `json:"sky"`              // share of it that is open
 	Height   *float64     `json:"height,omitempty"` // m above the sea, if known
 	Km       float64      `json:"km"`               // to the nearest station, or -1
+	// On is what lies on it at the first hour.
+	On roadcast.Surface `json:"on,omitzero"`
 	Hours
 }
 
@@ -262,6 +266,7 @@ func List(all []roadcast.Hour) Hours {
 		h.Road, h.Low, h.High = append(h.Road, x.Road), append(h.Low, x.RoadRange[0]), append(h.High, x.RoadRange[1])
 		h.Condition, h.Unsalted = append(h.Condition, x.Condition), append(h.Unsalted, x.Unsalted)
 		h.Grip, h.Ice, h.Air = append(h.Grip, x.Grip), append(h.Ice, x.Ice), append(h.Air, x.Air)
+		h.Dew, h.Wind = append(h.Dew, x.Dew), append(h.Wind, x.Wind)
 		h.Precip, h.Snow, h.Reason = append(h.Precip, x.Precip), append(h.Snow, x.Snow), append(h.Reason, x.Reason)
 		bare = bare || x.Unsalted != ""
 	}

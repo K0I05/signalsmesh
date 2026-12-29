@@ -38,6 +38,7 @@ every setting.
 | [High wind warnings](docs/high-wind.md) | gusts on signs, beacons above a limit |
 | [Road forecast](docs/road-forecast.md) | ice and grip in the next 24 hours |
 | [Road forecast for a network](docs/road-network.md) | which kilometre freezes first, on a map by the hour |
+| [Winter maintenance](docs/winter-maintenance.md) | when to plow and salt each route, why, and what was done |
 | [Air, water and sea](docs/air-water-sea.md) | air quality indexes, river and lake probes, buoys and tide gauges |
 | [Data quality](docs/data-quality.md) | which readings to trust, and what happens with the others |
 | [Data delivery and uptime](docs/data-delivery.md) | monthly figures for a contract: expected and received, feed, outages |
@@ -1029,6 +1030,43 @@ forecast. It writes `forecast.ice_soon`, `forecast.salt_soon`, `forecast.ice_cha
 | `GET /api/v1/resources/{id}/stretches` | one road: for each stretch its line, height, distance to the nearest station, and lists with an entry for each of the 25 hours from `at` on |
 | `GET /api/v1/stretches?workspace=` | all roads for a map: `codes` has a digit for each hour, the place in `conditions` |
 | `POST /api/v1/workspaces/{id}/roads` | makes roads of the lines in a GeoJSON file. `?dryRun=true` only lists them, `only=` (as often as needed) picks some by name, `name=` says which property has the name |
+
+
+### Winter maintenance
+
+When to plow and salt a route, what each choice leads to, and a record of the advice and the work. The
+[guide](docs/winter-maintenance.md) says how to use it and what it cannot do. A route is an asset with the server attribute
+`winter_route`:
+
+```json
+{"enabled": true, "roads": ["<asset>", "<asset>"], "lanes": 2, "target": "bare", "trucks": 2, "load": 10, "speed": 40,
+ "salt": true, "brine": false, "sand": true}
+```
+
+| Setting | |
+| --- | --- |
+| `roads` | assets with `road_stretches`, of the route's workspace or one below it, in the order of the round; at most 50 |
+| `lanes` | of both directions together, 1 to 12; 2 if left out |
+| `target` | `bare` (if left out), `wheels` or `snow` |
+| `trucks`, `load`, `speed` | how many, t each holds, km/h at work; 1, 10 and 40 if left out |
+| `round` | hours to serve the whole route once; left out or 0, it is worked out |
+| `salt`, `brine`, `sand` | what may be spread |
+| `dry` | the salt is not wetted, so more of it is lost |
+
+Plans are made every hour at about seven minutes past, once the roads have their forecast. The route gets the streams
+`winter.round_soon`, `winter.rounds_24h`, `winter.salt_24h` (t), `winter.bad_hours_24h` and `winter.bad_hours_untreated_24h`.
+
+| | |
+| --- | --- |
+| `GET /api/v1/winter-routes?workspace=` | all routes with their advice |
+| `GET /api/v1/winter-routes/{id}?wait=2` | one route with all choices; `wait` is how many hours the choice to wait waits |
+| `GET /api/v1/winter-routes/{id}/log?from=&to=` | the record, up to three months; `log.csv` for a spreadsheet |
+| `POST /api/v1/winter-routes/{id}/log` | record a round: `{"at", "plow", "material", "rate", "note"}`, `rate` in kg on a km of lane, of brine in litres |
+| `PUT /api/v1/winter-routes/{id}/log/{entry}` | answer advice: `{"decision": "follow"}`, `change` or `decline`, with a `note` |
+| `DELETE /api/v1/winter-routes/{id}/log/{entry}` | take back a recorded round; advice stays |
+| `GET`, `PUT`, `DELETE /api/v1/workspaces/{id}/winter-guide` | the amounts of salt; changing them needs the role admin |
+
+Reading needs membership of the route's workspace, recording and answering the role editor. A share does not include plans or records.
 
 ### Weather radar
 
