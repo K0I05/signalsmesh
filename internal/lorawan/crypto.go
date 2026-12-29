@@ -183,10 +183,10 @@ func joinMIC(key Key, msg []byte) [4]byte {
 }
 
 // sessionKeys derives NwkSKey and AppSKey after a join.
-func sessionKeys(appKey Key, appNonce [3]byte, netID [3]byte, devNonce uint16) (nwk, app Key) {
+func sessionKeys(appKey Key, joinNonce [3]byte, netID [3]byte, devNonce uint16) (nwk, app Key) {
 	c, _ := aes.NewCipher(appKey[:])
 	b := make([]byte, 16)
-	copy(b[1:4], appNonce[:])
+	copy(b[1:4], joinNonce[:])
 	copy(b[4:7], netID[:])
 	binary.LittleEndian.PutUint16(b[7:9], devNonce)
 	b[0] = 0x01

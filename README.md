@@ -1259,6 +1259,11 @@ after 20 uplinks the server compares the best SNR with what the data rate needs 
 margin) and sends a LinkADRReq, keeping US915 devices on the sub-band they were heard on. The
 device page shows the data rate and power step ADR has set.
 
+Each join accept carries a JoinNonce that counts up per device, as LoRaWAN 1.0.4 asks, because strict
+devices refuse one that is not higher than the last. The count is kept with the device's LoRaWAN keys: if
+you delete the device here and add it again, a strict device may need its own join memory cleared (or a new
+AppKey) before it can join.
+
 Several servers can share the work: a frame heard by gateways connected to different servers is
 handled by whichever claims it first in the database, so it is stored and answered once.
 

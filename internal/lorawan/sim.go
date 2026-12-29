@@ -26,6 +26,9 @@ type SimDevice struct {
 	// device's data rate and power).
 	ADR      bool
 	devNonce uint16
+	// JoinNonce of the last join accept. Like a strict LoRaWAN 1.0.4
+	// device, AcceptJoin refuses one that is not higher.
+	JoinNonce uint32
 }
 
 // JoinRequest makes the next join request.
@@ -49,11 +52,16 @@ func (d *SimDevice) AcceptJoin(phy []byte) error {
 	if joinMIC(d.AppKey, plain[:n-4]) != [4]byte(plain[n-4:]) {
 		return errors.New("join accept MIC does not match")
 	}
-	var appNonce, netID [3]byte
-	copy(appNonce[:], plain[1:4])
+	var joinNonce, netID [3]byte
+	copy(joinNonce[:], plain[1:4])
 	copy(netID[:], plain[4:7])
+	n24 := uint32(joinNonce[0]) | uint32(joinNonce[1])<<8 | uint32(joinNonce[2])<<16
+	if n24 <= d.JoinNonce {
+		return fmt.Errorf("JoinNonce %d is not higher than the last one, %d", n24, d.JoinNonce)
+	}
+	d.JoinNonce = n24
 	copy(d.DevAddr[:], reversed(plain[7:11]))
-	d.NwkSKey, d.AppSKey = sessionKeys(d.AppKey, appNonce, netID, d.devNonce)
+	d.NwkSKey, d.AppSKey = sessionKeys(d.AppKey, joinNonce, netID, d.devNonce)
 	d.FCntUp, d.FCntDown = 0, 0
 	return nil
 }

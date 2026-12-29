@@ -52,7 +52,7 @@ func (b *Backend) open(resourceID, field, sealed string) (lorawan.Key, error) {
 
 func (b *Backend) session(d store.LoRaDevice) (*lorawan.Session, error) {
 	s := &lorawan.Session{Ref: d.ResourceID, FCntUp: d.FCntUp, FCntDown: uint32(d.FCntDown),
-		RelaxFCnt: d.RelaxFCnt, Class: d.Class}
+		RelaxFCnt: d.RelaxFCnt, Class: d.Class, JoinNonce: uint32(d.JoinNonce)}
 	dd := d
 	s.Data = &dd
 	if len(d.MACState) > 0 {
@@ -132,7 +132,7 @@ func (b *Backend) Save(ctx context.Context, s *lorawan.Session) error {
 		return b.DB.SaveLoRaCounters(ctx, s.Ref, s.FCntUp, int64(s.FCntDown), mac)
 	}
 	d := store.LoRaDevice{ResourceID: s.Ref, DevAddr: s.DevAddr.String(), FCntUp: s.FCntUp,
-		FCntDown: int64(s.FCntDown), MACState: mac}
+		FCntDown: int64(s.FCntDown), JoinNonce: int32(s.JoinNonce), MACState: mac}
 	if d.NwkSKey, err = SealKey(b.Sealer, s.Ref, "nwk_s_key", s.NwkSKey); err != nil {
 		return err
 	}

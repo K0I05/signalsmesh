@@ -126,6 +126,33 @@ func TestLoRaWAN(t *testing.T) {
 		t.Errorf("rejoin: %v", got)
 	}
 
+	// The next join gets a higher JoinNonce (AcceptJoin checks), also after
+	// the session was dropped and the settings were saved again.
+	e.root.must(200, "PUT", "/api/v1/devices/"+id+"/lorawan", map[string]any{"devEui": "0004A30B001C0530",
+		"joinEui": "70B3D57ED0000000", "appKey": appKey, "codec": map[string]any{"format": "cayenne"}})
+	gw.Send(dev.JoinRequest(), 902.3, "SF10BW125", -80, 6)
+	if err := dev.AcceptJoin(next(t, gw).Decode()); err != nil || dev.JoinNonce != 2 {
+		t.Fatalf("second join: JoinNonce %d, %v", dev.JoinNonce, err)
+	}
+
+	// An update from before JoinNonces were kept: a device that had joined
+	// holds a random one, and the next join is above (nearly) all of them.
+	for _, q := range []string{`ALTER TABLE lorawan_devices DROP COLUMN join_nonce`,
+		`DELETE FROM schema_migrations WHERE name = '0036_lorawan_join_nonce.sql'`} {
+		if _, err := e.dbExec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := e.db.Migrate(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	e.db.Pool().Reset() // forget statements prepared for the old table
+	dev.JoinNonce = 0xFE1234
+	gw.Send(dev.JoinRequest(), 902.3, "SF10BW125", -80, 6)
+	if err := dev.AcceptJoin(next(t, gw).Decode()); err != nil || dev.JoinNonce != 0xFF0001 {
+		t.Fatalf("join after an update: JoinNonce %#x, %v", dev.JoinNonce, err)
+	}
+
 	// ABP device: keys from the form, uplinks accepted at once.
 	abpID, _ := e.device(ws, "meter-1", nil, "")
 	nwk, app := "000102030405060708090A0B0C0D0E0F", "0F0E0D0C0B0A09080706050403020100"
