@@ -39,6 +39,13 @@ const (
 	clockTolerance = 2 * time.Second
 	// settleWait is how long a flow waits for flows whose results it reads.
 	settleWait = time.Minute
+	// listenWait is how long silence raises no alarm after this server
+	// started or was away. Devices need that long to connect again and send
+	// what they kept.
+	listenWait = 2 * time.Minute
+	// awayAfter is how long this server may not have been heard of before it
+	// counts as away: the computer was in standby, or the database was gone.
+	awayAfter = 30 * time.Second
 )
 
 // membership is what the loops need to know about the servers.
@@ -51,7 +58,42 @@ type membership struct {
 	renew atomic.Bool
 	// behind is set while many changes wait for calculations. The other work
 	// then uses one slot of each kind, so that it does not hold them up.
-	behind atomic.Bool
+	behind    atomic.Bool
+	listening listening
+}
+
+// listening knows since when this server has been there without a break, so
+// that time in which nobody listened is not taken for silence.
+type listening struct {
+	mu          sync.Mutex
+	since, last time.Time
+}
+
+// beat says that the server is there. Times are compared by the wall clock:
+// the monotonic one may stand still while the computer is in standby.
+func (l *listening) beat(now time.Time) {
+	now = now.Round(0)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	// A clock that was set back starts over too, or the wait could be long.
+	if gap := now.Sub(l.last); gap < 0 || gap > awayAfter {
+		if !l.last.IsZero() && gap > 0 {
+			slog.Info("this server was away; alarms for silence wait until devices had time to connect", "away", gap.Round(time.Second), "wait", listenWait)
+		}
+		l.since = now
+	}
+	l.last = now
+}
+
+// long reports whether the server has been there long enough for silence to
+// mean something. It notices a break by itself, as an alarm rule may run
+// before the first beat after it. Without beats, outside Run, there is
+// nothing to wait for.
+func (l *listening) long(now time.Time) bool {
+	now = now.Round(0)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.last.IsZero() || now.Sub(l.last) <= awayAfter && now.Sub(l.since) >= listenWait
 }
 
 // Working reports whether this server takes part in running flows, alarms
@@ -124,6 +166,7 @@ func (e *Engine) takePart(ctx context.Context) {
 			slog.Warn("a server is gone; the others go on with its work", "server", g)
 		}
 		e.member.servers.Store(int64(left))
+		e.member.listening.beat(e.Now())
 		e.member.id.Store(m.ID)
 		return nil
 	}
