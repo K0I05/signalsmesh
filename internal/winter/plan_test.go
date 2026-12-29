@@ -182,3 +182,49 @@ func BenchmarkMake(b *testing.B) {
 		Make(in, 2)
 	}
 }
+
+// Salt is advised only where it changes something: not where rain on a road
+// that warms up melts the ice as soon, but for a single short bridge.
+func TestSaltIsWorthIt(t *testing.T) {
+	for _, ice := range []float64{0.6, 1, 1.5} {
+		for _, cold := range []float64{-0.4, -1.3, -1.7} {
+			for wet := 2; wet <= 5; wet++ {
+				in := route(usual(t, ""), func(h int) roadcast.Sky {
+					s := roadcast.Sky{Road: 0.1, Wind: 3}
+					if h == 0 {
+						s.Road = cold
+					} else if h > 2 {
+						s.Road = min(6, 0.1+float64(h-2))
+					}
+					if h < wet {
+						s.Precip = 3
+					}
+					s.Air, s.Dew = s.Road+1, s.Road+0.5
+					return s
+				})
+				for i := range in.Pieces {
+					in.Pieces[i].Road.Bridge = false
+					in.Pieces[i].On.Surface.Ice = ice
+				}
+				p := Make(in, 2)
+				if best, plow := option(p, Advised), option(p, PlowOnly); len(best.Acts) > 0 && best.Acts[0].Whole && plow.Bad-best.Bad < 0.1 {
+					show(t, p)
+					t.Errorf("ice %g, %g degrees, %d wet hours: salt changes nothing", ice, cold, wet)
+				}
+			}
+		}
+	}
+
+	in := route(usual(t, ""), func(int) roadcast.Sky { return roadcast.Sky{Road: 1, Air: 1, Dew: -0.5, Wind: 2} })
+	in.Pieces[7].To = in.Pieces[7].From + 60
+	for h := range in.Pieces[7].Sky {
+		in.Pieces[7].Sky[h].Road = -1.5
+	}
+	if o := option(Make(in, 2), Nothing); o.Bad > 0.1 {
+		t.Fatal(o.Bad)
+	}
+	if o := option(Make(in, 2), Advised); len(o.Acts) == 0 || o.Acts[0].Whole || o.Acts[0].Material != "salt" {
+		show(t, Make(in, 2))
+		t.Error("the bridge is left to freeze")
+	}
+}

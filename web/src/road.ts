@@ -69,7 +69,7 @@ function ahead(hours: RoadHour[], at: (t: string) => string): Outlook {
 export const upper = (s: string) => s[0]!.toUpperCase() + s.slice(1)
 
 // stop ends a sentence. In some languages a time already ends in one: "10:00 a.m."
-const stop = (s: string) => (s.endsWith('.') ? s : `${s}.`)
+export const stop = (s: string) => (s.endsWith('.') ? s : `${s}.`)
 
 // Where the weather of a road forecast comes from.
 export const FORECASTS: Record<RoadSource, string> = {

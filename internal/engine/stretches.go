@@ -235,7 +235,7 @@ func (e *Engine) runLine(ctx context.Context, id string, now time.Time) error {
 		all = append(all, s)
 		memory[stretch.Key(p.Middle)] = r.f.Memory
 	}
-	again := x.Hour.Equal(hour)
+	again, first := x.Hour.Equal(hour), noPlanWith(x, now) != ""
 	x.Hour, x.Problem, x.Stretches, x.Memory = hour, "", all, memory
 	if len(weather) < len(x.Cells) {
 		note := "Without the public weather forecast, so it goes by the weather at the stations"
@@ -254,6 +254,9 @@ func (e *Engine) runLine(ctx context.Context, id string, now time.Time) error {
 	o := stretch.Look(all, from)
 	x.Soon = o.IceKm > 0
 	if err := e.db.SetRoadLine(ctx, x, seen); err != nil {
+		return err
+	}
+	if err := e.db.RoadForecastIs(ctx, id, hour, first, now); err != nil {
 		return err
 	}
 	tenth := func(v float64) float64 { return math.Round(10*v) / 10 }

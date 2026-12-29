@@ -3,7 +3,7 @@ import { computed, onUnmounted, ref, watch } from 'vue'
 import { api, type WinterEntry, type WinterLog, type WinterOption, type WinterRouteReport } from '../api'
 import { when } from '../composables'
 import { ask, confirm, say } from '../dialogs'
-import { CONDITION_COLOR, dayTime } from '../road'
+import { CONDITION_COLOR, dayTime, stop } from '../road'
 import { CHOICE, DECISION, TARGET, amount, because, doing, says, weight, where } from '../winter'
 import { ago } from '../widgets/format'
 import WinterRound from './WinterRound.vue'
@@ -105,7 +105,7 @@ const sums = computed(() => {
   <p v-if="error" class="error" role="alert">{{ error }}</p>
   <p v-if="!report" class="empty">{{ error ? '' : 'Loading…' }}</p>
   <template v-else>
-    <p v-if="report.km && report.setup" class="hint">{{ report.km }} km, {{ report.setup.lanes }} {{ report.setup.lanes === 1 ? 'lane' : 'lanes' }}. One round takes about {{ report.round }} h with {{ report.setup.trucks }} {{ report.setup.trucks === 1 ? 'truck' : 'trucks' }}. The road is to be: {{ TARGET[report.setup.target ?? 'bare'].toLowerCase() }}. Plan made for {{ dayTime(report.at!) }}.</p>
+    <p v-if="report.km && report.setup" class="hint">{{ report.km }} km, {{ report.setup.lanes }} {{ report.setup.lanes === 1 ? 'lane' : 'lanes' }}. One round takes about {{ report.round }} h with {{ report.setup.trucks }} {{ report.setup.trucks === 1 ? 'truck' : 'trucks' }}. The road is to be: {{ TARGET[report.setup.target ?? 'bare'].toLowerCase() }}. {{ stop(`Plan made for ${dayTime(report.at!)}`) }}</p>
     <p v-if="report.setup && !report.setup.enabled" class="empty">This route is switched off.</p>
     <p v-else-if="report.problem" class="error" role="status">There is no plan: {{ report.problem }}</p>
     <p v-else-if="!report.options" class="empty">The first plan comes within a few minutes.</p>

@@ -6,6 +6,7 @@ import { badge, countAlarms, countApprovals, countIncidents, openAlarms, openInc
 import { lostSince } from './connection'
 import { brand, loadBrand, logo } from './brand'
 import { MENU } from './menu'
+import { stop } from './road'
 import { current, forgetWorkspaces, loadWorkspaces, pick, tree, workspaces } from './workspace'
 import DialogHost from './components/DialogHost.vue'
 import Icon from './components/Icon.vue'
@@ -106,7 +107,7 @@ onUnmounted(() => {
 
 <template>
   <p v-if="lostSince" class="lost" role="alert">
-    <b>No connection since {{ new Date(lostSince).toLocaleTimeString() }}.</b> What you see may be out of date, and commands cannot be sent. Trying again…
+    <b>{{ stop(`No connection since ${new Date(lostSince).toLocaleTimeString()}`) }}</b> What you see may be out of date, and commands cannot be sent. Trying again…
   </p>
   <RouterView v-if="route.meta.public" />
   <div v-else class="shell" :class="{ 'menu-open': menuOpen }">

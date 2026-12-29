@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { ApiError, api, type CameraImage, type SharedLink } from '../api'
 import { brand, logo } from '../brand'
+import { stop } from '../road'
 import { provideReader, visitorReader } from '../reader'
 import PictureViewer from '../components/PictureViewer.vue'
 import Dashboard from './Dashboard.vue'
@@ -84,9 +85,9 @@ onUnmounted(() => clearInterval(timer))
     </div>
     <p v-if="error" class="error">{{ error }}</p>
     <Dashboard v-if="data?.dashboard" :shared="{ token, page: data }" />
-    <p v-if="data?.dashboard && data.expiresAt" class="hint">This link works until {{ time(data.expiresAt) }}.</p>
+    <p v-if="data?.dashboard && data.expiresAt" class="hint">{{ stop(`This link works until ${time(data.expiresAt)}`) }}</p>
     <template v-if="data && !data.dashboard">
-      <p v-if="data.expiresAt" class="hint">This link works until {{ time(data.expiresAt) }}.</p>
+      <p v-if="data.expiresAt" class="hint">{{ stop(`This link works until ${time(data.expiresAt)}`) }}</p>
       <section v-if="picked" class="card detail">
         <div class="section-head">
           <h2>{{ picked.name }}: {{ picked.stream }}, last 24 hours</h2>
