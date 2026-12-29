@@ -116,6 +116,7 @@ func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options
 	mux.HandleFunc("POST /api/v1/device/images", s.withCamera(s.deviceImage))
 	mux.HandleFunc("PUT /api/v1/device/images", s.withCamera(s.deviceImage))
 	mux.HandleFunc("POST /api/v1/device/signal-events", s.withDevice(s.deviceSignalEvents))
+	mux.HandleFunc("POST /api/v1/device/failures", s.withDevice(s.deviceFailures))
 	mux.HandleFunc("GET /api/v1/device/events", s.withDevice(s.deviceEvents))
 	mux.HandleFunc("POST /api/v1/device/video", s.withDevice(s.deviceVideo))
 
@@ -173,6 +174,7 @@ func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options
 	auth("DELETE /api/v1/reports/{id}", s.deleteReport)
 	auth("GET /api/v1/reports/{id}/preview", s.previewReport)
 	auth("GET /api/v1/reports/{id}/pdf", s.reportPDF)
+	auth("GET /api/v1/reports/{id}/log", s.reportLog)
 	auth("POST /api/v1/reports/{id}/send", s.sendReport)
 	auth("GET /api/v1/packs", s.listPacks)
 	auth("GET /api/v1/packs/{name}", s.getPack)
@@ -228,6 +230,7 @@ func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options
 	auth("POST /api/v1/devices/{id}/signal-events", s.uploadSignalEvents)
 	auth("GET /api/v1/devices/{id}/signal-performance", s.signalPerformance)
 	auth("GET /api/v1/devices/{id}/road-forecast", s.roadForecast)
+	auth("PUT /api/v1/devices/{id}/weather-forecast", s.setWeatherForecast)
 	auth("GET /api/v1/resources/{id}/radar", s.radarWatch)
 	auth("GET /api/v1/devices/{id}/feed", s.deviceFeed)
 	auth("GET /api/v1/feeds", s.feedSources)

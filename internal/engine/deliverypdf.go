@@ -14,6 +14,8 @@ import (
 // maxOutages is how many outages the PDF lists. The CSV has all.
 const maxOutages = 200
 
+const maxCauses = 20 // likewise; the log has all
+
 // pdf has the totals, the delivery of every day, all devices and the outages.
 func (d *delivery) pdf() []byte {
 	const margin = 40.0
@@ -37,7 +39,7 @@ func (d *delivery) pdf() []byte {
 
 	if len(d.days) > 1 {
 		dark()
-		page.Text(margin, y, 11, true, "Data delivery by day, %")
+		page.Text(margin, y, 11, true, "Messages delivered by day, %")
 		y += 10
 		d.bars(page, margin, y, width, 110)
 		y += 110 + 30
@@ -111,11 +113,14 @@ func (d *delivery) pdf() []byte {
 	rows("Devices", []column{{"Device", margin, false}, {"Stream", 165, false}, {"Every", 283, true}, {"Expected", 332, true}, {"Received", 380, true},
 		{"Missing", 424, true}, {"Delivery", 468, true}, {"Feed", 511, true}, {"Uptime", end, true}}, len(lines), func(i, c int) (string, bool) {
 		x, r := lines[i].device, lines[i].row
+		if r.stream != rowMessages && (c == 0 || c == 2 || c > 6) {
+			return "", false // the same as in the line above
+		}
 		switch c {
 		case 0:
 			return x.name, false
 		case 1:
-			return cmp.Or(r.stream, "messages"), false
+			return r.stream, false
 		case 7:
 			p := x.feed(d.to)
 			return showPercent(p), below(p, t.Feed)
@@ -142,6 +147,13 @@ func (d *delivery) pdf() []byte {
 		return showPercent(r.percent()), below(r.percent(), t.Delivery)
 	})
 
+	if causes := d.causes(); len(causes) > 0 {
+		causes = causes[:min(len(causes), maxCauses)]
+		rows("Why messages are missing", []column{{"Reason", margin, false}, {"Messages", end, true}}, len(causes), func(i, c int) (string, bool) {
+			return []string{causes[i].reason, thousands(causes[i].n)}[c], false
+		})
+	}
+
 	out := d.outages()
 	heading := "Outages"
 	if len(out) > maxOutages {
@@ -156,12 +168,8 @@ func (d *delivery) pdf() []byte {
 		})
 	}
 
-	one := "message, with all that a device measured,"
-	if len(d.spec.Streams) > 0 {
-		one = "value of each stream"
-	}
 	notes := append([]string{
-		"Expected: one " + one + " for each interval of the period. Received: those of them that came, late or not. More than expected is not counted.",
+		"Expected: one message for each interval of the period, and in it one reading of each stream. Received: those of them that came, late or not. More than expected is not counted.",
 		"Uptime: the time without a longer silence of the device. Feed: the time in which data also arrived no more than " + spanName(d.lateAfter) + " late.",
 	}, d.notes()...)
 	page.Fill(98, 125, 152)

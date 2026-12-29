@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { api, type RoadForecast, type RoadHour, type RoadReport, type RoadScore } from '../api'
-import { CONDITION, CONDITION_COLOR, gripWord, outlook, slippery, upper, WHY } from '../road'
+import { api, type RoadForecast, type RoadHour, type RoadReport, type RoadScore, type RoadSource } from '../api'
+import { CONDITION, CONDITION_COLOR, FORECASTS, gripWord, outlook, slippery, upper, WHY } from '../road'
 import { ago } from '../widgets/format'
 import ForecastSetup from './ForecastSetup.vue'
 import TimePlot from './TimePlot.vue'
@@ -23,8 +23,11 @@ async function load() {
 watch(() => [props.device, props.bump], load, { immediate: true })
 
 const picked = ref<RoadForecast['source']>()
-const forecast = computed(() => report.value?.forecasts.find((f) => f.source === picked.value) ?? report.value?.forecasts[0])
-const SOURCES = { public: 'With Environment Canada', station: 'Station alone' }
+const forecast = computed(() => {
+  const all = report.value?.forecasts ?? []
+  return all.find((f) => f.source === picked.value) ?? all.find((f) => f.source === report.value?.used) ?? all[0]
+})
+const auto = computed(() => !report.value?.setup?.weather)
 const hours = computed(() => forecast.value?.hours ?? [])
 const clock = (t: string | number) => new Date(t).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
 const time = (t: string) => {
@@ -76,6 +79,15 @@ const listed = computed(() => hours.value.filter((_, i) => i && (all.value || i 
 const num = (v: number, d = 1) => v.toFixed(d).replace(/^-(0(\.0+)?)$/, '$1')
 
 // ---- how it did ----
+const LEADS = [6, 12, 24]
+const compared = computed(() => {
+  const all = report.value?.scores ?? []
+  return (Object.keys(FORECASTS) as RoadSource[]).map((source) => {
+    const of = (lead: number) => all.find((s) => s.source === source && s.lead === lead)
+    return { source, off: LEADS.map((l) => of(l)?.off), air: of(12)?.airOff, half: of(12) }
+  }).filter((x) => x.off.some((v) => v !== undefined))
+})
+const least = computed(() => LEADS.map((_, i) => Math.min(...compared.value.map((x) => x.off[i] ?? Infinity))))
 const scores = computed(() => (report.value?.scores ?? []).filter((s) => s.source === forecast.value?.source))
 const share = (a: number, n: number) => (n ? `${a} of ${n}` : '–')
 const warm = (s: RoadScore) => (Math.abs(s.warm) < 0.3 ? '' : s.warm > 0 ? 'too warm' : 'too cold')
@@ -101,12 +113,15 @@ const warm = (s: RoadScore) => (Math.abs(s.warm) < 0.3 ? '' : s.warm > 0 ? 'too 
         <span v-if="words.salt">{{ words.salt }}</span>
       </div>
       <div class="section-head road-source">
-        <span class="hint">Made {{ ago(forecast.madeAt) }}, for the next 24 hours</span>
-        <span v-if="report.forecasts.length > 1" class="segmented" role="group" aria-label="Weather used">
-          <button v-for="f in report.forecasts" :key="f.source" type="button" :aria-pressed="f === forecast" @click="picked = f.source">{{ SOURCES[f.source] }}</button>
-        </span>
+        <span class="hint">Made {{ ago(forecast.madeAt) }}, for the next 24 hours{{ forecast.place ? `, with the forecast of ${forecast.place}` : '' }}</span>
+        <label v-if="report.forecasts.length > 1" class="road-pick">Weather from
+          <select :value="forecast.source" @change="picked = ($event.target as HTMLSelectElement).value as RoadSource">
+            <option v-for="f in report.forecasts" :key="f.source" :value="f.source">{{ FORECASTS[f.source] }}{{ f.source === report.used ? ' (in use)' : '' }}</option>
+          </select>
+        </label>
       </div>
-      <p v-if="report.weatherProblem" class="hint">Made from this station alone, because {{ report.weatherProblem }}. That is much less sure after about 6 hours.</p>
+      <p v-if="report.used && forecast.source !== report.used" class="hint">Alarms go by the forecast with weather from {{ FORECASTS[report.used] }}, not by this one.</p>
+      <p v-if="report.weatherProblem && report.used" class="hint">{{ report.used === 'station' ? 'This station alone is used, which is much less sure after about 6 hours' : `${FORECASTS[report.used]} is used instead` }}. {{ upper(report.weatherProblem) }}.</p>
 
       <h3>Road temperature</h3>
       <TimePlot v-bind="range" :min="scale.min" :max="scale.max" unit="°C" :height="230" :at="at?.t ?? null" label="Road temperature, measured and forecast" @point="over" @leave="hover = null">
@@ -178,6 +193,22 @@ const warm = (s: RoadScore) => (Math.abs(s.warm) < 0.3 ? '' : s.warm > 0 ? 'too 
       </table>
       <p><button type="button" class="link" @click="all = !all">{{ all ? 'Show every third hour' : 'Show every hour' }}</button></p>
 
+      <template v-if="compared.length > 1">
+        <h3>Which weather did best here</h3>
+        <table>
+          <thead><tr><th>Weather from</th><th v-for="l in LEADS" :key="l" class="n">Road off by, {{ l }} h</th><th class="n">Air off by, 12 h</th><th class="n">Freezing foreseen, 12 h</th></tr></thead>
+          <tbody>
+            <tr v-for="x in compared" :key="x.source">
+              <td>{{ FORECASTS[x.source] }} <span v-if="x.source === report.used" class="pill">in use</span></td>
+              <td v-for="(v, i) in x.off" :key="i" class="n"><strong v-if="v !== undefined && v === least[i]">{{ num(v) }} °C</strong><template v-else>{{ v === undefined ? '–' : `${num(v)} °C` }}</template></td>
+              <td class="n">{{ x.air === undefined ? '–' : `${num(x.air)} °C` }}</td>
+              <td class="n">{{ x.half ? share(x.half.coldHit, x.half.coldHit + x.half.coldMiss) : '–' }}</td>
+            </tr>
+          </tbody>
+        </table>
+        <p class="hint">{{ auto ? 'The one that did best is used. It changes when another was at least 5 % better on 5 or more days that both have.' : 'The settings say which one is used.' }} Averages over the last {{ report.scoreDays }} days.</p>
+      </template>
+
       <h3>How well it did here</h3>
       <template v-if="scores.length">
         <table>
@@ -200,7 +231,7 @@ const warm = (s: RoadScore) => (Math.abs(s.warm) < 0.3 ? '' : s.warm > 0 ? 'too 
     </template>
     <p class="hint">
       This is guidance for people who decide. It never changes a sign on its own.
-      <template v-if="report.forecasts.some((f) => f.source === 'public')"><br /><a :href="report.creditUrl" target="_blank" rel="noopener">{{ report.credit }}</a>.</template>
+      <template v-for="c in report.credits" :key="c?.url"><template v-if="c"><br /><a :href="c.url" target="_blank" rel="noopener">{{ c.text }}</a>.</template></template>
     </p>
     <button v-if="canEdit" type="button" class="secondary small" @click="editing = true">Forecast settings</button>
   </template>
@@ -215,6 +246,7 @@ const warm = (s: RoadScore) => (Math.abs(s.warm) < 0.3 ? '' : s.warm > 0 ? 'too 
 .road-outlook.bad { background: var(--bad-bg); color: var(--bad-text); border-color: var(--bad-line); }
 .road-outlook.warn { background: var(--warn-bg); color: var(--warn-text); border-color: var(--warn-line); }
 .road-source { flex-wrap: wrap; }
+.road-pick { display: flex; align-items: center; gap: 8px; font-size: 14px; }
 .road-band { fill: #257de0; opacity: 0.18; }
 .road-seen { fill: none; stroke: var(--strong); stroke-width: 2; }
 .road-ahead { fill: none; stroke: #257de0; stroke-width: 2.5; }

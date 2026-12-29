@@ -85,11 +85,20 @@ func (s *Store) Ingest(ctx context.Context, d model.Resource, ts time.Time, valu
 }
 
 // IngestMany checks every sample against the device's type, then stores
-// them all in one round trip. Nothing is stored if any sample is invalid.
+// them all in one round trip. Nothing is stored if any sample is invalid;
+// that they were refused is noted then, with the reason.
 func (s *Store) IngestMany(ctx context.Context, d model.Resource, samples []ingest.Sample) error {
-	latest := time.Now().Add(maxAhead)
+	err := s.ingestMany(ctx, d, samples)
+	if err != nil {
+		s.refusedFor(d.ID, samples, err)
+	}
+	return err
+}
+
+func (s *Store) ingestMany(ctx context.Context, d model.Resource, samples []ingest.Sample) error {
+	now := time.Now()
 	for i, sm := range samples {
-		if sm.TS.Year() < 1970 || sm.TS.After(latest) {
+		if !sane(sm.TS, now) {
 			return &InvalidError{Msg: fmt.Sprintf("sample %d: ts is in the future or before 1970; check the device's clock", i+1)}
 		}
 	}
@@ -132,3 +141,5 @@ func (s *Store) IngestMany(ctx context.Context, d model.Resource, samples []inge
 // maxAhead is how far ahead of the server's a device's clock may be. It
 // covers a wrong time zone.
 const maxAhead = 24 * time.Hour
+
+func sane(ts, now time.Time) bool { return ts.Year() >= 1970 && !ts.After(now.Add(maxAhead)) }

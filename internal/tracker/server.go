@@ -182,7 +182,11 @@ func (s *Server) serve(c net.Conn) {
 		if data != nil {
 			if records, err = Decode(data); err != nil {
 				s.log.Warn("packet of a tracker not understood", "imei", imei, "err", err)
-				s.seen(imei, nil, err.Error())
+				reason := err.Error()
+				s.seen(imei, nil, reason)
+				if d, _, err := s.device(imei); err == nil {
+					s.db.Refused(d.ID, "The packet of the tracker was not understood: "+reason)
+				}
 			}
 		}
 		n := 0

@@ -12,8 +12,8 @@ The places and readings in these pictures are made up.
 - A station that reports a **road surface temperature**, the **air temperature** and the **dew point or humidity** at least every
   hour. One that `smedge` reads needs nothing else. See [below](#other-stations) for others.
 - Its **position**. Most stations report it; else set the server attributes `latitude` and `longitude`.
-- For the best result a way out to Environment Canada (`geo.weather.gc.ca`) from the server, and a place in Canada or the north of the
-  United States. Without it the server uses the station alone.
+- For the best result a weather forecast from outside, see [below](#where-the-weather-comes-from). Without one the server uses the
+  station alone, which is good for some hours.
 
 ## Switch it on
 
@@ -40,7 +40,50 @@ The sentence on top says what matters most: whether and when something frozen is
 - **Grip** goes from about 0.8 on a dry road to 0.1 on wet ice. If the station has a grip sensor (`pavement1.friction`), the forecast
   starts from what that measures. If not, it is an estimate from what lies on the road, and the band is wider.
 - **Chance of ice** is how many of 30 runs with slightly different weather and salting end up with something frozen on the road.
-- **With Environment Canada** or **Station alone** shows both ways to do it. The server makes both, so you can compare them.
+- **Weather from** shows the same road with another weather forecast. The server works all of them out, so you can compare them.
+
+## Where the weather comes from
+
+How the road will be depends mostly on the weather to come. The server gets every forecast there is for the place, corrects each by
+what the station measures, and works out the road with each:
+
+| Weather from | Where | |
+| --- | --- | --- |
+| **Environment Canada** | Canada and the north of the United States | the high resolution model, four times a day |
+| **National Weather Service** | the United States | the forecast of the local office, looked at every hour |
+| **Airport near by** | within 50 km of an airport with a forecast, anywhere | wind, clouds, rain and snow as the airport expects them. It says nothing about temperatures, so those come from one of the two above, and so does what comes after its end |
+| **Your own source** | anywhere | a forecast that you [send yourself](#send-your-own-forecast) |
+| **This station alone** | anywhere | nothing from outside |
+
+Under **Which weather did best here** the tab shows how far off each one was at this station: the road 6, 12 and 24 hours ahead, the
+air 12 hours ahead, and how many of the hours below 0 °C it foresaw.
+
+![Four forecasts compared at one station](images/forecast-sources.png)
+
+The numbers in this picture are made up. We have not measured yet which source does better in which region.
+
+If you leave **Weather** on **The forecast that did best here**, the server begins with Environment Canada, or the National Weather
+Service where that has none. It changes to another when that was at least 5 % closer 6 and 12 hours ahead, on 5 or more of the last 30
+days that both have. Alarms go by the one in use. If you choose one yourself, that is used as long as it can be had; if not, the best
+of the others is, and the tab says why.
+
+A few weeks at one station say little about ice, which is rare. Do not read much into small differences.
+
+The server has to reach `geo.weather.gc.ca`, `api.weather.gov` and `aviationweather.gov` for this. It asks for areas and sends no names.
+
+### Send your own forecast
+
+If you pay for a forecast, or make one, send it to the station it is for. An API key or a person with the role editor can do that:
+
+```sh
+curl -X PUT https://your-server/api/v1/devices/DEVICE_ID/weather-forecast \
+  -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" -d '{
+    "name": "Our weather office", "issued": "2026-12-28T18:00:00Z",
+    "hours": [{"time": "2026-12-28T18:00:00Z", "air": -1.5, "dew": -3, "wind": 4, "cloud": 90, "precip": 0.6, "snow": 100}]}'
+```
+
+It takes at least the next 24 hours, with at most 6 hours between two times. `air` and `dew` are in °C (`humidity` in % does instead of
+`dew`), `wind` in m/s, `cloud` and `snow` (how much of what falls is snow) in %, and `precip` in mm/h. A new one replaces the last one.
 
 ## Salted roads
 
