@@ -1346,7 +1346,7 @@ token or a sign-in session).
 | POST | `/api/v1/devices/{id}/move` | Give a device and its history to another workspace (`{"workspaceId", "newToken"}`; admins of both). With `newToken` it gets a new access token, and the old one stops working |
 | POST | `/api/v1/devices/{id}/token` | Rotate the device access token |
 | GET | `/api/v1/devices/{id}/latest` | Latest value of each stream you may read |
-| GET | `/api/v1/devices/{id}/streams/{stream}` | History (`from`, `to`, `limit`; `bucket=5m&fn=avg` downsamples, `tz=America/Halifax` starts days at local midnight), clamped to your grant |
+| GET | `/api/v1/devices/{id}/streams/{stream}` | History (`from`, `to`, `limit`; `bucket=5m&fn=avg` downsamples, `tz=America/Halifax` starts days at local midnight; `states=[{"op":">=","value":10}]` gives the seconds in each category instead, for each `bucket` or the whole period, where a reading counts for at most `hold=15m`), clamped to your grant |
 | GET, POST | `/api/v1/workspaces/{id}/device-types` | Device types (streams, units, strict mode), including inherited ones |
 | GET, PUT, DELETE | `/api/v1/device-types/{id}` | Read, change, delete a device type |
 | GET, POST | `/api/v1/assets` | List your workspaces' assets (`?label=`, `?workspace=`), create one (for example to hold group results) |
@@ -1538,7 +1538,28 @@ day or week, or an automatic size. They can add named limit lines, put some stre
 scale, fix the scale's ends, and draw the period before (or the same time a day, week, month or year
 earlier) as a dashed line. A device that went silent leaves a gap. Click a name in the legend to hide it.
 
-**Gauges** (`gauge`) show numbers on a dial or a bar. **Status** tiles (`status`) show a light and a
+**Coloured bars by category** (a `chart` with `style: category`) show how long readings were in each category: one bar for each, or with
+`stack: true` bars over time that are split by category. The categories are colour rules, where the first match wins, for numbers and for text:
+
+```yaml
+- type: chart
+  source: {variable: station}
+  streams: [wind_10m]
+  options:
+    style: category
+    stack: true          # over time; left out: one bar for each category
+    bucket: 1h           # one bar per hour; left out: automatic
+    rules: '>= 17.2 #d64545 "Gale", >= 10.8 #f2a600 "Strong", default #7fa8cf "Light"'
+```
+
+Without rules each text is a category of its own, such as `dry`, `wet` and `ice`, and numbers are sorted into about five ranges. A reading
+counts until the next one, but no longer than the tile's or the dashboard's `staleAfter`, or without one an hour or 3.5 times the usual
+distance between readings, whichever is longer. Set a long `staleAfter` for a device that only reports changes. Time without good readings
+is in no category.
+
+**Gauges** (`gauge`) show numbers on a dial or a bar. With `style: wind` a gauge is a **wind dial**: a compass with an arrow from where the
+wind comes, the speed in the middle and the gust below it. Its `streams` are the speed, the direction in degrees and, if there is one, the
+gust, in that order, and rules colour the arrow by the speed. **Status** tiles (`status`) show a light and a
 word for one device or every device with labels. Both, and what is on a map, are coloured by rules where
 the first match wins: `> 80 red "Too hot", > 60 orange "Warm", default green "Fine"`.
 

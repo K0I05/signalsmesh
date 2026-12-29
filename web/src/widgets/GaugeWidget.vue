@@ -7,6 +7,7 @@ import { reading, timeCells, timeHead, type Csv } from './csv'
 import { doubt, doubtful, MARK } from '../quality'
 import { useReader } from '../reader'
 import { useStale } from '../stale'
+import WindDial from './WindDial.vue'
 
 const reader = useReader()
 const props = defineProps<{ widget: Widget; deviceId: string; name: string; timezone: string; tick: number }>()
@@ -76,6 +77,7 @@ defineExpose({
   <div class="w-gauges" :class="{ bars: widget.options?.style === 'bar' }">
     <p v-if="!deviceId" class="muted">Pick a device above.</p>
     <p v-else-if="error" class="muted">{{ error }}</p>
+    <WindDial v-else-if="widget.options?.style === 'wind'" :speed="gauges[0]" :direction="gauges[1]" :gust="gauges[2]" :unit="widget.options.unit" />
     <template v-for="g in gauges" v-else :key="g.s">
       <div v-if="widget.options?.style === 'bar'" class="w-gbar" :class="{ old: g.old }" :title="g.doubt">
         <div class="w-gbar-top"><span>{{ readingName(g.s) }}</span><b>{{ g.text }} {{ g.n === null ? '' : widget.options?.unit }}</b></div>

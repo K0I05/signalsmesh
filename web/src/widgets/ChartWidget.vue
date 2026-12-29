@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { type Widget } from '../api'
 import { colorOf, dashOf, fmt, fmtAxis, niceTicks } from './format'
-import { reading as cellOf, timeCells, timeHead, type Csv } from './csv'
+import { everyReading, timeCells, timeHead, type Csv } from './csv'
 import { useReader } from '../reader'
 import { bucketSeconds, bucketStart, compareShift, fmtTime, timeTicks, type Compare, type TimeWindow } from './timerange'
 
@@ -327,28 +327,7 @@ function csv(): Csv {
   const times = [...new Set(list.flatMap((s) => s.pts.map((p) => p.t)))].sort((a, b) => a - b)
   return [[...timeHead(props.timezone), ...list.map((s) => s.label)], ...times.map((t) => [...timeCells(t, props.timezone), ...at.map((m) => m.get(t))])]
 }
-// Every stored reading in the shown period, fetched a page at a time.
-const MOST = 200000
-async function everything(): Promise<Csv> {
-  const out: Csv = [[...timeHead(props.timezone), 'Device', 'Stream', 'Value']]
-  const { from, to } = shown.value.w
-  for (const d of props.deviceIds.slice(0, 10)) {
-    for (const s of props.widget.streams ?? []) {
-      let next = new Date(from).toISOString()
-      let last = ''
-      for (;;) {
-        const page = await reader.points(d, s, next, new Date(to).toISOString(), 10000)
-        // A page starts with the reading the one before it ended with.
-        const fresh = page.length && page[0]!.ts === last ? page.slice(1) : page
-        for (const p of fresh) out.push([...timeCells(p.ts, props.timezone), props.names[d] ?? d, s, cellOf(p.value)])
-        if (out.length > MOST) throw new Error('That is more than 200,000 readings. Choose a shorter period.')
-        if (page.length < 10000) break
-        next = last = page[page.length - 1]!.ts
-      }
-    }
-  }
-  return out
-}
+const everything = () => everyReading(reader, props.deviceIds.slice(0, 10), props.widget.streams ?? [], props.names, shown.value.w, props.timezone)
 defineExpose({ csv, everything })
 </script>
 

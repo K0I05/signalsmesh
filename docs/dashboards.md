@@ -22,8 +22,8 @@ Press **Edit**. Add tiles, drag them by their title, and pull a corner to resize
 | Tile | Shows |
 | --- | --- |
 | Values | the newest value, with a small chart or a comparison with yesterday or last week |
-| Chart | lines, bars and more over time, with limit lines |
-| Gauge | one value between two ends, with colours |
+| Chart | lines, bars and more over time, with limit lines, or a [coloured bar for each category](#see-how-long-each-category-lasted) |
+| Gauge | one value between two ends, with colours, or the wind on a compass |
 | Status | a coloured lamp for each device |
 | Table | a row for each device |
 | Map | devices and assets where they are |
@@ -41,6 +41,24 @@ Tips:
 - **Readings are old after** a time you set. Old values are then shown as old, so that nobody trusts a number from last week.
 - **More pages** in one dashboard keep each one short.
 - **The data of a tile** can be downloaded as CSV.
+
+## See how long each category lasted
+
+![A wind dial, and coloured bars for the strength of the wind and the road surface](images/categories.png)
+
+Press **Category bars** while you edit, and write the stream, such as the wind speed or the road surface. Under **Bars** choose one bar for each
+category, or bars over time that are split by category.
+
+- **Text** such as dry, wet and ice needs nothing more: each word gets its own colour.
+- **Numbers** are sorted into ranges by themselves. To name your own, write them under **Categories**, the highest first:
+  `>= 17 red "Gale", >= 10 orange "Strong", default green "Calm to fresh"`.
+- **A reading counts until the next one.** After a long silence the category is unknown, and that time is left out. For a device that only
+  reports changes, set **A reading counts for at most** to a long time, such as 24h.
+
+## Show the wind on a compass
+
+Press **Wind dial** while you edit. It finds the usual names for the speed, direction and gust of your device, and you can change them. The
+arrow starts where the wind comes from and points the way it blows. Fill in the unit, because the dial shows the numbers as they arrive.
 
 ## Draw a diagram
 

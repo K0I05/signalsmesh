@@ -946,6 +946,18 @@ export interface Bucket {
   bad?: number
 }
 
+// How long a stream was in one category, from an interval's start on.
+export interface SortRule {
+  op: string
+  value?: number | string | boolean
+}
+export interface StateTime {
+  ts: string
+  rule?: number // which rule fits
+  value?: number | string // the reading itself, when asked without rules
+  seconds: number
+}
+
 export interface AlarmSpec {
   source: Source
   except?: Record<string, string> // devices with all of these labels are left out
@@ -2464,6 +2476,16 @@ export const api = {
     request<{ buckets: Bucket[]; lost?: { ts: string; bad: number }[]; clamped: boolean }>(
       `${base}/devices/${device}/streams/${encodeURIComponent(stream)}?` +
         new URLSearchParams({ from: new Date(q.from).toISOString(), to: new Date(q.to).toISOString(), bucket: q.bucket, fn: q.fn || 'avg', tz: q.tz }),
+    ),
+  // The time in each category, for each interval or, without a bucket, the whole period.
+  states: (device: string, stream: string, q: { from: number; to: number; bucket?: string; rules: SortRule[]; hold?: string; tz: string }, base = '/api/v1') =>
+    request<{ to: string; states: StateTime[] }>(
+      `${base}/devices/${device}/streams/${encodeURIComponent(stream)}?` +
+        new URLSearchParams({
+          from: new Date(q.from).toISOString(), to: new Date(q.to).toISOString(), tz: q.tz,
+          states: q.rules.length ? JSON.stringify(q.rules.map(({ op, value }) => ({ op, value }))) : '',
+          ...(q.bucket ? { bucket: q.bucket } : {}), ...(q.hold ? { hold: q.hold } : {}),
+        }),
     ),
   // Readings as stored, oldest first.
   points: (device: string, stream: string, from: string, to: string, limit: number, base = '/api/v1') =>

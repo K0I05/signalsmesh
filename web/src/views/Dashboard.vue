@@ -7,6 +7,7 @@ import {
 } from '../api'
 import ValueWidget from '../widgets/ValueWidget.vue'
 import ChartWidget from '../widgets/ChartWidget.vue'
+import CategoryWidget from '../widgets/CategoryWidget.vue'
 import TableWidget from '../widgets/TableWidget.vue'
 import AlarmsWidget from '../widgets/AlarmsWidget.vue'
 import ApprovalsWidget from '../widgets/ApprovalsWidget.vue'
@@ -394,10 +395,11 @@ function heading(w: Widget) {
   if (w.title) return w.title
   if (w.type === 'camera' && !w.source.labels) return names.value[single(w)] ?? TILES.camera
   if (w.type === 'text' || w.type === 'diagram') return ''
+  if (w.type === 'gauge' && w.options?.style === 'wind') return 'Wind'
   return (w.type === 'control' || w.type === 'loop' ? '' : (w.streams ?? []).map(readingName).join(', ')) || TILES[w.type]
 }
 const newId = () => Math.random().toString(36).slice(2, 10)
-function addWidget(type: WidgetType) {
+function addWidget(type: WidgetType, more: Partial<Widget> = {}) {
   const d = dash.value!
   const firstVar = deviceVar.value
   const w: Widget = {
@@ -411,10 +413,21 @@ function addWidget(type: WidgetType) {
     h: 2,
     source: ONE_DEVICE.includes(type) ? (firstVar ? { variable: firstVar } : { deviceId: '' }) : {},
     ...structuredClone(DEFAULTS[type]),
+    ...more,
   } as Widget
   d.spec.widgets.push(w)
   settle(w)
   selected.value = w
+}
+// A wind dial starts with the wind that its device already sends.
+const WIND = [['wind_speed', 'wind_direction', 'wind_gust'], ['wind_2m', 'wind_2m.dir', 'wind_2m.max'], ['wind_10m', 'wind_10m.dir', 'wind_10m.max'], ['wind_avg_speed', 'wind_avg_direction', 'wind_gust']]
+async function addWind() {
+  addWidget('gauge', { streams: WIND[0]!.slice(0, 2), options: { style: 'wind' } })
+  const w = selected.value!
+  const id = single(w)
+  const has = id ? ((await reader.latestMany({ devices: [id] }).catch(() => []))[0]?.streams ?? {}) : {}
+  const set = WIND.find(([speed, dir]) => has[speed!] && has[dir!])
+  if (set) w.streams = set.filter((s) => has[s])
 }
 function removeWidget(w: Widget) {
   const ws = dash.value!.spec.widgets
@@ -676,6 +689,8 @@ async function cancel() {
     <div v-if="editing" class="card form editbar">
       <span>Add</span>
       <button v-for="(name, t) in TILES" :key="t" class="small" @click="addWidget(t)">{{ name }}</button>
+      <button class="small" @click="addWidget('chart', { options: { style: 'category' } })">Category bars</button>
+      <button class="small" @click="addWind">Wind dial</button>
       <span class="hint">Drag a tile's top bar to move it and its corner to resize it.</span>
       <label class="inline zone">
         Time zone
@@ -733,6 +748,7 @@ async function cancel() {
         </header>
         <div class="tile-body" @click="opens(w) && WHOLE.includes(w.type) && go(w.open, single(w))">
           <ValueWidget v-if="w.type === 'value'" :ref="keep(w.id)" :widget="w" :device-id="single(w)" :name="names[single(w)] ?? ''" :timezone="zone" :tick="tick" />
+          <CategoryWidget v-else-if="w.type === 'chart' && w.options?.style === 'category'" :ref="keep(w.id)" :widget="w" :device-ids="devicesOf(w)" :names="names" :window="timeWindow" :timezone="zone" :tick="tick" :editing="editing" @zoom="zoom" @unzoom="unzoom" />
           <ChartWidget v-else-if="w.type === 'chart'" :ref="keep(w.id)" :widget="w" :device-ids="devicesOf(w)" :names="names" :window="timeWindow" :timezone="zone" :tick="tick" :editing="editing" @zoom="zoom" @unzoom="unzoom" />
           <GaugeWidget v-else-if="w.type === 'gauge'" :ref="keep(w.id)" :widget="w" :device-id="single(w)" :name="names[single(w)] ?? ''" :timezone="zone" :tick="tick" />
           <StatusWidget v-else-if="w.type === 'status'" :ref="keep(w.id)" :widget="shownTiles[w.id]!" :device-id="single(w)" :timezone="zone" :tick="tick" @pick="(id) => go(w.open, id)" />
@@ -797,11 +813,11 @@ async function cancel() {
         <label v-else>Labels <input v-model="labelsText" placeholder="kind=truck" /></label>
       </template>
       <label v-if="selected.type === 'table'">Devices with labels <input v-model="labelsText" placeholder="kind=truck" /></label>
-      <label v-if="WITH_STREAMS.includes(selected.type)">
+      <label v-if="WITH_STREAMS.includes(selected.type) && !(selected.type === 'gauge' && selected.options?.style === 'wind')">
         Streams <input v-model="streamsText" placeholder="speed, fuel" />
         <span v-if="selected.type !== 'chart'" class="hint">Write attr:name to show an attribute.</span>
       </label>
-      <label v-if="selected.type === 'chart'">
+      <label v-if="selected.type === 'chart' && selected.options?.style !== 'category'">
         Points show
         <select v-model="fnText">
           <option value="">Average</option>

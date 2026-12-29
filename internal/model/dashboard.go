@@ -246,6 +246,9 @@ func (s *DashboardSpec) Validate() error {
 			if len(w.Streams) == 0 {
 				return fmt.Errorf("widget %s: pick at least one stream", w.ID)
 			}
+			if w.Type == WidgetGauge && w.Options["style"] == "wind" && (len(w.Streams) < 2 || len(w.Streams) > 3) {
+				return fmt.Errorf("widget %s: a wind dial has the streams of the speed, the direction and, if there is one, the gust", w.ID)
+			}
 		case WidgetTable:
 			if set != 1 || src.DeviceID != "" || src.Variable != "" {
 				return fmt.Errorf("widget %s: a table lists devices by labels", w.ID)

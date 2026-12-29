@@ -167,8 +167,8 @@ func validateOptions(kind string, opts map[string]any) error {
 	}
 	switch kind {
 	case WidgetChart:
-		if !slices.Contains([]string{"", "line", "area", "bar"}, o.Style) {
-			return errors.New("chart style is line, area or bar")
+		if !slices.Contains([]string{"", "line", "area", "bar", "category"}, o.Style) {
+			return errors.New("chart style is line, area, bar or category")
 		}
 		if o.Bucket != "" && !bucketRe.MatchString(o.Bucket) {
 			return errors.New("bucket looks like 30s, 15m or 24h")
@@ -195,8 +195,8 @@ func validateOptions(kind string, opts map[string]any) error {
 			return errors.New("a grouped table shows avg, min, max or sum")
 		}
 	case WidgetGauge:
-		if !slices.Contains([]string{"", "dial", "bar"}, o.Style) {
-			return errors.New("gauge style is dial or bar")
+		if !slices.Contains([]string{"", "dial", "bar", "wind"}, o.Style) {
+			return errors.New("gauge style is dial, bar or wind")
 		}
 	case WidgetMap:
 		for _, s := range []string{o.Lat, o.Lon} {

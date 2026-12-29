@@ -113,7 +113,9 @@ func TestPublicDashboard(t *testing.T) {
 		anon.must(want, "GET", base+"/devices/"+id+"/streams/"+stream, nil)
 	}
 	hist(200, a, "temperature")
+	hist(200, a, "temperature?states=")
 	hist(403, a, "door_code")
+	hist(403, a, "door_code?states=")
 	hist(403, valve, "temperature")
 	for _, id := range []string{hidden, stray, foreign, dash} {
 		hist(404, id, "temperature")

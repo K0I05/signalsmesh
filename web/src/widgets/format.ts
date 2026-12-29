@@ -44,4 +44,17 @@ export const toNumber = (v: unknown): number | null => {
   const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() ? Number(v) : NaN
   return Number.isFinite(n) ? n : null
 }
+// How long something lasted: 45 s, 12 min, 3 h 20 min, 2 d 4 h.
+export function lasted(seconds: number): string {
+  if (seconds < 60) return `${Math.round(seconds)} s`
+  const min = Math.round(seconds / 60)
+  if (min < 60) return `${min} min`
+  if (min < 1440) return `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}`
+  const h = Math.round(min / 60)
+  return `${Math.floor(h / 24)} d${h % 24 ? ` ${h % 24} h` : ''}`
+}
+export const percent = (part: number, whole: number) => {
+  const p = whole ? (part / whole) * 100 : 0
+  return p > 0 && p < 1 ? '<1 %' : p > 99 && p < 100 ? '>99 %' : `${Math.round(p)} %`
+}
 export const readingName = (s: string) => s.replace(/^attr:/, '')
