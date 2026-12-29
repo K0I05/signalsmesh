@@ -1096,7 +1096,7 @@ Reading needs membership of the route's workspace, recording and answering the r
 ### Weather radar
 
 Maps can show the weather radar of North America, a picture every 6 minutes of the last hour and of about the next one: with the button
-**Radar** on Overview, and with the option `radar` of a map tile. The server passes the pictures on and keeps them for all who look, so
+**Radar** on Overview, and with the option `radar` of a map tile. The server draws the pictures smoothly and keeps them for all who look, so
 browsers do not contact the weather service. The [guide](docs/weather-radar.md) shows it.
 
 With the server attribute `radar_watch` on an asset with a `path`, such as a stretch of road, or on a device with a position, the
