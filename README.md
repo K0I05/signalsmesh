@@ -1563,9 +1563,10 @@ With `"kind": "delivery"` a report compares the data that came with what a contr
 | **Feed** | the share of time in which its data also arrived in time, at most `lateAfter` (default `15m`, at least `1m`) after it was measured |
 
 - `every` comes from the label `report_every` of a device, else from the report. If neither says, it is estimated from what the
-  device sent, or from the other devices for one that sent nothing, and the report says so. For a contract, set it.
+  device sent in the period or before, or from the other devices for one that sent next to nothing, and the report says so. A device
+  added within a day that has sent too little to tell is left out of the totals. For a contract, set it.
 - `streams` names the ones whose readings count, each on a line of its own; `["*"]` is all of them with a line for each. Each is expected at
-  every interval, so leave out those that are only sent on a change. A stream that is new in the period counts from its first value on.
+  every interval, so leave out those that are only sent on a change. A stream that a working device adds in the period counts from its first value on.
   Uptime and feed always go by all that a device sends. Results that the server adds to a device never count.
 - `GET /api/v1/reports/{id}/log` is the log behind the figures: a line for each message that was due, `received`, `incomplete` (without some
   readings), `late` or `missing`, with the reason. `?failures=true` leaves out what was received well.

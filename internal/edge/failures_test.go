@@ -54,12 +54,25 @@ func TestFailuresReported(t *testing.T) {
 	src.values, src.err = map[string]any{"a": 1.0}, os.ErrDeadlineExceeded
 	a.Poll(ps)
 	a.Forward(t.Context())
-	want := `{"reason":"The edge node could not read the device: dial tcp its address: connection refused","ts":"2026-11-01T00:00:00Z"}
+	want := `{"reason":"The edge node could not read the device: it refused the connection","ts":"2026-11-01T00:00:00Z"}
 {"reason":"The edge node could not read all of the device: no answer","ts":"2026-11-01T00:00:00Z"}`
 	if s := strings.TrimSpace(got[failuresPath]); s != want {
 		t.Error(s)
 	}
 	if !strings.Contains(got["/api/v1/ingest"], `"a":1`) {
 		t.Error(got)
+	}
+}
+
+func TestFailureText(t *testing.T) {
+	for text, want := range map[string]string{
+		"request timeout (after 1 retries): max retries exceeded": "no answer",
+		"dial tcp 10.1.2.3:502: i/o timeout":                      "no answer",
+		"read udp 10.1.2.3:161: connect: network is unreachable":  "its network can't be reached",
+		"noSuchName at 10.1.2.3":                                  "noSuchName at its address",
+	} {
+		if s := failureText(false, []error{errors.New(text)}); s != "The edge node could not read the device: "+want {
+			t.Error(s)
+		}
 	}
 }
