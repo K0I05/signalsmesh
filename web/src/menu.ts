@@ -16,6 +16,7 @@ export const MENU: { title: string; pages: Page[] }[] = [
       { to: '/devices', name: 'Devices', icon: 'devices', also: 'sensors streams attributes commands' },
       { to: '/assets', name: 'Assets', icon: 'assets', also: 'sites roads segments buildings map position' },
       { to: '/cameras', name: 'Cameras', icon: 'cameras', also: 'pictures images photos snapshots' },
+      { to: '/roads', name: 'Road forecast', icon: 'road', also: 'ice snow winter weather temperature highway stretches salt import geojson' },
       { to: '/signals', name: 'Signals', icon: 'signals', also: 'traffic lights performance split phase green arrivals coordination' },
       { to: '/vehicles', name: 'Vehicles', icon: 'vehicles', also: 'fleet trucks avl gps tracker trips plow salt spreader winter maintenance roads teltonika traccar' },
       { to: '/alarms', name: 'Alarms', icon: 'alarms', also: 'rules alerts notifications shelve acknowledge' },

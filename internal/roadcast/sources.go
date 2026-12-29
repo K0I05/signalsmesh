@@ -13,6 +13,9 @@ const (
 	Airport = "airport" // that of an airport near by, on top of one of the above
 	Own     = "own"     // sent by someone for this station
 	Station = "station" // what the station measured alone
+	// Between is not used at the station itself: it is what the stations
+	// around say, as for a stretch of road without a station.
+	Between = "between"
 )
 
 // Sources are those that Setup.Weather can name. When there is nothing to

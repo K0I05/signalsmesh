@@ -1,4 +1,4 @@
-import type { RoadHour, RoadSource } from './api'
+import type { MapRoad, RoadHour, RoadSource, RoadStretch } from './api'
 
 // Words and colours of road forecasts.
 
@@ -6,6 +6,8 @@ export const CONDITION: Record<string, string> = { dry: 'dry', moist: 'damp', we
 export const CONDITION_COLOR: Record<string, string> = {
   dry: 'light-dark(#c9d3dc, #40505f)', moist: 'light-dark(#8cc0ea, #35618a)', wet: '#257de0', slush: '#00a3a3', snow: '#7a5cf0', frost: '#f2a600', ice: '#d0453f',
 }
+// mapColor is the same on a map, which is light in both themes.
+export const mapColor = (c: string) => /^light-dark\((.+), .+\)$/.exec(CONDITION_COLOR[c] ?? '')?.[1] ?? CONDITION_COLOR[c] ?? '#888'
 export const slippery = (c: string) => ['slush', 'snow', 'frost', 'ice'].includes(c)
 
 // WHY says why the road is or becomes slippery.
@@ -76,4 +78,44 @@ export const FORECASTS: Record<RoadSource, string> = {
   own: 'Your own source',
   airport: 'Airport near by',
   station: 'This station alone',
+  between: 'The stations around, as if this one were not there',
+}
+
+// hoursOf turns the lists of a stretch into hours.
+export const hoursOf = (s: RoadStretch, at: string): RoadHour[] => s.road.map((road, i) => ({
+  time: new Date(Date.parse(at) + i * 3600_000).toISOString(), road, roadRange: [s.low[i]!, s.high[i]!], condition: s.condition[i]!, grip: s.grip[i]!, gripRange: [s.grip[i]!, s.grip[i]!],
+  ice: s.ice[i]!, air: s.air[i]!, dew: s.air[i]!, reason: s.reason?.[i], unsalted: s.unsalted?.[i] || undefined,
+}))
+
+export const km = (m: number) => (m / 1000).toFixed(1)
+// dayTime says a time, with the day if it is not today.
+export function dayTime(t: string | number) {
+  const d = new Date(t)
+  const clock = d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+  return d.toDateString() === new Date().toDateString() ? clock : `${d.toLocaleDateString(undefined, { weekday: 'short' })} ${clock}`
+}
+
+export interface RoadSays { level: 'bad' | 'warn' | 'good'; text: string; first: number }
+// roadSays sums up a road for the next 24 hours. from is the hour to begin at.
+export function roadSays(r: MapRoad, conditions: string[], from = 0): RoadSays {
+  const at = Date.parse(r.at ?? '')
+  const bad = conditions.map((c, i) => (slippery(c) ? String(i) : '')).join('')
+  const kmOf = (h: number) => r.stretches.reduce((n, s) => (bad.includes(s.codes[h]!) ? n + (s.to - s.from) / 1000 : n), 0)
+  const total = r.stretches.reduce((n, s) => n + (s.to - s.from) / 1000, 0)
+  const share = (n: number) => (n > total * 0.95 ? 'all of it' : `${n.toFixed(1)} of ${total.toFixed(1)} km`)
+  const now = kmOf(from)
+  if (now) {
+    let most = now
+    for (let h = from; h <= 24; h++) most = Math.max(most, kmOf(h))
+    return { level: 'bad', text: `Slippery now on ${share(now)}${most > now * 1.2 ? `, later on ${share(most)}` : ''}`, first: from }
+  }
+  for (let h = from + 1; h <= 24; h++) {
+    if (!kmOf(h)) continue
+    const s = r.stretches.find((s) => bad.includes(s.codes[h]!))!
+    let most = 0
+    for (let k = h; k <= 24; k++) most = Math.max(most, kmOf(k))
+    return { level: 'warn', text: `${upper(CONDITION[conditions[Number(s.codes[h])]!]!)} from ${dayTime(at + h * 3600_000)} on, first at km ${km(s.from)}, later on ${share(most)}`, first: h }
+  }
+  const top = Math.max(0, ...r.stretches.flatMap((s) => s.ice.slice(from)))
+  return top >= 0.3 ? { level: 'warn', text: `Ice is possible: the chance goes up to ${Math.round(top * 100)} %`, first: 99 } : { level: 'good', text: 'No ice expected in the next 24 hours', first: 99 }
 }

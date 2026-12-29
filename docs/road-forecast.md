@@ -152,7 +152,8 @@ salted** it was 13, with 24 false ones. Without salt in the model it was 17, wit
 - Grip has **not** been checked against a real road, for want of readings. The curve from surface to grip is our own.
 - It does not know when a crew was out. It learns from the state that the sensor reports how well the road is usually kept.
 - Ice sensors err too, and see one spot. A few stations had most of the ice in this test.
-- It is for the spot where the sensor is. A shaded bend a kilometre on can freeze earlier.
+- It is for the spot where the sensor is. A shaded bend a kilometre on can freeze earlier. For whole roads, see
+  [Road forecast for a network](road-network.md).
 
 Watch the scores for some winter weeks before you act on it, and let people decide.
 

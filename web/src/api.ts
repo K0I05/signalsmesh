@@ -487,7 +487,7 @@ export interface SignalLog {
   phases: SignalPhase[]
 }
 // Where the weather of a road forecast comes from.
-export type RoadSource = 'public' | 'nws' | 'airport' | 'own' | 'station'
+export type RoadSource = 'public' | 'nws' | 'airport' | 'own' | 'station' | 'between'
 export interface RoadSetup {
   enabled: boolean
   weather?: RoadSource // empty for the one that did best here
@@ -548,6 +548,81 @@ export interface RoadReport {
   scoreDays: number
   used?: RoadSource // the one that alarms go by
   credits: Partial<Record<RoadSource, { text: string; url: string }>>
+}
+// Roads that are forecast stretch by stretch. Lists have an entry for each
+// hour from `at` on.
+export interface StretchPart {
+  from: number // m
+  to: number
+  bridge?: boolean
+  surface?: string
+  skyView?: number
+}
+export interface StretchSetup {
+  enabled: boolean
+  length?: number // m
+  surface?: string
+  skyView?: number
+  traffic?: number
+  salt?: string
+  parts?: StretchPart[]
+}
+export interface RoadStretch {
+  from: number // m
+  to: number
+  line: [number, number][]
+  bridge?: boolean
+  concrete?: boolean
+  sky: number
+  height?: number // m
+  km: number // to the nearest station, -1 if there is none
+  road: number[]
+  low: number[]
+  high: number[]
+  condition: string[]
+  unsalted?: string[]
+  grip: number[]
+  ice: number[]
+  air: number[]
+  precip: number[]
+  snow: number[]
+  reason?: string[]
+}
+interface StretchState {
+  enabled: boolean
+  setup?: StretchSetup
+  at?: string
+  problem?: string
+  note?: string
+  soon: boolean
+}
+interface Credit { text: string; url: string }
+export interface StretchReport extends StretchState {
+  stretches: RoadStretch[]
+  sureKm: number
+  credits: Credit[]
+}
+export interface MapStretch {
+  from: number
+  to: number
+  line: [number, number][]
+  bridge?: boolean
+  unsure?: boolean // no station near by
+  codes: string // a digit for each hour, the place in conditions
+  road: number[]
+  ice: number[]
+}
+export interface MapRoad extends StretchState {
+  id: string
+  name: string
+  workspaceId: string
+  stretches: MapStretch[]
+}
+export interface StretchMap { roads: MapRoad[]; conditions: string[]; sureKm: number; credits: Credit[] }
+export interface RoadFile {
+  roads: { name: string; km: number; bridges: number; id?: string; skipped?: string }[]
+  nameless: number
+  created: number
 }
 // Public stations that can become devices.
 export interface FeedSource {
@@ -1975,6 +2050,12 @@ export const api = {
     post<{ items: Device[]; had: number }>(`/api/v1/workspaces/${ws}/feeds/${source}`, what),
   deviceFeed: (id: string) => request<DeviceFeed>(`/api/v1/devices/${id}/feed`),
   radarWatch: (id: string) => request<RadarWatch>(`/api/v1/resources/${id}/radar`),
+  roadStretches: (id: string) => request<StretchReport>(`/api/v1/resources/${id}/stretches`),
+  stretches: (ws: string) => request<StretchMap>(`/api/v1/stretches${ws ? `?workspace=${ws}` : ''}`),
+  importRoads: (ws: string, file: File, o: { name?: string; dryRun?: boolean; only?: string[] }) => {
+    const q = new URLSearchParams([...(o.name ? [['name', o.name]] : []), ...(o.dryRun ? [['dryRun', 'true']] : []), ...(o.only ?? []).map((n) => ['only', n])])
+    return requestText(`/api/v1/workspaces/${ws}/roads?${q}`, { method: 'POST', body: file, headers: { 'Content-Type': 'application/geo+json' } }).then((t) => JSON.parse(t) as RoadFile)
+  },
   // full is the picture as it was sent; otherwise a small one.
   picture: async (device: string, image: string, full: boolean, base = '/api/v1') => {
     const res = await fetch(`${base}/devices/${device}/images/${image}/${full ? 'file' : 'thumb'}`, {

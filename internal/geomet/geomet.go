@@ -227,6 +227,14 @@ func (c *Client) grid(ctx context.Context, name string, b box, run, at time.Time
 		"SUBSET":     {fmt.Sprintf("x(%.4f,%.4f)", b.west, b.east), fmt.Sprintf("y(%.4f,%.4f)", b.south, b.north)},
 		"RESOLUTION": {fmt.Sprintf("x(%g)", stepLon), fmt.Sprintf("y(%g)", stepLat)},
 		"TIME":       {at.UTC().Format(time.RFC3339)}, "DIM_REFERENCE_TIME": {run.UTC().Format(time.RFC3339)}}
+	g, err := c.gridOnce(ctx, q)
+	if errors.Is(err, errTIFF) { // now and then one of hundreds arrives broken
+		g, err = c.gridOnce(ctx, q)
+	}
+	return g, err
+}
+
+func (c *Client) gridOnce(ctx context.Context, q url.Values) (*grid, error) {
 	body, kind, err := c.get(ctx, q, 1<<20)
 	if err != nil {
 		return nil, err

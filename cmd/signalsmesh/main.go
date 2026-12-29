@@ -31,6 +31,7 @@ import (
 	"github.com/K0I05/signalsmesh/internal/outbound"
 	"github.com/K0I05/signalsmesh/internal/secrets"
 	"github.com/K0I05/signalsmesh/internal/store"
+	"github.com/K0I05/signalsmesh/internal/terrain"
 	"github.com/K0I05/signalsmesh/internal/tlscert"
 	"github.com/K0I05/signalsmesh/internal/tracker"
 	"github.com/K0I05/signalsmesh/web"
@@ -163,6 +164,10 @@ func run() error {
 	eng.HTTP, eng.Notify = hooks, &engine.DefaultNotifier{Client: hooks}
 	if cfg.WeatherURL != "off" {
 		eng.Weather = &geomet.Client{HTTP: &http.Client{Timeout: 30 * time.Second}, URL: cfg.WeatherURL}
+	}
+	if cfg.TerrainURL != "off" {
+		eng.Terrain = terrain.New()
+		eng.Terrain.URL = cfg.TerrainURL
 	}
 	if cfg.StationFeeds {
 		eng.Feeds = &feeds.Client{HTTP: &http.Client{Timeout: 30 * time.Second}}

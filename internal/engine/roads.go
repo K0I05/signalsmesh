@@ -59,7 +59,10 @@ func (e *Engine) RunRoads(ctx context.Context) error {
 	if err := e.runWeather(ctx); err != nil {
 		return err
 	}
-	return e.runRoads(ctx, 0, 1)
+	if err := e.runRoads(ctx, 0, 1); err != nil {
+		return err
+	}
+	return e.runLines(ctx, 0, 1)
 }
 
 // roadNotes are the attributes that a forecast looks at.
@@ -132,10 +135,11 @@ func (e *Engine) runWeather(ctx context.Context) error {
 	return errors.Join(e.runRoadWeather(ctx), e.runForecasts(ctx))
 }
 
-// runRoadWeather gets the public weather for the stations that need it.
+// runRoadWeather gets the public weather for the stations and roads that need
+// it.
 func (e *Engine) runRoadWeather(ctx context.Context) error {
 	list, err := e.db.RoadStations(ctx)
-	if err != nil || len(list) == 0 {
+	if err != nil {
 		return err
 	}
 	now := e.Now().UTC()
@@ -143,7 +147,10 @@ func (e *Engine) runRoadWeather(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	points := map[string]geomet.Point{}
+	points, err := e.linePoints(ctx)
+	if err != nil {
+		return err
+	}
 	for _, x := range sites {
 		if x.invalid != nil || x.place == nil || x.setup.Weather == roadcast.Station {
 			continue
