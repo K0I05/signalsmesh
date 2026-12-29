@@ -80,7 +80,7 @@ func TestWinterRoutes(t *testing.T) {
 	// The record.
 	round := map[string]any{"at": at.Add(-time.Hour), "plow": true, "material": "salt", "rate": 40, "note": "=1+1"}
 	viewer.must(403, "POST", one+"/log", round)
-	for k, v := range map[string]any{"at": at.Add(time.Hour), "material": "gravel", "rate": 0} {
+	for k, v := range map[string]any{"at": now.Add(time.Hour), "material": "gravel", "rate": 0} {
 		bad := map[string]any{"at": at.Add(-time.Hour), "plow": true, "material": "salt", "rate": 40}
 		bad[k] = v
 		editor.must(400, "POST", one+"/log", bad)
