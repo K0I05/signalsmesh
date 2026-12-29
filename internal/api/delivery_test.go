@@ -176,8 +176,10 @@ func TestLateSamples(t *testing.T) {
 	if n := count(`SELECT count(*) FROM late_samples`); n != 1 {
 		t.Fatal(n)
 	}
-	// Sent again long after it came in time.
-	if _, err := e.dbExec(`UPDATE stream_points SET ts = ts - interval '2 hours' WHERE ts > now() - interval '1 minute'`); err != nil {
+	// Sent again long after it came in time. An UPDATE could not move it to the
+	// day before, which TimescaleDB keeps in another chunk.
+	if _, err := e.dbExec(`WITH moved AS (DELETE FROM stream_points WHERE ts > now() - interval '1 minute' RETURNING *)
+		INSERT INTO stream_points (resource_id, stream, ts, num, txt) SELECT resource_id, stream, ts - interval '2 hours', num, txt FROM moved`); err != nil {
 		t.Fatal(err)
 	}
 	send(soon.Add(-2 * time.Hour))
