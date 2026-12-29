@@ -153,7 +153,7 @@ func TestWarningAsksThenSends(t *testing.T) {
 	// Each sign has words of its own, and the picture needs no yes.
 	f.look(time.Minute, 120)
 	p := f.pending()
-	if len(p) != 3 || !strings.Contains(string(p["FOG {{visibility}} M SLOW DOWN"].Params), `FOG 120 M\nSLOW DOWN`) || len(p["DENSE FOG"].Targets) != 1 ||
+	if len(p) != 3 || !strings.Contains(string(p["FOG … M SLOW DOWN"].Params), `FOG 120 M\nSLOW DOWN`) || len(p["DENSE FOG"].Targets) != 1 ||
 		p["DENSE FOG"].Targets[0].ID != f.second || !strings.Contains(string(p["DENSE FOG"].Values), `"visibility": 120`) {
 		t.Fatalf("%+v", p)
 	}

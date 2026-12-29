@@ -184,3 +184,42 @@ func TestValidate(t *testing.T) {
 		}
 	}
 }
+
+// While the server is down nobody looks. What was so before must not send
+// messages hours later, but a short stop changes nothing.
+func TestAfterAStop(t *testing.T) {
+	s := parse(t, fog)
+	if err := s.Validate([]string{"weather", "signs"}, true); err != nil {
+		t.Fatal(err)
+	}
+	l, err := Compile(*s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Date(2026, 12, 29, 6, 0, 0, 0, time.UTC)
+	thick := map[string]Value{"visibility": {V: 100.0}, "wet": {}, "road": {V: 5.0}}
+	lost := map[string]Value{"visibility": {}, "wet": {}, "road": {V: 5.0}}
+	for _, c := range []struct {
+		stop   time.Duration
+		values map[string]Value
+		want   int
+	}{
+		{10 * time.Minute, lost, 2},  // it may still be so
+		{17 * time.Minute, lost, 2},  // no longer kept, but not over for five minutes yet
+		{150 * time.Minute, lost, 0}, // over long ago
+		{150 * time.Minute, thick, 2},
+	} {
+		var st State
+		l.Step(&st, thick, start)
+		if out := l.Step(&st, c.values, start.Add(c.stop)); out.Level != c.want {
+			t.Errorf("after %s: level %d, want %d", c.stop, out.Level, c.want)
+		}
+	}
+	// A level that was about to start waits again.
+	var st State
+	low := map[string]Value{"visibility": {V: 400.0}, "wet": {}, "road": {V: 5.0}}
+	l.Step(&st, low, start)
+	if out := l.Step(&st, low, start.Add(3*time.Hour)); out.Level != 0 {
+		t.Errorf("started without waiting: %d", out.Level)
+	}
+}

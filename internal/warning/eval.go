@@ -269,6 +269,18 @@ func (l *Logic) Step(st *State, values map[string]Value, now time.Time) Outcome 
 	if st.Turning == nil {
 		st.Turning = map[string]time.Time{}
 	}
+	// Nobody looked for a while, such as while the server was down. What was so
+	// then says nothing about now: no message may go out because of it.
+	ended := now
+	if keep := l.Spec.Keep.D(); !st.At.IsZero() && now.Sub(st.At) > keep {
+		ended = st.At.Add(keep)
+		clear(st.Met)
+		for k := range st.Turning {
+			if !st.On[k] {
+				delete(st.Turning, k)
+			}
+		}
+	}
 	out := Outcome{Missing: []string{}}
 	for _, in := range l.Spec.Inputs {
 		if values[in.Key].V == nil {
@@ -309,7 +321,10 @@ func (l *Logic) Step(st *State, values map[string]Value, now time.Time) Outcome 
 			since, waiting := st.Turning[v.Key]
 			if !waiting {
 				since = now
-				st.Turning[v.Key] = now
+				if on {
+					since = ended
+				}
+				st.Turning[v.Key] = since
 			}
 			if due := since.Add(hold); now.Before(due) {
 				at.Turning = &due
