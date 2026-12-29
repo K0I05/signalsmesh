@@ -51,6 +51,17 @@ spec:
             - name: SIGNALSMESH_LORAWAN_SUBBAND
               value: {{ .Values.lorawan.subBand | default 2 | quote }}
             {{- end }}
+            {{- if .Values.tracker.enabled }}
+            {{- if .Values.tracker.plain }}
+            - name: SIGNALSMESH_TRACKER_ADDR
+              value: ":5027"
+            {{- end }}
+            {{- if .Values.tracker.tls.enabled }}
+            {{- if not .Values.mqtt.tls.existingSecret }}{{ fail "tracker.tls.enabled needs mqtt.tls.existingSecret" }}{{ end }}
+            - name: SIGNALSMESH_TRACKER_TLS_ADDR
+              value: ":5028"
+            {{- end }}
+            {{- end }}
             - name: SIGNALSMESH_ADMIN_EMAIL
               value: {{ .Values.adminEmail | quote }}
             - name: SIGNALSMESH_ENGINE_EVERY
@@ -100,6 +111,12 @@ spec:
             {{- end }}
             {{- if .Values.lorawan.enabled }}
             - { name: lorawan, containerPort: 1700, protocol: UDP }
+            {{- end }}
+            {{- if and .Values.tracker.enabled .Values.tracker.plain }}
+            - { name: tracker, containerPort: 5027 }
+            {{- end }}
+            {{- if and .Values.tracker.enabled .Values.tracker.tls.enabled }}
+            - { name: trackers, containerPort: 5028 }
             {{- end }}
           readinessProbe:
             httpGet: { path: /healthz, port: http }

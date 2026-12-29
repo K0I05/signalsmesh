@@ -5,6 +5,7 @@ package hooks
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"maps"
@@ -14,6 +15,7 @@ import (
 	"github.com/K0I05/signalsmesh/internal/ingest"
 	"github.com/K0I05/signalsmesh/internal/model"
 	"github.com/K0I05/signalsmesh/internal/store"
+	"github.com/K0I05/signalsmesh/internal/vehicle"
 )
 
 // DeviceError is that a message has no device it can go to.
@@ -113,6 +115,10 @@ func device(ctx context.Context, db *store.Store, x store.Integration, sp conver
 		return d, err
 	}
 	labels := map[string]string{}
+	vehicles := sp.Preset == "traccar" // all it has are vehicles, which may stand for a night or a weekend
+	if vehicles {
+		labels["kind"], labels["quiet_after"] = "vehicle", "2d"
+	}
 	maps.Copy(labels, sp.Labels)
 	if byLabel {
 		labels[labelKey] = key
@@ -131,6 +137,11 @@ func device(ctx context.Context, db *store.Store, x store.Integration, sp conver
 	}
 	if err != nil {
 		return d, err
+	}
+	if vehicles {
+		if err := db.SetAttributes(ctx, d.ID, store.ScopeServer, map[string]json.RawMessage{vehicle.SetupKey: json.RawMessage("{}")}); err != nil {
+			return d, err
+		}
 	}
 	if err := db.Audit(ctx, x.WorkspaceID, "", "device.create", "device:"+d.ID, nil, map[string]any{"integration": x.ID}); err != nil {
 		slog.Error("audit write failed", "action", "device.create", "err", err)

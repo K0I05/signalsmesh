@@ -11,6 +11,7 @@ import (
 	"github.com/K0I05/signalsmesh/internal/access"
 	"github.com/K0I05/signalsmesh/internal/model"
 	"github.com/K0I05/signalsmesh/internal/store"
+	"github.com/K0I05/signalsmesh/internal/vehicle"
 )
 
 // attrPerm is the permission needed to change a scope; client attributes
@@ -110,6 +111,12 @@ func (s *Server) putAttributes(w http.ResponseWriter, r *http.Request, c *caller
 }
 
 func (s *Server) saveAttributes(w http.ResponseWriter, r *http.Request, id, scope string, values map[string]json.RawMessage) bool {
+	if raw, ok := values[vehicle.SetupKey]; ok && scope == store.ScopeServer {
+		if _, err := vehicle.ParseSetup(raw); err != nil {
+			writeError(w, http.StatusBadRequest, "vehicle: "+err.Error())
+			return false
+		}
+	}
 	err := s.db.SetAttributes(r.Context(), id, scope, values)
 	var inv *store.InvalidError
 	if errors.As(err, &inv) {

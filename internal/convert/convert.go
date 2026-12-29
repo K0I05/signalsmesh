@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -20,17 +21,18 @@ import (
 // Paths use dots and [n] indexes, like "uplink_message.rx_metadata[0].rssi".
 // An empty path means the whole message.
 type Spec struct {
-	Preset string `json:"preset,omitempty"` // "ttn", "chirpstack" or "" (generic)
+	Preset string `json:"preset,omitempty"` // "ttn", "chirpstack", "traccar" or "" (generic)
 
-	Items  string            `json:"items,omitempty"`  // path to an array of messages, for batches
-	Device string            `json:"device,omitempty"` // path to the device key
-	Match  string            `json:"match,omitempty"`  // "name" (default) or "label:<key>"
-	Time   string            `json:"time,omitempty"`   // path to an RFC 3339 or Unix time; default: now
-	Values string            `json:"values,omitempty"` // path to an object whose fields become streams
-	Fields map[string]string `json:"fields,omitempty"` // stream -> path, added to (or overriding) values
-	Prefix string            `json:"prefix,omitempty"` // put before every stream name from values
-	Skip   []string          `json:"skip,omitempty"`   // drop messages with any of these paths present
-	Need   string            `json:"need,omitempty"`   // drop messages without this path
+	Items  string             `json:"items,omitempty"`  // path to an array of messages, for batches
+	Device string             `json:"device,omitempty"` // path to the device key
+	Match  string             `json:"match,omitempty"`  // "name" (default) or "label:<key>"
+	Time   string             `json:"time,omitempty"`   // path to an RFC 3339 or Unix time; default: now
+	Values string             `json:"values,omitempty"` // path to an object whose fields become streams
+	Fields map[string]string  `json:"fields,omitempty"` // stream -> path, added to (or overriding) values
+	Scale  map[string]float64 `json:"scale,omitempty"`  // stream -> what its number is multiplied by, for other units
+	Prefix string             `json:"prefix,omitempty"` // put before every stream name from values
+	Skip   []string           `json:"skip,omitempty"`   // drop messages with any of these paths present
+	Need   string             `json:"need,omitempty"`   // drop messages without this path
 
 	// Event filters ChirpStack-style ?event= query values; empty accepts all.
 	Events []string `json:"events,omitempty"`
@@ -162,6 +164,23 @@ var Presets = map[string]Spec{
 			"snr":  "rxInfo[0].snr",
 		},
 	},
+	// Traccar, forward.type json: a position and the vehicle it is of.
+	"traccar": {
+		Device: "device.name",
+		Time:   "position.fixTime",
+		Need:   "position",
+		Fields: map[string]string{
+			"latitude":      "position.latitude",
+			"longitude":     "position.longitude",
+			"altitude":      "position.altitude",
+			"speed":         "position.speed", // knots
+			"heading":       "position.course",
+			"ignition":      "position.attributes.ignition",
+			"odometer":      "position.attributes.totalDistance", // m
+			"battery_level": "position.attributes.batteryLevel",
+		},
+		Scale: map[string]float64{"speed": 1.852, "odometer": 0.001},
+	},
 }
 
 // Resolved returns the spec with its preset applied.
@@ -171,7 +190,7 @@ func (s Spec) Resolved() (Spec, error) {
 	}
 	p, ok := Presets[s.Preset]
 	if !ok {
-		return s, fmt.Errorf("unknown preset %q (use ttn, chirpstack or none)", s.Preset)
+		return s, fmt.Errorf("unknown preset %q (use ttn, chirpstack, traccar or none)", s.Preset)
 	}
 	out := s
 	if out.Device == "" {
@@ -201,6 +220,10 @@ func (s Spec) Resolved() (Spec, error) {
 	}
 	maps.Copy(fields, s.Fields)
 	out.Fields = fields
+	if scale := maps.Clone(p.Scale); scale != nil {
+		maps.Copy(scale, s.Scale)
+		out.Scale = scale
+	}
 	return out, out.check()
 }
 
@@ -343,6 +366,11 @@ func one(s Spec, doc any, now time.Time) (Message, bool, error) {
 			if sv, ok := scalar(v); ok {
 				m.Values[stream] = sv
 			}
+		}
+	}
+	for stream, by := range s.Scale {
+		if x, ok := m.Values[stream].(float64); ok {
+			m.Values[stream] = math.Round(x*by*1e6) / 1e6
 		}
 	}
 	if len(m.Values) == 0 {
