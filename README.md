@@ -1150,6 +1150,7 @@ token or a sign-in session).
 | GET | `/api/v1/signals` | Traffic signals with an event log, each phase summed up over the last day |
 | POST | `/api/v1/devices/{id}/signal-events` | Add an event log in CSV (`?timezone=`) |
 | GET | `/api/v1/devices/{id}/signal-performance` | How a signal did (`from`, `to`, at most a day; `phase` for its cycles and arrivals) |
+| POST | `/api/v1/device/failures` | For edge nodes: what could not be read, and why |
 | POST | `/api/v1/device/signal-events` | For devices: the same CSV |
 | POST | `/api/v1/auth/login`, `/auth/login/verify` | Email and password, then a two-factor or recovery code if on |
 | GET | `/api/v1/auth/providers` | Sign-in options (SSO providers, sign-up open) and branding |
@@ -1420,22 +1421,27 @@ With `"kind": "delivery"` a report compares the data that came with what a contr
 
 | Figure | Is |
 | --- | --- |
-| **Delivery** | what came, of what was expected: one for each `every`. Late data counts. More than expected does not make up for a gap (it is `extra` in the CSV), and what comes less than half an `every` apart counts as one. Expected is always received and missing together |
+| **Delivery** | what came, of what was expected: one message for each `every`, and in it one reading of each stream that the device sends itself. The target is for both. Late data counts. More than expected does not make up for a gap (it is `extra` in the CSV), and what comes less than half an `every` apart counts as one. Expected is always received and missing together |
 | **Uptime** | the share of time in which the device was not silent for longer than `downAfter` (default three times `every`). An outage begins when the first missing value was due |
 | **Feed** | the share of time in which its data also arrived in time, at most `lateAfter` (default `15m`, at least `1m`) after it was measured |
 
 - `every` comes from the label `report_every` of a device, else from the report. If neither says, it is estimated from what the
   device sent, or from the other devices for one that sent nothing, and the report says so. For a contract, set it.
-- Without `streams`, the report counts messages, each with all that a device measured at that time. To count data points, name the
-  streams, or give `["*"]` for every stream that a device sends itself. Each is then expected at every interval, on a line of its own, so
-  leave out those that are only sent on a change. Uptime and feed always go by all that a device sends. Results that the server adds to a device never count.
+- `streams` names the ones whose readings count, each on a line of its own; `["*"]` is all of them with a line for each. Each is expected at
+  every interval, so leave out those that are only sent on a change. A stream that is new in the period counts from its first value on.
+  Uptime and feed always go by all that a device sends. Results that the server adds to a device never count.
+- `GET /api/v1/reports/{id}/log` is the log behind the figures: a line for each message that was due, `received`, `incomplete` (without some
+  readings), `late` or `missing`, with the reason. `?failures=true` leaves out what was received well.
+- Reasons come from the server, which notes what it refuses, and from edge nodes, which report readings that failed, also after an outage of the
+  link. Other programs can do the same: `POST /api/v1/device/failures` takes a JSON object on each line, `{"ts": "2026-01-02T15:04:05Z", "reason": "no answer"}`.
+  The time is that of the reading that failed; there is one reason for each time. What `smedge` drops because its buffer is full is not noted.
 - A device added in the period counts from its first data on, or from when it was added if it sent none. Deleted devices are not in the report.
 - Percentages are cut off, not rounded, so 97.996 shows as 97.99 and misses a target of 98.
-- The email has the totals, the devices below a target and the longest outages. The CSV files have a line per device or stream, all
-  outages, and every day; the PDF has the totals, a chart by day, the devices and up to 200 outages.
+- The email has the totals, the devices below a target and the longest outages. The CSV files have a line per device and stream, all
+  outages, what failed (up to 2,000 stretches of a device), and every day; the PDF has the totals, a chart by day, the devices, the reasons and up to 200 outages.
 - When data arrived is kept for samples that come more than a minute late, from the update that added this on. Before that, all counts as in time.
 - Readings that the [quality checks](#quality-checks) mark as bad count as delivered. Planned maintenance is not taken out.
-- On 4 cores with the database on the same computer, a month of 20 devices with 5 values a minute each took under 2 seconds.
+- On 4 cores with the database on the same computer, a month of 20 devices with 5 values a minute each took under 2 seconds, and its log of 860,000 lines 5.
 
 ## Quotas and usage
 

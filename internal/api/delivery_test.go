@@ -83,6 +83,7 @@ func TestDeliveryReport(t *testing.T) {
 	// 36 of 720 hours missing is 5 %. every, from, expected, received, missing, %, extra, late, feed, uptime, outages, minutes, longest, counted from, below
 	want(rows["Bridge messages"], "10m,report,4320,4104,216,95.00,0,0,95.00,95.00,1,2160,2160,2026-11-01 00:00,delivery uptime feed")
 	// 28 samples waited over 15 minutes, for 5 hours less the last of them.
+	want(rows["Bridge readings"], "10m,report,8640,8208,432,95.00,0,0,95.00,95.00,1,2160,2160,2026-11-01 00:00,delivery uptime feed")
 	want(rows["Hilltop messages"], "10m,report,4320,4320,0,100.00,0,29,99.30,100.00,0,0,0,2026-11-01 00:00,feed")
 	want(rows["Never installed messages"], "10m,report,4320,0,4320,0.00,0,0,0.00,0.00,1,43200,43200,2026-11-01 00:00,delivery uptime feed")
 
@@ -104,7 +105,7 @@ func TestDeliveryReport(t *testing.T) {
 	spec["streams"] = []string{"*"}
 	e.root.must(200, "PUT", "/api/v1/reports/"+id, map[string]any{"name": "Contract", "spec": spec})
 	rows = csv("/api/v1/reports/" + id + "/preview")
-	if len(rows) != 5 || rows["Bridge wind_speed"] == nil || rows["Bridge air_temperature"] == nil || rows["Never installed messages"] == nil {
+	if len(rows) != 10 || rows["Bridge wind_speed"] == nil || rows["Bridge air_temperature"] == nil || rows["Never installed messages"] == nil {
 		t.Error(rows)
 	}
 
@@ -130,7 +131,7 @@ func TestDeliveryReport(t *testing.T) {
 
 	code, doc := e.root.raw("GET", "/api/v1/reports/"+id+"/pdf", "")
 	text := pdfText(t, []byte(doc))
-	for _, w := range []string{"Data delivery by day", "Never installed", "below the target of 98", "Data came late"} {
+	for _, w := range []string{"Messages delivered by day", "Readings delivered", "Never installed", "below the target of 98", "Data came late"} {
 		if code != 200 || !strings.Contains(text, w) {
 			t.Errorf("pdf: %d, lacks %q", code, w)
 		}
@@ -145,7 +146,7 @@ func TestDeliveryReport(t *testing.T) {
 	for _, a := range mail.sent[0].Attachments {
 		names = append(names, a.Name)
 	}
-	if s := strings.Join(names, " "); s != "contract-2026-11-01.csv contract-2026-11-01-outages.csv contract-2026-11-01-days.csv contract-2026-11-01.pdf" {
+	if s := strings.Join(names, " "); s != "contract-2026-11-01.csv contract-2026-11-01-outages.csv contract-2026-11-01-failures.csv contract-2026-11-01-days.csv contract-2026-11-01.pdf" {
 		t.Error(s)
 	}
 }
@@ -186,5 +187,87 @@ func TestLateSamples(t *testing.T) {
 	}
 	if n, m := count(`SELECT count(*) FROM late_samples`), count(`SELECT count(*) FROM sent_streams`); n != 1 || m != 2 {
 		t.Fatal(n, m)
+	}
+}
+
+// Every message that was due is in the log, with what became of it and why.
+func TestDeliveryLog(t *testing.T) {
+	e := newEnv(t, "api_delivery_log")
+	now := time.Now().UTC().Truncate(24 * time.Hour).Add(12 * time.Hour) // the report is on the day before
+	e.eng.Now = func() time.Time { return now }
+	from := now.Add(-36 * time.Hour)
+	ws := e.workspace("Roads", "roads")
+	labels := map[string]string{"kind": "weather-station"}
+	id, token := e.device(ws, "Bridge", labels, "")
+	dev := e.as("Device " + token)
+	at := func(minutes int) string { return from.Add(time.Duration(minutes) * time.Minute).Format(time.RFC3339) }
+	var batch []map[string]any
+	for m := 0; m < 24*60; m += 10 {
+		values := map[string]any{"air_temperature": 4.5, "wind_speed": 12}
+		if m == 50 {
+			delete(values, "wind_speed")
+		}
+		if m < 100 || m > 150 {
+			batch = append(batch, map[string]any{"ts": at(m), "values": values})
+		}
+	}
+	dev.must(202, "POST", "/api/v1/ingest", batch)
+	if _, err := e.dbExec(`DELETE FROM late_samples`); err != nil {
+		t.Fatal(err)
+	}
+	// Two that the edge node could not read, one that the server refuses.
+	line := func(m int, reason string) string { return `{"ts": "` + at(m) + `", "reason": "` + reason + `"}` + "\n" }
+	if code, body := dev.raw("POST", "/api/v1/device/failures", line(50, "No wind")+line(100, "No answer")+line(110, "No answer")); code != 202 {
+		t.Fatal(code, body)
+	}
+	dev.must(400, "POST", "/api/v1/device/failures", map[string]any{"reason": "no time"})
+	dev.must(400, "POST", "/api/v1/ingest", map[string]any{"ts": at(120), "values": map[string]any{"bad name!": 1}})
+	typ := e.root.must(201, "POST", "/api/v1/workspaces/"+ws+"/device-types", map[string]any{"name": "strict", "spec": map[string]any{
+		"strict": true, "streams": []map[string]any{{"name": "air_temperature", "type": "number"}, {"name": "wind_speed", "type": "number"}}}})["id"].(string)
+	if _, err := e.dbExec(`UPDATE resources SET device_type_id = $1 WHERE id = $2`, typ, id); err != nil {
+		t.Fatal(err)
+	}
+	dev.must(400, "POST", "/api/v1/ingest", map[string]any{"ts": at(130), "values": map[string]any{"other": 1}})
+
+	rep := e.root.must(201, "POST", "/api/v1/workspaces/"+ws+"/reports", map[string]any{"name": "Contract", "spec": map[string]any{
+		"kind": "delivery", "labels": labels, "period": "day", "every": "10m", "recipients": []string{"ops@example.com"}}})["id"].(string)
+	p := e.root.must(200, "GET", "/api/v1/reports/"+rep+"/preview", nil)
+	for _, w := range []string{"Messages: 144 expected, 138 received, 6 missing", "Sensor readings: 288 expected, 275 received, 13 missing",
+		"- Nothing came from the device: 3", "- No answer: 2", "- Refused by the server: "} {
+		if !strings.Contains(p["text"].(string), w) {
+			t.Errorf("lacks %q: %s", w, p["text"])
+		}
+	}
+	if n := strings.Count(p["failures"].(string), "\n"); n != 6 { // the head, part of one, twice no answer, nothing, refused, nothing
+		t.Error(p["failures"])
+	}
+	_, log := e.root.raw("GET", "/api/v1/reports/"+rep+"/log", "")
+	lines := strings.Split(strings.TrimSpace(log), "\n")
+	if len(lines) != 145 {
+		t.Fatal(len(lines), log)
+	}
+	day := from.Format("2006-01-02")
+	for i, w := range map[int]string{
+		1:  "Bridge," + day + " 00:00:00,received," + day + " 00:00:00,,2,2,,,",
+		6:  "Bridge," + day + " 00:50:00,incomplete," + day + " 00:50:00,,2,1,wind_speed,,No wind",
+		11: "Bridge," + day + " 01:40:00,missing,,,2,0,air_temperature wind_speed,,No answer",
+		13: "Bridge," + day + " 02:00:00,missing,,,2,0,air_temperature wind_speed,,Nothing came from the device",
+	} {
+		if lines[i] != w {
+			t.Errorf("line %d: %s", i, lines[i])
+		}
+	}
+	if !strings.Contains(lines[14], "Refused by the server") {
+		t.Error(lines[14])
+	}
+	_, log = e.root.raw("GET", "/api/v1/reports/"+rep+"/log?failures=true", "")
+	if n := strings.Count(log, "\n"); n != 8 {
+		t.Error(n, log)
+	}
+	// Data that can't be read at all is noted by when it came.
+	dev.must(400, "POST", "/api/v1/ingest", map[string]any{"values": 5})
+	all, err := e.db.Failures(t.Context(), id, time.Now().Add(-time.Minute), time.Now().Add(time.Minute))
+	if err != nil || len(all) == 0 {
+		t.Fatal(all, err)
 	}
 }
