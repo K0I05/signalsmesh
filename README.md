@@ -206,6 +206,18 @@ Paths use dots and `[n]`; nested readings become streams like `battery.volts`. U
 added to the workspace when `createDevices` is on (within its quota). `verify` checks a header against
 a workspace secret. The web page has a **Test** box that converts a pasted message without storing it.
 
+For a system that does not post, an integration can **fetch** a web address that answers with JSON:
+
+```json
+{"items": "stations", "device": "id", "time": "observed", "values": "data", "createDevices": true,
+ "fetch": {"url": "https://api.example.com/latest?token=${secret:weather-key}", "every": 600,
+           "headers": {"X-Api-Key": "${secret:other-key}"}}}
+```
+
+`every` is in seconds, 60 to 86400. Messages that are not newer than the last one of their device are left out, and so are those of
+devices you do not have, unless `createDevices` is on. An address that fails is asked less and less often, down to every 2 hours. Answers
+hold at most 8 MiB, and a redirect to another host is refused so that keys do not leak. **Test** without a message fetches at once.
+
 Integrations can also carry **downlinks** back. Add a `downlink` block and `downlink` commands for the
 integration's devices go out through the other system (the device's IDs come from its last uplink):
 
@@ -937,6 +949,25 @@ All servers together make at most 80,000 requests a day to the weather service, 
 maps stop at 50,000 and warnings at 70,000, so that road forecasts go on. With places in more than about 6 areas of 5 degrees, warnings
 look at every second or third picture. The credit of [Road forecasts](#road-forecasts) applies to the radar too.
 
+### Public stations
+
+Weather, road and tide stations that others publish can be devices: **Add public stations** on the Devices page finds them on a map. The
+[guide](docs/public-stations.md) lists the sources and their limits. The server looks at each station every 10 to 12 minutes, less often
+while it has nothing (up to every 2 hours), and stores only what is new. A station that several workspaces have is asked for once.
+
+| Method | Path | |
+| --- | --- | --- |
+| GET | `/api/v1/feeds` | The sources, with their credits |
+| GET | `/api/v1/feeds/{source}/stations?area=south,west,north,east` | Stations in an area of at most 12 by 12 degrees, up to 500 |
+| POST | `/api/v1/workspaces/{id}/feeds/{source}` | Add some: `{"area": "44,-64,45,-63", "stations": ["CYAA"], "labels": {"region": "north"}}` (editor) |
+| GET | `/api/v1/devices/{id}/feed` | The station a device is read from, when it was looked at, and its problem if it has one |
+
+Streams have the names and units of our own stations: `temperature`, `dewpoint`, `humidity`, `pressure`, `pressure_sea_level`,
+`wind_speed`, `wind_gust`, `wind_direction`, `visibility`, `precipitation_1h`, `pavement1.surface_temperature` and so on. Tide gauges have
+`water_level` and `water_level_predicted`, in m. The server needs a way out to `aviationweather.gov`, `api.weather.gc.ca`,
+`dd.weather.gc.ca`, `api.weather.gov`, `mesonet.agron.iastate.edu` and `api.tidesandcurrents.noaa.gov`; it tells them nothing about you.
+`SIGNALSMESH_STATION_FEEDS=false` switches all of it off.
+
 ### LoRaWAN network server
 
 SignalsMesh can be the LoRaWAN network server itself, so gateways talk to it directly with no The
@@ -1007,6 +1038,7 @@ and regions other than US915 and EU868.
 | `SIGNALSMESH_IMAGE_KEEP_DAYS` | `30` (days camera pictures are kept; `0` keeps them for good) |
 | `SIGNALSMESH_SIGNAL_LOG_DAYS` | `90` (days the event logs of traffic signals are kept; `0` keeps them for good) |
 | `SIGNALSMESH_WEATHER_URL` | `https://geo.weather.gc.ca/geomet`, the public weather service for [road forecasts](#road-forecasts) and the [radar](#weather-radar); `off` for none |
+| `SIGNALSMESH_STATION_FEEDS` | `true`; `false` to leave out [public stations](#public-stations) |
 | `SIGNALSMESH_MAP_TILES` | `https://tile.openstreetmap.org/{z}/{x}/{y}.png`; your own tile server for private or offline sites, `off` for no background |
 | `SIGNALSMESH_MAP_ATTRIBUTION` | OpenStreetMap's credit; the credit your tile server asks for, as HTML |
 | `SIGNALSMESH_ANTHROPIC_API_KEY` | unset; install-wide key for the assistant (a workspace secret `ANTHROPIC_API_KEY` wins) |
@@ -1133,7 +1165,7 @@ token or a sign-in session).
 | GET | `/api/v1/workspaces/{id}/work-zones/map` | Those in `?bbox=south,west,north,east`, those of feeds too |
 | GET, POST | `/api/v1/workspaces/{id}/work-zone-sources` | WZDx feeds to read (`name`, `url`, `area`, `enabled`); `PUT` and `DELETE /api/v1/work-zone-sources/{id}`, `POST .../read` reads one now |
 | GET, PUT, DELETE | `/api/v1/workspaces/{id}/work-zone-feed` | The feed for others and its address (`publisher`, `contactName`, `contactEmail`, `publicDomain`; `renew` makes a new address) |
-| GET | `/api/v1/feeds/work-zones/{token}` | That feed, as WZDx 4.2, for anyone who has the address |
+| GET | `/api/v1/wzdx/{token}` | That feed, as WZDx 4.2, for anyone who has the address |
 | GET, POST | `/api/v1/workspaces/{id}/response-plans` | Response plans (`?above=true` with those of the workspaces above) |
 | GET, PUT, DELETE | `/api/v1/response-plans/{id}` | Read, change, delete one |
 | POST | `/api/v1/grants` | Share a device or a label selector; pass on a received share with `parentGrantId` |

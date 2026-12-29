@@ -17,20 +17,7 @@ import (
 
 var labelKeyRe = ingest.ValidStream // same character rules as stream names
 
-func validLabels(l map[string]string) string {
-	if len(l) > 50 {
-		return "at most 50 labels"
-	}
-	for k, v := range l {
-		if !labelKeyRe(k) {
-			return "label keys use letters, digits, _ . - (max 64)"
-		}
-		if len(v) > 200 {
-			return "label values are at most 200 characters"
-		}
-	}
-	return ""
-}
+func validLabels(l map[string]string) string { return ingest.CheckLabels(l) }
 
 // parseLabelQuery reads ?label=key=value parameters.
 func parseLabelQuery(r *http.Request) (map[string]string, bool) {
@@ -348,6 +335,9 @@ func (s *Server) deleteDevice(w http.ResponseWriter, r *http.Request, c *caller)
 func (s *Server) rotateDeviceToken(w http.ResponseWriter, r *http.Request, c *caller) {
 	d, _, ok := s.loadResource(w, r, c, access.PermManage, "")
 	if !ok {
+		return
+	}
+	if s.readOnly(w, r, d) {
 		return
 	}
 	token, err := s.db.RotateDeviceToken(r.Context(), d.ID)

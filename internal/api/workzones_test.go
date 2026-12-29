@@ -121,7 +121,7 @@ func TestWorkZones(t *testing.T) {
 	}
 	read := func(token string, want int) []byte {
 		t.Helper()
-		res, err := http.Get(e.srv.URL + "/api/v1/feeds/work-zones/" + token)
+		res, err := http.Get(e.srv.URL + "/api/v1/wzdx/" + token)
 		if err != nil {
 			t.Fatal(err)
 		}

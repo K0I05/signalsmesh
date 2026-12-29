@@ -126,7 +126,7 @@ func (s *Store) CreateIntegration(ctx context.Context, in Integration) (Integrat
 // UpdateIntegration changes an integration's name, converter and switch.
 func (s *Store) UpdateIntegration(ctx context.Context, in Integration) (Integration, error) {
 	return scanIntegration(s.db.QueryRow(ctx, `
-		UPDATE integrations SET name = $2, spec = $3, enabled = $4, updated_at = now() WHERE id::text = $1
+		UPDATE integrations SET name = $2, spec = $3, enabled = $4, updated_at = now(), due = now(), fails = 0 WHERE id::text = $1
 		RETURNING `+integrationCols, in.ID, in.Name, in.Spec, in.Enabled))
 }
 
@@ -305,4 +305,32 @@ func (s *Store) StreamStats(ctx context.Context, ids, streams []string, from, to
 		var x StreamStat
 		return x, r.Scan(&x.ResourceID, &x.Stream, &x.Count, &x.Min, &x.Avg, &x.Max, &x.Last, &x.LastText)
 	})
+}
+
+// Fetching is an integration that is due to fetch its data.
+type Fetching struct {
+	Integration
+	Fails int
+	Seen  map[string]time.Time // newest message of each device key
+}
+
+// DueFetches returns the integrations that are to fetch their data now.
+func (s *Store) DueFetches(ctx context.Context, now time.Time, most int) ([]Fetching, error) {
+	rows, err := s.db.Query(ctx, `SELECT `+integrationCols+`, fails, seen FROM integrations
+		WHERE enabled AND spec ? 'fetch' AND due <= $1 ORDER BY due, id LIMIT $2`, now, most)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Fetching, error) {
+		var x Fetching
+		i := &x.Integration
+		err := r.Scan(&i.ID, &i.WorkspaceID, &i.Name, &i.Spec, &i.Enabled, &i.Received, &i.LastSeenAt, &i.LastError, &i.CreatedAt, &x.Fails, &x.Seen)
+		return x, err
+	})
+}
+
+// Fetched keeps how a fetch went, and when the next one is due.
+func (s *Store) Fetched(ctx context.Context, x Fetching, due time.Time) error {
+	_, err := s.db.Exec(ctx, `UPDATE integrations SET fails = $2, seen = $3, due = $4 WHERE id::text = $1`, x.ID, x.Fails, x.Seen, due)
+	return err
 }

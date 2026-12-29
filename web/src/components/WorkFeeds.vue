@@ -45,7 +45,7 @@ async function attempt(fn: () => Promise<unknown>, done: string, into = error) {
 }
 
 // ---- the one for others ----
-const address = computed(() => (out.value?.token ? `${location.origin}/api/v1/feeds/work-zones/${out.value.token}` : ''))
+const address = computed(() => (out.value?.token ? `${location.origin}/api/v1/wzdx/${out.value.token}` : ''))
 const publishing = ref(false)
 const pub = ref({ publisher: '', contactName: '', contactEmail: '', publicDomain: false })
 function startPublish() {
