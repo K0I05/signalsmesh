@@ -637,7 +637,7 @@ func testDevice(ctx context.Context, cfg *Config) JobResult {
 			}
 		}
 		for _, err := range errs[:min(len(errs), 50)] {
-			out.Errors = append(out.Errors, err.Error())
+			out.Errors = append(out.Errors, strings.TrimPrefix(err.Error(), "test: ")) // its name here
 		}
 	}
 	return out

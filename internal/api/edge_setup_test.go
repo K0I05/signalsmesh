@@ -91,6 +91,16 @@ func TestEdgeSetupRules(t *testing.T) {
 	add(400, map[string]any{"name": "Copy", "spec": map[string]any{"url": "http://10.0.0.9/a.jpg", "password": secretMask}})
 	put(400, map[string]any{"url": "http://10.0.0.9/b.jpg", "token": "smd_x"})
 
+	// Pausing leaves the settings alone.
+	e.root.must(200, "PUT", base+"/devices/"+id, map[string]any{"enabled": false})
+	if got := jsonText(sync(token, 200)["setup"]); strings.Contains(got, id) {
+		t.Fatalf("paused: %s", got)
+	}
+	e.root.must(200, "PUT", base+"/devices/"+id, map[string]any{"enabled": true})
+	if got := jsonText(sync(token, 200)["setup"]); !strings.Contains(got, "sesame") {
+		t.Fatalf("resumed: %s", got)
+	}
+
 	// Which devices.
 	add(409, map[string]any{"name": "Gate"})
 	add(400, map[string]any{"name": ""})

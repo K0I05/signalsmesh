@@ -1076,6 +1076,53 @@ export interface ConverterSpec {
   downlink?: { kind: 'ttn' | 'chirpstack' | 'webhook'; url: string; secret?: string; webhook?: string }
   fetch?: { url: string; every: number; headers?: Record<string, string> } // every is in seconds
 }
+// Edge nodes whose devices are set up in the app.
+export interface EdgeNode {
+  id: string
+  name: string
+  workspaceId: string
+  seenAt?: string
+  revision: string // of what it should use
+  devices: number
+  report?: {
+    version: string
+    revision: string // of what it uses
+    allowWrites: boolean
+    problem?: string
+    devices: Record<string, { problem?: string; lastPoll?: string; lastError?: string; backlogBytes?: number }>
+    file: { kind: string; name: string; address: string; lastPoll?: string; lastError?: string }[] | null
+    rules?: string[]
+  }
+}
+export interface EdgeDevice {
+  id: string
+  deviceName: string
+  workspaceId: string
+  nodeId: string
+  section: string
+  name: string
+  spec?: Record<string, any> // for admins
+  enabled: boolean
+  updatedBy: string
+  updatedAt: string
+}
+export interface EdgeResult {
+  values?: Record<string, unknown>
+  lines?: string[]
+  errors?: string[]
+  found?: { name: string; spec: Record<string, any> }[]
+}
+export interface EdgeDeviceNew {
+  section: string
+  spec: Record<string, any>
+  enabled?: boolean
+  deviceId?: string
+  name?: string
+  workspaceId?: string
+  labels?: Record<string, string>
+  deviceTypeId?: string
+}
+
 export interface Integration {
   id: string
   workspaceId: string
@@ -1941,6 +1988,18 @@ export const api = {
       `/api/v1/workspaces/${ws}/quota`,
     ),
   saveQuota: (ws: string, q: Quota) => put<Quota>(`/api/v1/workspaces/${ws}/quota`, q),
+
+  // Edge nodes
+  edgeNodes: (ws: string) => items<EdgeNode>(`/api/v1/workspaces/${ws}/edge-nodes?below=true`),
+  createEdgeNode: (ws: string, n: { name?: string; deviceId?: string }) => post<{ node: EdgeNode; token?: string; server: string }>(`/api/v1/workspaces/${ws}/edge-nodes`, n),
+  edgeNode: (id: string) => request<{ node: EdgeNode; items: EdgeDevice[]; secrets: boolean; server: string }>(`/api/v1/edge-nodes/${id}`),
+  addEdgeDevice: (node: string, d: EdgeDeviceNew) => post<EdgeDevice>(`/api/v1/edge-nodes/${node}/devices`, d),
+  updateEdgeDevice: (d: { id: string; nodeId: string; section?: string; spec?: Record<string, any>; enabled?: boolean }) =>
+    put<EdgeDevice>(`/api/v1/edge-nodes/${d.nodeId}/devices/${d.id}`, { section: d.section, spec: d.spec, enabled: d.enabled }),
+  removeEdgeDevice: (d: EdgeDevice) => del(`/api/v1/edge-nodes/${d.nodeId}/devices/${d.id}`),
+  startEdgeJob: (node: string, j: { kind: string; section?: string; spec?: Record<string, any>; deviceId?: string }) => post<{ id: string }>(`/api/v1/edge-nodes/${node}/jobs`, j),
+  edgeJob: (node: string, id: string) => request<{ job: { result?: EdgeResult }; late: boolean }>(`/api/v1/edge-nodes/${node}/jobs/${id}`),
+  deviceEdge: (id: string) => request<{ device: EdgeDevice | null; nodeName?: string; canEdit?: boolean; isNode: boolean }>(`/api/v1/devices/${id}/edge`),
 
   // Secrets and integrations
   secrets: (ws: string) => request<{ items: Secret[]; enabled: boolean }>(`/api/v1/workspaces/${ws}/secrets`),

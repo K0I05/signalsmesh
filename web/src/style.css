@@ -1180,3 +1180,35 @@ td > .pill { white-space: nowrap; }
 .winter-guide td { padding: 4px 6px 4px 0; }
 .winter-guide td input { width: 84px; }
 .winter-more { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 16px; }
+
+/* Edge nodes */
+.edge-back { margin: 0 0 4px; font-size: 14px; }
+.edge-state { margin-left: 0; }
+.edge-acts { justify-content: flex-end; flex-wrap: nowrap; }
+.edge-choice { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.edge-choice p { grid-column: 1 / -1; margin: 0; }
+.edge-choice button { display: flex; flex-direction: column; gap: 4px; text-align: left; background: var(--raised); color: inherit; border: 1px solid var(--line-strong); padding: 12px 14px; }
+.edge-choice button:hover { border-color: var(--accent); background: var(--picked); }
+.edge-choice small { color: var(--muted); line-height: 1.4; }
+.modal .edge-form { align-items: start; }
+.edge-form label:not(.check, .full, .bare) { flex: 1 1 210px; max-width: 380px; }
+.edge-form label:not(.check) > :is(input, select, textarea) { width: 100%; box-sizing: border-box; }
+.edge-form label.check { align-items: flex-start; }
+.edge-form p { margin: 0; }
+.edge-form .edge-head { display: flex; align-items: center; gap: 12px; }
+.edge-form .edge-head .link { font-weight: 400; font-size: 13px; margin-left: auto; }
+.edge-form details .form { padding-top: 12px; }
+.edge-form summary { cursor: pointer; font-size: 14px; }
+.edge-points { overflow-x: auto; }
+.edge-points td, .edge-points th { padding: 4px 8px 4px 0; vertical-align: middle; }
+.edge-points th { font-size: 13px; }
+.edge-points td > label { display: block; min-width: 84px; }
+.edge-points td select { min-width: 100px; }
+.edge-points td > label.check { min-width: 0; text-align: center; }
+.edge-points td .form { padding: 8px 0 12px 12px; border-left: 3px solid var(--accent); }
+.edge-points > button { margin-top: 8px; }
+.edge-drop { font-size: 20px; line-height: 1; margin-left: 8px; text-decoration: none; }
+.edge-result { background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: 12px; max-height: 300px; overflow: auto; }
+.edge-result td { padding: 4px 8px 4px 0; }
+@media (max-width: 700px) { .edge-acts { flex-wrap: wrap; } }
+.edge-good { color: var(--good); font-weight: 600; }

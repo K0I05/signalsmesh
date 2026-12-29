@@ -351,19 +351,22 @@ func (s *Server) updateEdgeDevice(w http.ResponseWriter, r *http.Request, c *cal
 	if !decode(w, r, &in) {
 		return
 	}
-	full, ok := s.edgeSpec(w, in.Section, x.Name, in.Spec, &x)
-	if !ok {
-		return
+	full := x.Spec
+	if in.Spec != nil { // without it, this only pauses or resumes
+		if full, ok = s.edgeSpec(w, in.Section, x.Name, in.Spec, &x); !ok {
+			return
+		}
+		var err error
+		if x.Spec, x.Sealed, err = s.sealEdge(full, "edge:"+x.ID); errors.Is(err, auth.ErrNoKey) {
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		} else if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		x.Section = in.Section
 	}
-	var err error
-	if x.Spec, x.Sealed, err = s.sealEdge(full, "edge:"+x.ID); errors.Is(err, auth.ErrNoKey) {
-		writeError(w, http.StatusConflict, err.Error())
-		return
-	} else if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	x.Section, x.UpdatedBy = in.Section, c.user.Email
+	x.UpdatedBy = c.user.Email
 	if in.Enabled != nil {
 		x.Enabled = *in.Enabled
 	}

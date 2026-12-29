@@ -322,6 +322,30 @@ smedge check -config deploy/edge/edge.example.yaml      # read every point once
 smedge run -config deploy/edge/edge.example.yaml
 ```
 
+#### Setting it up in the app
+
+Instead of writing a file for each edge node, add it under **Edge nodes** in the app. It shows a file with four settings,
+`server`, `token`, `dataDir` and `app`, to start `smedge` with. All equipment is then set up in forms, for every protocol below:
+**Test connection** has the edge node read it once with the settings as typed, and **Find on its network** lists BACnet
+devices and ONVIF cameras. A change arrives within seconds, without a restart. The
+[devices guide](docs/devices.md#set-it-up-in-the-app) shows it with pictures.
+
+- An edge node that runs already gets `app: {}` in its file, next to the `token` of its own device. What the file has goes on as
+  before, is not interrupted by changes in the app, and is listed there. One device can only be read by one of the two.
+- **Writing needs two keys:** `writable` on the point or device in the app, and `allowWrites: true` under `app` in the file.
+  Without the second, nothing from the app is ever written to, whoever set it up. Pan, tilt and zoom of a camera is not writing.
+- **It can't cut itself off.** The server's address and the token are only in the file. A setup that the edge node can't
+  start with, or that makes it stop three times in a row, is left for the last one that worked, and the page says why. A mistake in
+  one device leaves the others alone. The setup is kept on disk, readable only by the user that runs `smedge`, so it starts without the server.
+- Only admins of the edge node's workspace see and change this. The equipment can be in that workspace or in one inside it, and signs in through
+  the edge node, so it needs no token. Changes are in the audit log.
+- Passwords, SNMP communities and the values of headers are encrypted with `SIGNALSMESH_SECRET_KEY` and not shown again. When the address changes,
+  they have to be typed again. The edge node gets them over its connection to the server, so use https. To keep one off the server, write `${SMEDGE_NAME}` and set
+  that variable on the edge computer; only names that start with `SMEDGE_` work here.
+- Certificates for OPC UA are files in `certs` under `dataDir`, or in `certDir` under `app`; the app only knows their names.
+- The rules that an edge node runs by itself, such as `queueWarnings`, stay in the file and can only use equipment that is in the file.
+- Both kinds of equipment have a buffer of `maxBufferMB` of their own.
+
 **Modbus** points name a table (`holding`, `input`, `coil`, `discrete`), an address, a type
 (`uint16` default, `int16`, `uint32`, `int32`, `float32`, `uint64`, `int64`, `float64`), `wordSwap`
 for meters that put the low word first, and `scale`/`offset`. Neighbouring points are read in one

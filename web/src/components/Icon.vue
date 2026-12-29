@@ -22,6 +22,7 @@ const SHAPES: Record<string, string> = {
   calculations: 'M4 5h5M6.5 2.5v5M12 5h5M4 12.5l4 4M8 12.5l-4 4M12 13h5M12 16h5',
   automations: 'M11 2.5 4.5 11.5H9L8 17.5l7-9.5h-4.5z',
   types: 'M3.5 3.5h6l7 7-6 6-7-7zM6.7 6.7h.1',
+  edge: 'M3 3.5h14v6H3zM5.8 6.5h.1M8.3 6.5h.1M10 9.5v3M4.5 12.5h11M4.5 12.5v2M15.5 12.5v2M10 12.5v2M3 14.5h3V17H3zM8.5 14.5h3V17h-3zM14 14.5h3V17h-3z',
   firmware: 'M10 12.5V3M6.5 6.5 10 3l3.5 3.5M3.5 12v4.5h13V12',
   lorawan: 'M10 10v7M7.5 17h5M6.8 12.5a4.5 4.5 0 1 1 6.4 0M4.3 15a8 8 0 1 1 11.4 0',
   integrations: 'M7 3v4M13 3v4M5 7h10v3a5 5 0 0 1-10 0zM10 15v3',
