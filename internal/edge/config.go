@@ -1,5 +1,5 @@
 // Package edge is the SignalsMesh edge node: it reads local equipment
-// (Modbus TCP, OPC UA, BACnet/IP and NTCIP), accepts readings from local devices, buffers
+// (PLCs, Modbus TCP, OPC UA, BACnet/IP and NTCIP), accepts readings from local devices, buffers
 // everything on disk while the server is unreachable, forwards it in order
 // when the link comes back, and carries out write commands from the server.
 package edge
@@ -44,6 +44,8 @@ type Config struct {
 	Token string `json:"token"`
 	// Modbus lists the Modbus TCP devices to poll.
 	Modbus []ModbusDevice `json:"modbus"`
+	// PLC lists the PLCs to read in their maker's own protocol.
+	PLC []PLCDevice `json:"plc"`
 	// OPCUA lists the OPC UA servers to read.
 	OPCUA []OPCUADevice `json:"opcua"`
 	// BACnet lists the BACnet/IP devices to read.
@@ -103,6 +105,7 @@ type OPCUAPoint struct {
 	Scale    float64 `json:"scale"`
 	Offset   float64 `json:"offset"`
 	Writable bool    `json:"writable"`
+	Limits
 	// Deadband skips changes smaller than this (in the stream's units)
 	// when subscribed.
 	Deadband float64 `json:"deadband"`
@@ -133,7 +136,8 @@ type BACnetPoint struct {
 	Scale    float64 `json:"scale"`
 	Offset   float64 `json:"offset"`
 	Writable bool    `json:"writable"`
-	Priority int     `json:"priority"` // write priority 1-16, default 16
+	Limits
+	Priority int `json:"priority"` // write priority 1-16, default 16
 
 	object   bacnet.ObjectID
 	property uint32
@@ -159,6 +163,7 @@ type ModbusPoint struct {
 	Scale    float64 `json:"scale"` // value = raw * scale + offset; scale defaults to 1
 	Offset   float64 `json:"offset"`
 	Writable bool    `json:"writable"` // the server may set it with a write command
+	Limits
 }
 
 // Duration is a time.Duration written as "10s" in YAML.
@@ -230,6 +235,9 @@ func (c *Config) check() error {
 	}
 	names := map[string]bool{}
 	if err := c.checkModbus(names); err != nil {
+		return err
+	}
+	if err := c.checkPLC(names); err != nil {
 		return err
 	}
 	if err := c.checkOPCUA(names); err != nil {
@@ -309,6 +317,9 @@ func (c *Config) checkOPCUA(names map[string]bool) error {
 			if p.Scale == 0 {
 				p.Scale = 1
 			}
+			if err := p.Limits.check(p.Writable); err != nil {
+				return fmt.Errorf("%s point %s: %w", where, p.Stream, err)
+			}
 			if p.Deadband < 0 {
 				return fmt.Errorf("%s point %s: deadband can't be negative", where, p.Stream)
 			}
@@ -359,6 +370,9 @@ func (c *Config) checkBACnet(names map[string]bool) error {
 			p.object, p.property = o, prop
 			if p.Scale == 0 {
 				p.Scale = 1
+			}
+			if err := p.Limits.check(p.Writable); err != nil {
+				return fmt.Errorf("%s: %w", pw, err)
 			}
 			if p.Priority == 0 {
 				p.Priority = 16
@@ -423,6 +437,9 @@ func (c *Config) checkModbus(names map[string]bool) error {
 			}
 			if p.Scale == 0 {
 				p.Scale = 1
+			}
+			if err := p.Limits.check(p.Writable); err != nil {
+				return fmt.Errorf("%s: %w", pw, err)
 			}
 			if p.Writable && p.Table != "holding" && p.Table != "coil" {
 				return fmt.Errorf("%s: only holding registers and coils can be written", pw)

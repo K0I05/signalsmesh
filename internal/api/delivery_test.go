@@ -80,11 +80,11 @@ func TestDeliveryReport(t *testing.T) {
 		}
 	}
 	rows := csv("/api/v1/reports/" + id + "/preview")
-	// 36 of 720 hours missing is 5 %. every, from, expected, received, missing, %, late, feed, uptime, outages, minutes, longest, counted from, below
-	want(rows["Bridge all"], "10m,report,4320,4104,216,95.00,0,95.00,95.00,1,2160,2160,2026-11-01 00:00,delivery uptime feed")
+	// 36 of 720 hours missing is 5 %. every, from, expected, received, missing, %, extra, late, feed, uptime, outages, minutes, longest, counted from, below
+	want(rows["Bridge messages"], "10m,report,4320,4104,216,95.00,0,0,95.00,95.00,1,2160,2160,2026-11-01 00:00,delivery uptime feed")
 	// 28 samples waited over 15 minutes, for 5 hours less the last of them.
-	want(rows["Hilltop all"], "10m,report,4320,4320,0,100.00,29,99.30,100.00,0,0,0,2026-11-01 00:00,feed")
-	want(rows["Never installed all"], "10m,report,4320,0,4320,0.00,0,0.00,0.00,1,43200,43200,2026-11-01 00:00,delivery uptime feed")
+	want(rows["Hilltop messages"], "10m,report,4320,4320,0,100.00,0,29,99.30,100.00,0,0,0,2026-11-01 00:00,feed")
+	want(rows["Never installed messages"], "10m,report,4320,0,4320,0.00,0,0,0.00,0.00,1,43200,43200,2026-11-01 00:00,delivery uptime feed")
 
 	// The label of a device goes before the report; streams are counted one by one.
 	if _, err := e.dbExec(`UPDATE resources SET labels = labels || '{"report_every": "5m"}' WHERE id = $1`, buffered); err != nil {
@@ -100,6 +100,14 @@ func TestDeliveryReport(t *testing.T) {
 		t.Error(r)
 	}
 
+	// Or each that a device sends itself, which leaves out the forecast.
+	spec["streams"] = []string{"*"}
+	e.root.must(200, "PUT", "/api/v1/reports/"+id, map[string]any{"name": "Contract", "spec": spec})
+	rows = csv("/api/v1/reports/" + id + "/preview")
+	if len(rows) != 5 || rows["Bridge wind_speed"] == nil || rows["Bridge air_temperature"] == nil || rows["Never installed messages"] == nil {
+		t.Error(rows)
+	}
+
 	// Without a rate it is estimated, and the present month ends now.
 	if _, err := e.dbExec(`UPDATE resources SET labels = labels - 'report_every'`); err != nil {
 		t.Fatal(err)
@@ -112,11 +120,11 @@ func TestDeliveryReport(t *testing.T) {
 		t.Error(text)
 	}
 	rows = csv("/api/v1/reports/" + id + "/preview")
-	if r := rows["Hilltop all"]; r[0] != "10m" || r[1] != "estimate" || r[2] != "4320" {
+	if r := rows["Hilltop messages"]; r[0] != "10m" || r[1] != "estimate" || r[2] != "4320" {
 		t.Error(r)
 	}
 
-	if r := rows["Never installed all"]; r[0] != "10m" || r[1] != "others" || r[5] != "0.00" {
+	if r := rows["Never installed messages"]; r[0] != "10m" || r[1] != "others" || r[5] != "0.00" {
 		t.Error(r)
 	}
 
