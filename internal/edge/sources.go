@@ -17,8 +17,8 @@ import (
 	"github.com/K0I05/signalsmesh/internal/modbus"
 )
 
-// Source is one piece of equipment the edge node polls: a Modbus unit, an
-// OPC UA server, a BACnet device or a roadside device (NTCIP), mapped to
+// Source is one piece of equipment the edge node polls: a PLC, a Modbus
+// unit, an OPC UA server, a BACnet device or a roadside device (NTCIP), mapped to
 // one SignalsMesh device.
 type Source interface {
 	Kind() string
@@ -78,6 +78,9 @@ func OpenSources(cfg *Config) []Source {
 	for i := range cfg.Modbus {
 		d := &cfg.Modbus[i]
 		out = append(out, &modbusSource{dev: d, client: modbus.NewClient(d.Address)})
+	}
+	for i := range cfg.PLC {
+		out = append(out, newPLCSource(&cfg.PLC[i]))
 	}
 	for i := range cfg.OPCUA {
 		out = append(out, &opcuaSource{dev: &cfg.OPCUA[i]})
@@ -149,6 +152,9 @@ func (s *modbusSource) Write(stream string, value json.RawMessage) error {
 	if err := json.Unmarshal(value, &v); err != nil {
 		return errors.New("a register takes a number")
 	}
+	if err := pt.Limits.allow(v); err != nil {
+		return err
+	}
 	regs, err := modbus.Encode(pt.Type, (v-pt.Offset)/pt.Scale, pt.WordSwap)
 	if err != nil {
 		return err
@@ -218,6 +224,9 @@ func (s *bacnetSource) Write(stream string, value json.RawMessage) error {
 	}
 	switch x := v.(type) {
 	case float64:
+		if err := pt.Limits.allow(x); err != nil {
+			return err
+		}
 		v = (x - pt.Offset) / pt.Scale
 	case bool, nil: // nil relinquishes the priority slot
 	default:
@@ -621,6 +630,9 @@ func (s *opcuaSource) Write(stream string, value json.RawMessage) error {
 		return errors.New("value must be JSON")
 	}
 	if f, ok := v.(float64); ok {
+		if err := pt.Limits.allow(f); err != nil {
+			return err
+		}
 		v = (f - pt.Offset) / pt.Scale
 	}
 	s.mu.Lock()
