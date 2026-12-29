@@ -1,0 +1,164 @@
+apiVersion: signalsmesh/v1
+# Buoys, platforms, harbours and tide gauges.
+deviceTypes:
+- name: Met-ocean station
+  description: Buoy, platform, harbour or tide gauge. It may measure only some of these. Wave height is the significant one, and the period that of the highest energy.
+  spec:
+    strict: false
+    streams:
+    - {name: wind_speed, type: number, unit: m/s}
+    - {name: wind_direction, type: number, unit: "°"}
+    - {name: wind_gust, type: number, unit: m/s}
+    - {name: temperature, type: number, unit: "°C"}
+    - {name: pressure, type: number, unit: hPa}
+    - {name: water_temperature, type: number, unit: "°C"}
+    - {name: wave_height, type: number, unit: m}
+    - {name: wave_period, type: number, unit: s}
+    - {name: wave_direction, type: number, unit: "°"}
+    - {name: current_speed, type: number, unit: m/s}
+    - {name: current_direction, type: number, unit: "°"}
+    - {name: water_level, type: number, unit: m}
+    - {name: water_level_predicted, type: number, unit: m}
+    - {name: surge, type: number, unit: m}
+    - {name: sea_state, type: number}
+    - {name: icing, type: number}
+    - {name: pressure_change_3h, type: number, unit: hPa}
+calculations:
+- name: Met-ocean sensor checks
+  spec:
+    kind: quality
+    source: {labels: {kind: met-ocean}}
+    quality:
+      streams:
+        wind_speed: {min: 0, max: 103, stuck: {for: 24h}}
+        wind_gust: {min: 0, max: 103, stuck: {for: 24h}}
+        wind_direction: {min: 0, max: 360, stuck: {for: 6h, by: 10, while: {stream: wind_speed, above: 0.5}}}
+        temperature: {min: -60, max: 57, stuck: {for: 12h}}
+        pressure: {min: 850, max: 1080, jump: [{by: 5, in: 15m}, {by: 15, in: 1h}], stuck: {for: 24h}}
+        water_temperature: {min: -3, max: 40, jump: [{by: 6, in: 1h}], stuck: {for: 72h}}
+        wave_height: {min: 0, max: 35, stuck: {for: 48h}}
+        wave_period: {min: 0, max: 40}
+        wave_direction: {min: 0, max: 360}
+        current_speed: {min: 0, max: 10}
+        current_direction: {min: 0, max: 360}
+        water_level: {min: -20, max: 30, stuck: {for: 6h}}
+      agree:
+      - {name: Gusts are weaker than the wind, ok: wind_gust >= wind_speed - 0.5}
+      # They break before that.
+      - {name: Waves are steeper than water allows, ok: "wave_period <= 0 or waveSteepness(wave_height, wave_period) <= 0.12"}
+- name: Sea state
+  spec:
+    kind: expression
+    source: {labels: {kind: met-ocean}}
+    inputs:
+      wave_period: {stream: wave_period, maxAge: 1h}
+    outputs:
+    - {stream: sea_state, expr: seaState(wave_height)}
+    - {stream: sea_state_name, expr: "sea_state == null ? null : sea_state == 0 ? 'calm' : sea_state == 1 ? 'rippled' : sea_state == 2 ? 'smooth' : sea_state == 3 ? 'slight' : sea_state == 4 ? 'moderate' : sea_state == 5 ? 'rough' : sea_state == 6 ? 'very rough' : sea_state == 7 ? 'high' : sea_state == 8 ? 'very high' : 'phenomenal'"}
+    - {stream: wave_steepness, expr: "round(waveSteepness(wave_height, wave_period), 4)"}
+- name: Storm surge
+  spec:
+    # How far the water stands above the tide. It needs the predicted tide as a stream, against the same zero.
+    kind: expression
+    source: {labels: {kind: met-ocean}}
+    inputs:
+      water_level_predicted: {stream: water_level_predicted, maxAge: 20m}
+    outputs:
+    - {stream: surge, expr: "round(water_level - water_level_predicted, 3)"}
+- name: Ice from spray
+  spec:
+    # Overland's index for vessels of 20 to 75 m that steam into the wind.
+    kind: expression
+    source: {labels: {kind: met-ocean}}
+    inputs:
+      temperature: {stream: temperature, maxAge: 1h}
+      water_temperature: {stream: water_temperature, maxAge: 6h}
+    outputs:
+    - {stream: icing, expr: "round(icing(wind_speed, temperature, water_temperature), 1)"}
+- name: Pressure change in 3 hours
+  spec:
+    kind: expression
+    source: {labels: {kind: met-ocean}}
+    inputs:
+      recent: {stream: pressure_10m, window: 3h1m}
+      ago: {stream: pressure_10m, window: 2h30m}
+    when: len(recent) > len(ago)
+    outputs:
+    - {stream: pressure_change_3h, expr: "round(last(recent) - first(recent), 1)"}
+flows:
+- name: Wind at sea 10 minutes
+  spec:
+    source: {labels: {kind: met-ocean}, stream: wind_speed, directionStream: wind_direction}
+    aggregate: {fn: wind, window: 10m, across: device, grace: 1m}
+    output: {stream: wind_10m}
+- name: Current 10 minutes
+  spec:
+    source: {labels: {kind: met-ocean}, stream: current_speed, directionStream: current_direction}
+    aggregate: {fn: wind, window: 10m, across: device, grace: 1m}
+    output: {stream: current_10m}
+- name: Pressure 10 minutes
+  spec:
+    source: {labels: {kind: met-ocean}, stream: pressure}
+    aggregate: {fn: avg, window: 10m, across: device, grace: 1m}
+    output: {stream: pressure_10m}
+- name: Highest waves per hour
+  spec:
+    source: {labels: {kind: met-ocean}, stream: wave_height}
+    aggregate: {fn: max, window: 1h, across: device, grace: 5m}
+    output: {stream: wave_height_max_1h}
+- name: Highest water per hour
+  spec:
+    source: {labels: {kind: met-ocean}, stream: water_level}
+    aggregate: {fn: max, window: 1h, across: device, grace: 5m}
+    output: {stream: water_level_max_1h}
+alarmRules:
+- name: Gale at sea
+  spec:
+    source: {labels: {kind: met-ocean}, stream: wind_10m}
+    condition: {op: gte, value: 17.2}
+    severity: major
+- name: Very rough sea
+  spec:
+    source: {labels: {kind: met-ocean}, stream: wave_height}
+    condition: {op: gt, value: 4}
+    for: 20m
+    severity: major
+- name: Storm surge
+  spec:
+    source: {labels: {kind: met-ocean}, stream: surge}
+    condition: {op: gte, value: 0.6}
+    for: 20m
+    severity: major
+- name: Ice builds up on vessels
+  spec:
+    # From moderate on, about 0.7 cm an hour.
+    source: {labels: {kind: met-ocean}, stream: icing}
+    condition: {op: gte, value: 22.4}
+    for: 20m
+    severity: major
+- name: Pressure falls very fast
+  spec:
+    source: {labels: {kind: met-ocean}, stream: pressure_change_3h}
+    condition: {op: lte, value: -6}
+    severity: warning
+- name: Met-ocean sensor sends impossible readings
+  spec:
+    source: {labels: {kind: met-ocean}, stream: quality.bad}
+    condition: {op: gt, value: 0}
+    for: 15m
+    severity: warning
+dashboards:
+- name: Met-ocean
+  spec:
+    range: 24h
+    variables:
+    - {name: station, title: Station, labels: {kind: met-ocean}}
+    widgets:
+    - {id: now, type: value, title: Now, x: 0, y: 0, w: 4, h: 4, source: {variable: station}, streams: [wave_height, wind_speed, sea_state_name, surge, water_temperature]}
+    - {id: map, type: map, title: Sea state, x: 4, y: 0, w: 8, h: 4, source: {labels: {kind: met-ocean}}, streams: [sea_state], options: {rules: '>= 6 #d64545 "Very rough or worse", = 5 #f2a600 "Rough", = 4 #8fbf26 "Moderate", < 4 #00976e "Calm to slight"'}}
+    - {id: waves, type: chart, title: Waves, x: 0, y: 4, w: 6, h: 3, source: {variable: station}, streams: [wave_height, wave_period], options: {right: [wave_period]}}
+    - {id: tide, type: chart, title: "Water level, tide and surge", x: 6, y: 4, w: 6, h: 3, source: {variable: station}, streams: [water_level, water_level_predicted, surge]}
+    - {id: wind, type: chart, title: Wind (10 min), x: 0, y: 7, w: 6, h: 3, source: {variable: station}, streams: [wind_10m, wind_10m.max]}
+    - {id: air, type: chart, title: Pressure and air temperature, x: 6, y: 7, w: 6, h: 3, source: {variable: station}, streams: [pressure, temperature], options: {right: [temperature]}}
+    - {id: alarms, type: alarms, title: Open alarms, x: 0, y: 10, w: 4, h: 4, source: {}}
+    - {id: all, type: table, title: All stations, x: 4, y: 10, w: 8, h: 4, source: {labels: {kind: met-ocean}}, streams: [wave_height, sea_state_name, wind_10m, wind_10m.dir, current_10m, water_level, surge, icing]}

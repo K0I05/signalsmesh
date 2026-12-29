@@ -36,6 +36,7 @@ every setting.
 | [A highway corridor](docs/highway-corridor.md) | signs, weather, signals, cameras, approvals, incidents |
 | [High wind warnings](docs/high-wind.md) | gusts on signs, beacons above a limit |
 | [Road forecast](docs/road-forecast.md) | ice and grip in the next 24 hours |
+| [Air, water and sea](docs/air-water-sea.md) | air quality indexes, river and lake probes, buoys and tide gauges |
 | [Data quality](docs/data-quality.md) | which readings to trust, and what happens with the others |
 | [Data delivery and uptime](docs/data-delivery.md) | monthly figures for a contract: expected and received, feed, outages |
 | [Running a server](docs/administration.md) | users, quotas, safety, backups, updates |
@@ -1438,7 +1439,7 @@ SignalsMesh mark; the logo files (app tile, mark, favicon, maskable icon) are in
 ## Starter packs
 
 Ready-made device types, flows, alarm rules and dashboards: **environment monitoring**
-(`kind=environment`), **weather station** (`kind=weather-station`), **road weather** (`kind=road-weather`, with [quality checks](#quality-checks), and a warning before ice where [road forecasts](#road-forecasts) are on), **highway corridor** (`corridor=...`, see below), **high wind warning** (`kind=wind-warning`, see [High wind warnings](#high-wind-warnings)), **energy metering** (`kind=energy-meter`) and **cold chain**
+(`kind=environment`), **weather station** (`kind=weather-station`), **air quality** (`kind=air-quality`), **water quality** (`kind=water-quality`), **met-ocean** (`kind=met-ocean`, for all three see the [guide](docs/air-water-sea.md)), **road weather** (`kind=road-weather`, with [quality checks](#quality-checks), and a warning before ice where [road forecasts](#road-forecasts) are on), **highway corridor** (`corridor=...`, see below), **high wind warning** (`kind=wind-warning`, see [High wind warnings](#high-wind-warnings)), **energy metering** (`kind=energy-meter`) and **cold chain**
 (`kind=cold-storage`). A pack works on every device in the workspace with its label. Install from the
 web app or `smctl packs install cold-chain my-site`.
 
@@ -1858,12 +1859,33 @@ move only when readings arrive, so a station that goes quiet keeps its last leve
 Expressions have `+ - * / %`, comparisons, `and or not`, `a ? b : c`, and functions for numbers
 (`round`, `abs`, `sqrt`, `ln`, `clamp`, `distance`, ...), lists (`avg`, `median`, `stddev`, `first`,
 `last`, `increase`, `slope`, ...), text (`lower`, `contains`, `len`, ...) and local time
-(`hour(ts, 'America/Halifax')`). They cannot loop or reach anything outside their inputs. A missing
+(`hour(ts, 'America/Halifax')`), and [air, water and sea](#air-water-and-sea). They cannot loop or reach anything outside their inputs. A missing
 input gives no result instead of a wrong one.
 
 Late data is worked out with the values of its own time. **Backfill** does the same for stored
 history. A value that did not change starts nothing, and a chain of calculations that comes back to
 one it already passed stops there. **Try** shows the result for a device before anything is saved.
+
+### Air, water and sea
+
+Functions for formulas that follow a published method. They give no result where the method does not apply. The packs Air quality,
+Water quality and Met-ocean use them, see the [guide](docs/air-water-sea.md).
+
+| Function | Gives |
+| --- | --- |
+| `aqhi(o3, no2, pm25)` | Air Quality Health Index of Canada, a whole number from 1; 11 and more is "10+". Takes 3-hour averages in ppb, ppb and µg/m³, or the hourly values of the last 3 hours (`window: 3h`), of which 2 must be there |
+| `aqhiSmoke(pm25)` | The same index from the last hour of fine particles alone, which British Columbia uses beside the other and reports the higher |
+| `nowcast(pm)` | The EPA's NowCast of particles from hourly values (`window: 12h`); 2 of the last 3 hours must be there |
+| `aqi('pm25', value)` | US Air Quality Index of one pollutant, with the limits of May 2024: `pm25`, `pm10` (24 hours or NowCast, µg/m³), `o3` (8 hours), `o3_1h`, `no2`, `so2` (1 hour), `so2_24h` (all ppb) and `co` (8 hours, ppm). `o3` stops at 301 and `so2` at 200, where `o3_1h` and `so2_24h` take over |
+| `oxygenSaturation(temp, salinity, pressure)` | Oxygen in mg/L that water holds in balance with the air (Benson and Krause, as the USGS uses it); salinity 0 and 1013.25 hPa if left out. Use the pressure at the place, not the one reduced to sea level |
+| `salinity(conductivity, temp, pressure)` | Practical salinity (PSS-78) from mS/cm and °C, with depth in dbar if not at the surface. For conductivity given at 25 °C, use 25 |
+| `freeAmmonia(total, ph, temp)` | The part of the total ammonia of fresh water that is not ionized, in the unit of the total |
+| `waterQuality(values, lowest, highest, ...)` | CCME Water Quality Index, 0 to 100, from lists of values with their limits, `null` for none. It needs 4 parameters with 4 values each |
+| `seaState(height)` | WMO sea state, 0 to 9, from the significant wave height in m |
+| `waveSteepness(height, period)` | Height of the waves over their length in deep water |
+| `icing(wind, air, water, freezes)` | Overland's index for ice from spray on vessels: above 0 light, from 22.4 moderate, 53.3 heavy, 83 extreme. Water freezes at -1.7 °C if left out |
+
+A `window` reaches back 366 days at most and has the newest 1,000 values, so give long ones a stream with one value an hour or a day.
 
 ### Quality checks
 

@@ -31,7 +31,7 @@ const (
 	maxInputs       = 20
 	maxOutputs      = 20
 	maxWindowPoints = 1000
-	maxInputWindow  = 7 * 24 * time.Hour
+	maxInputWindow  = 366 * 24 * time.Hour
 )
 
 var varName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
@@ -131,7 +131,7 @@ func (in *Input) validate() error {
 		}
 	}
 	if in.Window.D() < 0 || in.Window.D() > maxInputWindow || in.MaxAge.D() < 0 {
-		return errors.New("window must be at most 168h")
+		return errors.New("window must be at most 8784h (366 days)")
 	}
 	if in.Max < 0 || in.Max > maxWindowPoints {
 		return fmt.Errorf("max must be at most %d", maxWindowPoints)
