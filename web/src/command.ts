@@ -1,4 +1,5 @@
 import { api, type Command, type DeviceControl, type Tag } from './api'
+import { stop } from './road'
 import { toNumber } from './widgets/format'
 
 // What controls on dashboards share: saying what stands in the way, following
@@ -40,7 +41,7 @@ export async function answer(device: string, sent: Command, alive: () => boolean
     if (cmd?.status === 'expired') return say('The device did not answer in time', true), false
     if (cmd && ['failed', 'cancelled'].includes(cmd.status)) return say(cmd.error || `The command ${cmd.status}`, true), false
   }
-  say(`No answer yet. It is given up at ${new Date(sent.expiresAt).toLocaleTimeString()}.`, true)
+  say(stop(`No answer yet. It is given up at ${new Date(sent.expiresAt).toLocaleTimeString()}`), true)
   return false
 }
 

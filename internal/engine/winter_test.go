@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -155,6 +156,66 @@ func TestWinterRoute(t *testing.T) {
 	if v := f.value(id, "winter.round_soon"); v != 0.0 || f.winter(id).Plan != nil {
 		t.Error("round soon is", v)
 	}
+}
+
+// A route plans as soon as the forecast arrives that it had to do without, and
+// says what was wrong with the last one.
+func TestWinterWaits(t *testing.T) {
+	f := newRoads(t, "winter_waits")
+	near := f.station("Km 1", `{"enabled": true, "salt": "no"}`)
+	f.report(near, f.start, f.now, func(time.Time) float64 { return 2.5 })
+	road := f.highway("Highway", `{"enabled": true, "salt": "no"}`)
+	id := f.route("North", `{"enabled": true, "roads": ["`+road+`"], "salt": true}`)
+	f.now = time.Date(2026, 12, 21, 20, 7, 0, 0, time.UTC)
+	for range 3 {
+		f.roads()
+		f.now = f.now.Add(2 * time.Minute)
+	}
+	if x := f.winter(id); x.Plan == nil {
+		t.Fatalf("%+v", x)
+	}
+
+	// The stretches of an older version have no dew point.
+	l, err := f.db.RoadLine(f.ctx, road)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range l.Stretches {
+		l.Stretches[i].Dew = nil
+	}
+	if err := f.db.SetRoadLine(f.ctx, l, l.Due); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.PlanAgain(f.ctx, id, f.now); err != nil {
+		t.Fatal(err)
+	}
+	f.roads()
+	x := f.winter(id)
+	if x.Plan != nil || !strings.Contains(x.Problem, "Highway (its last forecast was made by an older version") || x.Due.Sub(f.now) < 40*time.Minute {
+		t.Fatalf("%+v", x)
+	}
+
+	// The road is forecast anew long before the route would look again.
+	l.Due = f.now
+	if err := f.db.SetRoadLine(f.ctx, l, f.lineDue(road)); err != nil {
+		t.Fatal(err)
+	}
+	f.roads()
+	f.now = f.now.Add(time.Minute)
+	f.roads()
+	x = f.winter(id)
+	if x.Plan == nil || x.Problem != "" || x.Due.Sub(f.now) < 40*time.Minute {
+		t.Fatalf("%+v", x)
+	}
+}
+
+func (f *roadFixture) lineDue(id string) time.Time {
+	f.t.Helper()
+	l, err := f.db.RoadLine(f.ctx, id)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return l.Due
 }
 
 func TestAdviceAgain(t *testing.T) {

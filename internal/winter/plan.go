@@ -93,6 +93,9 @@ type Option struct {
 	Salt   float64 `json:"salt"`   // t, with that in brine
 	Sand   float64 `json:"sand"`   // t
 	LaneKm float64 `json:"laneKm"` // driven while working
+
+	badKm, gripKm float64 // km of route times hours in a bad state, and times grip
+	saltKm        float64 // km of route that are salted, over all rounds
 }
 
 // Risk is when ice is possible without being likely enough to treat for.
@@ -123,7 +126,13 @@ type Input struct {
 func Make(in Input, wait int) Plan {
 	p := in.start()
 	out := Plan{At: in.At, Km: math.Round(p.length/100) / 10, Round: math.Round(p.round*10) / 10}
+	plow := p.run(Option{Key: PlowOnly}, nil)
 	best := p.run(Option{Key: Advised}, nil)
+	if best.Salt > 0 && !best.better(plow) {
+		// All that salt changes nothing that anyone would notice.
+		p.noSalt = true
+		best = p.run(Option{Key: Advised}, nil)
+	}
 	out.Options = []Option{best}
 	now := Option{Key: Now}
 	if len(best.Acts) == 0 || best.Acts[0].At.Equal(in.At) {
@@ -139,7 +148,7 @@ func Make(in Input, wait int) Plan {
 	} else {
 		out.Options = append(out.Options, p.run(later, nil))
 	}
-	out.Options = append(out.Options, p.run(Option{Key: PlowOnly}, nil), p.run(Option{Key: Nothing}, nil))
+	out.Options = append(out.Options, plow, p.run(Option{Key: Nothing}, nil))
 
 	// Ice that is possible where nothing is to be done.
 	most := Risk{}
@@ -165,6 +174,13 @@ type planner struct {
 	length float64 // m
 	round  float64 // hours
 	every  int     // hours from one round to the next
+	noSalt bool    // salt was found to change nothing
+}
+
+// better tells whether a choice is worth its salt when compared with another:
+// for each km that a round salts, less time in a bad state or more grip.
+func (o Option) better(than Option) bool {
+	return than.badKm-o.badKm >= worthBad*o.saltKm || o.gripKm-than.gripKm >= worthGrip*o.saltKm
 }
 
 func (in Input) start() *planner {
@@ -199,6 +215,9 @@ func (p *planner) run(o Option, first *Act) Option {
 			o.Sand += a.Kg / 1000
 		} else {
 			o.Salt += a.Kg / 1000
+			if a.Material != "" {
+				o.saltKm += a.LaneKm / float64(p.Setup.Lanes)
+			}
 		}
 		o.LaneKm += a.LaneKm
 	}
@@ -215,6 +234,10 @@ func (p *planner) run(o Option, first *Act) Option {
 		}
 		for i, x := range p.Pieces {
 			on[i] = x.Road.Lay(on[i], p.hour(h), x.Sky[h:h+2], works[i])[1]
+			if !p.Setup.good(on[i]) {
+				o.badKm += x.length() / 1000
+			}
+			o.gripKm += on[i].Grip(0) * x.length() / 1000
 		}
 		s := p.look(on)
 		o.Hours = append(o.Hours, s)
@@ -324,6 +347,10 @@ const (
 	sandAgain  = 4    // hours until sand is spread again
 	thick      = 0.15 // of the grip that a mm of ice or snow counts for beyond what it takes
 	helps      = 0.03 // of what is wrong has to get better for salt to be worth it
+	worthHours = 0.2  // hours less in a bad state make a round of salt worth it
+	worthBad   = 0.1  // the same for all rounds together, for each km they salt
+	worthGrip  = 0.05 // or this much more grip, times hours
+	fewLeft    = 0.1  // mm of ice and snow; with less, the road clears by itself as soon as with salt
 	enough     = 0.25 // of what the most salt gains may be left out for less of it
 )
 
@@ -415,20 +442,31 @@ func (p *planner) decide(key string, h int, on []roadcast.Lying, works [][]roadc
 	// How slippery each choice leaves the road until the round after this one
 	// is done, and how much is still on it.
 	reach := min(2*p.every+1, Hours-h)
-	slick := func(a Act) float64 {
+	slick := func(a Act) (sum, bad, left float64) {
 		w := make([][]roadcast.Work, len(works))
 		copy(w, works)
 		p.schedule(w, a, treated)
-		sum := 0.0
 		for _, i := range treated {
 			x := p.Pieces[i]
-			for _, s := range x.Road.Lay(on[i], p.hour(h), x.Sky[h:h+reach+1], w[i])[1:] {
-				sum += x.length() / need * (roadcast.Surface{}.Grip(0) - s.Grip(0) + thick*min(s.Ice+s.Snow, 4))
+			part := x.length() / need
+			run := x.Road.Lay(on[i], p.hour(h), x.Sky[h:h+reach+1], w[i])[1:]
+			for _, s := range run {
+				sum += part * (roadcast.Surface{}.Grip(0) - s.Grip(0) + thick*min(s.Ice+s.Snow, 4))
+				if !p.Setup.good(s) {
+					bad += part
+				}
+			}
+			if s := run[len(run)-1]; !p.Setup.good(s) {
+				left += part * (s.Ice + s.Snow + s.Frost)
 			}
 		}
-		return sum
+		return sum, bad, left
 	}
-	if key != PlowOnly && p.Setup.Salt || key != PlowOnly && p.Setup.Brine {
+	switch {
+	case key == PlowOnly || !p.Setup.Salt && !p.Setup.Brine:
+	case p.noSalt:
+		a.Why.NoHelp = true
+	default:
 		if rate, ok := p.Guide.rate(why.Kind, why.Temp); !ok {
 			a.Why.Cold = true
 		} else {
@@ -440,16 +478,16 @@ func (p *planner) decide(key string, h int, on []roadcast.Lying, works [][]roadc
 			}
 			if try.Material == "brine" || p.Setup.Salt {
 				a.Why.Least, a.Why.Most = rate.Least, rate.Most
-				without := slick(*a)
+				without, badWithout, leftWithout := slick(*a)
 				try.Rate = rate.Most
-				best := slick(try)
-				if gain := without - best; gain < helps*without {
+				best, bad, _ := slick(try)
+				if gain := without - best; gain < helps*without || badWithout-bad < worthHours && leftWithout < fewLeft {
 					a.Why.NoHelp = true
 				} else {
 					for _, kg := range []float64{rate.Least, (rate.Least + rate.Most) / 2} {
 						less := try
 						less.Rate = math.Round(kg)
-						if slick(less) <= best+enough*gain {
+						if s, _, _ := slick(less); s <= best+enough*gain {
 							try = less
 							break
 						}

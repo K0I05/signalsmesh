@@ -1,5 +1,5 @@
 import type { WinterAct, WinterOption, WinterPart, WinterRoute, WinterSetup } from './api'
-import { CONDITION, dayTime, km, upper } from './road'
+import { CONDITION, dayTime, km, stop, upper } from './road'
 
 // Words of the advice for winter maintenance.
 
@@ -45,7 +45,7 @@ export function because(a: WinterAct) {
   const w = a.why
   const out = [`${w.kind === 'freezing_rain' && w.temp > 0 ? 'Rain' : (WHAT[w.kind] ?? w.kind)}${w.water >= 0.1 ? `, ${w.water.toFixed(1)} mm of water until the next round` : ''}. The road goes to ${w.temp.toFixed(1)} °C.`]
   const what = CONDITION[w.condition] ?? w.condition
-  out.push(Date.parse(w.from) <= Date.parse(a.at) ? `There is ${what} on it already.` : `Without this round there would be ${what} on it from ${dayTime(w.from)}.`)
+  out.push(Date.parse(w.from) <= Date.parse(a.at) ? `There is ${what} on it already.` : stop(`Without this round there would be ${what} on it from ${dayTime(w.from)}`))
   if (w.most) out.push(a.material === 'salt' || a.material === 'brine' ? `The guide says ${w.least} to ${w.most} kg of salt.` : '')
   if (w.cold) out.push('By the guide it is too cold for salt.')
   if (w.noHelp) out.push('Salt would hardly change anything.')
@@ -62,9 +62,9 @@ export function says(r: WinterRoute, names: Record<string, string> = {}): Says |
   if (!best || !none) return undefined
   const a = best.acts[0]
   if (!a) {
-    if (none.bad >= 0.1) return { level: 'warn', title: 'No round would help', text: `The route is not as it should be for ${hoursOf(none.bad)} in the next 24, but no round allowed here changes that.` }
+    if (none.bad >= 0.1) return { level: 'warn', title: 'No round would help', text: `The route is not as it should be for ${hoursOf(none.bad)} in the next 24, but a round allowed here would not shorten that. Often that is because the road clears by itself as soon.` }
     return r.risk
-      ? { level: 'warn', title: 'No round needed, but keep an eye on it', text: `Something frozen is possible around ${dayTime(r.risk.at)}. The chance is ${Math.round(r.risk.chance * 100)} %.` }
+      ? { level: 'warn', title: 'No round needed, but keep an eye on it', text: `${stop(`Something frozen is possible around ${dayTime(r.risk.at)}`)} The chance is ${Math.round(r.risk.chance * 100)} %.` }
       : { level: 'good', title: 'No round needed in the next 24 hours', text: 'The route is expected to stay as it should be.' }
   }
   const hard = best.bad >= 3 && best.bad > 0.75 * none.bad
@@ -72,7 +72,7 @@ export function says(r: WinterRoute, names: Record<string, string> = {}): Says |
   return {
     level: soon ? 'bad' : 'warn',
     title: `${doing(a, a.whole ? 'the whole route' : 'parts of the route')} ${soon ? 'now' : `at ${dayTime(a.at)}`}`,
-    text: `${a.whole || !Object.keys(names).length ? '' : `${where(a, names)}. `}${best.acts.length > 1 ? `${best.acts.length} rounds in the next 24 hours` : 'One round in the next 24 hours'}${spread(best) ? ` with ${spread(best)}` : ''}.${hard ? ` The weather is stronger than the trucks: even so the route is in a bad state for ${best.bad.toFixed(1)} of 24 hours, against ${none.bad.toFixed(1)} if nothing is done.` : ''}`,
+    text: `${a.whole || !Object.keys(names).length ? '' : `${where(a, names)}. `}${best.acts.length > 1 ? `${best.acts.length} rounds in the next 24 hours` : 'One round in the next 24 hours'}${spread(best) ? ` with ${spread(best)}` : ''}.${hard ? ` The weather is stronger than the trucks: even so the route is in a bad state for ${best.bad.toFixed(1)} of 24 hours, against ${none.bad.toFixed(1)} if nothing is done.` : !a.whole && none.bad >= 0.1 && none.bad - best.bad < 0.1 ? ' It helps the parts it is for, which are too short to change the hours of the whole route.' : ''}`,
   }
 }
 

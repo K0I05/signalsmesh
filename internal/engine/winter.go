@@ -201,9 +201,11 @@ func WinterInput(ctx context.Context, db *store.Store, x store.WinterRoute, now 
 		switch {
 		case names[id] == "":
 			gone++
-		case i < 0 || len(lines[i].Stretches) == 0 || now.Sub(lines[i].Hour) > winterOld+lineWait:
-			missing = append(missing, names[id])
-			soon = soon || i >= 0 && lines[i].Due.Sub(now) < 5*time.Minute
+		case i < 0:
+			missing = append(missing, names[id]+" (its forecast by stretches is switched off)")
+		case noPlanWith(lines[i], now) != "":
+			missing = append(missing, names[id]+" ("+noPlanWith(lines[i], now)+")")
+			soon = soon || lines[i].Due.Sub(now) < 5*time.Minute
 		default:
 			use = append(use, lines[i])
 			if lines[i].Hour.After(in.At) {
@@ -225,7 +227,7 @@ func WinterInput(ctx context.Context, db *store.Store, x store.WinterRoute, now 
 		in.Pieces = append(in.Pieces, winterPieces(l, in.At)...)
 	}
 	if len(in.Pieces) == 0 {
-		return in, "", false, winterProblem{msg: strings.TrimSpace("none of its roads has a forecast by stretches yet. " + note), wait: soon}
+		return in, "", false, winterProblem{msg: strings.TrimSpace("none of its roads has a forecast to plan with. " + note), wait: soon}
 	}
 
 	// What lies on it follows from what was recorded, if anybody records it;
@@ -279,6 +281,24 @@ func WinterRoads(ctx context.Context, db *store.Store, workspace string, setup w
 		}
 	}
 	return names, nil
+}
+
+// noPlanWith says why the forecast of a road is no use for a plan, or nothing.
+func noPlanWith(l store.RoadLine, now time.Time) string {
+	old := func(s stretch.Stretch) bool {
+		return len(s.Road) == 0 || len(s.Line) == 0 || len(s.Dew) != len(s.Road) || len(s.Wind) != len(s.Road)
+	}
+	switch {
+	case len(l.Stretches) == 0 && l.Problem != "":
+		return strings.TrimSuffix(l.Problem, ".")
+	case len(l.Stretches) == 0:
+		return "its first forecast is being made"
+	case now.Sub(l.Hour) > winterOld+lineWait:
+		return "its last forecast is more than 3 hours old"
+	case !slices.ContainsFunc(l.Stretches, func(s stretch.Stretch) bool { return !old(s) }):
+		return "its last forecast was made by an older version; the next one comes within the hour"
+	}
+	return ""
 }
 
 // winterPieces turns the forecast of a road into pieces of a route, from an

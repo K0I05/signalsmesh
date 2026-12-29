@@ -3,6 +3,7 @@ import { computed, onUnmounted, ref, watch } from 'vue'
 import { api, type RadarWatch } from '../api'
 import { say } from '../dialogs'
 import { FALLS, STRENGTHS } from '../radar'
+import { stop } from '../road'
 
 // Whether rain or snow is about to reach a device or a stretch of road.
 const props = defineProps<{ resource: string; canEdit?: boolean; bump?: number }>()
@@ -48,7 +49,7 @@ const sentence = computed(() => {
   if (!o.value) return ''
   const what = FALLS[o.value.kind] ?? 'Rain or snow'
   if (o.value.now) return `${what} ${o.value.kind === 'mixed' ? 'are' : 'is'} here now.`
-  if (o.value.when) return `${what} should arrive around ${clock(o.value.when)}.`
+  if (o.value.when) return stop(`${what} should arrive around ${clock(o.value.when)}`)
   return report.value!.soon ? 'The newest picture no longer shows it coming. If the next one agrees, the warning ends.' : 'Nothing is heading here in the next hour.'
 })
 </script>

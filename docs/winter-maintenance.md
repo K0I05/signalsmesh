@@ -35,7 +35,7 @@ The routes, places and station readings in these pictures are made up. The weath
 4. Set the lanes, the trucks and what they can spread. The time for one round is worked out from the length, the speed and the loads.
    Type it if you know better.
 
-The first plan comes within a few minutes, and a new one every hour. The route is an asset with the label `kind=winter-route`. To
+The first plan comes within a few minutes, and a new one every hour, as soon as its roads have their new forecast. The route is an asset with the label `kind=winter-route`. To
 delete it with its record, delete it on the page **Assets**.
 
 ## Read the advice
@@ -51,6 +51,10 @@ in which the route is not as you want it, on average over its length. With **Wai
 
 In a storm, the server may say that the weather is stronger than the trucks. Then more salt changes little, and the comparison shows
 how little.
+
+Salt is only advised where it makes a difference. If the road clears by itself as soon as it would with salt, for example because rain
+warms it, the salt stays in the truck. A round for a few short parts, such as a bridge, can be worth it although the bad hours of the
+whole route hardly change.
 
 ## Set your own amounts
 

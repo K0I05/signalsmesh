@@ -95,6 +95,16 @@ func (s *Store) PlanAgain(ctx context.Context, id string, now time.Time) error {
 	return err
 }
 
+// RoadForecastIs makes the routes due that go over a road with a new forecast
+// if they have waited for it: those whose plan is from an earlier hour, or all
+// if the road had nothing to plan with before.
+func (s *Store) RoadForecastIs(ctx context.Context, road string, hour time.Time, first bool, now time.Time) error {
+	_, err := s.db.Exec(ctx, `UPDATE winter_routes r SET due = $4 FROM device_attributes a
+		WHERE a.resource_id = r.resource_id AND a.scope = 'server' AND a.key = '`+winter.SetupKey+`' AND a.value->'roads' ? $1
+			AND r.due > $4 AND ($3 OR r.hour IS NULL OR r.hour < $2)`, road, hour, first, now)
+	return err
+}
+
 // ---- the guide ----
 
 // WinterGuide is what a workspace spreads.
