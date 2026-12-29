@@ -19,6 +19,9 @@ export interface Field {
   when?: (s: Spec, device: Spec) => boolean
 }
 export type Spec = Record<string, any>
+// Stands for a password in the configuration file of the edge node, which only
+// that has.
+export const IN_FILE = '${FILE}'
 export interface Protocol {
   name: string
   about: string

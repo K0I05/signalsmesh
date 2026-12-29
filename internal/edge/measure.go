@@ -224,8 +224,12 @@ type counters struct {
 	each map[string]*counter // by the stream of the total
 }
 
+func totalsPath(dir, source string) string {
+	return filepath.Join(dir, "totals", filepath.Base(QueueDir(dir, source))+".json")
+}
+
 func openCounters(dir, source string) (*counters, error) {
-	c := &counters{path: filepath.Join(dir, "totals", filepath.Base(QueueDir(dir, source))+".json"), each: map[string]*counter{}}
+	c := &counters{path: totalsPath(dir, source), each: map[string]*counter{}}
 	b, err := os.ReadFile(c.path)
 	if errors.Is(err, os.ErrNotExist) {
 		return c, nil

@@ -48,6 +48,8 @@ type Agent struct {
 	windMu    sync.Mutex // held while their settings change
 
 	app func() *Agent // the one with the devices from the app, if any
+
+	lanes lanes
 }
 
 type queueState struct {
@@ -212,41 +214,8 @@ func (a *Agent) openQueue(key, dir string) (*queueState, error) {
 // Run polls, forwards and serves until ctx ends.
 func (a *Agent) Run(ctx context.Context) error {
 	var wg sync.WaitGroup
-	every := func(d time.Duration, fn func(context.Context)) {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			t := time.NewTicker(d)
-			defer t.Stop()
-			for {
-				fn(ctx)
-				select {
-				case <-ctx.Done():
-					return
-				case <-t.C:
-				}
-			}
-		}()
-	}
-	for _, ps := range a.polls {
-		ps := ps
-		if w, ok := ps.src.(Watcher); ok && w.Watching() {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				w.Watch(ctx, func(values map[string]any, errs []error) { a.record(ps, a.now(), values, errs) })
-			}()
-			continue
-		}
-		every(ps.src.Every(), func(context.Context) { a.Poll(ps) })
-		if o, ok := ps.src.(outputReader); ok && o.OutputsEvery() > 0 {
-			every(o.OutputsEvery(), func(context.Context) { a.PollOutputs(ps) })
-		}
-		if _, ok := ps.src.(Tender); ok {
-			every(time.Second, func(context.Context) { a.Tend(ps) })
-			every(a.cfg.CommandsEvery.or(5*time.Second), func(ctx context.Context) { a.commandsFor(ctx, a.target(ps)) })
-		}
-	}
+	every := func(d time.Duration, fn func(context.Context)) { repeat(ctx, &wg, d, fn) }
+	a.openLanes(ctx)
 	a.runRules(ctx, &wg)
 	for _, w := range a.winds {
 		w.run(ctx, &wg)
@@ -255,16 +224,6 @@ func (a *Agent) Run(ctx context.Context) error {
 		a.ForwardAttributes(ctx)
 		a.Forward(ctx)
 	})
-	for _, c := range a.cameras {
-		wg.Add(3)
-		go func() { defer wg.Done(); a.captureEvery(ctx, c) }()
-		go func() { defer wg.Done(); a.tendCamera(ctx, c) }()
-		go func() { defer wg.Done(); a.follow(ctx, c) }()
-	}
-	for _, r := range a.recorders {
-		wg.Add(1)
-		go func() { defer wg.Done(); r.record(ctx, a) }()
-	}
 	if len(a.cameras) > 0 {
 		every(a.cfg.ForwardEvery.or(5*time.Second), func(ctx context.Context) { a.ForwardImages(ctx) })
 	}
@@ -296,6 +255,7 @@ func (a *Agent) Run(ctx context.Context) error {
 		cancel()
 	}
 	wg.Wait()
+	a.closeLanes()
 	a.mu.Lock()
 	for _, qs := range a.queues {
 		qs.q.Close()
@@ -792,7 +752,7 @@ func (a *Agent) target(ps *pollState) target {
 func (a *Agent) Commands(ctx context.Context) {
 	var targets []target
 	for _, ps := range a.polls {
-		if _, own := ps.src.(Tender); !own {
+		if _, own := ps.src.(Tender); !own && !a.leaves(ps.src.Name()) {
 			targets = append(targets, a.target(ps))
 		}
 	}
@@ -808,7 +768,9 @@ func (a *Agent) Commands(ctx context.Context) {
 		}
 	}
 	for _, c := range a.cameras {
-		a.cameraCommands(ctx, c)
+		if !a.leaves(c.dev.Name) {
+			a.cameraCommands(ctx, c)
+		}
 	}
 }
 
@@ -1004,7 +966,7 @@ func (a *Agent) own() []PollStatus {
 	b := Agent{polls: a.polls, cameras: a.cameras}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return b.Status().Sources
+	return slices.DeleteFunc(b.Status().Sources, func(p PollStatus) bool { return a.leaves(p.Name) })
 }
 
 func (a *Agent) Status() Status {

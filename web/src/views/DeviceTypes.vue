@@ -1,15 +1,21 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import { api, type CommandSpec, type DeviceType, type StreamSpec, type ValueType } from '../api'
+import { computed, onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
+import { api, type CommandSpec, type Device, type DeviceType, type StreamSpec, type ValueType } from '../api'
 import { useWorkspace } from '../composables'
 import InsideHint from '../components/InsideHint.vue'
 import PageHead from '../components/PageHead.vue'
-import { confirm } from '../dialogs'
+import { confirm, say } from '../dialogs'
+import { hasRole, nameOf, pick, scope } from '../workspace'
 import Modal from '../components/Modal.vue'
 
+const route = useRoute()
 const types = ref<DeviceType[]>([])
+const devices = ref<Device[]>([])
 const { workspaces, current, error, ready, canEdit, attempt } = useWorkspace(async (ws) => {
-  types.value = await api.deviceTypes(ws)
+  const [t, d] = await Promise.all([api.deviceTypes(ws), api.listDevices().catch(() => [])])
+  types.value = t
+  devices.value = d
 })
 
 const TYPES: ValueType[] = ['number', 'bool', 'string', 'json']
@@ -37,6 +43,58 @@ async function save() {
   if (ok) adding.value = false
 }
 
+// ---- Looking at one ----
+const looking = ref<DeviceType | null>(null)
+const canChange = (t: DeviceType) => hasRole(t.workspaceId, 'editor')
+// One opened by a link can be of a workspace that is not the present one.
+onMounted(async () => {
+  if (!route.query.type) return
+  try {
+    looking.value = await api.deviceType(String(route.query.type))
+  } catch (e) {
+    error.value = (e as Error).message
+  }
+})
+function change(t: DeviceType) {
+  looking.value = null
+  open(t)
+}
+
+// ---- The devices of a type ----
+const inScope = computed(() => devices.value.filter((d) => d.access === 'owner' && scope.value.has(d.ownerWorkspace)))
+const countOf = (t: DeviceType) => inScope.value.filter((d) => d.deviceTypeId === t.id).length
+const giving = ref<DeviceType | null>(null)
+const chosen = ref<string[]>([])
+const search = ref('')
+const candidates = computed(() => {
+  const words = search.value.toLowerCase().split(/\s+/).filter(Boolean)
+  return inScope.value
+    .filter((d) => d.deviceTypeId !== giving.value?.id && hasRole(d.ownerWorkspace, 'editor'))
+    .filter((d) => words.every((w) => `${d.name} ${Object.entries(d.labels ?? {}).map(([k, v]) => `${k}=${v}`).join(' ')}`.toLowerCase().includes(w)))
+    .sort((a, b) => Number(suits(b)) - Number(suits(a)) || a.name.localeCompare(b.name, undefined, { numeric: true }))
+})
+// Types of packs say in their description which label their devices have.
+const kindOf = (t: DeviceType | null) => t?.description.match(/\bkind=([\w-]+)/)?.[1]
+const suits = (d: Device) => !!kindOf(giving.value) && d.labels?.kind === kindOf(giving.value)
+const typeName = (d: Device) => types.value.find((t) => t.id === d.deviceTypeId)?.name
+function give(t: DeviceType) {
+  looking.value = null
+  giving.value = t
+  search.value = ''
+  chosen.value = candidates.value.filter((d) => suits(d) && !d.deviceTypeId).map((d) => d.id)
+}
+async function giveNow() {
+  const t = giving.value!
+  let n = 0
+  const ok = await attempt(async () => {
+    n = (await api.bulkDevices({ ids: chosen.value, action: 'set_type', deviceTypeId: t.id })).changed
+  })
+  if (ok) {
+    say(n === 1 ? `1 device has the type ${t.name} now.` : `${n} devices have the type ${t.name} now.`)
+    giving.value = null
+  }
+}
+
 async function remove(t: DeviceType) {
   if (!(await confirm(`Delete the device type ${t.name}?`))) return
   await attempt(() => api.deleteDeviceType(t.id))
@@ -51,7 +109,7 @@ async function remove(t: DeviceType) {
       <button v-if="canEdit" @click="open(null)">New device type</button>
     </template>
   </PageHead>
-  <p v-if="error && !adding" class="error">{{ error }}</p>
+  <p v-if="error && !adding && !giving" class="error">{{ error }}</p>
 
   <Modal v-if="adding" :title="editing ? `Change ${editing.name}` : 'New device type'" wide v-model:error="error" @close="adding = false">
   <form class="form" @submit.prevent="save">
@@ -59,12 +117,13 @@ async function remove(t: DeviceType) {
     <label class="wide">Description <input v-model="form.description" /></label>
     <label class="check wide"><input v-model="form.strict" type="checkbox" /> Strict: reject streams that are not listed here</label>
     <table class="wide">
-      <thead><tr><th>Stream</th><th>Type</th><th>Unit</th><th></th></tr></thead>
+      <thead><tr><th>Stream</th><th>Type</th><th>Unit</th><th>What it is</th><th></th></tr></thead>
       <tbody>
         <tr v-for="(s, i) in form.streams" :key="i">
           <td><input v-model="s.name" placeholder="temperature" /></td>
           <td><select v-model="s.type"><option v-for="t in TYPES" :key="t">{{ t }}</option></select></td>
           <td><input v-model="s.unit" placeholder="°C" /></td>
+          <td><input v-model="s.description" maxlength="500" aria-label="What it is" /></td>
           <td><button type="button" class="link" @click="form.streams.splice(i, 1)">Remove</button></td>
         </tr>
       </tbody>
@@ -95,21 +154,67 @@ async function remove(t: DeviceType) {
   </form>
   </Modal>
 
+  <Modal v-if="looking" :title="looking.name" wide @close="looking = null">
+    <p v-if="looking.description">{{ looking.description }}</p>
+    <p class="type-facts muted">
+      <span>Belongs to {{ nameOf(looking.workspaceId) || 'another workspace' }}</span>
+      <span>{{ looking.spec.strict ? 'Strict: streams that are not listed are refused' : 'Not strict: other streams come in too' }}</span>
+    </p>
+    <table v-if="looking.spec.streams?.length">
+      <thead><tr><th>Stream</th><th>Type</th><th>Unit</th><th>What it is</th></tr></thead>
+      <tbody><tr v-for="s in looking.spec.streams" :key="s.name"><td><code>{{ s.name }}</code></td><td>{{ s.type }}</td><td>{{ s.unit }}</td><td>{{ s.description }}</td></tr></tbody>
+    </table>
+    <template v-if="looking.spec.commands?.length">
+      <h3>Commands</h3>
+      <table>
+        <thead><tr><th>Command</th><th>Parameters</th><th>Interlocks</th></tr></thead>
+        <tbody>
+          <tr v-for="c in looking.spec.commands" :key="c.name">
+            <td><code>{{ c.name }}</code></td>
+            <td>{{ (c.params ?? []).map((p) => `${p.name} (${p.type})`).join(', ') }}</td>
+            <td><div v-for="(l, i) in c.interlocks ?? []" :key="i"><code>{{ l.allow }}</code>{{ l.when ? ` when ${l.when}` : '' }}</div></td>
+          </tr>
+        </tbody>
+      </table>
+    </template>
+    <p v-if="!canChange(looking)" class="hint">Editors of {{ nameOf(looking.workspaceId) || 'its workspace' }} can change it.</p>
+    <div class="modal-foot">
+      <button v-if="canEdit" type="button" class="secondary" @click="give(looking)">Give it to devices</button>
+      <button v-if="canChange(looking)" type="button" @click="change(looking)">Change</button>
+    </div>
+  </Modal>
+
+  <Modal v-if="giving" :title="`Which devices are of the type ${giving.name}?`" v-model:error="error" @close="giving = null">
+    <form class="form" @submit.prevent="giveNow">
+      <p v-if="kindOf(giving)" class="hint full">Those with the label <code>kind={{ kindOf(giving) }}</code> and no type yet are chosen already.</p>
+      <p v-if="giving.spec.strict" class="card notice full">This type is strict: readings of these devices with streams that it does not list will be refused.</p>
+      <label class="full">Find <input v-model="search" type="search" placeholder="name or label" /></label>
+      <div class="full type-devices">
+        <label v-for="d in candidates" :key="d.id"><input v-model="chosen" type="checkbox" :value="d.id" /> <span>{{ d.name }} <span class="hint">{{ [d.labels?.kind && `kind=${d.labels.kind}`, typeName(d) && `now ${typeName(d)}`].filter(Boolean).join(', ') }}</span></span></label>
+        <p v-if="!candidates.length" class="empty">No other devices here.</p>
+      </div>
+      <div class="modal-foot"><button type="button" class="secondary" @click="giving = null">Cancel</button><button type="submit" :disabled="!chosen.length">{{ chosen.length === 1 ? 'Give it to 1 device' : `Give it to ${chosen.length} devices` }}</button></div>
+    </form>
+  </Modal>
+
   <table class="card">
-    <thead><tr><th>Name</th><th>Streams</th><th>Commands</th><th>Strict</th><th></th></tr></thead>
+    <thead><tr><th>Name</th><th>Streams</th><th class="opt">Commands</th><th class="n">Devices</th><th></th></tr></thead>
     <tbody>
       <tr v-for="t in types" :key="t.id">
-        <td>{{ t.name }}<div class="hint">{{ t.description }}</div></td>
-        <td>{{ t.spec.streams.map((s) => s.name + (s.unit ? ` (${s.unit})` : '')).join(', ') }}</td>
-        <td>{{ (t.spec.commands ?? []).map((c) => c.name).join(', ') }}<div v-if="locked(t)" class="hint">{{ locked(t) }} with interlocks</div></td>
-        <td>{{ t.spec.strict ? 'yes' : 'no' }}</td>
+        <td><button type="button" class="link name" @click="looking = t">{{ t.name }}</button><div class="hint">{{ t.description }}</div></td>
+        <td>{{ t.spec.streams.slice(0, 8).map((s) => s.name + (s.unit ? ` (${s.unit})` : '')).join(', ') }}<button v-if="t.spec.streams.length > 8" type="button" class="link hint" @click="looking = t">, and {{ t.spec.streams.length - 8 }} more</button><div v-if="t.spec.strict" class="hint">strict: no others</div></td>
+        <td class="opt">{{ (t.spec.commands ?? []).map((c) => c.name).join(', ') }}<div v-if="locked(t)" class="hint">{{ locked(t) }} with interlocks</div></td>
+        <td class="n"><button v-if="canEdit" type="button" class="link" :title="`Give ${t.name} to devices`" @click="give(t)">{{ countOf(t) }}</button><template v-else>{{ countOf(t) }}</template></td>
         <td class="actions">
-          <button v-if="canEdit && t.workspaceId === current" class="small" @click="open(t)">Change</button>
+          <button v-if="canChange(t)" class="small" @click="open(t)">Change</button>
+          <button v-else class="small secondary" @click="looking = t">Show</button>
           <button v-if="canEdit && t.workspaceId === current" class="danger small" @click="remove(t)">Delete</button>
-          <span v-else-if="t.workspaceId !== current" class="muted">from a parent</span>
+          <button v-else-if="t.workspaceId !== current" class="link muted" @click="pick(t.workspaceId)">from {{ nameOf(t.workspaceId) || 'a parent' }}</button>
         </td>
       </tr>
-      <tr v-if="!types.length"><td colspan="5" class="empty">No device types yet.</td></tr>
+      <tr v-if="!types.length"><td colspan="5" class="empty">
+        No device types yet. <RouterLink to="/packs">Starter packs</RouterLink> bring some: for road equipment, <em>Roadside equipment types</em>.
+      </td></tr>
     </tbody>
   </table>
   <InsideHint v-if="ready && !types.length" />

@@ -332,7 +332,11 @@ devices and ONVIF cameras. A change arrives within seconds, without a restart. T
 [devices guide](docs/devices.md#set-it-up-in-the-app) shows it with pictures.
 
 - An edge node that runs already gets `app: {}` in its file, next to the `token` of its own device. What the file has goes on as
-  before, is not interrupted by changes in the app, and is listed there. One device can only be read by one of the two.
+  before and is not interrupted by changes in the app.
+- **Equipment from the file shows in the app** with all its settings, and can be taken over there and given back. The file is never
+  changed; the edge node skips what the app has taken over. Its passwords are not sent to the server: they show as `${FILE}`, which the edge node fills in
+  itself, and only for the address that the file has them for. Equipment that a rule of the file uses, or with a password inside its address,
+  stays in the file. The file's settings are sent only with `app` in it.
 - **Writing needs two keys:** `writable` on the point or device in the app, and `allowWrites: true` under `app` in the file.
   Without the second, nothing from the app is ever written to, whoever set it up. Pan, tilt and zoom of a camera is not writing.
 - **It can't cut itself off.** The server's address and the token are only in the file. A setup that the edge node can't
@@ -1852,7 +1856,7 @@ SignalsMesh mark; the logo files (app tile, mark, favicon, maskable icon) are in
 
 Ready-made device types, flows, alarm rules and dashboards: **environment monitoring**
 (`kind=environment`), **weather station** (`kind=weather-station`), **air quality** (`kind=air-quality`), **water quality** (`kind=water-quality`), **met-ocean** (`kind=met-ocean`, for all three see the [guide](docs/air-water-sea.md)), **road weather** (`kind=road-weather`, with [quality checks](#quality-checks), and a warning before ice where [road forecasts](#road-forecasts) are on), **highway corridor** (`corridor=...`, see below), **road condition warning** (`kind=message-sign`, `kind=road-weather` and more, see its [guide](docs/warnings.md)), **high wind warning** (`kind=wind-warning`, see [High wind warnings](#high-wind-warnings)), **energy metering** (`kind=energy-meter`) and **cold chain**
-(`kind=cold-storage`). A pack works on every device in the workspace with its label. Install from the
+(`kind=cold-storage`). **Roadside equipment types** only has device types, for message signs, vehicle detectors, traffic counters, ramp meters, street lighting, roadside units, signals, field masters, beacons and cameras. A pack works on every device in the workspace with its label. Install from the
 web app or `smctl packs install cold-chain my-site`.
 
 In the cold chain pack, also give freezers the label `storage=freezer`: the Frozen alarm (below 0 °C)

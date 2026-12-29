@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
-import { api, parseLabels, type Device, type DeviceType, type EdgeDevice, type EdgeNode, type EdgeResult } from '../api'
+import { api, parseLabels, type Device, type DeviceType, type EdgeDevice, type EdgeFileDevice, type EdgeNode, type EdgeResult } from '../api'
 import { say } from '../dialogs'
 import { PROTOCOLS, nodeState, pointHint, tidy, type Field, type Spec } from '../edge'
 import { hasRole, tree } from '../workspace'
@@ -9,11 +9,12 @@ import JsonInput from './JsonInput.vue'
 import Modal from './Modal.vue'
 
 // Sets up a device that an edge node reads: which protocol, where, and what.
-const props = defineProps<{ node: EdgeNode; device?: EdgeDevice; taken: string[]; secrets: boolean }>()
+// file is one that it reads as its configuration file says; saving takes it over.
+const props = defineProps<{ node: EdgeNode; device?: EdgeDevice; file?: EdgeFileDevice; taken: string[]; secrets: boolean }>()
 const emit = defineEmits<{ close: []; saved: [] }>()
 const error = ref('')
-const section = ref(props.device?.section ?? '')
-const spec = ref<Spec>(JSON.parse(JSON.stringify(props.device?.spec ?? {})))
+const section = ref(props.device?.section ?? props.file?.section ?? '')
+const spec = ref<Spec>(JSON.parse(JSON.stringify(props.device?.spec ?? props.file?.spec ?? {})))
 const protocol = computed(() => PROTOCOLS[section.value])
 function choose(s: string) {
   section.value = s
@@ -57,14 +58,15 @@ const within = computed(() => { // the workspace of the edge node and those insi
 const form = ref({ name: '', labels: '', workspaceId: props.node.workspaceId, deviceTypeId: '', deviceId: '' })
 const devices = ref<Device[]>([])
 const types = ref<DeviceType[]>([])
-if (!props.device) api.listDevices().then((l) => (devices.value = l)).catch(() => {})
+const there = props.device ?? props.file
+if (!there) api.listDevices().then((l) => (devices.value = l)).catch(() => {})
 const choices = computed(() => {
   const ids = new Set(within.value.map((t) => t.ws.id))
   return devices.value.filter((d) => d.access === 'owner' && ids.has(d.ownerWorkspace) && d.id !== props.node.id && !props.taken.includes(d.id)).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
 })
 watch(() => form.value.workspaceId, async (ws) => {
   form.value.deviceTypeId = ''
-  types.value = props.device ? [] : await api.deviceTypes(ws).catch(() => [])
+  types.value = there ? [] : await api.deviceTypes(ws).catch(() => [])
 }, { immediate: true })
 // Panels and packs find equipment by the label kind.
 let suggested = ''
@@ -83,7 +85,7 @@ onUnmounted(() => (gone = true))
 async function job(kind: string): Promise<EdgeResult | null> {
   error.value = ''
   try {
-    const { id } = await api.startEdgeJob(props.node.id, kind === 'test' ? { kind, section: section.value, spec: tidy(section.value, spec.value), deviceId: props.device?.id } : { kind })
+    const { id } = await api.startEdgeJob(props.node.id, kind === 'test' ? { kind, section: section.value, spec: tidy(section.value, spec.value), deviceId: props.device?.id ?? props.file?.deviceId, fromFile: !!props.file } : { kind })
     while (!gone) {
       await new Promise((r) => setTimeout(r, 1000))
       const { job, late } = await api.edgeJob(props.node.id, id)
@@ -128,6 +130,7 @@ async function save() {
   const it = { section: section.value, spec: tidy(section.value, spec.value) }
   try {
     if (props.device) await api.updateEdgeDevice({ id: props.device.id, nodeId: props.node.id, ...it })
+    else if (props.file) await api.addEdgeDevice(props.node.id, { ...it, deviceId: props.file.deviceId, fromFile: true })
     else if (mode.value === 'there') await api.addEdgeDevice(props.node.id, { ...it, deviceId: f.deviceId })
     else await api.addEdgeDevice(props.node.id, { ...it, name: f.name, workspaceId: f.workspaceId, labels: parseLabels(f.labels), deviceTypeId: f.deviceTypeId || undefined })
     say(connected.value ? 'Saved. The edge node takes it over within seconds.' : 'Saved. The edge node takes it over when it connects again.')
@@ -142,14 +145,18 @@ async function save() {
 </script>
 
 <template>
-  <Modal :title="device ? `How ${device.deviceName} is read` : 'Add equipment'" wide v-model:error="error" @close="emit('close')">
+  <Modal :title="device || file ? `How ${device?.deviceName ?? file?.deviceName} is read` : 'Add equipment'" wide v-model:error="error" @close="emit('close')">
     <div v-if="!section" class="edge-choice">
       <p>What does it speak?</p>
       <button v-for="(p, k) in PROTOCOLS" :key="k" type="button" @click="choose(String(k))"><strong>{{ p.name }}</strong><small>{{ p.about }}</small></button>
     </div>
 
     <form v-else class="form edge-form" @submit.prevent="save">
-      <template v-if="!device">
+      <p v-if="file" class="card notice full">
+        These settings come from the configuration file of the edge node. When you save, the app takes this device over and the edge node leaves
+        that part of its file alone. You can give it back later: then it is read as the file says again.
+      </p>
+      <template v-if="!device && !file">
         <p class="full facts"><strong>{{ protocol!.name }}</strong> <button type="button" class="link" @click="section = ''">Choose another</button></p>
         <div class="full">
           <span class="segmented" role="group" aria-label="Which device">
@@ -232,7 +239,7 @@ async function save() {
       <p v-if="!connected" class="hint full">The edge node is not connected now, so this can't be tested. You can save it all the same.</p>
       <div class="modal-foot">
         <button type="button" class="secondary" :disabled="!!busy || !connected" @click="test">{{ busy === 'test' ? 'Testing…' : 'Test connection' }}</button>
-        <button type="submit" :disabled="saving">{{ device ? 'Save' : 'Add' }}</button>
+        <button type="submit" :disabled="saving">{{ device ? 'Save' : file ? 'Save and take over' : 'Add' }}</button>
       </div>
     </form>
   </Modal>
