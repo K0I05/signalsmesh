@@ -1241,8 +1241,12 @@ td > .pill { white-space: nowrap; }
 @media (max-width: 700px) { .edge-acts { flex-wrap: wrap; } }
 .edge-file-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 28px; }
 .edge-file-head h2 { margin: 0; }
+.connection-facts, .edge-settings dl { display: grid; grid-template-columns: minmax(120px, max-content) minmax(0, 1fr); gap: 6px 18px; margin: 0 0 14px; font-size: 14px; }
+.connection-facts { grid-template-columns: 150px minmax(0, 1fr); }
+.connection-facts dt { color: var(--muted); }
+.connection-facts dd { margin: 0; overflow-wrap: anywhere; }
+.connection-acts { justify-content: flex-start; margin: 0 0 12px; flex-wrap: wrap; }
 .edge-settings { margin: 0 0 16px; }
-.edge-settings dl { display: grid; grid-template-columns: minmax(120px, max-content) minmax(0, 1fr); gap: 6px 18px; margin: 0 0 14px; font-size: 14px; }
 .edge-settings dt { color: var(--muted); }
 .edge-settings dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .type-facts { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 14px; }

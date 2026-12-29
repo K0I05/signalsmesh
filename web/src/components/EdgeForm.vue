@@ -10,7 +10,8 @@ import Modal from './Modal.vue'
 
 // Sets up a device that an edge node reads: which protocol, where, and what.
 // file is one that it reads as its configuration file says; saving takes it over.
-const props = defineProps<{ node: EdgeNode; device?: EdgeDevice; file?: EdgeFileDevice; taken: string[]; secrets: boolean }>()
+// pick is a device that is there already and is to be read from now on.
+const props = defineProps<{ node: EdgeNode; device?: EdgeDevice; file?: EdgeFileDevice; pick?: Device; taken: string[]; secrets: boolean }>()
 const emit = defineEmits<{ close: []; saved: [] }>()
 const error = ref('')
 const section = ref(props.device?.section ?? props.file?.section ?? '')
@@ -46,7 +47,7 @@ const dropPoint = (i: number) => spec.value.points.splice(i, 1)
 const hints = computed<Record<string, string>>(() => pointHint(section.value, spec.value))
 
 // ---- Which device ----
-const mode = ref<'new' | 'there'>('new')
+const mode = ref<'new' | 'there'>(props.pick ? 'there' : 'new')
 const editable = computed(() => tree.value.filter((t) => hasRole(t.ws.id, 'admin')))
 const within = computed(() => { // the workspace of the edge node and those inside it
   const list = editable.value
@@ -55,11 +56,11 @@ const within = computed(() => { // the workspace of the edge node and those insi
   const end = list.findIndex((t, i) => i > at && t.depth <= list[at]!.depth)
   return list.slice(at, end < 0 ? undefined : end)
 })
-const form = ref({ name: '', labels: '', workspaceId: props.node.workspaceId, deviceTypeId: '', deviceId: '' })
+const form = ref({ name: '', labels: '', workspaceId: props.node.workspaceId, deviceTypeId: '', deviceId: props.pick?.id ?? '' })
 const devices = ref<Device[]>([])
 const types = ref<DeviceType[]>([])
 const there = props.device ?? props.file
-if (!there) api.listDevices().then((l) => (devices.value = l)).catch(() => {})
+if (!there && !props.pick) api.listDevices().then((l) => (devices.value = l)).catch(() => {})
 const choices = computed(() => {
   const ids = new Set(within.value.map((t) => t.ws.id))
   return devices.value.filter((d) => d.access === 'owner' && ids.has(d.ownerWorkspace) && d.id !== props.node.id && !props.taken.includes(d.id)).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
@@ -145,7 +146,7 @@ async function save() {
 </script>
 
 <template>
-  <Modal :title="device || file ? `How ${device?.deviceName ?? file?.deviceName} is read` : 'Add equipment'" wide v-model:error="error" @close="emit('close')">
+  <Modal :title="device || file ? `How ${device?.deviceName ?? file?.deviceName} is read` : pick ? `Read ${pick.name} through ${node.name}` : 'Add equipment'" wide v-model:error="error" @close="emit('close')">
     <div v-if="!section" class="edge-choice">
       <p>What does it speak?</p>
       <button v-for="(p, k) in PROTOCOLS" :key="k" type="button" @click="choose(String(k))"><strong>{{ p.name }}</strong><small>{{ p.about }}</small></button>
@@ -158,7 +159,8 @@ async function save() {
       </p>
       <template v-if="!device && !file">
         <p class="full facts"><strong>{{ protocol!.name }}</strong> <button type="button" class="link" @click="section = ''">Choose another</button></p>
-        <div class="full">
+        <p v-if="pick" class="hint full">It keeps its history. If it sends data by itself too, stop that first.</p>
+        <div v-else class="full">
           <span class="segmented" role="group" aria-label="Which device">
             <button type="button" :aria-pressed="mode === 'new'" @click="mode = 'new'">A new device</button>
             <button type="button" :aria-pressed="mode === 'there'" @click="mode = 'there'">One that is there</button>
@@ -170,7 +172,7 @@ async function save() {
           <label>Labels <input v-model="form.labels" placeholder="site=hangar-7" /></label>
           <label v-if="types.length">Type <select v-model="form.deviceTypeId"><option value="">None</option><option v-for="t in types" :key="t.id" :value="t.id">{{ t.name }}</option></select></label>
         </template>
-        <label v-else class="full">
+        <label v-else-if="!pick" class="full">
           Device
           <select v-model="form.deviceId" required><option value="" disabled>Choose</option><option v-for="d in choices" :key="d.id" :value="d.id">{{ d.name }}</option></select>
           <span class="hint">It keeps its history. If something else still sends data for it, stop that first.</span>

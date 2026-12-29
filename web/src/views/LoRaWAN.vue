@@ -50,7 +50,7 @@ const port = computed(() => info.value?.addr?.split(':').pop() || '1700')
     <p>
       Point your gateways' packet forwarder at this server, UDP port <code>{{ port }}</code>
       <span v-if="info?.region"> (region {{ info.region }})</span>. Only gateways listed here are heard. Add LoRaWAN keys
-      to a device on the <RouterLink to="/devices">Devices</RouterLink> page.
+      to a device on the <RouterLink to="/devices">Devices</RouterLink> page, under Connection.
     </p>
   </template>
   <p v-if="error" class="error">{{ error }}</p>

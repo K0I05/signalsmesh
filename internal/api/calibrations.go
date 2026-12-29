@@ -30,7 +30,7 @@ func (s *Server) ownDevice(w http.ResponseWriter, r *http.Request, c *caller, ro
 		return d, false
 	}
 	if !c.visibleWorkspace(d.OwnerWorkspace) {
-		writeError(w, http.StatusForbidden, "only the owner's workspace sees the calibrations")
+		writeError(w, http.StatusForbidden, "only the workspace that owns this device sees this")
 		return d, false
 	}
 	if role != "" && !c.can(d.OwnerWorkspace, role) {

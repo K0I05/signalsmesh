@@ -4,8 +4,8 @@ import { ApiError, api, type LoRaCodec, type LoRaDevice, type LoRaField } from '
 import { when } from '../composables'
 import { confirm } from '../dialogs'
 
-const props = defineProps<{ deviceId: string; canManage: boolean }>()
-const emit = defineEmits<{ sent: [] }>()
+const props = defineProps<{ deviceId: string; canManage: boolean; start?: boolean }>()
+const emit = defineEmits<{ sent: []; changed: [] }>()
 
 const dev = ref<LoRaDevice | null>(null)
 const editing = ref(false)
@@ -33,6 +33,7 @@ async function load() {
     dev.value = await api.lorawanDevice(props.deviceId)
   } catch (e) {
     if (!(e instanceof ApiError && e.status === 404)) error.value = (e as Error).message
+    else if (props.start) edit()
   }
 }
 watch(() => props.deviceId, load, { immediate: true })
@@ -84,6 +85,7 @@ async function save() {
         : { devAddr: f.devAddr, nwkSKey: f.nwkSKey, appSKey: f.appSKey }),
     })
     editing.value = false
+    emit('changed')
   } catch (e) {
     error.value = (e as Error).message
   }
@@ -103,6 +105,7 @@ async function remove() {
   try {
     await api.deleteLorawanDevice(props.deviceId)
     dev.value = null
+    emit('changed')
   } catch (e) {
     error.value = (e as Error).message
   }
@@ -218,6 +221,6 @@ const signal = computed(() => {
     </label>
     <p class="hint wide">Keys are stored encrypted. Types: uint8, int8, uint16, int16, uint24, int24, uint32, int32, float32 (add "le" for little-endian), bool.</p>
     <button type="submit">Save</button>
-    <button type="button" class="link" @click="editing = false">Cancel</button>
+    <button type="button" class="link" @click="editing = false, start && emit('changed')">Cancel</button>
   </form>
 </template>

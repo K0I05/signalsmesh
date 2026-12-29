@@ -82,6 +82,7 @@ func Deliver(ctx context.Context, db *store.Store, x store.Integration, sp conve
 		if err := db.IngestMany(ctx, byID[id], samples[id]); err != nil {
 			return done, err
 		}
+		db.CameBy(ctx, id, store.ViaIntegration)
 	}
 	return done, nil
 }

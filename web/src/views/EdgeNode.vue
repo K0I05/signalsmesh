@@ -4,7 +4,7 @@ import { useRoute } from 'vue-router'
 import { api, type EdgeDevice, type EdgeFileDevice, type EdgeNode } from '../api'
 import { when } from '../composables'
 import { confirm, say } from '../dialogs'
-import { NODE_STATE, addressOf, nodeState, protocolName, usedBy } from '../edge'
+import { NODE_STATE, addressOf, deviceState, nodeState, protocolName, usedBy } from '../edge'
 import { ago } from '../widgets/format'
 import { hasChildren, loadWorkspaces, nameOf } from '../workspace'
 import EdgeForm from '../components/EdgeForm.vue'
@@ -47,16 +47,7 @@ const report = computed(() => node.value?.report)
 const live = computed(() => !!node.value && nodeState(node.value) === 'live')
 const waiting = computed(() => !!report.value && report.value.revision !== node.value!.revision && !report.value.problem)
 
-// How one device from the app does.
-function state(d: EdgeDevice): { mark: string; text: string; why?: string } {
-  const r = report.value?.devices[d.id]
-  if (!d.enabled) return { mark: 'paused', text: 'paused' }
-  if (!r) return { mark: 'waiting', text: live.value ? 'being taken over' : 'waits for the edge node' }
-  if (r.problem) return { mark: 'failed', text: 'not read', why: r.problem }
-  if (r.lastError) return { mark: 'failed', text: 'problem', why: r.lastError }
-  if (!live.value) return { mark: 'waiting', text: 'unknown' }
-  return r.lastPoll ? { mark: 'succeeded', text: 'works' } : { mark: 'waiting', text: 'not read yet' }
-}
+const state = (d: EdgeDevice) => deviceState(node.value!, d)
 async function run(fn: () => Promise<unknown>, done: string) {
   try {
     await fn()
