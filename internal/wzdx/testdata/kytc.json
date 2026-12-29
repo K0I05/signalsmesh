@@ -1,0 +1,270 @@
+{
+ "type": "FeatureCollection",
+ "bbox": [
+  -89.1944748754,
+  36.5484922634,
+  -82.5938336813,
+  39.0880425184
+ ],
+ "features": [
+  {
+   "type": "Feature",
+   "bbox": [
+    -88.1651183428,
+    36.5484922634,
+    -88.1633200799,
+    36.5485703929
+   ],
+   "id": "TOC-21147",
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      -88.16332,
+      36.54857
+     ],
+     [
+      -88.165118,
+      36.548492
+     ]
+    ]
+   },
+   "properties": {
+    "core_details": {
+     "event_type": "work-zone",
+     "data_source_id": "KYTC-TOC",
+     "road_names": [
+      "KY-121"
+     ],
+     "direction": "northbound",
+     "description": "KY-121 between MM 5.2 and 5.3 Over Blood River in Calloway County",
+     "creation_date": "2025-10-14T19:38:02Z",
+     "update_date": "2026-04-08T19:16:23Z"
+    },
+    "start_date": "2026-04-13T11:00:00Z",
+    "end_date": "2027-07-31T22:00:00Z",
+    "is_start_date_verified": false,
+    "is_end_date_verified": false,
+    "is_start_position_verified": false,
+    "is_end_position_verified": false,
+    "location_method": "unknown",
+    "vehicle_impact": "unknown",
+    "lanes": [
+     {
+      "order": 1,
+      "type": "general",
+      "status": "closed"
+     }
+    ],
+    "beginning_cross_street": "Blood River",
+    "beginning_milepost": 5.2,
+    "ending_milepost": 5.3,
+    "restrictions": [
+     {
+      "type": "reduced-width",
+      "value": 11,
+      "unit": "feet"
+     }
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "bbox": [
+    -84.5056678626,
+    39.0878684283,
+    -84.5045881423,
+    39.0880425184
+   ],
+   "id": "TOC-22324",
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      -84.505668,
+      39.087868
+     ],
+     [
+      -84.505306,
+      39.087931
+     ],
+     [
+      -84.504588,
+      39.088043
+     ]
+    ]
+   },
+   "properties": {
+    "core_details": {
+     "event_type": "work-zone",
+     "data_source_id": "KYTC-TOC",
+     "road_names": [
+      "KY-8"
+     ],
+     "direction": "eastbound",
+     "description": "KY-8 at MM 7.6 in Kenton County",
+     "creation_date": "2026-01-07T17:54:21Z",
+     "update_date": "2026-09-14T01:18:48Z"
+    },
+    "start_date": "2026-01-12T14:00:00Z",
+    "end_date": "2028-07-31T22:00:00Z",
+    "is_start_date_verified": false,
+    "is_end_date_verified": false,
+    "is_start_position_verified": false,
+    "is_end_position_verified": false,
+    "location_method": "unknown",
+    "vehicle_impact": "unknown",
+    "lanes": [
+     {
+      "order": 1,
+      "type": "general",
+      "status": "closed"
+     },
+     {
+      "order": 2,
+      "type": "shoulder",
+      "status": "closed"
+     }
+    ],
+    "beginning_milepost": 7.6,
+    "ending_milepost": 7.662
+   }
+  },
+  {
+   "type": "Feature",
+   "bbox": [
+    -88.9266678631,
+    36.8416100992,
+    -88.9266609854,
+    36.843074842
+   ],
+   "id": "TOC-28575",
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      -88.926665,
+      36.84161
+     ],
+     [
+      -88.926668,
+      36.841828
+     ],
+     [
+      -88.926661,
+      36.843075
+     ]
+    ]
+   },
+   "properties": {
+    "core_details": {
+     "event_type": "work-zone",
+     "data_source_id": "KYTC-TOC",
+     "road_names": [
+      "KY-1371"
+     ],
+     "direction": "northbound",
+     "description": "KY-1371 at MM 5.0 in Carlisle County",
+     "creation_date": "2026-10-14T21:24:31Z",
+     "update_date": "2026-11-28T20:28:19Z"
+    },
+    "start_date": "2026-10-26T11:00:00Z",
+    "end_date": "2027-01-15T20:00:00Z",
+    "is_start_date_verified": false,
+    "is_end_date_verified": false,
+    "is_start_position_verified": false,
+    "is_end_position_verified": false,
+    "location_method": "unknown",
+    "vehicle_impact": "unknown",
+    "lanes": [
+     {
+      "order": 1,
+      "type": "general",
+      "status": "closed"
+     },
+     {
+      "order": 2,
+      "type": "shoulder",
+      "status": "closed"
+     }
+    ],
+    "beginning_milepost": 5.0,
+    "ending_milepost": 5.1
+   }
+  },
+  {
+   "type": "Feature",
+   "bbox": [
+    -84.874465306,
+    38.1944210599,
+    -84.8743662411,
+    38.1947335865
+   ],
+   "id": "TOC-28691",
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      -84.874465,
+      38.194421
+     ],
+     [
+      -84.874445,
+      38.194567
+     ],
+     [
+      -84.874366,
+      38.194734
+     ]
+    ]
+   },
+   "properties": {
+    "core_details": {
+     "event_type": "work-zone",
+     "data_source_id": "KYTC-TOC",
+     "road_names": [
+      "KY-420"
+     ],
+     "direction": "southbound",
+     "description": "KY-420 between MM 4.1 and 4.5 in Franklin County",
+     "creation_date": "2026-10-20T02:42:32Z",
+     "update_date": "2026-10-24T00:45:11Z"
+    },
+    "start_date": "2026-10-20T11:00:00Z",
+    "end_date": "2027-04-01T19:00:00Z",
+    "is_start_date_verified": false,
+    "is_end_date_verified": false,
+    "is_start_position_verified": false,
+    "is_end_position_verified": false,
+    "location_method": "unknown",
+    "vehicle_impact": "unknown",
+    "lanes": [
+     {
+      "order": 1,
+      "type": "general",
+      "status": "closed"
+     }
+    ],
+    "beginning_milepost": 4.1,
+    "ending_milepost": 4.122
+   }
+  }
+ ],
+ "feed_info": {
+  "publisher": "Kentucky Transportation Cabinet (KYTC)",
+  "data_sources": [
+   {
+    "data_source_id": "KYTC-TOC",
+    "organization_name": "KYTC Transportation Operation Center",
+    "contact_name": "KYTC Transportation Operation Center",
+    "contact_email": "KYTCTOC.operators@ky.gov"
+   }
+  ],
+  "update_date": "2026-12-28T21:00:21Z",
+  "update_frequency": 1800,
+  "contact_name": "ITS",
+  "contact_email": "kytcits@ky.gov",
+  "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "version": "4.1"
+ }
+}

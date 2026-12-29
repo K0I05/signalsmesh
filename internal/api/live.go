@@ -120,8 +120,18 @@ func (s *Server) liveAccess(ctx context.Context, c *caller, ids []string) (follo
 		if !ok {
 			// It may be an incident. Unknown IDs are ignored, like ones the
 			// caller cannot see.
-			if i, err := s.db.GetIncident(ctx, id); err == nil && c.visibleWorkspace(i.WorkspaceID) {
-				follow = append(follow, id)
+			if i, err := s.db.GetIncident(ctx, id); err == nil {
+				may := c.visibleWorkspace(i.WorkspaceID)
+				if !may {
+					f, err := s.follows(ctx, c, i)
+					if err != nil {
+						return nil, nil, err
+					}
+					may = f != nil
+				}
+				if may {
+					follow = append(follow, id)
+				}
 			}
 			continue
 		}

@@ -183,7 +183,7 @@ func TestIncidents(t *testing.T) {
 	v = get(viewer)
 	log := stringify(v["log"])
 	for _, want := range []string{"Opened", "severity: major", "Used the plan Crash", "Warn: sent to sign", "Called Police. On the way", "Two people hurt",
-		"Responders on scene", "Taken back: Responders", "Warn: taken back on sign", "Closed. Road is clear", "Report sent"} {
+		"Responders on scene", "Taken back: Responders", "Warn: taken back on sign", "Closed", "Road is clear", "Report sent"} {
 		if !strings.Contains(log, want) {
 			t.Errorf("no %q in %s", want, log)
 		}

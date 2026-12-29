@@ -41,6 +41,9 @@ Sharing gives another workspace a look at some of your devices without a copy. T
 To show others only how a system is doing, share it under **Systems** by its labels. They see it on their map with its state, but not
 its equipment.
 
+Work zones are shared the same way, by their labels. An incident is shared from its own page while it goes on: see
+[Incidents and work zones across agencies](across-agencies.md).
+
 The other side finds the devices among their own and can use them on dashboards and in flows. When you end the share, that stops
 at once.
 

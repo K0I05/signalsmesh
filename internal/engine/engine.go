@@ -31,7 +31,7 @@ type Engine struct {
 	AI          AI             // answers the AI step of automations; nil fails those steps
 	Weather     *geomet.Client // the public weather forecast and radar; nil for none
 	Feeds       *feeds.Client  // public weather, road and tide stations; nil for none
-	HTTP        *http.Client   // sends webhooks of automations; nil uses a client with a 15s timeout
+	HTTP        *http.Client   // sends webhooks of automations and reads feeds of work zones; nil uses a client with a 15s timeout
 	KeepImages  int            // days pictures of cameras without their own setting are kept; 0 is for good
 	KeepSignals int            // days the logs of traffic signals are kept; 0 is for good
 	Version     string         // shown to the other servers
@@ -90,7 +90,7 @@ func (e *Engine) RunOnce(ctx context.Context) error {
 	if err := e.RunAlarms(ctx); err != nil {
 		return err
 	}
-	for _, name := range []string{"rollouts", "incidents", "cleanup"} {
+	for _, name := range []string{"rollouts", "incidents", "workzones", "cleanup"} {
 		if err := e.job(ctx, name); err != nil {
 			return err
 		}
