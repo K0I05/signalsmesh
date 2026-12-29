@@ -1243,7 +1243,7 @@ SIGNALSMESH_LORAWAN_ADDR=:1700 SIGNALSMESH_LORAWAN_REGION=US915 ./signalsmesh
    set its `tc.uri` to `wss://<your host>/lns` (`ws://` without TLS). Basic Station gateways get
    their channel plan from the server; on US915 it is sub-band 2 (channels 8-15 and 65) unless
    `SIGNALSMESH_LORAWAN_SUBBAND` says otherwise.
-2. On a device, choose **Add LoRaWAN keys**: DevEUI, JoinEUI and AppKey for OTAA, or DevAddr,
+2. On a device, open **Connection**, choose **Over LoRaWAN** and enter its keys: DevEUI, JoinEUI and AppKey for OTAA, or DevAddr,
    NwkSKey and AppSKey for ABP, and the class (A for battery devices, C for mains-powered ones that
    always listen). Keys are stored encrypted with the server key.
 3. Pick how the payload becomes streams: **Cayenne LPP** (`temperature_1`, `humidity_2`, ...), **fixed
@@ -1499,6 +1499,8 @@ token or a sign-in session).
 | DELETE | `/api/v1/firmware/{id}` | Delete an image no rollout uses |
 | GET | `/api/v1/lorawan` | Whether the LoRaWAN network server is on, and its region |
 | WebSocket | `/lns/router-info`, `/lns/traffic/{eui}` | LoRa Basic Station gateways (registered ones only) |
+| GET | `/api/v1/devices/{id}/connection` | How a device sends (`how`: `itself`, `edge`, `node`, `lorawan`, `station`, `tracker` or `integration`), over what it last came in, the server's addresses and topics, and the last refused messages; for the workspace that owns it |
+| GET | `/api/v1/devices/{id}/edge-nodes` | The edge nodes that could read a device (admins) |
 | GET, PUT, DELETE | `/api/v1/devices/{id}/lorawan` | A device's LoRaWAN identity, keys (write only) and payload format |
 | POST | `/api/v1/devices/{id}/lorawan/rejoin` | Forget an OTAA session so the device joins again |
 | GET, POST | `/api/v1/workspaces/{id}/gateways` | LoRaWAN gateways allowed to forward packets (admins add them) |

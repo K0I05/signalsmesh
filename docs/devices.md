@@ -46,13 +46,35 @@ Click a device to open it.
 | Tab | For |
 | --- | --- |
 | **Readings** | newest values; click one for its chart |
+| **Connection** | how its data gets here, and [changing that](#how-a-device-connects) |
 | **Pictures** | of devices that send them, and live video of ONVIF cameras |
 | **Attributes** | facts about the device and settings for it |
 | **Commands** | sending one, and what became of earlier ones |
-| **Settings** | name, type, labels, a new token, moving it, deleting it |
+| **Settings** | name, type, labels, moving it, deleting it |
 
 Signs, beacons, signals, weather stations and other roadside equipment have a tab of their own as well; see
 [A highway corridor](highway-corridor.md).
+
+### How a device connects
+
+The tab **Connection** says how the data of a device gets here, whatever way that is, and is where you change it.
+
+![A weather board that sends by itself, with what to enter in it](images/connection.png)
+
+| The device | You see | You can |
+| --- | --- | --- |
+| sends by itself, over MQTT or HTTP | the server, port, topics and an example to enter in it, which of the two it used last, and messages that were not taken | make a new token |
+| is read by an [edge node](#the-edge-node) | the protocol, address, what is read, and whether it works | change all of it, test it, pause it, remove it (admins) |
+| uses LoRaWAN | its keys' names, payload format, signal and whether it has joined | change them, make it join again |
+| is a public station, a GPS tracker or comes through an integration | where it comes from | follow the link to where that is set up |
+
+For each of them, **Quiet after** and **Expected every** say how often it should send. They are the labels `quiet_after` and `report_every`.
+
+A device that sends by itself can be connected another way under **Connect it another way**: through an edge node or over LoRaWAN. It
+keeps its name, history and alarms. Stop the old way first, or both send.
+
+The topics and the format of messages are the same for all devices. A device with a format of its own comes in through an
+[integration](#integrations), which can translate it.
 
 ### Attributes
 

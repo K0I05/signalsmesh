@@ -81,11 +81,15 @@ func TestPublishStoresSamples(t *testing.T) {
 			t.Fatal(err)
 		}
 		if latest["kwh"].Value == 42.5 && latest["state"].Value == "on" {
-			return
+			if c, err := db.DeviceConnection(ctx, dev.ID, time.Time{}); err != nil {
+				t.Fatal(err)
+			} else if c.Via == store.ViaMQTT {
+				return
+			}
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	t.Fatal("published sample was not stored")
+	t.Fatal("published sample was not stored, or not noted as MQTT")
 }
 
 func TestCommandsOverMQTT(t *testing.T) {

@@ -64,6 +64,7 @@ type Store interface {
 	DevicesByTokenHash(ctx context.Context, hashes [][]byte) (map[string]model.Resource, error)
 	IngestMany(ctx context.Context, d model.Resource, samples []ingest.Sample) error
 	Refused(deviceID, reason string)
+	CameBy(ctx context.Context, deviceID, via string)
 	AddImage(ctx context.Context, d model.Resource, ts time.Time, p images.Picture) (store.Image, error)
 	PendingFor(ctx context.Context, deviceIDs []string, redeliverAfter time.Duration) ([]string, error)
 	TakeCommands(ctx context.Context, deviceID string, redeliverAfter time.Duration) ([]store.Command, error)
@@ -399,6 +400,7 @@ func (h *hook) OnPublish(cl *mochi.Client, pk packets.Packet) (packets.Packet, e
 		slog.Warn("mqtt sample not stored", "device", dev.ID, "err", err)
 		return pk, errors.Join(packets.ErrRejectPacket, err)
 	}
+	h.db.CameBy(ctx, dev.ID, store.ViaMQTT)
 	return pk, nil
 }
 
@@ -414,6 +416,7 @@ func (h *hook) image(dev model.Resource, payload []byte) error {
 		slog.Warn("mqtt picture not stored", "device", dev.ID, "err", err)
 		return errors.Join(packets.ErrRejectPacket, err)
 	}
+	h.db.CameBy(ctx, dev.ID, store.ViaMQTT)
 	return nil
 }
 

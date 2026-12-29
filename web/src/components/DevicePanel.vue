@@ -6,21 +6,19 @@ import { debounce, useLive, type Change } from '../live'
 import { pulseOf, PULSE } from '../attention'
 import { hasRole, nameOf, workspaces } from '../workspace'
 import { when } from '../composables'
-import { protocolName, usedBy } from '../edge'
 import { doubt, doubtful, MARK } from '../quality'
 import { ago, fmt, toNumber } from '../widgets/format'
 import { browserZone, resolveRange } from '../widgets/timerange'
 import ChartWidget from '../widgets/ChartWidget.vue'
 import AttributesPanel from './AttributesPanel.vue'
 import BeaconPanel from './BeaconPanel.vue'
-import EdgeSettings from './EdgeSettings.vue'
 import DeviceTags from './DeviceTags.vue'
 import CalibrationPanel from './CalibrationPanel.vue'
+import ConnectionPanel from './ConnectionPanel.vue'
 import CameraPanel from './CameraPanel.vue'
 import ForecastPanel from './ForecastPanel.vue'
 import RadarPanel from './RadarPanel.vue'
 import LightingPanel from './LightingPanel.vue'
-import LoRaWANPanel from './LoRaWANPanel.vue'
 import PicturesPanel from './PicturesPanel.vue'
 import QualityPanel from './QualityPanel.vue'
 import RampPanel from './RampPanel.vue'
@@ -41,13 +39,13 @@ const error = ref('')
 const loading = ref(true)
 // Kinds of devices that stand outside, where rain matters.
 const OUTSIDE = ['road-weather', 'weather-station', 'message-sign', 'camera', 'beacon', 'vehicle-detector']
-const TABS = { readings: 'Readings', quality: 'Quality', calibration: 'Calibration', pictures: 'Pictures', attributes: 'Attributes', commands: 'Commands', sign: 'Sign', beacon: 'Beacon', wind: 'Wind warning', ramp: 'Ramp meter', station: 'Station', forecast: 'Road forecast', radar: 'Radar', lighting: 'Lighting', roadside: 'Roadside unit', signal: 'Signal', master: 'Signals', lorawan: 'LoRaWAN', edge: 'Connection', settings: 'Settings' }
+const TABS = { readings: 'Readings', connection: 'Connection', quality: 'Quality', calibration: 'Calibration', pictures: 'Pictures', attributes: 'Attributes', commands: 'Commands', sign: 'Sign', beacon: 'Beacon', wind: 'Wind warning', ramp: 'Ramp meter', station: 'Station', forecast: 'Road forecast', radar: 'Radar', lighting: 'Lighting', roadside: 'Roadside unit', signal: 'Signal', master: 'Signals', settings: 'Settings' }
 type Tab = keyof typeof TABS
 const tab = ref<Tab>(props.start ?? 'readings')
 // Tabs that only some devices have.
 const has: Partial<Record<Tab, () => boolean>> = {
   settings: () => canEdit.value,
-  edge: () => !!edge.value?.device || !!edge.value?.file || !!edge.value?.isNode,
+  connection: () => owned.value,
   quality: () => Object.values(latest.value).some((p) => p.mark) || props.device.labels?.kind === 'road-weather',
   calibration: () => owned.value && !feed.value?.feed,
   commands: () => !feed.value?.feed && (owned.value || !!canCommand.value),
@@ -66,8 +64,6 @@ const has: Partial<Record<Tab, () => boolean>> = {
 const tabs = computed(() => (Object.keys(TABS) as Tab[]).filter((t) => has[t]?.() ?? true))
 // A public station is only read: it has no token and takes no commands.
 const feed = ref<DeviceFeed>()
-// The edge node that reads it, if its setup is in the app.
-const edge = ref<Awaited<ReturnType<typeof api.deviceEdge>>>()
 // Whether this person may send commands. A share that does not include them
 // leaves out what was sent, too.
 const canCommand = ref<boolean>()
@@ -97,7 +93,6 @@ onMounted(async () => {
     api.getResource(props.device.id).then((d) => (canCommand.value = d.canCommand)).catch(() => {}),
     loadControl(),
     api.deviceFeed(props.device.id).then((f) => (feed.value = f)).catch(() => {}),
-    owned.value && api.deviceEdge(props.device.id).then((e) => (edge.value = e)).catch(() => {}),
     owned.value && api.deviceTypes(props.device.ownerWorkspace).then((t) => (types.value = t)).catch(() => {}),
   ])
   loading.value = false
@@ -190,10 +185,6 @@ const save = async () =>
     'Changes saved',
   )) && emit('changed')
 const token = ref('')
-async function newToken() {
-  if (await confirm(`Make a new token for ${props.device.name}?`, { text: 'The old one stops working right away, so the device goes quiet until it has the new one.', action: 'Make a new token' }))
-    await run(async () => (token.value = (await api.newDeviceToken(props.device.id)).token))
-}
 const moveTo = ref('')
 const moveToken = ref(false)
 const moveTargets = computed(() =>
@@ -274,7 +265,6 @@ async function remove() {
       <PicturesPanel :device="device.id" :name="device.name" :can-edit="canEdit" :bump="pictures" @commanded="refreshCommands" />
     </template>
     <AttributesPanel v-else-if="tab === 'attributes'" :bump="attrBump" :resource-id="device.id" :is-device="true" :can-server="owned" :can-shared="true" />
-    <LoRaWANPanel v-else-if="tab === 'lorawan'" :device-id="device.id" :can-manage="owned" @sent="refreshCommands" />
 
     <SignPanel v-else-if="tab === 'sign'" :device="device.id" :latest="latest" :commands="commands" :bump="attrBump" @sent="refreshCommands" />
     <BeaconPanel v-else-if="tab === 'beacon'" :device="device.id" :latest="latest" :commands="commands" :bump="attrBump" @sent="refreshCommands" />
@@ -291,34 +281,7 @@ async function remove() {
     <SignalPanel v-else-if="tab === 'signal'" :device="device.id" :latest="latest" :commands="commands" :bump="attrBump" @sent="refreshCommands" />
     <MasterPanel v-else-if="tab === 'master'" :device="device.id" :latest="latest" :commands="commands" :bump="attrBump" @sent="refreshCommands" />
 
-    <template v-else-if="tab === 'edge'">
-      <template v-if="edge?.device">
-        <p>
-          <template v-if="edge.nodeName">The edge node <strong>{{ edge.nodeName }}</strong></template><template v-else>An edge node of another workspace</template>
-          reads it: {{ protocolName(edge.device.section) }}. {{ edge.device.enabled ? '' : 'It is paused now.' }}
-        </p>
-        <EdgeSettings v-if="edge.device.spec" :section="edge.device.section" :spec="edge.device.spec" />
-        <p class="hint">Last changed on {{ when(edge.device.updatedAt) }} by {{ edge.device.updatedBy }}. It signs in through the edge node and needs no token of its own.</p>
-        <RouterLink v-if="edge.canEdit" class="button" :to="{ path: `/edge-nodes/${edge.device.nodeId}`, query: { device: device.id } }">Change how it is read</RouterLink>
-        <p v-else class="hint">Admins of the workspace of the edge node can see and change its settings.</p>
-      </template>
-      <template v-else-if="edge?.file">
-        <p>
-          <template v-if="edge.nodeName">The edge node <strong>{{ edge.nodeName }}</strong></template><template v-else>An edge node of another workspace</template>
-          reads it as its configuration file says: {{ protocolName(edge.file.section) }}.
-        </p>
-        <EdgeSettings v-if="edge.file.spec" :section="edge.file.section" :spec="edge.file.spec" />
-        <RouterLink v-if="edge.file.canTake" class="button" :to="{ path: `/edge-nodes/${edge.nodeId}`, query: { device: device.id } }">Change how it is read</RouterLink>
-        <p v-else-if="edge.canEdit" class="hint">
-          This can only be changed in the file on the edge computer: {{ edge.file.rules?.length ? usedBy(edge.file.rules) : edge.file.reason }}.
-        </p>
-        <p v-else class="hint">Admins of the workspace of the edge node can see and change its settings.</p>
-      </template>
-      <template v-else>
-        <p>This device is an edge node itself. It reads other equipment and sends it here.</p>
-        <RouterLink class="button" :to="`/edge-nodes/${device.id}`">What it reads</RouterLink>
-      </template>
-    </template>
+    <ConnectionPanel v-else-if="tab === 'connection'" :device="device" :can-edit="canEdit" :feed="feed" :latest="latest" @sent="refreshCommands" @changed="emit('changed')" />
 
     <template v-else-if="tab === 'commands'">
       <p v-if="canCommand === false" class="hint">You can see what was sent, but not send commands.</p>
@@ -370,18 +333,13 @@ async function remove() {
           <select v-model="form.typeId"><option value="">None</option><option v-for="t in types" :key="t.id" :value="t.id">{{ t.name }}</option></select>
         </label>
         <label class="full">Labels <input v-model="form.labels" placeholder="site=hangar-7, model=th-200" /></label>
-        <p class="hint wide">It shows as quiet after an hour without data. The label <code>quiet_after</code> changes that, such as <code>quiet_after=10m</code> or <code>quiet_after=26h</code>.</p>
         <button type="submit">Save changes</button>
       </form>
-      <template v-if="!feed?.feed">
-      <h3>Access token</h3>
-      <p class="hint">What the device signs in with. It is only shown when it is made.</p>
       <div v-if="token" class="card notice">
-        Copy it now, it is not shown again. <code class="token">{{ token }}</code>
+        Its new token. Copy it now, it is not shown again. <code class="token">{{ token }}</code>
         <button class="small" @click="copyText(token)">Copy</button>
       </div>
-      <button v-else class="secondary small" @click="newToken">Make a new token</button>
-      </template>
+      <p v-if="!feed?.feed" class="hint">Its access token, and all else about how it connects, is under <button type="button" class="link" @click="tab = 'connection'">Connection</button>.</p>
       <template v-if="moveTargets.length">
         <h3>Move to another workspace</h3>
         <p v-if="!feed?.feed" class="hint">Its access token stays the same, so that it keeps sending. Whoever knows it can still send in its name, so make a new one if people of this workspace should not.</p>

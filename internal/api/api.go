@@ -51,6 +51,7 @@ type Options struct {
 	AIBaseURL  string        // Anthropic API address override (tests, proxies)
 	Live       *live.Hub     // change notices for GET /api/v1/live; nil turns live updates off
 	Trackers   *TrackerInfo  // set when GPS trackers can connect
+	MQTT       *MQTTInfo     // set when devices can connect over MQTT
 	LoRaWAN    *LoRaWANInfo  // set when the LoRaWAN network server runs
 	// MapTiles is the tile address for map tiles, like
 	// https://tile.example.com/{z}/{x}/{y}.png; empty draws maps without a
@@ -247,6 +248,8 @@ func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options
 	auth("GET /api/v1/devices/{id}/commands", s.listCommands)
 	auth("POST /api/v1/devices/{id}/commands", s.sendCommand)
 	auth("GET /api/v1/lorawan", s.lorawanInfo)
+	auth("GET /api/v1/devices/{id}/connection", s.deviceConnection)
+	auth("GET /api/v1/devices/{id}/edge-nodes", s.nodesForDevice)
 	auth("GET /api/v1/devices/{id}/lorawan", s.getLoRaDevice)
 	auth("PUT /api/v1/devices/{id}/lorawan", s.putLoRaDevice)
 	auth("DELETE /api/v1/devices/{id}/lorawan", s.deleteLoRaDevice)

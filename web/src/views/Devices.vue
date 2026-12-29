@@ -270,7 +270,7 @@ onMounted(async () => {
   </table>
   <Pager v-model="page" :total="sorted.length" :size="SIZE" />
 
-  <DevicePanel v-if="selected" :key="selected.id" :device="selected" :start="route.query.tab === 'calibration' ? 'calibration' : undefined" @close="close" @changed="load" />
+  <DevicePanel v-if="selected" :key="selected.id" :device="selected" :start="route.query.tab === 'calibration' || route.query.tab === 'connection' ? route.query.tab : undefined" @close="close" @changed="load" />
 
   <StationFinder v-if="finding" :workspace="form.workspaceId" @close="finding = false" @added="load" />
 

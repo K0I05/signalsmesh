@@ -723,6 +723,18 @@ export interface FeedStation {
   owner?: string
 }
 // The public station that a device is read from; feed is null for our own.
+// How a device sends its data.
+export interface DeviceConnection {
+  how: 'station' | 'node' | 'edge' | 'lorawan' | 'tracker' | 'integration' | 'itself'
+  tokenAt?: string
+  via?: 'mqtt' | 'http' | 'integration' | 'tracker'
+  viaAt?: string
+  refused: { ts: string; reason: string }[]
+  server: string
+  mqtt?: { addr?: string; tlsAddr?: string }
+  topics: { streams: string; attributes: string; commands: string; results: string; shared: string; images: string }
+  lorawan?: { region: string; addr: string }
+}
 export interface DeviceFeed {
   feed: { source: string; station: string; checkedAt?: string; problem?: string } | null
   from?: FeedSource
@@ -2112,6 +2124,7 @@ export const api = {
   // Edge nodes
   edgeNodes: (ws: string) => items<EdgeNode>(`/api/v1/workspaces/${ws}/edge-nodes?below=true`),
   createEdgeNode: (ws: string, n: { name?: string; deviceId?: string }) => post<{ node: EdgeNode; token?: string; server: string }>(`/api/v1/workspaces/${ws}/edge-nodes`, n),
+  edgeNodesFor: (device: string) => items<EdgeNode>(`/api/v1/devices/${device}/edge-nodes`),
   edgeNode: (id: string) => request<{ node: EdgeNode; items: EdgeDevice[]; file: EdgeFileDevice[]; secrets: boolean; server: string }>(`/api/v1/edge-nodes/${id}`),
   addEdgeDevice: (node: string, d: EdgeDeviceNew) => post<EdgeDevice>(`/api/v1/edge-nodes/${node}/devices`, d),
   updateEdgeDevice: (d: { id: string; nodeId: string; section?: string; spec?: Record<string, any>; enabled?: boolean }) =>
@@ -2453,6 +2466,7 @@ export const api = {
   feedStations: (source: string, area: string) => request<{ items: FeedStation[]; more: boolean }>(`/api/v1/feeds/${source}/stations?area=${area}`),
   addFeedStations: (ws: string, source: string, what: { area: string; stations: string[]; labels: Record<string, string> }) =>
     post<{ items: Device[]; had: number }>(`/api/v1/workspaces/${ws}/feeds/${source}`, what),
+  deviceConnection: (id: string) => request<DeviceConnection>(`/api/v1/devices/${id}/connection`),
   deviceFeed: (id: string) => request<DeviceFeed>(`/api/v1/devices/${id}/feed`),
   radarWatch: (id: string) => request<RadarWatch>(`/api/v1/resources/${id}/radar`),
   roadStretches: (id: string) => request<StretchReport>(`/api/v1/resources/${id}/stretches`),

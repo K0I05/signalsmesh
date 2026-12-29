@@ -316,6 +316,8 @@ func (s *Server) save(imei string, records []Record) (int, error) {
 			problem = "not stored: " + invalid.Msg
 		case err != nil:
 			return 0, err
+		default:
+			s.db.CameBy(ctx, d.ID, store.ViaTracker)
 		}
 	}
 	s.seen(imei, last, problem)

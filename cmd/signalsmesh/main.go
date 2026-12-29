@@ -98,7 +98,9 @@ func run() error {
 	if cfg.MQTTCert == "" || cfg.MQTTTLSAddr == "off" {
 		cfg.MQTTTLSAddr = ""
 	}
+	var mqttInfo *api.MQTTInfo
 	if cfg.MQTTAddr != "" || cfg.MQTTTLSAddr != "" {
+		mqttInfo = &api.MQTTInfo{Addr: cfg.MQTTAddr, TLSAddr: cfg.MQTTTLSAddr}
 		broker, err := mqtt.StartTLS(cfg.MQTTAddr, cfg.MQTTTLSAddr, mqttTLS, db)
 		if err != nil {
 			return err
@@ -195,7 +197,7 @@ func run() error {
 	}
 	srv := &http.Server{Addr: cfg.HTTPAddr, Handler: api.NewWithOptions(db, eng, ui, api.Options{
 		Sealer: sealer, SessionTTL: cfg.SessionTTL, PublicURL: cfg.PublicURL, SSO: sso,
-		AIKey: cfg.AIKey, AIModel: cfg.AIModel, AIBaseURL: cfg.AIBaseURL, LoRaWAN: lora, Trackers: trackers,
+		AIKey: cfg.AIKey, AIModel: cfg.AIModel, AIBaseURL: cfg.AIBaseURL, LoRaWAN: lora, Trackers: trackers, MQTT: mqttInfo,
 		MapTiles: cfg.MapTiles, MapAttribution: cfg.MapAttribution,
 		FrameAncestors: cfg.FrameAncestors,
 		Live:           live.Start(ctx, db.Pool()),

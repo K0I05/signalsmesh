@@ -1,4 +1,4 @@
-import type { EdgeNode } from './api'
+import type { EdgeDevice, EdgeNode } from './api'
 
 // What an edge node can read, and how the form asks for it. The names of the
 // settings are those of smedge's configuration file (internal/edge/config.go),
@@ -309,3 +309,15 @@ dataDir: /var/lib/smedge    # its buffer; on Windows C:/ProgramData/smedge
 app:                        # read what is set up in the app
   allowWrites: false        # true lets the app write to equipment
 `
+
+// deviceState says how a device that an edge node reads for the app does.
+export function deviceState(n: EdgeNode, d: EdgeDevice): { mark: string; text: string; why?: string } {
+  const live = nodeState(n) === 'live'
+  const r = n.report?.devices[d.id]
+  if (!d.enabled) return { mark: 'paused', text: 'paused' }
+  if (!r) return { mark: 'waiting', text: live ? 'being taken over' : 'waits for the edge node' }
+  if (r.problem) return { mark: 'failed', text: 'not read', why: r.problem }
+  if (r.lastError) return { mark: 'failed', text: 'problem', why: r.lastError }
+  if (!live) return { mark: 'waiting', text: 'unknown' }
+  return r.lastPoll ? { mark: 'succeeded', text: 'works' } : { mark: 'waiting', text: 'not read yet' }
+}

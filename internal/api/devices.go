@@ -551,6 +551,9 @@ func (s *Server) ingestHTTP(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	if !strings.Contains(token, "~") { // not through an edge node of the app
+		s.db.CameBy(r.Context(), d.ID, store.ViaHTTP)
+	}
 	n := 0
 	for _, sm := range samples {
 		n += len(sm.Values)
