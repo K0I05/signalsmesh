@@ -177,7 +177,10 @@ func TestLateSamples(t *testing.T) {
 		t.Fatal(n)
 	}
 	// Sent again long after it came in time.
-	if _, err := e.dbExec(`UPDATE stream_points SET ts = ts - interval '2 hours' WHERE ts > now() - interval '1 minute'`); err != nil {
+	// An update can't move a row into another chunk of a hypertable, which it
+	// has to in the first hours of a chunk's first day.
+	if _, err := e.dbExec(`WITH old AS (DELETE FROM stream_points WHERE ts > now() - interval '1 minute' RETURNING *)
+		INSERT INTO stream_points SELECT (jsonb_populate_record(NULL::stream_points, to_jsonb(old) || jsonb_build_object('ts', ts - interval '2 hours'))).* FROM old`); err != nil {
 		t.Fatal(err)
 	}
 	send(soon.Add(-2 * time.Hour))
