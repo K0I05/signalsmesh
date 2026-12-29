@@ -155,7 +155,8 @@ of its file alone. **Take over all** does it for all at once, with the settings 
 Before you do that, know that:
 
 - Signs, lights and other equipment that is controlled can only be read after it, until the file has `allowWrites: true` under `app`.
-- Equipment that a warning rule in the file uses, such as `queueWarnings`, can only be changed in the file. The page names the rule.
+- Equipment that a warning rule of the edge node uses can only be changed in the file, also when it was chosen for the rule in the app, as for
+  high wind warnings. The page names the rule.
 - The same goes for equipment with a password inside its address. Put it in `username` and `password` in the file first.
 
 #### Try it, or set it up in a file

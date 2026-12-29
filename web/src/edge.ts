@@ -22,6 +22,10 @@ export type Spec = Record<string, any>
 // Stands for a password in the configuration file of the edge node, which only
 // that has.
 export const IN_FILE = '${FILE}'
+
+// usedBy says which rules use something.
+export const usedBy = (rules: string[]) =>
+  rules.length > 1 ? `the warning rules ${rules.slice(0, -1).join(', ')} and ${rules[rules.length - 1]} use it` : `the warning rule ${rules[0]} uses it`
 export interface Protocol {
   name: string
   about: string

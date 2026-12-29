@@ -335,7 +335,7 @@ devices and ONVIF cameras. A change arrives within seconds, without a restart. T
   before and is not interrupted by changes in the app.
 - **Equipment from the file shows in the app** with all its settings, and can be taken over there and given back. The file is never
   changed; the edge node skips what the app has taken over. Its passwords are not sent to the server: they show as `${FILE}`, which the edge node fills in
-  itself, and only for the address that the file has them for. Equipment that a rule of the file uses, or with a password inside its address,
+  itself, and only for the address that the file has them for. Equipment that a rule of the edge node uses (as the file says, or by a wind warning's settings from the app), or with a password inside its address,
   stays in the file. The file's settings are sent only with `app` in it.
 - **Writing needs two keys:** `writable` on the point or device in the app, and `allowWrites: true` under `app` in the file.
   Without the second, nothing from the app is ever written to, whoever set it up. Pan, tilt and zoom of a camera is not writing.

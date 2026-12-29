@@ -68,9 +68,10 @@ type Config struct {
 	WrongWay        []WrongWay       `json:"wrongWay"`
 	// WindWarnings show the gusts of weather stations on signs and flash
 	// beacons in high wind.
-	WindWarnings []WindWarning     `json:"windWarnings"`
-	windFile     []WindWarning     // as written, without defaults
-	windTaken    map[string]string // signs of the other rules, and which rule
+	WindWarnings []WindWarning              `json:"windWarnings"`
+	windFile     []WindWarning              // as written, without defaults
+	windTaken    map[string]string          // signs of the other rules, and which rule
+	windUses     func() map[string][]string // devices of the wind warnings as they run, and which rules
 	// Beacons lists flashing beacons that are switched with HTTP requests.
 	Beacons []Beacon `json:"beacons"`
 	// Sensors lists instruments that send text over a serial line.

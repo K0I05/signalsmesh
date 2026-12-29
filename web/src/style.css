@@ -524,6 +524,7 @@ button.tile-csv, .tile-csv summary { background: none; color: var(--faint); padd
 .tabs button { background: none; color: var(--text-3); border-radius: 6px 6px 0 0; padding: 8px 12px; border-bottom: 3px solid transparent; white-space: nowrap; }
 .tabs button:hover { background: var(--soft); }
 .tabs button[aria-selected=true] { color: var(--strong); font-weight: 600; border-bottom-color: var(--accent); }
+.tabs.all { flex-wrap: wrap; overflow: visible; }
 .tabs small { color: var(--faint); }
 
 /* Links and tables. The table's own border needs separate cells for round corners. */

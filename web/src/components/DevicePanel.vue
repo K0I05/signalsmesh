@@ -6,7 +6,7 @@ import { debounce, useLive, type Change } from '../live'
 import { pulseOf, PULSE } from '../attention'
 import { hasRole, nameOf, workspaces } from '../workspace'
 import { when } from '../composables'
-import { protocolName } from '../edge'
+import { protocolName, usedBy } from '../edge'
 import { doubt, doubtful, MARK } from '../quality'
 import { ago, fmt, toNumber } from '../widgets/format'
 import { browserZone, resolveRange } from '../widgets/timerange'
@@ -232,7 +232,7 @@ async function remove() {
       <span v-for="(v, k) in device.labels" :key="k" class="tag">{{ k }}={{ v }}</span>
     </p>
     <DeviceTags :device="device.id" :name="device.name" :control="control" @changed="loadControl(), refreshCommands()" />
-    <div class="tabs" role="tablist">
+    <div class="tabs all" role="tablist">
       <button v-for="t in tabs" :key="t" type="button" role="tab" :aria-selected="tab === t" @click="tab = t">{{ TABS[t] }}</button>
     </div>
 
@@ -310,7 +310,7 @@ async function remove() {
         <EdgeSettings v-if="edge.file.spec" :section="edge.file.section" :spec="edge.file.spec" />
         <RouterLink v-if="edge.file.canTake" class="button" :to="{ path: `/edge-nodes/${edge.nodeId}`, query: { device: device.id } }">Change how it is read</RouterLink>
         <p v-else-if="edge.canEdit" class="hint">
-          This can only be changed in the file on the edge computer: {{ edge.file.rules?.length ? `the warning rule ${edge.file.rules.join(', ')} there uses it` : edge.file.reason }}.
+          This can only be changed in the file on the edge computer: {{ edge.file.rules?.length ? usedBy(edge.file.rules) : edge.file.reason }}.
         </p>
         <p v-else class="hint">Admins of the workspace of the edge node can see and change its settings.</p>
       </template>

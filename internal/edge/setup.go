@@ -57,12 +57,16 @@ type SetupDevice struct {
 	File    string          `json:"file,omitempty"`  // the key of the device of the file that it was taken over from
 }
 
+// standIn is used for a text that only the edge node knows. SNMPv3 takes no
+// password that is shorter.
+const standIn = "xxxxxxxx"
+
 // CheckDevice checks the setup of a device without the edge node's own
 // environment. Messages are for the person who wrote it.
 func CheckDevice(section, name string, spec json.RawMessage) error {
 	// The environment is the edge node's. It says itself when something is
 	// missing there.
-	filled, err := eachText(spec, func(_ string, s string) (string, error) { return envInside.ReplaceAllString(s, "x"), nil })
+	filled, err := eachText(spec, func(_ string, s string) (string, error) { return envInside.ReplaceAllString(s, standIn), nil })
 	if err != nil {
 		return err
 	}
@@ -75,7 +79,7 @@ func CheckDevice(section, name string, spec json.RawMessage) error {
 
 // Writable names what the server may write to on a device, by its setup.
 func Writable(section, name string, spec json.RawMessage) []string {
-	filled, _ := eachText(spec, func(_ string, s string) (string, error) { return envInside.ReplaceAllString(s, "x"), nil })
+	filled, _ := eachText(spec, func(_ string, s string) (string, error) { return envInside.ReplaceAllString(s, standIn), nil })
 	c, err := oneDevice(&Config{Server: "http://server"}, section, name, "token", filled)
 	if err != nil {
 		return nil
@@ -357,8 +361,10 @@ func (c *Config) device(d SetupDevice) (*Config, error) {
 	}
 	var file *FileDevice
 	if d.File != "" {
-		if file = c.byKey(d.File); file != nil && len(file.Rules) > 0 {
-			return nil, fmt.Errorf("the rule %s in the configuration file uses it, so it is still read as the file says", file.Rules[0])
+		if file = c.byKey(d.File); file != nil {
+			if rules := c.rulesOf(file); len(rules) > 0 {
+				return nil, fmt.Errorf("%s in the configuration file, so it is still read as the file says", UsedBy(rules))
+			}
 		}
 	}
 	if err := CheckInFile(d.Section, d.Spec, file); err != nil {
