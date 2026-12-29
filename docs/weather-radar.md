@@ -3,7 +3,7 @@
 The server can show the public weather radar of North America on its maps, and warn up to an hour before rain, snow or freezing rain
 reaches a road.
 
-![The radar on the Overview map, with where it will be in an hour](images/radar-map.png)
+![The radar on the Overview map](images/radar-map.png)
 
 The roads in these pictures are made up. The radar is real.
 
@@ -22,7 +22,9 @@ to that dashboard shows it too.
   as rain, or all of it as snow. **Rain or snow?** tells which it is, but not for the time ahead.
 - **Colours** says what they mean.
 
-A new picture comes every 6 minutes, and shows here some 5 to 10 minutes after it was made. One dot is about 1 km wide.
+A new picture comes every 6 minutes, and shows here some 5 to 10 minutes after it was made. The radar sees dots about
+1 km wide, and nothing finer is published. The map draws them smoothly, which makes it easier to read but adds no detail, and evens out
+the strongest single dots a little. The warnings below go by the dots themselves.
 
 ## Warnings for a road
 

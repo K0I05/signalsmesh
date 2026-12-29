@@ -63,12 +63,14 @@ func (r Radar) Has(f Frame) bool {
 // ErrNoFrame says that a picture is not there, or not any more.
 var ErrNoFrame = errors.New("there is no radar picture for this time")
 
-type picture struct{ seen, ahead, style string }
+// fine is a style with colours between those of the steps, so that more can
+// be read from it than the step.
+type picture struct{ seen, ahead, style, fine string }
 
 var pictures = map[Picture]picture{
-	Rain: {"RADAR_1KM_RRAI", "Radar_1km_RainPrecipRate-Extrapolation", "Radar-Rain_Dis-14colors"},
-	Snow: {"RADAR_1KM_RSNO", "Radar_1km_SnowPrecipRate-Extrapolation", "Radar-Snow_Dis-14colors"},
-	Kind: {"Radar_1km_SfcPrecipType", "", "SfcPrecipType_Dis"},
+	Rain: {"RADAR_1KM_RRAI", "Radar_1km_RainPrecipRate-Extrapolation", "Radar-Rain_Dis-14colors", "Radar-Rain_14colors"},
+	Snow: {"RADAR_1KM_RSNO", "Radar_1km_SnowPrecipRate-Extrapolation", "Radar-Snow_Dis-14colors", "Radar-Snow_14colors"},
+	Kind: {"Radar_1km_SfcPrecipType", "", "SfcPrecipType_Dis", "SfcPrecipType_Dis"},
 }
 
 // blind is the layer that covers where no radar sees.
@@ -237,15 +239,23 @@ const MaxTileZoom = 8
 
 // RadarTile returns one square of a radar picture as a PNG, for a web map. The
 // numbers are those of tiles of 512, which are one zoom less than those of 256.
+// It is drawn smoothly.
 func (c *Client) RadarTile(ctx context.Context, p Picture, f Frame, z, x, y int) ([]byte, error) {
-	layer, style, err := p.layer(f)
+	layer, _, err := p.layer(f)
 	if err != nil {
 		return nil, err
 	}
 	const edge = 20037508.342789244
 	side := 2 * edge / float64(int(1)<<z)
 	west, north := -edge+float64(x)*side, edge-float64(y)*side
-	return c.radarMap(ctx, layer, style, "EPSG:3857", fmt.Sprintf("%.3f,%.3f,%.3f,%.3f", west, north-side, west+side, north), TileSize, TileSize, f, 2<<20)
+	more := marginFor(z)
+	around := side * float64(more) / TileSize
+	b, err := c.radarMap(ctx, layer, pictures[p].fine, "EPSG:3857", fmt.Sprintf("%.3f,%.3f,%.3f,%.3f", west-around, north-side-around, west+side+around, north+around),
+		TileSize+2*more, TileSize+2*more, f, 8<<20)
+	if err != nil {
+		return nil, err
+	}
+	return smoothTile(p, b, z)
 }
 
 // Cells of an area, about 1.1 km high and as wide in the south of Canada.
@@ -317,7 +327,7 @@ func (c *Client) RadarField(ctx context.Context, p Picture, f Frame, a Area) (*F
 			s, ok := known[q]
 			if !ok {
 				if s = stepOf(Scales[p], q); s == 0 {
-					return nil, errors.New("the radar service uses colours that this version does not know")
+					return nil, errColours
 				}
 				known[q] = s
 			}

@@ -136,7 +136,7 @@ const kinds = computed(() => [...new Set(steps.value.map((s) => s.kind!))].map((
         <template v-if="picture === 'type'"><p class="radar-scale"><span v-for="k in kinds" :key="k.name"><i v-for="c in k.colors" :key="c" :style="{ background: c }"></i>{{ k.name }}</span></p><p class="hint">Darker is heavier.</p></template>
         <template v-else>
           <p class="radar-scale"><span v-for="s in steps" :key="s.from"><i :style="{ background: s.color }"></i>{{ s.from }}</span> {{ PICTURES[picture].unit }}</p>
-          <p class="hint">{{ picture === 'rain' ? 'As if all of it were rain.' : 'As if all of it were snow.' }} “Rain or snow?” tells which it is.</p>
+          <p class="hint">{{ picture === 'rain' ? 'As if all of it were rain.' : 'As if all of it were snow.' }} “Rain or snow?” tells which it is. Between the steps, the colours blend.</p>
         </template>
         <p class="hint"><a :href="info.creditUrl" target="_blank" rel="noopener">{{ info.credit }}</a></p>
       </div>
