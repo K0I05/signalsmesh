@@ -57,7 +57,62 @@ type Control struct {
 	TTL     string          `json:"ttl"`    // how long the device has to collect the command, 1h unless given
 }
 
+// Loop is a control loop that runs in a controller. Its streams are written
+// with the write command of an edge node.
+type Loop struct {
+	Value      string   `json:"value"`    // the stream that is measured
+	Setpoint   string   `json:"setpoint"` // the stream that it aims at
+	Output     string   `json:"output"`   // the stream of what the loop puts out, such as to a valve
+	Auto       string   `json:"auto"`     // the stream that is on in automatic
+	Manual     string   `json:"manual"`   // or the one that is on in manual
+	Min        *float64 `json:"min"`      // of the value and the setpoint: 0 to 100 unless given
+	Max        *float64 `json:"max"`
+	OutputMin  *float64 `json:"outputMin"`
+	OutputMax  *float64 `json:"outputMax"`
+	OutputUnit string   `json:"outputUnit"`
+	Change     []string `json:"change"` // what people may change: setpoint, mode, output
+	Reason     bool     `json:"reason"` // ask why, for the operator log
+}
+
+func (l *Loop) validate() error {
+	if l == nil || l.Value == "" || l.Setpoint == "" {
+		return errors.New("a loop needs the streams of the measured value and the setpoint")
+	}
+	for _, s := range []string{l.Value, l.Setpoint, l.Output, l.Auto, l.Manual} {
+		if s != "" && (!validReading(s) || strings.HasPrefix(s, AttrPrefix)) {
+			return fmt.Errorf("invalid stream %q", s)
+		}
+	}
+	if l.Auto != "" && l.Manual != "" {
+		return errors.New("give the stream that is on in automatic or the one that is on in manual, not both")
+	}
+	or := func(p *float64, v float64) float64 {
+		if p != nil {
+			return *p
+		}
+		return v
+	}
+	if or(l.Min, 0) >= or(l.Max, 100) || or(l.OutputMin, 0) >= or(l.OutputMax, 100) {
+		return errors.New("min must be below max, which are 0 and 100 unless given")
+	}
+	if len(l.OutputUnit) > 20 {
+		return errors.New("the unit is too long")
+	}
+	for _, c := range l.Change {
+		switch {
+		case !slices.Contains([]string{"setpoint", "mode", "output"}, c):
+			return errors.New("change lists setpoint, mode and output")
+		case c != "setpoint" && l.Auto == "" && l.Manual == "":
+			return errors.New("to change the mode or the output, give the stream that says automatic or manual")
+		case c == "output" && l.Output == "":
+			return errors.New("to change the output, give its stream")
+		}
+	}
+	return nil
+}
+
 type widgetOptions struct {
+	Loop       *Loop            `json:"loop"`
 	Style      string           `json:"style"`
 	Bucket     string           `json:"bucket"`
 	Compare    string           `json:"compare"`
@@ -92,7 +147,7 @@ func validateOptions(kind string, opts map[string]any) error {
 		}
 	}
 	switch kind {
-	case WidgetChart, WidgetGauge, WidgetStatus, WidgetMap, WidgetControl, WidgetTable, WidgetCamera:
+	case WidgetChart, WidgetGauge, WidgetStatus, WidgetMap, WidgetControl, WidgetLoop, WidgetTable, WidgetCamera:
 	default:
 		return nil
 	}
@@ -152,6 +207,8 @@ func validateOptions(kind string, opts map[string]any) error {
 		if (o.Lat == "") != (o.Lon == "") {
 			return errors.New("give both the latitude and the longitude stream, or neither")
 		}
+	case WidgetLoop:
+		return o.Loop.validate()
 	case WidgetControl:
 		if len(o.Controls) == 0 || len(o.Controls) > 12 {
 			return errors.New("a control tile has 1 to 12 controls")

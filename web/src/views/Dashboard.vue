@@ -16,6 +16,7 @@ import { parseRules, type Binding, type Click } from '../widgets/diagram'
 import { SAMPLE_BINDINGS, SAMPLE_CLICKS, SAMPLE_SVG } from '../widgets/sampleDiagram'
 import GaugeWidget from '../widgets/GaugeWidget.vue'
 import StatusWidget from '../widgets/StatusWidget.vue'
+import LoopWidget from '../widgets/LoopWidget.vue'
 import MapWidget from '../widgets/MapWidget.vue'
 import CameraWidget from '../widgets/CameraWidget.vue'
 import ControlWidget from '../widgets/ControlWidget.vue'
@@ -379,20 +380,21 @@ const DEFAULTS: Record<WidgetType, Partial<Widget>> = {
   status: { w: 4, h: 2, streams: [] },
   map: { w: 6, h: 6, streams: [], source: { labels: {} } },
   camera: { w: 4, h: 4 },
+  loop: { w: 8, h: 5, options: { loop: { value: '', setpoint: '', change: [] } } },
   control: { w: 4, h: 3, options: { controls: [{ label: '', kind: 'button', target: 'command', name: '', confirm: true, ttl: '1m' }] } },
 }
-const ONE_DEVICE: WidgetType[] = ['value', 'chart', 'diagram', 'gauge', 'status', 'control', 'camera']
+const ONE_DEVICE: WidgetType[] = ['value', 'chart', 'diagram', 'gauge', 'status', 'control', 'loop', 'camera']
 const BY_LABELS: WidgetType[] = ['chart', 'status', 'map', 'camera'] // may also show every device with labels
 const WITH_STREAMS: WidgetType[] = ['value', 'chart', 'table', 'gauge', 'status', 'map']
 const TILES: Record<WidgetType, string> = {
   value: 'Values', chart: 'Chart', gauge: 'Gauge', status: 'Status', table: 'Table', map: 'Map',
-  camera: 'Camera', control: 'Controls', alarms: 'Alarms', approvals: 'Approvals', incidents: 'Incidents', diagram: 'Diagram', text: 'Text',
+  camera: 'Camera', control: 'Controls', loop: 'Control loop', alarms: 'Alarms', approvals: 'Approvals', incidents: 'Incidents', diagram: 'Diagram', text: 'Text',
 }
 function heading(w: Widget) {
   if (w.title) return w.title
   if (w.type === 'camera' && !w.source.labels) return names.value[single(w)] ?? TILES.camera
   if (w.type === 'text' || w.type === 'diagram') return ''
-  return (w.type === 'control' ? '' : (w.streams ?? []).map(readingName).join(', ')) || TILES[w.type]
+  return (w.type === 'control' || w.type === 'loop' ? '' : (w.streams ?? []).map(readingName).join(', ')) || TILES[w.type]
 }
 const newId = () => Math.random().toString(36).slice(2, 10)
 function addWidget(type: WidgetType) {
@@ -727,7 +729,7 @@ async function cancel() {
               <button type="button" class="link" :disabled="!!busyCsv" @click="saveCsv(w, true, $event)">{{ busyCsv === w.id ? 'Preparing…' : 'Every reading' }}</button>
             </div>
           </details>
-          <button v-else-if="w.type !== 'text' && w.type !== 'control' && w.type !== 'camera'" type="button" class="tile-csv" title="Download the data" @click.stop="saveCsv(w)">CSV</button>
+          <button v-else-if="w.type !== 'text' && w.type !== 'control' && w.type !== 'loop' && w.type !== 'camera'" type="button" class="tile-csv" title="Download the data" @click.stop="saveCsv(w)">CSV</button>
         </header>
         <div class="tile-body" @click="opens(w) && WHOLE.includes(w.type) && go(w.open, single(w))">
           <ValueWidget v-if="w.type === 'value'" :ref="keep(w.id)" :widget="w" :device-id="single(w)" :name="names[single(w)] ?? ''" :timezone="zone" :tick="tick" />
@@ -737,6 +739,7 @@ async function cancel() {
           <MapWidget v-else-if="w.type === 'map'" :ref="keep(w.id)" :workspace="dash.ownerWorkspace" :widget="shownTiles[w.id]!" :device-id="single(w)" :window="timeWindow" :timezone="zone" :tick="tick" @pick="(r) => goMap(w, r)" />
           <p v-else-if="w.type === 'control' && shared" class="muted">Controls are only for people who sign in.</p>
           <ControlWidget v-else-if="w.type === 'control'" :widget="w" :device-id="single(w)" :name="names[single(w)] ?? ''" :tick="tick" :editing="editing" />
+          <LoopWidget v-else-if="w.type === 'loop'" :widget="w" :device-id="single(w)" :name="names[single(w)] ?? ''" :window="timeWindow" :timezone="zone" :tick="tick" :editing="editing" :shared="!!shared" @zoom="zoom" @unzoom="unzoom" />
           <CameraWidget v-else-if="w.type === 'camera'" :device-ids="devicesOf(w)" :names="names" :many="!!w.source.labels" :live="!!w.options?.live" :timezone="zone" :tick="tick" :editing="editing" />
           <TableWidget v-else-if="w.type === 'table'" :ref="keep(w.id)" :widget="shownTiles[w.id]!" :timezone="zone" :tick="tick" @pick="(id) => go(w.open, id)" @group="(label, value) => goGroup(w, label, value)" />
           <AlarmsWidget v-else-if="w.type === 'alarms'" :ref="keep(w.id)" :workspace="dash.ownerWorkspace" :timezone="zone" :tick="tick" />

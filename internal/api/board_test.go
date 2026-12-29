@@ -57,6 +57,8 @@ func TestPublicDashboard(t *testing.T) {
 			widget("d", "diagram", map[string]any{"variable": "device"}, map[string]any{"options": map[string]any{
 				"svg": "<svg/>", "bindings": []any{map[string]any{"element": "x", "stream": "temperature", "action": "text"}},
 				"clicks": []any{map[string]any{"element": "x", "command": "secret_command"}, map[string]any{"element": "x", "page": "one"}}}}),
+			widget("lo", "loop", map[string]any{"deviceId": a}, map[string]any{"options": map[string]any{
+				"loop": map[string]any{"value": "temperature", "setpoint": "temperature", "change": []any{"setpoint"}, "reason": true}}}),
 			widget("al", "alarms", map[string]any{}, nil),
 		},
 	}
@@ -77,7 +79,7 @@ func TestPublicDashboard(t *testing.T) {
 
 	page := anon.must(200, "GET", base, nil)
 	text := stringify(page)
-	for _, leak := range []string{"secret", "camera-9", "stray", "foreign", "door_code", "ownerWorkspace"} {
+	for _, leak := range []string{"secret", "camera-9", "stray", "foreign", "door_code", "ownerWorkspace", `"change"`} {
 		if strings.Contains(text, leak) {
 			t.Errorf("the page tells %q: %s", leak, text)
 		}

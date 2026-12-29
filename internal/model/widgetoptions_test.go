@@ -9,6 +9,7 @@ func TestWidgetOptions(t *testing.T) {
 			Source: WidgetSource{DeviceID: "dev"}, Options: o}}}
 	}
 	control := func(c opts) opts { return opts{"controls": []any{c}} }
+	loop := func(o opts) opts { return opts{"loop": o} }
 	good := map[string]*DashboardSpec{
 		"bars": dash(WidgetChart, opts{"style": "bar", "stack": true, "bucket": "24h", "compare": "week",
 			"thresholds": []any{opts{"value": 0, "label": "Limit", "color": "#e12d39"}}}, "kwh"),
@@ -16,6 +17,8 @@ func TestWidgetOptions(t *testing.T) {
 		"attribute": dash(WidgetValue, nil, "attr:site"),
 		"map":       dash(WidgetMap, opts{"lat": "attr:lat", "lon": "attr:lon", "trail": true, "overview": true}),
 		"button":    dash(WidgetControl, control(opts{"kind": "button", "name": "reboot", "params": opts{"in": 5}})),
+		"loop":      dash(WidgetLoop, loop(opts{"value": "level", "setpoint": "sp", "output": "valve", "auto": "auto", "change": []any{"setpoint", "mode", "output"}})),
+		"watched":   dash(WidgetLoop, loop(opts{"value": "level", "setpoint": "sp", "min": -10, "max": 5})),
 		"switch":    dash(WidgetControl, control(opts{"kind": "switch", "target": "attribute", "name": "fan"})),
 	}
 	for name, s := range good {
@@ -35,6 +38,12 @@ func TestWidgetOptions(t *testing.T) {
 		"gauge without data":     dash(WidgetGauge, nil),
 		"half a position":        dash(WidgetMap, opts{"lat": "lat"}),
 		"overview not yes or no": dash(WidgetMap, opts{"overview": "yes"}),
+		"no loop":                dash(WidgetLoop, nil),
+		"loop without setpoint":  dash(WidgetLoop, loop(opts{"value": "level"})),
+		"loop range":             dash(WidgetLoop, loop(opts{"value": "level", "setpoint": "sp", "min": 200})),
+		"output without mode":    dash(WidgetLoop, loop(opts{"value": "level", "setpoint": "sp", "output": "valve", "change": []any{"output"}})),
+		"two modes":              dash(WidgetLoop, loop(opts{"value": "level", "setpoint": "sp", "auto": "a", "manual": "m"})),
+		"loop on an attribute":   dash(WidgetLoop, loop(opts{"value": "attr:level", "setpoint": "sp"})),
 		"no controls":            dash(WidgetControl, nil),
 		"command name":           dash(WidgetControl, control(opts{"kind": "button", "name": "a b"})),
 		"params not object":      dash(WidgetControl, control(opts{"kind": "button", "name": "go", "params": []any{1}})),
