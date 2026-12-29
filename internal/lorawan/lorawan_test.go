@@ -465,3 +465,53 @@ func TestFieldsCodec(t *testing.T) {
 		}
 	}
 }
+
+// A strict LoRaWAN 1.0.4 device refuses a JoinNonce that is not higher
+// than the last one it accepted (SimDevice.AcceptJoin does so).
+func TestJoinNonceCountsUp(t *testing.T) {
+	m := newMem()
+	gwEUI, _ := ParseEUI("AA555A0000000001")
+	m.gateways[gwEUI] = true
+	devEUI, _ := ParseEUI("0004A30B001C0530")
+	appKey, _ := ParseKey("2B7E151628AED2A6ABF7158809CF4F3C")
+	srv := &Server{Region: US915, Backend: m, Dedup: 20 * time.Millisecond}
+	if err := srv.Listen("127.0.0.1:0"); err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+	gw, err := DialGateway(gwEUI, srv.Addr())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gw.Close()
+	time.Sleep(100 * time.Millisecond)
+
+	dev := &SimDevice{DevEUI: devEUI, AppKey: appKey}
+	join := func(want uint32) {
+		t.Helper()
+		gw.Send(dev.JoinRequest(), 902.3, "SF10BW125", -60, 9)
+		if err := dev.AcceptJoin(waitTX(t, gw).Decode()); err != nil {
+			t.Fatal(err)
+		}
+		if dev.JoinNonce != want {
+			t.Fatalf("JoinNonce %d, want %d", dev.JoinNonce, want)
+		}
+		if s, _ := m.ByDevEUI(context.Background(), devEUI); s.NwkSKey != dev.NwkSKey || s.AppSKey != dev.AppSKey {
+			t.Fatal("session keys differ")
+		}
+	}
+	start := func(last uint32) {
+		m.Save(context.Background(), &Session{Ref: "dev-1", DevEUI: devEUI, AppKey: &appKey, FCntUp: -1, JoinNonce: last})
+	}
+	start(0)
+	join(1)
+	join(2)
+	start(0x00FFFE) // past each byte
+	join(0x00FFFF)
+	join(0x010000)
+	start(maxJoinNonce - 1)
+	join(maxJoinNonce)
+	// Used up: it starts over, which only devices that don't check accept.
+	dev.JoinNonce = 0
+	join(1)
+}

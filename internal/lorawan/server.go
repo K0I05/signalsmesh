@@ -31,6 +31,8 @@ type Session struct {
 	FCntDown uint32
 	// DevNonces already used in joins; a repeat is a replay.
 	DevNonces []uint16
+	// JoinNonce of the last join accept; it counts up with every join.
+	JoinNonce uint32
 	// RelaxFCnt accepts an uplink counter that went back to a low value
 	// (ABP devices that lose their counters on reboot). It weakens replay
 	// protection, so it is off unless asked for.
@@ -137,6 +139,8 @@ type Server struct {
 const (
 	rx1Delay  = time.Second     // RECEIVE_DELAY1 (sent as RxDelay 1 in join accepts)
 	joinDelay = 5 * time.Second // JOIN_ACCEPT_DELAY1
+
+	maxJoinNonce = 1<<24 - 1 // 24 bits on the air
 )
 
 type rxGroup struct {
@@ -399,14 +403,18 @@ func (s *Server) join(ctx context.Context, g *rxGroup) {
 			return
 		}
 	}
-	var appNonce [3]byte
-	copy(appNonce[:], random(3))
+	sess.JoinNonce++
+	if sess.JoinNonce > maxJoinNonce {
+		s.Log.Warn("lorawan: JoinNonces used up, starting over; a strict device needs a new AppKey", "devEUI", jr.DevEUI.String())
+		sess.JoinNonce = 1
+	}
+	joinNonce := [3]byte{byte(sess.JoinNonce), byte(sess.JoinNonce >> 8), byte(sess.JoinNonce >> 16)}
 	var addr DevAddr
 	copy(addr[:], random(4))
 	// Type 0 NetID: the top 7 bits of the address carry the NwkID.
 	addr[0] = s.NetID[2]&0x7F<<1 | addr[0]&0x01
 	sess.DevAddr = addr
-	sess.NwkSKey, sess.AppSKey = sessionKeys(*sess.AppKey, appNonce, s.NetID, jr.DevNonce)
+	sess.NwkSKey, sess.AppSKey = sessionKeys(*sess.AppKey, joinNonce, s.NetID, jr.DevNonce)
 	sess.Active = true
 	sess.FCntUp = -1
 	sess.FCntDown = 0
@@ -420,7 +428,7 @@ func (s *Server) join(ctx context.Context, g *rxGroup) {
 		s.Log.Error("lorawan: could not save a session", "devEUI", jr.DevEUI.String(), "err", err)
 		return
 	}
-	accept := buildJoinAccept(*sess.AppKey, appNonce, s.NetID, addr, 0, byte(s.Region.RX2DR), 1)
+	accept := buildJoinAccept(*sess.AppKey, joinNonce, s.NetID, addr, 0, byte(s.Region.RX2DR), 1)
 	best := g.best()
 	s.send(best, accept, joinDelay, sess, nil)
 	s.Log.Info("lorawan: device joined", "devEUI", jr.DevEUI.String(), "devAddr", addr.String())

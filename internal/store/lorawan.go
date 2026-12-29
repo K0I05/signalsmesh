@@ -22,6 +22,7 @@ type LoRaDevice struct {
 	FCntUp      int64           `json:"fcntUp"`
 	FCntDown    int64           `json:"fcntDown"`
 	DevNonces   []int32         `json:"-"`
+	JoinNonce   int32           `json:"-"`
 	RelaxFCnt   bool            `json:"relaxFCnt"`
 	Codec       json.RawMessage `json:"codec"`
 	JoinedAt    *time.Time      `json:"joinedAt,omitempty"`
@@ -35,12 +36,12 @@ type LoRaDevice struct {
 }
 
 const loraCols = `resource_id::text, dev_eui, join_eui, app_key, dev_addr, nwk_s_key, app_s_key, fcnt_up,
-	fcnt_down, dev_nonces, relax_fcnt, codec, joined_at, last_seen, last_rssi, last_snr, last_gateway, class, mac_state, created_at`
+	fcnt_down, dev_nonces, join_nonce, relax_fcnt, codec, joined_at, last_seen, last_rssi, last_snr, last_gateway, class, mac_state, created_at`
 
 func scanLora(r pgx.Row) (LoRaDevice, error) {
 	var d LoRaDevice
 	err := r.Scan(&d.ResourceID, &d.DevEUI, &d.JoinEUI, &d.AppKey, &d.DevAddr, &d.NwkSKey, &d.AppSKey,
-		&d.FCntUp, &d.FCntDown, &d.DevNonces, &d.RelaxFCnt, &d.Codec, &d.JoinedAt, &d.LastSeen, &d.LastRSSI,
+		&d.FCntUp, &d.FCntDown, &d.DevNonces, &d.JoinNonce, &d.RelaxFCnt, &d.Codec, &d.JoinedAt, &d.LastSeen, &d.LastRSSI,
 		&d.LastSNR, &d.LastGateway, &d.Class, &d.MACState, &d.CreatedAt)
 	return d, mapErr(err)
 }
@@ -107,10 +108,10 @@ func (s *Store) SaveLoRaSession(ctx context.Context, d LoRaDevice, joined bool) 
 		d.MACState = json.RawMessage(`{}`)
 	}
 	_, err := s.db.Exec(ctx, `UPDATE lorawan_devices SET dev_addr = $2, nwk_s_key = $3, app_s_key = $4,
-		fcnt_up = $5, fcnt_down = $6, dev_nonces = $7,
+		fcnt_up = $5, fcnt_down = $6, dev_nonces = $7, join_nonce = $10,
 		joined_at = CASE WHEN $8 THEN now() ELSE joined_at END, mac_state = $9
 		WHERE resource_id::text = $1`,
-		d.ResourceID, d.DevAddr, d.NwkSKey, d.AppSKey, d.FCntUp, d.FCntDown, d.DevNonces, joined, d.MACState)
+		d.ResourceID, d.DevAddr, d.NwkSKey, d.AppSKey, d.FCntUp, d.FCntDown, d.DevNonces, joined, d.MACState, d.JoinNonce)
 	return err
 }
 

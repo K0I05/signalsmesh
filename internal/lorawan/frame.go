@@ -175,9 +175,9 @@ func buildDownlink(dl Downlink, addr DevAddr, fcnt uint32, nwkSKey, appSKey Key)
 }
 
 // buildJoinAccept makes an encrypted join accept.
-func buildJoinAccept(appKey Key, appNonce, netID [3]byte, addr DevAddr, rx1DROffset, rx2DR byte, rxDelay byte) []byte {
+func buildJoinAccept(appKey Key, joinNonce, netID [3]byte, addr DevAddr, rx1DROffset, rx2DR byte, rxDelay byte) []byte {
 	plain := []byte{JoinAccept << 5}
-	plain = append(plain, appNonce[:]...)
+	plain = append(plain, joinNonce[:]...)
 	plain = append(plain, netID[:]...)
 	plain = append(plain, reversed(addr[:])...)
 	plain = append(plain, rx1DROffset<<4|rx2DR&0x0F, rxDelay)
