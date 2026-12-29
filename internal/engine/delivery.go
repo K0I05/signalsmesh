@@ -76,6 +76,9 @@ func (s ReportSpec) validateDelivery() error {
 			return fmt.Errorf("%s must be like 30s, 5m or 1h, from 1s to 7d", x.name)
 		}
 	}
+	if slices.Contains(s.Streams, everyStream) && len(s.Streams) > 1 {
+		return errors.New("streams are names, or only * for each stream that a device sends")
+	}
 	if d, _ := parseSpan(s.LateAfter); s.LateAfter != "" && d < time.Minute {
 		return errors.New("lateAfter must be at least 1m: shorter delays are not recorded")
 	}
@@ -177,18 +180,22 @@ func without(a, b []timeSpan) []timeSpan {
 	return out
 }
 
-// tally is what should have come and what came.
-type tally struct{ expected, received, delivered int }
+// everyStream in place of streams means each one that a device sends itself.
+const everyStream = "*"
 
-func (t tally) missing() int { return t.expected - t.delivered }
+// tally is what should have come and what came. extra is what came besides
+// that, so received and missing always add up to expected.
+type tally struct{ expected, received, extra int }
+
+func (t tally) missing() int { return t.expected - t.received }
 
 func (t *tally) add(o tally) {
 	t.expected += o.expected
 	t.received += o.received
-	t.delivered += o.delivered
+	t.extra += o.extra
 }
 
-func (t tally) percent() float64 { return percent(float64(t.delivered), float64(t.expected)) }
+func (t tally) percent() float64 { return percent(float64(t.received), float64(t.expected)) }
 
 // percent is NaN when there is nothing to compare with.
 func percent(part, whole float64) float64 {
@@ -216,17 +223,26 @@ func count(times []time.Time, gaps []timeSpan, every time.Duration, from, to tim
 	t := tally{expected: int(math.Round(float64(to.Sub(from)) / float64(every)))}
 	i, _ := slices.BinarySearchFunc(times, from, time.Time.Compare)
 	var last time.Time
+	came := 0
 	for _, at := range times[i:] {
 		if !at.Before(to) {
 			break
 		}
 		if last.IsZero() || at.Sub(last) >= every/2 {
-			t.received++
+			came++
 			last = at
 		}
 	}
-	absent := int(math.Round(float64(total(clamp(gaps, from, to))) / float64(every)))
-	t.delivered = max(0, min(t.received, t.expected-absent))
+	gaps = clamp(gaps, from, to)
+	most := t.expected - int(math.Round(float64(total(gaps))/float64(every)))
+	// A gap is seldom a whole number of values long. What rounding that makes
+	// of it, at most one value each, is no reason to doubt the count.
+	if came > most+len(gaps) {
+		t.received = max(0, most)
+	} else {
+		t.received = min(came, t.expected)
+	}
+	t.extra = came - t.received
 	return t
 }
 
@@ -385,7 +401,7 @@ func (e *Engine) deviceDelivery(ctx context.Context, d *delivery, dev model.Reso
 		x.every, x.source = others, "others"
 	} else {
 		streams := sent
-		if len(d.spec.Streams) > 0 {
+		if len(d.spec.Streams) > 0 && !d.eachStream() {
 			streams = d.spec.Streams
 		}
 		busiest, err := e.db.BusiestStream(ctx, dev.ID, streams, d.from, d.to)
@@ -451,10 +467,14 @@ func (e *Engine) deviceDelivery(ctx context.Context, d *delivery, dev model.Reso
 		}
 		x.rows = append(x.rows, row)
 	}
-	if len(d.spec.Streams) == 0 {
+	streams := d.spec.Streams
+	if d.eachStream() {
+		streams = sent
+	}
+	if len(streams) == 0 {
 		add("", times)
 	}
-	for _, stream := range d.spec.Streams {
+	for _, stream := range streams {
 		times, err := e.db.SampleTimes(ctx, dev.ID, []string{stream}, d.from.Add(-limit), until)
 		if err != nil {
 			return x, err
@@ -523,6 +543,8 @@ func (d *delivery) sum() (t tally, uptime, feed float64) {
 	return t, percent(up, counted), percent(fed, counted)
 }
 
+func (d *delivery) eachStream() bool { return slices.Contains(d.spec.Streams, everyStream) }
+
 func (d *delivery) targets() Targets {
 	if d.spec.Targets == nil {
 		return Targets{}
@@ -565,9 +587,13 @@ func (d *delivery) facts() [][2]string {
 		}
 		return s
 	}
+	counted := "Data points"
+	if len(d.spec.Streams) == 0 {
+		counted = "Messages" // each with all that a device measured
+	}
 	out := [][2]string{
 		{"Data delivery", show(sum.percent(), t.Delivery)},
-		{"Data points", fmt.Sprintf("%s expected, %s received, %s missing", thousands(sum.expected), thousands(sum.received), thousands(sum.missing()))},
+		{counted, fmt.Sprintf("%s expected, %s received, %s missing", thousands(sum.expected), thousands(sum.received), thousands(sum.missing()))},
 		{"Data feed in time", show(feed, t.Feed)},
 		{"Device uptime", show(uptime, t.Uptime)},
 	}
@@ -698,16 +724,16 @@ func (d *delivery) csv() ([]byte, error) {
 			every = spanName(x.every)
 		}
 		for _, r := range x.rows {
-			points := []string{"", strconv.Itoa(r.received), "", ""}
+			points := []string{"", "", "", "", ""}
 			if x.every > 0 {
-				points = []string{strconv.Itoa(r.expected), strconv.Itoa(r.received), strconv.Itoa(r.missing()), showPercent(r.percent())}
+				points = []string{strconv.Itoa(r.expected), strconv.Itoa(r.received), strconv.Itoa(r.missing()), showPercent(r.percent()), strconv.Itoa(r.extra)}
 			}
-			row := append([]string{csvSafe(x.name), cmp.Or(r.stream, "all"), every, x.source}, points...)
+			row := append([]string{csvSafe(x.name), cmp.Or(r.stream, "messages"), every, x.source}, points...)
 			rows = append(rows, append(row, strconv.Itoa(x.late), showPercent(x.feed(d.to)), showPercent(x.uptime(d.to)),
 				strconv.Itoa(len(x.down)), minutes(total(x.down)), minutes(longest), d.local(x.from), strings.Join(d.misses(x), " ")))
 		}
 	}
-	return table([]string{"device", "stream", "every", "every_from", "expected", "received", "missing", "delivery_percent", "late",
+	return table([]string{"device", "stream", "every", "every_from", "expected", "received", "missing", "delivery_percent", "extra", "late",
 		"feed_percent", "uptime_percent", "outages", "down_minutes", "longest_down_minutes", "counted_from", "below_target"}, rows)
 }
 
@@ -737,7 +763,7 @@ func (d *delivery) daysCSV() ([]byte, error) {
 		for _, x := range d.devices {
 			for _, r := range x.rows {
 				if t := r.days[i]; t.expected > 0 {
-					rows = append(rows, []string{date, csvSafe(x.name), cmp.Or(r.stream, "all"), strconv.Itoa(t.expected), strconv.Itoa(t.received), strconv.Itoa(t.missing()), showPercent(t.percent())})
+					rows = append(rows, []string{date, csvSafe(x.name), cmp.Or(r.stream, "messages"), strconv.Itoa(t.expected), strconv.Itoa(t.received), strconv.Itoa(t.missing()), showPercent(t.percent())})
 				}
 			}
 		}

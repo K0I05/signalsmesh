@@ -1458,14 +1458,15 @@ With `"kind": "delivery"` a report compares the data that came with what a contr
 
 | Figure | Is |
 | --- | --- |
-| **Delivery** | data points that came, of those expected: one for each `every`. Late ones count. More than expected does not make up for a gap, and values less than half an `every` apart count as one |
+| **Delivery** | what came, of what was expected: one for each `every`. Late data counts. More than expected does not make up for a gap (it is `extra` in the CSV), and what comes less than half an `every` apart counts as one. Expected is always received and missing together |
 | **Uptime** | the share of time in which the device was not silent for longer than `downAfter` (default three times `every`). An outage begins when the first missing value was due |
 | **Feed** | the share of time in which its data also arrived in time, at most `lateAfter` (default `15m`, at least `1m`) after it was measured |
 
 - `every` comes from the label `report_every` of a device, else from the report. If neither says, it is estimated from what the
   device sent, or from the other devices for one that sent nothing, and the report says so. For a contract, set it.
-- With `streams`, each of them is expected at every interval, on a line of its own. Without, any value that the device sends counts.
-  Uptime and feed always go by all that it sends. Results that the server adds to a device never count.
+- Without `streams`, the report counts messages, each with all that a device measured at that time. To count data points, name the
+  streams, or give `["*"]` for every stream that a device sends itself. Each is then expected at every interval, on a line of its own, so
+  leave out those that are only sent on a change. Uptime and feed always go by all that a device sends. Results that the server adds to a device never count.
 - A device added in the period counts from its first data on, or from when it was added if it sent none. Deleted devices are not in the report.
 - Percentages are cut off, not rounded, so 97.996 shows as 97.99 and misses a target of 98.
 - The email has the totals, the devices below a target and the longest outages. The CSV files have a line per device or stream, all

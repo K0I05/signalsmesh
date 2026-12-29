@@ -115,9 +115,7 @@ func (d *delivery) pdf() []byte {
 		case 0:
 			return x.name, false
 		case 1:
-			return cmp.Or(r.stream, "all"), false
-		case 4:
-			return strconv.Itoa(r.received), false
+			return cmp.Or(r.stream, "messages"), false
 		case 7:
 			p := x.feed(d.to)
 			return showPercent(p), below(p, t.Feed)
@@ -136,6 +134,8 @@ func (d *delivery) pdf() []byte {
 			return spanName(x.every), false
 		case 3:
 			return strconv.Itoa(r.expected), false
+		case 4:
+			return strconv.Itoa(r.received), false
 		case 5:
 			return strconv.Itoa(r.missing()), false
 		}
@@ -156,8 +156,12 @@ func (d *delivery) pdf() []byte {
 		})
 	}
 
+	one := "message, with all that a device measured,"
+	if len(d.spec.Streams) > 0 {
+		one = "value of each stream"
+	}
 	notes := append([]string{
-		"Expected: one value for each interval of the period. Received: what the devices sent, late data included. Missing: intervals without a value.",
+		"Expected: one " + one + " for each interval of the period. Received: those of them that came, late or not. More than expected is not counted.",
 		"Uptime: the time without a longer silence of the device. Feed: the time in which data also arrived no more than " + spanName(d.lateAfter) + " late.",
 	}, d.notes()...)
 	page.Fill(98, 125, 152)
