@@ -39,9 +39,11 @@ dashboards:
     variables:
     - {name: station, title: Station, labels: {kind: weather-station}}
     widgets:
-    - {id: now, type: value, title: Wind now (2 min), x: 0, y: 0, w: 4, h: 3, source: {variable: station}, streams: [wind_2m, wind_2m.dir, wind_2m.max]}
+    - {id: now, type: gauge, title: Wind now (2 min), x: 0, y: 0, w: 4, h: 3, source: {variable: station}, streams: [wind_2m, wind_2m.dir, wind_2m.max], options: {style: wind, unit: m/s, decimals: 1}}
     - {id: speed, type: chart, title: Wind speed (10 min), x: 4, y: 0, w: 8, h: 3, source: {variable: station}, streams: [wind_10m, wind_10m.max, wind_10m.min]}
     - {id: dir, type: chart, title: Wind direction (10 min), x: 0, y: 3, w: 6, h: 3, source: {variable: station}, streams: [wind_10m.dir], options: {fn: last}}
     - {id: air, type: chart, title: Temperature, x: 6, y: 3, w: 6, h: 3, source: {variable: station}, streams: [temperature]}
     - {id: alarms, type: alarms, title: Open alarms, x: 0, y: 6, w: 4, h: 3, source: {}}
     - {id: all, type: table, title: Hourly wind by station, x: 4, y: 6, w: 8, h: 3, source: {labels: {kind: weather-station}}, streams: [wind_1h, wind_1h.dir, wind_1h.max, wind_1h.stddev, wind_1h.dir_stddev]}
+    - {id: strength, type: chart, title: How strong the wind was, x: 0, y: 9, w: 4, h: 3, source: {variable: station}, streams: [wind_10m], options: {style: category, rules: '>= 17.2 #d64545 "Gale", >= 10.8 #f2a600 "Strong", >= 5.5 #257de0 "Moderate to fresh", default #7fa8cf "Light"'}}
+    - {id: strengths, type: chart, title: Strength of the wind over time, x: 4, y: 9, w: 8, h: 3, source: {variable: station}, streams: [wind_10m], options: {style: category, stack: true, rules: '>= 17.2 #d64545 "Gale", >= 10.8 #f2a600 "Strong", >= 5.5 #257de0 "Moderate to fresh", default #7fa8cf "Light"'}}

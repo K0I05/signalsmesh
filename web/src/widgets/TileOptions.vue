@@ -32,6 +32,14 @@ const ruleError = computed(() => {
   }
 })
 
+const WIND = [['Speed', 'wind_speed'], ['Direction', 'wind_direction'], ['Gust, if there is one', 'wind_gust']] as const
+function setStream(i: number, name: string) {
+  const list = WIND.map((_, j) => (j === i ? name : (props.widget.streams?.[j] ?? '')))
+  while (list.length && !list[list.length - 1]) list.pop()
+  props.widget.streams = list
+  emit('change')
+}
+
 const AGES = ['value', 'gauge', 'status', 'table', 'map', 'diagram', 'control', 'loop']
 const loop = computed<Loop>(() => o.value.loop ?? { value: '', setpoint: '' })
 const setLoop = (patch: Partial<Loop>) => set({ loop: { ...loop.value, ...patch } })
@@ -73,10 +81,11 @@ function removeControl(i: number) {
           <option value="line">Lines</option>
           <option value="area">Areas</option>
           <option value="bar">Bars</option>
+          <option value="category">Category bars</option>
         </select>
       </label>
-      <label>
-        One point per
+      <label v-if="o.style !== 'category' || o.stack">
+        {{ o.style === 'category' ? 'One bar per' : 'One point per' }}
         <select :value="o.bucket ?? ''" @change="set({ bucket: val($event) || undefined })">
           <option value="">Automatic</option>
           <option v-for="[b, name] in [['1m', 'minute'], ['5m', '5 minutes'], ['15m', '15 minutes'], ['1h', 'hour'], ['6h', '6 hours'], ['24h', 'day'], ['168h', 'week']]" :key="b" :value="b">{{ name }}</option>
@@ -84,30 +93,50 @@ function removeControl(i: number) {
         </select>
       </label>
     </div>
-    <label v-if="(o.style ?? 'line') !== 'line'" class="check"><input type="checkbox" :checked="o.stack" @change="set({ stack: flag($event) })" /> Stack the series</label>
-    <label v-if="!o.stack || (o.style ?? 'line') === 'line'">
-      Compare with
-      <select :value="o.compare ?? ''" @change="set({ compare: val($event) || undefined })">
-        <option v-for="(name, c) in COMPARE" :key="c" :value="c">{{ name }}</option>
+    <label v-if="o.style === 'category'">
+      Bars
+      <select :value="o.stack ? 'time' : 'total'" @change="set({ stack: val($event) === 'time' || undefined })">
+        <option value="total">One for each category</option>
+        <option value="time">Over time, split by category</option>
       </select>
     </label>
-    <div class="row">
-      <label>Scale from <input type="number" step="any" class="num" :value="o.min" placeholder="auto" @input="set({ min: num($event) })" /></label>
-      <label>to <input type="number" step="any" class="num" :value="o.max" placeholder="auto" @input="set({ max: num($event) })" /></label>
-    </div>
-    <fieldset v-if="(widget.streams?.length ?? 0) > 1 && !(o.stack && o.style !== 'line')">
-      <legend>Use a right-hand scale for</legend>
-      <label v-for="s in widget.streams" :key="s" class="check"><input type="checkbox" :checked="o.right?.includes(s)" @change="toggleRight(s)" /> {{ s }}</label>
-      <label v-if="o.right?.length">Its unit <input size="5" :value="o.rightUnit" @input="set({ rightUnit: val($event) || undefined })" /></label>
-    </fieldset>
-    <h3>Limit lines</h3>
-    <div v-for="(t, i) in limits" :key="i" class="binding">
-      <input type="number" step="any" class="num" aria-label="Value" :value="t.value" @input="setLimit(i, { value: num($event) ?? 0 })" />
-      <input size="8" placeholder="Name" aria-label="Name" :value="t.label" @input="setLimit(i, { label: val($event) || undefined })" />
-      <input type="color" aria-label="Colour" :value="t.color || '#52606d'" @input="setLimit(i, { color: val($event) })" />
-      <button class="link" type="button" @click="set({ thresholds: limits.filter((_, j) => j !== i) })">Remove</button>
-    </div>
-    <button v-if="limits.length < 10" class="small" type="button" @click="set({ thresholds: [...limits, { value: 0 }] })">Add limit line</button>
+    <template v-if="o.style === 'category'">
+      <label>
+        Categories
+        <textarea rows="4" placeholder='>= 17 red "Gale", >= 10 orange "Strong", default green "Calm to fresh"' :value="o.rules" @input="set({ rules: val($event) || undefined })"></textarea>
+      </label>
+      <span v-if="ruleError" class="error">{{ ruleError }}</span>
+      <p v-else class="hint">
+        The first one that fits a reading wins, also for text: = ice red "Ice". Left empty, each text is a category of its own and numbers are
+        sorted into ranges. The bars show how long each lasted.
+      </p>
+    </template>
+    <template v-else>
+      <label v-if="(o.style ?? 'line') !== 'line'" class="check"><input type="checkbox" :checked="o.stack" @change="set({ stack: flag($event) })" /> Stack the series</label>
+      <label v-if="!o.stack || (o.style ?? 'line') === 'line'">
+        Compare with
+        <select :value="o.compare ?? ''" @change="set({ compare: val($event) || undefined })">
+          <option v-for="(name, c) in COMPARE" :key="c" :value="c">{{ name }}</option>
+        </select>
+      </label>
+      <div class="row">
+        <label>Scale from <input type="number" step="any" class="num" :value="o.min" placeholder="auto" @input="set({ min: num($event) })" /></label>
+        <label>to <input type="number" step="any" class="num" :value="o.max" placeholder="auto" @input="set({ max: num($event) })" /></label>
+      </div>
+      <fieldset v-if="(widget.streams?.length ?? 0) > 1 && !(o.stack && o.style !== 'line')">
+        <legend>Use a right-hand scale for</legend>
+        <label v-for="s in widget.streams" :key="s" class="check"><input type="checkbox" :checked="o.right?.includes(s)" @change="toggleRight(s)" /> {{ s }}</label>
+        <label v-if="o.right?.length">Its unit <input size="5" :value="o.rightUnit" @input="set({ rightUnit: val($event) || undefined })" /></label>
+      </fieldset>
+      <h3>Limit lines</h3>
+      <div v-for="(t, i) in limits" :key="i" class="binding">
+        <input type="number" step="any" class="num" aria-label="Value" :value="t.value" @input="setLimit(i, { value: num($event) ?? 0 })" />
+        <input size="8" placeholder="Name" aria-label="Name" :value="t.label" @input="setLimit(i, { label: val($event) || undefined })" />
+        <input type="color" aria-label="Colour" :value="t.color || '#52606d'" @input="setLimit(i, { color: val($event) })" />
+        <button class="link" type="button" @click="set({ thresholds: limits.filter((_, j) => j !== i) })">Remove</button>
+      </div>
+      <button v-if="limits.length < 10" class="small" type="button" @click="set({ thresholds: [...limits, { value: 0 }] })">Add limit line</button>
+    </template>
   </template>
 
   <template v-if="widget.type === 'table'">
@@ -132,9 +161,14 @@ function removeControl(i: number) {
       <select :value="o.style || 'dial'" @change="set({ style: val($event) })">
         <option value="dial">Dial</option>
         <option value="bar">Bar</option>
+        <option value="wind">Wind dial</option>
       </select>
     </label>
-    <div class="row">
+    <template v-if="o.style === 'wind'">
+      <label v-for="([name, eg], i) in WIND" :key="name">{{ name }} <input size="18" :placeholder="eg" :value="widget.streams?.[i]" @input="setStream(i, val($event).trim())" /></label>
+      <p class="hint">Streams of the wind. The direction is where the wind comes from, in degrees: 0 or 360 is north, 90 is east.</p>
+    </template>
+    <div v-else class="row">
       <label>From <input type="number" step="any" class="num" :value="o.min" placeholder="0" @input="set({ min: num($event) })" /></label>
       <label>to <input type="number" step="any" class="num" :value="o.max" placeholder="100" @input="set({ max: num($event) })" /></label>
     </div>
@@ -152,6 +186,10 @@ function removeControl(i: number) {
     <label class="check"><input type="checkbox" :checked="o.radar" @change="set({ radar: flag($event) })" /> Weather radar on top (North America)</label>
   </template>
 
+  <label v-if="widget.type === 'chart' && o.style === 'category'">
+    A reading counts for at most <input size="6" placeholder="automatic" :value="o.staleAfter" @input="set({ staleAfter: val($event).trim() || undefined })" />
+    <span class="hint">Then the category is unknown until the next reading, such as 15m or 24h. Make it long for a device that only reports changes.</span>
+  </label>
   <label v-if="AGES.includes(widget.type)">
     Old after <input size="6" placeholder="as the dashboard" :value="o.staleAfter" @input="set({ staleAfter: val($event).trim() || undefined })" />
     <span class="hint">An older reading is shown as old, such as 90s, 15m or 24h.</span>
@@ -159,7 +197,7 @@ function removeControl(i: number) {
 
   <template v-if="['gauge', 'status', 'map'].includes(widget.type)">
     <label>
-      Colour rules{{ widget.type === 'map' ? ' for the first stream' : '' }}
+      Colour rules{{ widget.type === 'map' ? ' for the first stream' : o.style === 'wind' ? ' for the speed' : '' }}
       <textarea rows="3" placeholder='> 80 red "Too hot", > 60 orange "Warm", default green "Fine"' :value="o.rules" @input="set({ rules: val($event) || undefined })"></textarea>
     </label>
     <span v-if="ruleError" class="error">{{ ruleError }}</span>

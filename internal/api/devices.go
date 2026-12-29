@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -411,6 +412,10 @@ func (s *Server) points(w http.ResponseWriter, r *http.Request, c *caller) {
 	if from.Before(dec.DataFrom) {
 		from, clamped = dec.DataFrom, true
 	}
+	if q.Has("states") {
+		s.states(w, r, c, d, dec, stream, from, to, clamped)
+		return
+	}
 	if v := q.Get("bucket"); v != "" {
 		every, err := time.ParseDuration(v)
 		fn := q.Get("fn")
@@ -456,6 +461,55 @@ func (s *Server) points(w http.ResponseWriter, r *http.Request, c *caller) {
 		pts = []store.Point{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"stream": stream, "from": from, "to": to, "clamped": clamped, "points": pts})
+}
+
+// states answers how long a stream was in each category. The categories are
+// rules like [{"op": ">=", "value": 17.2}], or each value when there are none.
+func (s *Server) states(w http.ResponseWriter, r *http.Request, c *caller, d model.Resource, dec access.Decision, stream string, from, to time.Time, clamped bool) {
+	q := r.URL.Query()
+	ask := store.StatesQuery{From: from, To: to, Since: dec.DataFrom, Loc: time.UTC}
+	if now := s.now(); ask.To.After(now) {
+		ask.To = now
+	}
+	if v := q.Get("states"); v != "" {
+		err := json.Unmarshal([]byte(v), &ask.Rules)
+		if err == nil {
+			err = store.CheckStateRules(ask.Rules)
+		}
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "states is a list of rules, such as [{\"op\": \">=\", \"value\": 10}]: "+err.Error())
+			return
+		}
+	}
+	var err error
+	if v := q.Get("bucket"); v != "" {
+		if ask.Every, err = time.ParseDuration(v); err != nil || ask.Every < time.Second || to.Sub(from)/ask.Every > 10000 {
+			writeError(w, http.StatusBadRequest, "bucket is a duration of at least 1s and at most 10000 buckets")
+			return
+		}
+	}
+	if v := q.Get("hold"); v != "" {
+		if ask.Hold, err = time.ParseDuration(v); err != nil || ask.Hold <= 0 {
+			writeError(w, http.StatusBadRequest, "hold is a duration such as 15m")
+			return
+		}
+	}
+	if tz := q.Get("tz"); tz != "" {
+		if ask.Loc, err = model.LoadTimezone(tz); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+	list, err := s.db.States(r.Context(), d.ID, stream, ask)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if dec.Reason == "grant" && c.link == nil {
+		gid := dec.GrantID
+		s.audit(r, c, d.OwnerWorkspace, "data.read", "device:"+d.ID, &gid, map[string]any{"stream": stream, "states": len(list)})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"stream": stream, "from": from, "to": ask.To, "clamped": clamped, "states": nonNil(list)})
 }
 
 // ingestHTTP accepts samples from a device authenticated by its token.

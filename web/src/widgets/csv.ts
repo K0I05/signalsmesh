@@ -1,3 +1,4 @@
+import type { Reader } from '../reader'
 import { wall } from './timerange'
 
 // A tile's data as rows of cells, the first row being the headings.
@@ -30,6 +31,28 @@ export function timeCells(ts: number | string | undefined, tz: string): Cell[] {
   const w = wall(d.getTime(), tz)
   const p = (n: number) => String(n).padStart(2, '0')
   return [`${w.y}-${p(w.m)}-${p(w.d)} ${p(w.h)}:${p(w.mi)}:${p(w.s)}`, d.toISOString()]
+}
+
+// Every stored reading in a period, fetched a page at a time.
+const MOST = 200000
+export async function everyReading(reader: Reader, devices: string[], streams: string[], names: Record<string, string>, { from, to }: { from: number; to: number }, tz: string): Promise<Csv> {
+  const out: Csv = [[...timeHead(tz), 'Device', 'Stream', 'Value']]
+  for (const d of devices) {
+    for (const s of streams) {
+      let next = new Date(from).toISOString()
+      let last = ''
+      for (;;) {
+        const page = await reader.points(d, s, next, new Date(to).toISOString(), 10000)
+        // A page starts with the reading the one before it ended with.
+        const fresh = page.length && page[0]!.ts === last ? page.slice(1) : page
+        for (const p of fresh) out.push([...timeCells(p.ts, tz), names[d] ?? d, s, reading(p.value)])
+        if (out.length > MOST) throw new Error('That is more than 200,000 readings. Choose a shorter period.')
+        if (page.length < 10000) break
+        next = last = page[page.length - 1]!.ts
+      }
+    }
+  }
+  return out
 }
 
 export function download(name: string, rows: Csv) {

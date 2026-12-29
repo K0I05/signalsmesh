@@ -1,11 +1,12 @@
 import { inject, provide, type InjectionKey } from 'vue'
-import { api, type Alarm, type Bucket, type Camera, type CameraImage, type Device, type ImageQuery, type LatestRows, type Point, type RadarInfo, type RadarPicture, type SharedLink } from './api'
+import { api, type Alarm, type Bucket, type Camera, type CameraImage, type Device, type ImageQuery, type LatestRows, type Point, type RadarInfo, type RadarPicture, type SharedLink, type SortRule, type StateTime } from './api'
 
 // What tiles read data with: the signed-in API, or a public link that only
 // opens what its dashboard shows.
 export interface Reader {
   latestMany(q: { labels?: Record<string, string>; devices?: string[]; streams?: string[]; assets?: boolean }): Promise<LatestRows>
   buckets(device: string, stream: string, q: { from: number; to: number; bucket: string; fn?: string; tz: string }): Promise<{ buckets: Bucket[]; lost?: { ts: string; bad: number }[] }>
+  states(device: string, stream: string, q: { from: number; to: number; bucket?: string; rules: SortRule[]; hold?: string; tz: string }): Promise<{ to: string; states: StateTime[] }>
   points(device: string, stream: string, from: string, to: string, limit: number): Promise<Point[]>
   mapSettings(): Promise<{ tiles: string; attribution: string }>
   openAlarms(workspace: string): Promise<Pick<Alarm, 'id' | 'severity' | 'ruleName' | 'resourceName' | 'workspaceId' | 'workspaceName' | 'raisedAt' | 'ackedAt' | 'shelved' | 'suspect' | 'unsure'>[]>
@@ -23,6 +24,7 @@ const KEY: InjectionKey<Reader> = Symbol('reader')
 const signedIn: Reader = {
   latestMany: api.latestMany,
   buckets: api.buckets,
+  states: api.states,
   points: api.points,
   mapSettings: api.mapSettings,
   openAlarms: (ws) => api.alarms(ws, { open: true, below: true }),
@@ -44,6 +46,7 @@ export function visitorReader(token: string, page: () => SharedLink): Reader {
   return {
     latestMany: (q) => api.latestMany(q, base),
     buckets: (d, s, q) => api.buckets(d, s, q, base),
+    states: (d, s, q) => api.states(d, s, q, base),
     points: (d, s, from, to, limit) => api.points(d, s, from, to, limit, base),
     mapSettings: async () => page().map ?? { tiles: '', attribution: '' },
     openAlarms: () => api.sharedAlarms(token),

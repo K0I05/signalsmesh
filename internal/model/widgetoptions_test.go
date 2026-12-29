@@ -13,13 +13,15 @@ func TestWidgetOptions(t *testing.T) {
 	good := map[string]*DashboardSpec{
 		"bars": dash(WidgetChart, opts{"style": "bar", "stack": true, "bucket": "24h", "compare": "week",
 			"thresholds": []any{opts{"value": 0, "label": "Limit", "color": "#e12d39"}}}, "kwh"),
-		"gauge":     dash(WidgetGauge, opts{"min": -10, "max": 40, "rules": `> 30 red "Hot"`}, "temp"),
-		"attribute": dash(WidgetValue, nil, "attr:site"),
-		"map":       dash(WidgetMap, opts{"lat": "attr:lat", "lon": "attr:lon", "trail": true, "overview": true}),
-		"button":    dash(WidgetControl, control(opts{"kind": "button", "name": "reboot", "params": opts{"in": 5}})),
-		"loop":      dash(WidgetLoop, loop(opts{"value": "level", "setpoint": "sp", "output": "valve", "auto": "auto", "change": []any{"setpoint", "mode", "output"}})),
-		"watched":   dash(WidgetLoop, loop(opts{"value": "level", "setpoint": "sp", "min": -10, "max": 5})),
-		"switch":    dash(WidgetControl, control(opts{"kind": "switch", "target": "attribute", "name": "fan"})),
+		"gauge":      dash(WidgetGauge, opts{"min": -10, "max": 40, "rules": `> 30 red "Hot"`}, "temp"),
+		"wind dial":  dash(WidgetGauge, opts{"style": "wind", "unit": "m/s"}, "wind_speed", "wind_direction", "wind_gust"),
+		"categories": dash(WidgetChart, opts{"style": "category", "stack": true, "rules": `>= 17 red "Gale"`}, "wind_speed"),
+		"attribute":  dash(WidgetValue, nil, "attr:site"),
+		"map":        dash(WidgetMap, opts{"lat": "attr:lat", "lon": "attr:lon", "trail": true, "overview": true}),
+		"button":     dash(WidgetControl, control(opts{"kind": "button", "name": "reboot", "params": opts{"in": 5}})),
+		"loop":       dash(WidgetLoop, loop(opts{"value": "level", "setpoint": "sp", "output": "valve", "auto": "auto", "change": []any{"setpoint", "mode", "output"}})),
+		"watched":    dash(WidgetLoop, loop(opts{"value": "level", "setpoint": "sp", "min": -10, "max": 5})),
+		"switch":     dash(WidgetControl, control(opts{"kind": "switch", "target": "attribute", "name": "fan"})),
 	}
 	for name, s := range good {
 		if err := s.Validate(); err != nil {
@@ -36,6 +38,7 @@ func TestWidgetOptions(t *testing.T) {
 		"charted attribute":      dash(WidgetChart, nil, "attr:site"),
 		"attribute key":          dash(WidgetValue, nil, "attr:a b"),
 		"gauge without data":     dash(WidgetGauge, nil),
+		"wind without direction": dash(WidgetGauge, opts{"style": "wind"}, "wind_speed"),
 		"half a position":        dash(WidgetMap, opts{"lat": "lat"}),
 		"overview not yes or no": dash(WidgetMap, opts{"overview": "yes"}),
 		"no loop":                dash(WidgetLoop, nil),
