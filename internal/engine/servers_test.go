@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -438,4 +439,45 @@ func TestNothingLostOrDoubled(t *testing.T) {
 	}
 	f.noErrors(store.Calculations)
 	f.noErrors(store.Automations)
+}
+
+// A server whose computer was in standby does not take the time it slept for
+// silence, but raises the alarm of a device that stays quiet.
+func TestServerWakesFromStandby(t *testing.T) {
+	url := testdb.URL(t, "engine_standby")
+	f := fixtureAt(t, url, "engine_standby")
+	var ahead atomic.Int64
+	now := func() time.Time { return time.Now().Add(time.Duration(ahead.Load())) }
+	labels := map[string]string{"kind": "station"}
+	d := f.device("station", labels)
+	spec, _ := json.Marshal(map[string]any{
+		"source": map[string]any{"labels": labels, "stream": "wind_speed"}, "condition": map[string]any{"op": "silent"}, "for": "5m", "severity": "warning",
+	})
+	if err := f.db.WritePoints(f.ctx, d, now(), map[string]any{"wind_speed": 3}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.CreateAlarmRule(f.ctx, store.AlarmRule{WorkspaceID: f.ws, Name: "quiet", Spec: spec, Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	raised := func() bool {
+		as, err := f.db.Alarms(f.ctx, store.AlarmFilter{Workspace: f.ws, Limit: 10})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(as) > 0
+	}
+	s := startServer(t, url, 200*time.Millisecond, func(e *Engine) { e.Now = now })
+	defer s.leave()
+	waitFor(t, "the server works", 10*time.Second, s.working)
+	ahead.Add(int64(2 * time.Hour))
+	for end := time.Now().Add(aliveEvery + 2*time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		if raised() {
+			t.Fatal("an alarm for the time in standby")
+		}
+	}
+	for range 6 { // the wait goes by faster, in steps too short to look like standby
+		ahead.Add(int64(awayAfter - 6*time.Second))
+		time.Sleep(aliveEvery + 200*time.Millisecond)
+	}
+	waitFor(t, "the alarm of a station that stays quiet", 5*time.Second, raised)
 }

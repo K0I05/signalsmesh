@@ -167,7 +167,8 @@ func (e *Engine) RunAlarms(ctx context.Context) error {
 // RunAlarmRule checks the latest value of each matching device. A condition
 // must hold for the rule's "for" duration before an alarm is raised; the
 // alarm clears as soon as the condition stops holding, or the rule no longer
-// covers the device. While the latest value is bad, nothing changes.
+// covers the device. While the latest value is bad, nothing changes. Silence
+// raises nothing just after the server started or woke up.
 func (e *Engine) RunAlarmRule(ctx context.Context, r store.AlarmRule) error {
 	spec, err := DecodeAlarmSpec(r.Spec)
 	if err != nil {
@@ -240,6 +241,7 @@ func (e *Engine) RunAlarmRule(ctx context.Context, r store.AlarmRule) error {
 			clear = append(clear, id)
 		}
 	}
+	tooSoon := spec.Condition.Op == opSilent && !e.member.listening.long(now)
 	for _, d := range devs {
 		p, ok := latest[d.ID][spec.Source.Stream]
 		if p.Bad() && spec.Condition.Op != opSilent {
@@ -260,6 +262,9 @@ func (e *Engine) RunAlarmRule(ctx context.Context, r store.AlarmRule) error {
 			if isOpen {
 				clear = append(clear, d.ID)
 			}
+			continue
+		}
+		if tooSoon {
 			continue
 		}
 		if !isPending {

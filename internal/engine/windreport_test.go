@@ -3,6 +3,7 @@ package engine
 import (
 	"encoding/csv"
 	"encoding/json"
+	"maps"
 	"strings"
 	"testing"
 	"time"
@@ -70,6 +71,97 @@ func TestSilentAlarm(t *testing.T) {
 	_ = json.Unmarshal([]byte(`{"source":{"labels":{"a":"b"},"stream":"x"},"condition":{"op":"silent"},"severity":"minor"}`), &s)
 	if s.Validate() == nil {
 		t.Fatal("silent without for should be refused")
+	}
+}
+
+// After standby, silence raises nothing until devices had time to come back;
+// one that stays quiet does raise its alarm then.
+func TestSilentAlarmAfterStandby(t *testing.T) {
+	f := newFixture(t, "engine_silent_standby")
+	labels := map[string]string{"kind": "station"}
+	back, quiet, before := f.device("comes back", labels), f.device("stays quiet", labels), f.device("quiet before", labels)
+	spec, _ := json.Marshal(map[string]any{
+		"source": map[string]any{"labels": labels, "stream": "wind_speed"}, "condition": map[string]any{"op": "silent"}, "for": "5m", "severity": "warning",
+	})
+	if _, err := f.db.CreateAlarmRule(f.ctx, store.AlarmRule{WorkspaceID: f.ws, Name: "quiet", Spec: spec, Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	send := func(id string) {
+		t.Helper()
+		if err := f.db.WritePoints(f.ctx, id, f.now, map[string]any{"wind_speed": 3}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(what string, want map[string]bool) { // device to whether its alarm is open
+		t.Helper()
+		if err := f.eng.RunAlarms(f.ctx); err != nil {
+			t.Fatal(err)
+		}
+		as, err := f.db.Alarms(f.ctx, store.AlarmFilter{Workspace: f.ws, Limit: 10})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]bool{}
+		for _, a := range as {
+			got[a.ResourceID] = a.ClearedAt == nil
+		}
+		if !maps.Equal(got, want) {
+			t.Fatalf("%s: alarms %v, want %v", what, got, want)
+		}
+	}
+	// up lets the server run for a while, as takePart does.
+	up := func(d time.Duration) {
+		for end := f.now.Add(d); f.now.Before(end); {
+			f.now = f.now.Add(aliveEvery)
+			f.eng.member.listening.beat(f.now)
+		}
+	}
+	send(before)
+	up(6 * time.Minute)
+	send(back)
+	send(quiet)
+	check("before standby", map[string]bool{before: true})
+
+	f.now = f.now.Add(2 * time.Hour)
+	check("the rule runs before the server noticed", map[string]bool{before: true})
+	up(10 * time.Second)
+	check("just awake", map[string]bool{before: true})
+	send(back)
+	send(before)
+	up(10 * time.Second)
+	check("a value clears during the wait", map[string]bool{before: false})
+	up(listenWait)
+	check("after the wait", map[string]bool{before: false, quiet: true})
+}
+
+func TestListening(t *testing.T) {
+	var l listening
+	now := time.Now()
+	if !l.long(now) {
+		t.Fatal("waits although the server's loops do not run")
+	}
+	l.beat(now)
+	if l.long(now) || l.long(now.Add(awayAfter)) {
+		t.Fatal("no wait after a start")
+	}
+	for range int(listenWait / awayAfter) {
+		now = now.Add(awayAfter)
+		l.beat(now)
+	}
+	if !l.long(now) {
+		t.Fatal("still waits")
+	}
+	now = now.Add(-time.Hour)
+	l.beat(now) // the clock was set back
+	if l.long(now) {
+		t.Fatal("no wait after the clock was set back")
+	}
+	for range int(listenWait / awayAfter) {
+		now = now.Add(awayAfter)
+		l.beat(now)
+	}
+	if !l.long(now) {
+		t.Fatal("a clock that was set back makes the wait long")
 	}
 }
 

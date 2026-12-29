@@ -2047,7 +2047,9 @@ A flow is built block by block: devices, reading, function and window, anomalies
 the stored readings and what the flow would make of them before anything is saved. An alarm rule shows
 when it would have raised alarms over the last day, week or month, and its limit can be dragged in the
 chart. Besides limits, an alarm can wait for silence (`"condition": {"op": "silent"}, "for": "15m"`): it is raised when
-a stream that used to come has stopped for that long, and cleared by its next value. Calculations and automations can be tried on one device's latest values.
+a stream that used to come has stopped for that long, and cleared by its next value. For two minutes after the
+server started, or its computer woke from standby, silence raises nothing, so that devices can connect again and send
+what they kept. Calculations and automations can be tried on one device's latest values.
 
 The flow preview covers up to the last 48 windows, fewer when they hold more than 200,000 samples, and ends
 at the devices' last sample when they went quiet. It shows five devices one by one, or reads up to 200 for a group result.
