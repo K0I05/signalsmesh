@@ -12,16 +12,10 @@ import (
 // SetupKey is the server attribute that holds a Setup.
 const SetupKey = "road_forecast"
 
-// Where the weather of a forecast comes from.
-const (
-	Public  = "public"  // the public weather forecast
-	Station = "station" // what the station measured alone
-)
-
 // Setup is what people set to have a station's road forecast.
 type Setup struct {
 	Enabled bool    `json:"enabled"`
-	Weather string  `json:"weather,omitempty"` // Public, which is usual, or Station
+	Weather string  `json:"weather,omitempty"` // one of Sources; empty for the one that did best here
 	Sensor  int     `json:"sensor,omitempty"`  // number of the road sensor, 1 if 0
 	Surface string  `json:"surface,omitempty"` // asphalt, which is usual, or concrete
 	Bridge  bool    `json:"bridge,omitempty"`
@@ -82,8 +76,8 @@ func ParseSetup(b []byte) (Setup, error) {
 		return Setup{}, fmt.Errorf(`%s must be like {"enabled": true, "weather": "public", "sensor": 1, "surface": "asphalt", "bridge": false}`, SetupKey)
 	}
 	switch {
-	case s.Weather != "" && s.Weather != Public && s.Weather != Station:
-		return s, fmt.Errorf("%s: weather must be %s or %s", SetupKey, Public, Station)
+	case s.Weather != "" && !slices.Contains(Sources, s.Weather):
+		return s, fmt.Errorf("%s: weather must be one of %s; leave it out for the one that did best here", SetupKey, strings.Join(Sources, ", "))
 	case s.Sensor < 0 || s.Sensor > 99:
 		return s, fmt.Errorf("%s: sensors are numbered 1 to 99", SetupKey)
 	case s.Surface != "" && s.Surface != "asphalt" && s.Surface != "concrete":

@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"math"
 	"reflect"
 	"strings"
@@ -239,4 +240,76 @@ func TestEverySourceIsComplete(t *testing.T) {
 	if Get("nowhere") != nil {
 		t.Error("a source that does not exist")
 	}
+}
+
+func TestGridForecast(t *testing.T) {
+	c, n := newClient()
+	f := Forecasters[0]
+	if _, err := c.Forecast(context.Background(), f, 60, 10); !errors.Is(err, ErrNoForecast) {
+		t.Fatal(err)
+	}
+	n.Set("api.weather.gov/points/44.5000,-69.5000", `{"properties":{"forecastGridData":"https://api.weather.gov/gridpoints/GYX/1,2"}}`)
+	n.Set("gridpoints/GYX/1,2", `{"properties":{"updateTime":"2026-12-28T19:00:00+00:00",
+		"temperature":{"values":[{"validTime":"2026-12-28T18:00:00+00:00/PT6H","value":-1},{"validTime":"2026-12-29T00:00:00+00:00/P1DT6H","value":-5}]},
+		"dewpoint":{"values":[{"validTime":"2026-12-28T18:00:00+00:00/P3D","value":-3}]},
+		"windSpeed":{"values":[{"validTime":"2026-12-28T18:00:00+00:00/P3D","value":18}]},
+		"skyCover":{"values":[{"validTime":"2026-12-28T18:00:00+00:00/P3D","value":90}]},
+		"quantitativePrecipitation":{"values":[{"validTime":"2026-12-28T18:00:00+00:00/PT6H","value":6},{"validTime":"2026-12-29T00:00:00+00:00/PT6H","value":3}]},
+		"snowfallAmount":{"values":[{"validTime":"2026-12-28T18:00:00+00:00/PT6H","value":30},{"validTime":"2026-12-29T00:00:00+00:00/PT6H","value":0}]},
+		"weather":{"values":[{"validTime":"2026-12-28T21:00:00+00:00/PT2H","value":[{"weather":"snow"}]},{"validTime":"2026-12-28T23:00:00+00:00/PT9H","value":[{"weather":null}]}]}}}`)
+	o, err := c.Forecast(context.Background(), f, 44.5, -69.5)
+	if err != nil || o.Issued.Hour() != 19 || o.Hours[0].Time.Hour() != 20 {
+		t.Fatal(o, err)
+	}
+	// It is 21:10. All snow of the six hours falls in the two that have it.
+	if w := o.Hours[1]; w.Precip != 3 || *w.Snow != 0.5 || w.Air != -1 || w.Dew != -3 || w.Wind != 5 || w.Cloud != 0.9 {
+		t.Error(w)
+	}
+	if w := o.Hours[3]; w.Precip != 0 {
+		t.Error("falls when it should not", w)
+	}
+	if w := o.Hours[5]; w.Precip != 0.5 || w.Dew != -5 { // no words, so evenly; the dew point is not above the air
+		t.Error(w)
+	}
+	if last := o.Hours[len(o.Hours)-1].Time; !last.Equal(time.Date(2026, 12, 30, 5, 0, 0, 0, time.UTC)) {
+		t.Error("ends", last)
+	}
+}
+
+func TestAirportForecast(t *testing.T) {
+	c, n := newClient()
+	f := Forecasters[1]
+	n.Set("api/data/taf", `[]`)
+	if _, err := c.Forecast(context.Background(), f, 44.5, -63.5); !errors.Is(err, ErrNoForecast) {
+		t.Fatal(err)
+	}
+	const h = 1798491600 // 21:00
+	n.Set("api/data/taf", fmt.Sprintf(`[{"name":"Far","lat":44.9,"lon":-63.5,"issueTime":"2026-12-28T20:40:00Z","fcsts":[{"timeFrom":1,"timeTo":2}]},
+		{"name":"Near","lat":44.6,"lon":-63.5,"issueTime":"2026-12-28T20:40:00Z","fcsts":[
+		{"timeFrom":%d,"timeTo":%d,"fcstChange":null,"wspd":10,"wxString":null,"clouds":[{"cover":"FEW"},{"cover":"BKN"}]},
+		{"timeFrom":%d,"timeTo":%d,"fcstChange":"TEMPO","wxString":"SHRA"},
+		{"timeFrom":%d,"timeTo":%d,"fcstChange":"FM","wspd":20,"wxString":"-SN BR","clouds":[{"cover":"OVC"}]},
+		{"timeFrom":%d,"timeTo":%d,"timeBec":%d,"fcstChange":"BECMG","wxString":"+RASN VCSH"}]}]`, h, h+3*3600, h+3600, h+2*3600, h+3*3600, h+8*3600, h+4*3600, h+6*3600, h+5*3600))
+	o, err := c.Forecast(context.Background(), f, 44.5, -63.5)
+	if err != nil || o.Place != "Near" || len(o.Hours) != 9 {
+		t.Fatal(o, err)
+	}
+	check := func(i int, wind, cloud, rate, snow float64) {
+		t.Helper()
+		w := o.Hours[i]
+		s := 0.0
+		if w.Snow != nil {
+			s = *w.Snow
+		}
+		if math.Abs(w.Wind-wind*knot) > 1e-9 || w.Cloud != cloud || w.Precip != rate || s != snow {
+			t.Error(i, w, s)
+		}
+	}
+	check(0, 10, 0.75, 0, 0)
+	check(1, 10, 0.75, 1, 0) // showers at times count for less
+	check(2, 10, 0.75, 0, 0)
+	check(3, 20, 1, 0.4, 1)
+	check(4, 20, 1, 0.4, 1)
+	check(5, 20, 1, 2.5, 0.5)
+	check(8, 20, 1, 2.5, 0.5)
 }

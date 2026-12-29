@@ -895,12 +895,12 @@ tab **Road forecast** of the station sets it up and shows it; the [guide](docs/r
 it did on real roads.
 
 ```json
-{"enabled": true, "weather": "public", "sensor": 1, "surface": "asphalt", "bridge": false, "skyView": 0.8, "traffic": 1, "salt": "yes"}
+{"enabled": true, "weather": "nws", "sensor": 1, "surface": "asphalt", "bridge": false, "skyView": 0.8, "traffic": 1, "salt": "yes"}
 ```
 
 | Setting | |
 | --- | --- |
-| `weather` | `public` (default): the forecast of Environment and Climate Change Canada for Canada and the north of the United States, corrected by the station. `station`: the station's own readings only, which is good for about 6 hours. If the public one is not to be had, the station's is used |
+| `weather` | Left out, the server uses the forecast that [did best at this station](docs/road-forecast.md#where-the-weather-comes-from). `public`: Environment and Climate Change Canada, for Canada and the north of the United States. `nws`: the National Weather Service, for the United States. `airport`: wind, clouds, rain and snow of an airport within 50 km, over one of those two. `own`: one that you send. `station`: the station's own readings only, which is good for about 6 hours. If the chosen one is not to be had, the best of the others is used |
 | `sensor` | which road sensor, 1 for `pavement1` |
 | `surface`, `bridge` | what the road is made of (`asphalt` or `concrete`) and whether air is below. Left out, they are what the station says |
 | `skyView` | share of the sky that the road sees, 0.1 to 1 |
@@ -910,10 +910,14 @@ it did on real roads.
 
 It writes these streams for alarms, dashboards and automations: `forecast.ice_soon` (1 when ice is likely within 6 hours and there
 is none yet), `forecast.salt_soon` (1 when the road freezes within 6 hours unless it is salted), `forecast.ice_chance_6h` and `forecast.ice_chance_12h` (%), `forecast.road_min_24h` (°C), `forecast.grip_min_24h`
-and `forecast.weather` (`public` or `station`). `GET /api/v1/devices/{id}/road-forecast` gives the hours, the last 12 hours of
+and `forecast.weather` (whose weather was used, as in `weather` above). `GET /api/v1/devices/{id}/road-forecast` gives the hours, the last 12 hours of
 readings and the scores. A share for all streams includes it. Forecasts are kept 14 days, scores 400 days.
 
-The server asks Environment Canada for a small area around the stations, four times a day, and sends no names. The forecast
+`PUT /api/v1/devices/{id}/weather-forecast` takes your own weather forecast for a station, see the
+[guide](docs/road-forecast.md#send-your-own-forecast).
+
+The server asks Environment Canada for a small area around the stations, four times a day, and `api.weather.gov` and
+`aviationweather.gov` for each place once an hour or less. It sends no names. The first forecast
 contains information licenced under the [Data Server End-use Licence](https://eccc-msc.github.io/open-data/licence/readme_en) of
 Environment and Climate Change Canada; keep that credit where you show it to others.
 
@@ -1037,7 +1041,7 @@ and regions other than US915 and EU868.
 | `SIGNALSMESH_IMAGE_KEEP_DAYS` | `30` (days camera pictures are kept; `0` keeps them for good) |
 | `SIGNALSMESH_SIGNAL_LOG_DAYS` | `90` (days the event logs of traffic signals are kept; `0` keeps them for good) |
 | `SIGNALSMESH_WEATHER_URL` | `https://geo.weather.gc.ca/geomet`, the public weather service for [road forecasts](#road-forecasts) and the [radar](#weather-radar); `off` for none |
-| `SIGNALSMESH_STATION_FEEDS` | `true`; `false` to leave out [public stations](#public-stations) |
+| `SIGNALSMESH_STATION_FEEDS` | `true`; `false` to leave out [public stations](#public-stations), and the American and airport forecasts for [road forecasts](#road-forecasts) |
 | `SIGNALSMESH_MAP_TILES` | `https://tile.openstreetmap.org/{z}/{x}/{y}.png`; your own tile server for private or offline sites, `off` for no background |
 | `SIGNALSMESH_MAP_ATTRIBUTION` | OpenStreetMap's credit; the credit your tile server asks for, as HTML |
 | `SIGNALSMESH_ANTHROPIC_API_KEY` | unset; install-wide key for the assistant (a workspace secret `ANTHROPIC_API_KEY` wins) |
