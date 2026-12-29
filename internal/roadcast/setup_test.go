@@ -6,7 +6,7 @@ import (
 )
 
 func TestSetup(t *testing.T) {
-	for _, bad := range []string{`[]`, `{"enabled": true, "weather": "own"}`, `{"sensor": 100}`, `{"surface": "sand"}`, `{"skyView": 2}`, `{"traffic": -1}`,
+	for _, bad := range []string{`[]`, `{"enabled": true, "weather": "mine"}`, `{"sensor": 100}`, `{"surface": "sand"}`, `{"skyView": 2}`, `{"traffic": -1}`,
 		`{"streams": {"rode": "x"}}`, `{"streams": {"road": " "}}`, `{"belowDepth": 40}`, `{"on": true}`} {
 		if _, err := ParseSetup([]byte(bad)); err == nil {
 			t.Error(bad)

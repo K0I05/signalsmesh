@@ -1,4 +1,4 @@
-import type { RoadHour } from './api'
+import type { RoadHour, RoadSource } from './api'
 
 // Words and colours of road forecasts.
 
@@ -35,7 +35,7 @@ export function outlook(hours: RoadHour[], at: (t: string) => string): Outlook {
   const look = ahead(hours, at)
   // The forecast counts on the crew. Say from when it has to be out.
   const first = hours.findIndex((h) => h.unsalted)
-  if (first < 0 || slippery(hours[0]!.condition)) return look
+  if (first < 0 || hours.slice(0, first).some((h) => slippery(h.condition))) return look
   const h = hours[first]!
   return { ...look, level: look.level === 'good' ? 'warn' : look.level, title: look.level === 'good' ? 'Open if it is salted' : look.title,
     salt: `Without salt, ${CONDITION[h.unsalted!]} is likely from ${stop(at(h.time))}` }
@@ -68,3 +68,12 @@ export const upper = (s: string) => s[0]!.toUpperCase() + s.slice(1)
 
 // stop ends a sentence. In some languages a time already ends in one: "10:00 a.m."
 const stop = (s: string) => (s.endsWith('.') ? s : `${s}.`)
+
+// Where the weather of a road forecast comes from.
+export const FORECASTS: Record<RoadSource, string> = {
+  public: 'Environment Canada',
+  nws: 'National Weather Service',
+  own: 'Your own source',
+  airport: 'Airport near by',
+  station: 'This station alone',
+}

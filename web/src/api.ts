@@ -486,9 +486,11 @@ export interface SignalLog {
   recorded: number // seconds
   phases: SignalPhase[]
 }
+// Where the weather of a road forecast comes from.
+export type RoadSource = 'public' | 'nws' | 'airport' | 'own' | 'station'
 export interface RoadSetup {
   enabled: boolean
-  weather?: 'public' | 'station'
+  weather?: RoadSource // empty for the one that did best here
   sensor?: number
   surface?: 'asphalt' | 'concrete'
   bridge?: boolean
@@ -512,13 +514,15 @@ export interface RoadHour {
   unsalted?: string // what lies there if nobody salts, where that is frozen
 }
 export interface RoadForecast {
-  source: 'public' | 'station'
+  source: RoadSource
   madeAt: string
   hours: RoadHour[]
   measured: boolean // the grip starts from a sensor's
+  run?: string // when its weather forecast was made
+  place?: string // whose it is, such as an airport
 }
 export interface RoadScore {
-  source: 'public' | 'station'
+  source: RoadSource
   lead: number // hours
   n: number
   off: number // °C
@@ -530,6 +534,7 @@ export interface RoadScore {
   coldFalse: number
   gripN: number
   gripOff?: number
+  airOff?: number // °C
 }
 export interface RoadReport {
   enabled: boolean
@@ -541,8 +546,8 @@ export interface RoadReport {
   measured: { time: string; road?: number; air?: number; grip?: number; condition?: string }[]
   scores: RoadScore[]
   scoreDays: number
-  credit: string
-  creditUrl: string
+  used?: RoadSource // the one that alarms go by
+  credits: Partial<Record<RoadSource, { text: string; url: string }>>
 }
 // Public stations that can become devices.
 export interface FeedSource {
@@ -1286,9 +1291,9 @@ export interface PlanItem {
   action: 'create' | 'update' | 'unchanged'
 }
 
-// reportPDF fetches a report's PDF for the last full period, or the present one so far.
-export async function reportPDF(id: string, current = false): Promise<Blob> {
-  const res = await fetch(`/api/v1/reports/${id}/pdf${current ? '?current=true' : ''}`, { headers: { Authorization: `Bearer ${auth.token}` } })
+// reportFile fetches a report's PDF, or the log of a delivery report, for the last full period or the present one so far.
+export async function reportFile(id: string, what: 'pdf' | 'log', current = false): Promise<Blob> {
+  const res = await fetch(`/api/v1/reports/${id}/${what}${current ? '?current=true' : ''}`, { headers: { Authorization: `Bearer ${auth.token}` } })
   if (!res.ok) {
     const body = await res.json().catch(() => ({}))
     throw new ApiError(body.error ?? `Request failed (${res.status})`, res.status)
@@ -1590,7 +1595,7 @@ export const api = {
   updateReport: (r: Report) => put<Report>(`/api/v1/reports/${r.id}`, { name: r.name, spec: r.spec, enabled: r.enabled }),
   deleteReport: (id: string) => del(`/api/v1/reports/${id}`),
   previewReport: (id: string, current = false) =>
-    request<{ from: string; to: string; text: string; csv: string }>(`/api/v1/reports/${id}/preview${current ? '?current=true' : ''}`),
+    request<{ from: string; to: string; text: string; csv: string; failures?: string }>(`/api/v1/reports/${id}/preview${current ? '?current=true' : ''}`),
   sendReport: (id: string) => post<void>(`/api/v1/reports/${id}/send`),
 
   // Starter packs

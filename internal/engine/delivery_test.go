@@ -30,7 +30,7 @@ func TestCountDelivery(t *testing.T) {
 		{"one missing is no outage", at(every, func(d time.Duration) bool { return d != 2*time.Hour }), 287, 0, 0},
 		{"three hours of silence", at(every, func(d time.Duration) bool { return d < 6*time.Hour || d >= 9*time.Hour }), 252, 0, 180},
 		{"too slow all day", at(400*time.Second, nil), 216, 0, 0},
-		{"more often does not make up for a gap", at(time.Minute, func(d time.Duration) bool { return d < 6*time.Hour || d >= 9*time.Hour }), 253, 167, 176},
+		{"more often does not make up for a gap", at(time.Minute, func(d time.Duration) bool { return d < 6*time.Hour || d >= 9*time.Hour }), 252, 168, 176},
 		{"in two parts", func() []time.Time {
 			var out []time.Time
 			for _, x := range at(every, nil) {
@@ -49,7 +49,16 @@ func TestCountDelivery(t *testing.T) {
 	}
 	for _, x := range tests {
 		until := to.Add(15 * time.Minute)
-		got := count(x.times, silences(x.times, every, every*3/2, from, until), every, from, to)
+		l := layOut(x.times, every, from, to, false)
+		got := tally{expected: len(l.got), extra: l.extra}
+		for i, at := range l.got {
+			if at.IsZero() {
+				continue
+			}
+			if got.received++; at.Sub(l.due(i)).Abs() > every*3/2 {
+				t.Errorf("%s: %v is far from %v", x.name, at, l.due(i))
+			}
+		}
 		down := total(clamp(silences(x.times, every, 3*every, from, until), from, to))
 		if got != (tally{288, x.received, x.extra}) || got.received+got.missing() != got.expected {
 			t.Errorf("%s: %+v", x.name, got)
@@ -106,5 +115,68 @@ func TestDeliverySpec(t *testing.T) {
 	now := time.Date(2026, 12, 21, 8, 0, 0, 0, time.UTC)
 	if from, to := ok.Current(now); !from.Equal(time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)) || !to.Equal(now) {
 		t.Fatal(from, to)
+	}
+}
+
+// While a period is running, the message that is due now is not missing yet.
+func TestRunningPeriod(t *testing.T) {
+	from := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	every := 10 * time.Minute
+	var times []time.Time
+	for d := 9 * time.Minute; d < 5*time.Hour; d += every {
+		times = append(times, from.Add(d))
+	}
+	for _, x := range []struct {
+		minutes, expected, received int
+	}{{302, 30, 30}, {308, 30, 30}, {316, 31, 30}, {5, 0, 0}, {39, 3, 3}, {40, 4, 4}} {
+		to := from.Add(time.Duration(x.minutes) * time.Minute)
+		l := layOut(times, every, from, to, true)
+		got := 0
+		for _, at := range l.got {
+			if !at.IsZero() {
+				got++
+			}
+		}
+		if len(l.got) != x.expected || got != x.received {
+			t.Errorf("%d min: %d of %d, want %d of %d", x.minutes, got, len(l.got), x.received, x.expected)
+		}
+	}
+}
+
+func TestDeliveryLogEntries(t *testing.T) {
+	from := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	every := time.Minute
+	var times []time.Time
+	for i := range 10 {
+		if i < 4 || i > 6 {
+			times = append(times, from.Add(time.Duration(i)*every+time.Second))
+		}
+	}
+	l := &deliveryLog{slots: layOut(times, every, from, from.Add(10*every), false), limit: 15 * time.Minute, streams: []string{"a", "b"},
+		came: []bits{newBits(10), newBits(10)}, bad: []bits{newBits(10), newBits(10)}, since: []int{0, 2},
+		arrived: map[int64]time.Time{times[5].UnixMicro(): times[5].Add(time.Hour)}, reasons: map[int]string{4: "No answer", 5: "No answer", 6: "No answer"}}
+	for i, at := range l.got {
+		if !at.IsZero() {
+			l.came[0].set(i)
+			if i != 3 {
+				l.came[1].set(i)
+			}
+		}
+	}
+	got, cut := l.failures(10)
+	if cut || len(got) != 3 {
+		t.Fatal(got, cut)
+	}
+	if f := got[0]; f.status != statusPart || f.messages != 1 || f.readings != 1 || f.streams[0] != "b" {
+		t.Error(f)
+	}
+	if f := got[1]; f.status != statusMissing || f.messages != 3 || f.readings != 6 || f.reason != "No answer" || !f.to.Equal(from.Add(7*every)) {
+		t.Error(f)
+	}
+	if f := got[2]; f.status != statusLate || f.reason != "Came late" || f.readings != 0 {
+		t.Error(f)
+	}
+	if en := l.entry(0); en.status != statusReceived || en.expected != 1 || en.received != 1 {
+		t.Error(en)
 	}
 }

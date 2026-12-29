@@ -164,6 +164,15 @@ func (s *Server) previewReport(w http.ResponseWriter, r *http.Request, c *caller
 		return
 	}
 	from, to := s.reportSpan(r, sp)
+	if sp.Kind == "delivery" {
+		text, csv, failures, err := s.eng.PreviewDelivery(r.Context(), x, sp, from, to)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"from": from, "to": to, "text": text, "csv": string(csv), "failures": string(failures)})
+		return
+	}
 	text, csv, err := s.eng.BuildReport(r.Context(), x, sp, from, to)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -192,6 +201,46 @@ func (s *Server) reportPDF(w http.ResponseWriter, r *http.Request, c *caller) {
 	w.Header().Set("Content-Type", "application/pdf")
 	w.Header().Set("Content-Disposition", `inline; filename="report.pdf"`)
 	_, _ = w.Write(doc)
+}
+
+// started tells whether anything of an answer has been written.
+type started struct {
+	http.ResponseWriter
+	yes bool
+}
+
+func (w *started) Write(b []byte) (int, error) {
+	w.yes = true
+	return w.ResponseWriter.Write(b)
+}
+
+// reportLog is the log behind a delivery report, a line for each message
+// that was due. ?failures=true leaves out what came as it should.
+func (s *Server) reportLog(w http.ResponseWriter, r *http.Request, c *caller) {
+	x, ok := s.loadReport(w, r, c, "viewer")
+	if !ok {
+		return
+	}
+	sp, err := engine.DecodeReportSpec(x.Spec)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if sp.Kind != "delivery" {
+		writeError(w, http.StatusBadRequest, "only reports on data delivery have a log")
+		return
+	}
+	from, to := s.reportSpan(r, sp)
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="log.csv"`)
+	out := &started{ResponseWriter: w}
+	if err := s.eng.WriteDeliveryLog(r.Context(), out, x, sp, from, to, r.URL.Query().Get("failures") == "true"); err != nil {
+		if out.yes {
+			panic(http.ErrAbortHandler) // so that a part is not taken for the whole
+		}
+		w.Header().Del("Content-Disposition")
+		s.fail(w, r, err)
+	}
 }
 
 // sendReport emails the report for the last full period now.

@@ -203,6 +203,9 @@ func (b *Backend) Uplink(ctx context.Context, s *lorawan.Session, u *lorawan.Upl
 		if err != nil {
 			b.Log.Warn("lorawan: payload did not decode", "device", res.Name, "port", u.FPort, "err", err)
 			decoded["payload"] = hex.EncodeToString(u.Payload)
+			if err := b.DB.AddFailures(ctx, res.ID, []store.Failure{{TS: u.Time, Reason: "The payload did not decode: " + err.Error()}}); err != nil {
+				b.Log.Warn("lorawan: could not note the failure", "device", res.Name, "err", err)
+			}
 		}
 		for k, v := range decoded {
 			if ingest.ValidStream(k) {

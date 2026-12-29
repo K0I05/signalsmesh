@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/K0I05/signalsmesh/internal/feeds"
+	"github.com/K0I05/signalsmesh/internal/feeds/feedstest"
 	"github.com/K0I05/signalsmesh/internal/geomet"
 	"github.com/K0I05/signalsmesh/internal/geomet/geomettest"
 	"github.com/K0I05/signalsmesh/internal/roadcast"
@@ -249,5 +251,96 @@ func TestRoadForecastAlone(t *testing.T) {
 	f.roads()
 	if latest, _ := f.db.Latest(f.ctx, id); state(id).Problem == "" || latest["forecast.ice_soon"].Value != 0.0 || latest["forecast.salt_soon"].Value != 0.0 {
 		t.Fatalf("%+v, %#v", state(id), latest["forecast.ice_soon"])
+	}
+}
+
+func TestForecastSources(t *testing.T) {
+	f := newRoads(t, "sources")
+	net := &feedstest.Net{}
+	f.eng.Feeds = &feeds.Client{HTTP: net.Client(), Now: func() time.Time { return f.now }}
+	// The American forecast is five degrees too warm, and the airport has snow.
+	net.Set("api.weather.gov/points/", `{"properties":{"forecastGridData":"https://api.weather.gov/gridpoints/AAA/1,2"}}`)
+	net.Set("api.weather.gov/gridpoints/AAA/1,2", `{"properties":{"updateTime":"2026-12-21T18:00:00+00:00","temperature":{"values":[{"validTime":"2026-12-21T00:00:00+00:00/P5D","value":8}]},
+		"dewpoint":{"values":[{"validTime":"2026-12-21T00:00:00+00:00/P5D","value":1}]}}}`)
+	begin := time.Date(2026, 12, 21, 18, 0, 0, 0, time.UTC).Unix()
+	net.Set("api/data/taf", fmt.Sprintf(`[{"name":"Bay Intl","lat":44.6,"lon":-63.5,"issueTime":"2026-12-21T17:40:00Z","fcsts":[{"timeFrom":%d,"timeTo":%d,"wspd":10,"wxString":"-SN","clouds":[{"cover":"OVC"}]}]}]`, begin, begin+30*3600))
+	auto, fixed, alone := f.station("auto", `{"enabled": true}`), f.station("fixed", `{"enabled": true, "weather": "nws"}`), f.station("alone", `{"enabled": true, "weather": "station"}`)
+	sent := f.now.Add(-20 * time.Hour)
+	run := func() {
+		t.Helper()
+		var values []store.ResourceValues
+		for ; !sent.After(f.now); sent = sent.Add(20 * time.Minute) {
+			w := f.weather(sent)
+			for _, id := range []string{auto, fixed, alone} {
+				values = append(values, store.ResourceValues{ResourceID: id, TS: sent, Values: map[string]any{"temperature": w.Air, "dewpoint": w.Dew, "pavement1.surface_temperature": 2.5, "pavement1.condition": "wet"}})
+			}
+		}
+		if err := f.db.WriteMany(f.ctx, values); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.eng.RunRoads(f.ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	site := func(id string) store.RoadStation {
+		t.Helper()
+		x, err := f.db.RoadStation(f.ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return x
+	}
+	made := func(id string) map[string]store.RoadForecast {
+		t.Helper()
+		all, err := f.db.RoadForecasts(f.ctx, id, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]store.RoadForecast{}
+		for _, x := range all {
+			out[x.Source] = x
+		}
+		return out
+	}
+	run()
+	all := made(auto)
+	if len(all) != 4 || site(auto).Source != "public" || site(fixed).Source != "nws" || site(alone).Source != "station" || len(made(alone)) != 1 {
+		t.Fatal(len(all), site(auto), site(fixed), site(alone))
+	}
+	if a, b := all["public"].Hours[12], all["nws"].Hours[12]; b.Air < a.Air+5 || b.Road <= a.Road {
+		t.Error("the warmer forecast does not make a warmer road", a, b)
+	}
+	if h := all["airport"].Hours[6]; h.Precip == 0 || h.Snow != 1 || h.Air != all["public"].Hours[6].Air || all["airport"].Place != "Bay Intl" {
+		t.Error("airport:", h, all["airport"].Place)
+	}
+	if n := net.Count("gridpoints"); n != 1 {
+		t.Error("asked", n, "times for one place")
+	}
+
+	// After some days in which the American one was better, it is used.
+	for day := range 6 {
+		for source, off := range map[string]float64{"public": 2, "nws": 1, "airport": 1.95} {
+			if _, err := f.db.Pool().Exec(f.ctx, `INSERT INTO road_scores VALUES ($1::uuid, $2, 6, $3, 20, $4, 0, 60, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0)`, auto, source, f.now.AddDate(0, 0, -day-1), off*20); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	f.now = f.now.Add(time.Hour)
+	run()
+	if s := site(auto); s.Source != "nws" || s.WeatherProblem != "" || f.latest(auto, "forecast.weather") != "nws" {
+		t.Error(s)
+	}
+	// One that is gone gives way to another, and says so.
+	net.Down("api.weather.gov", 503)
+	if _, err := f.db.Pool().Exec(f.ctx, `UPDATE forecast_points SET weather = NULL WHERE source = 'nws'`); err != nil {
+		t.Fatal(err)
+	}
+	f.now = f.now.Add(time.Hour)
+	run()
+	if s := site(fixed); s.Source != "public" || !strings.Contains(s.WeatherProblem, "National Weather Service") || !strings.Contains(s.WeatherProblem, "503") {
+		t.Error(s)
+	}
+	if s := site(auto); s.Source != "public" || s.WeatherProblem != "" {
+		t.Error(s)
 	}
 }

@@ -63,6 +63,7 @@ type Store interface {
 	DeviceByToken(ctx context.Context, token string) (model.Resource, error)
 	DevicesByTokenHash(ctx context.Context, hashes [][]byte) (map[string]model.Resource, error)
 	IngestMany(ctx context.Context, d model.Resource, samples []ingest.Sample) error
+	Refused(deviceID, reason string)
 	AddImage(ctx context.Context, d model.Resource, ts time.Time, p images.Picture) (store.Image, error)
 	PendingFor(ctx context.Context, deviceIDs []string, redeliverAfter time.Duration) ([]string, error)
 	TakeCommands(ctx context.Context, deviceID string, redeliverAfter time.Duration) ([]store.Command, error)
@@ -389,6 +390,7 @@ func (h *hook) OnPublish(cl *mochi.Client, pk packets.Packet) (packets.Packet, e
 	samples, err := ingest.ParseMany(pk.Payload, time.Now())
 	if err != nil {
 		slog.Warn("mqtt payload rejected", "device", dev.ID, "err", err)
+		h.db.Refused(dev.ID, err.Error())
 		return pk, packets.ErrRejectPacket
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
