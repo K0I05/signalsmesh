@@ -735,6 +735,7 @@ export interface RadarFrame {
   id: string
   time: string
   ahead?: boolean // where it is going, not seen yet
+  plain?: boolean // does not tell rain from snow
 }
 export interface RadarInfo {
   enabled: boolean

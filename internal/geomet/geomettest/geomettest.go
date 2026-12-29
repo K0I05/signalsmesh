@@ -25,6 +25,9 @@ type Service struct {
 	// radar. Radar is when its newest picture was made.
 	Echo  func(lat, lon float64, t time.Time) Echo
 	Radar func() time.Time
+	// TypeLate is how much older the newest picture is that tells rain from
+	// snow.
+	TypeLate time.Duration
 }
 
 func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {

@@ -148,6 +148,41 @@ func TestRadarWarnsBeforeItRains(t *testing.T) {
 	}
 }
 
+// The picture that tells rain from snow comes some minutes after the others.
+func TestRadarWaitsForAllPictures(t *testing.T) {
+	f := newRadar(t, "radar_late", geomet.RainFall, 4)
+	id := f.road("Highway", roadPath, `{"enabled": true}`)
+	f.look()
+	first := f.watch(id).At
+	state := func() store.RadarState {
+		t.Helper()
+		x, err := f.db.RadarState(f.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return x
+	}
+	f.service.TypeLate = geomet.RadarEvery
+	f.now = f.now.Add(6 * time.Minute)
+	f.look()
+	if x := state(); x.Problem != "" || !f.watch(id).At.Equal(first) {
+		t.Fatalf("%+v", x)
+	}
+	f.service.TypeLate = 0
+	f.now = f.now.Add(time.Minute)
+	f.look()
+	if x := f.watch(id); state().Problem != "" || !x.At.Equal(first.Add(geomet.RadarEvery)) {
+		t.Fatalf("%+v", x)
+	}
+	// If it stays away, that is a problem.
+	f.service.TypeLate = 2 * time.Hour
+	f.now = f.now.Add(30 * time.Minute)
+	f.look()
+	if state().Problem == "" {
+		t.Fatal("it does not say that something is missing")
+	}
+}
+
 func TestRadarFreezingRainAndOutage(t *testing.T) {
 	f := newRadar(t, "radar_freezing", geomet.FreezingRain, 0.1)
 	id := f.road("Highway", roadPath, `{"enabled": true, "from": "heavy"}`)

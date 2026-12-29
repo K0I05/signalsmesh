@@ -19,7 +19,7 @@ const at = ref('') // time of the picture shown; empty is the newest one
 const playing = ref(false)
 const legend = ref(false)
 
-const frames = computed(() => thin(info.value?.frames ?? []).filter((f) => picture.value !== 'type' || !f.ahead))
+const frames = computed(() => thin((info.value?.frames ?? []).filter((f) => picture.value !== 'type' || !f.plain)))
 const newest = computed(() => frames.value.filter((f) => !f.ahead).length - 1)
 const index = computed(() => {
   const i = at.value ? frames.value.findIndex((f) => f.time === at.value) : -1

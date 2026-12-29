@@ -129,6 +129,19 @@ func TestRadar(t *testing.T) {
 	}
 	neighbour.must(404, "GET", path, nil)
 
+	// An old picture says nothing about the next hour, also if it had nothing.
+	x, err := e.db.RadarWatch(t.Context(), road)
+	if err != nil {
+		t.Fatal(err)
+	}
+	x.Soon, x.At = false, x.At.Add(-time.Hour)
+	if err := e.db.SetRadarWatch(t.Context(), x); err != nil {
+		t.Fatal(err)
+	}
+	if r = viewer.must(200, "GET", path, nil); r["outlook"] != nil || r["problem"] == nil || r["at"] == nil {
+		t.Fatal(r)
+	}
+
 	// Without the service, the map says why.
 	service.Down.Store(true)
 	newest = newest.Add(geomet.RadarEvery)

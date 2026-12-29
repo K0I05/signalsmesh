@@ -21,9 +21,13 @@ const (
 	radarRound = 30 * time.Second // like roadRound
 	// radarStep is the time between the pictures ahead that are looked at.
 	radarStep = 2 * geomet.RadarEvery
-	// radarLost is how old the last picture may be until what it said no
+	// RadarLost is how old the last picture may be until what it said no
 	// longer counts.
-	radarLost = 40 * time.Minute
+	RadarLost = 40 * time.Minute
+	// radarPatience is how old the last picture may be until it counts as a
+	// problem that the next one is not complete. Its parts are published up
+	// to some minutes apart.
+	radarPatience = 20 * time.Minute
 	// radarShare is about how many requests a day all watches make at most.
 	// Many areas are looked at less often.
 	radarShare = 25000
@@ -71,6 +75,16 @@ func (e *Engine) RunRadar(ctx context.Context) error {
 		}
 		return e.radarLapse(ctx, list, sites, now)
 	}
+	// later asks again in a minute, without a word if that is usual.
+	later := func(err error) error {
+		if now.Sub(state.Done) > radarPatience {
+			return fail(err)
+		}
+		if err := e.db.SetRadarState(ctx, state); err != nil {
+			return err
+		}
+		return e.radarLapse(ctx, list, sites, now)
+	}
 	if ok, err := e.db.TakeWeatherRequests(ctx, now, geomet.RadarRequests, radarRequests); err != nil {
 		return err
 	} else if !ok {
@@ -82,8 +96,11 @@ func (e *Engine) RunRadar(ctx context.Context) error {
 	} else if err != nil {
 		return fail(err)
 	}
-	if pictures.Run.IsZero() || now.Sub(pictures.Run) > radarLost {
+	if pictures.Run.IsZero() || now.Sub(pictures.Run) > RadarLost {
 		return fail(errors.New("the radar service has no new pictures"))
+	}
+	if pictures.Typed.Before(pictures.Run) {
+		return later(errors.New("the newest radar pictures do not tell rain from snow yet"))
 	}
 	places := make([]radar.Place, len(sites))
 	for i, x := range sites {
@@ -112,6 +129,8 @@ func (e *Engine) RunRadar(ctx context.Context) error {
 		}
 		if err := e.lookAt(ctx, g.Area, pictures, fresh); taken(err) || ctx.Err() != nil {
 			return err
+		} else if errors.Is(err, geomet.ErrNoFrame) {
+			return later(err)
 		} else if err != nil {
 			return fail(err)
 		}
@@ -182,7 +201,7 @@ func (e *Engine) radarLapse(ctx context.Context, list []store.RadarWatch, sites 
 		watched[x.ID] = true
 	}
 	for _, x := range list {
-		if !x.Soon && !x.Freezing || watched[x.ID] && now.Sub(x.At) <= radarLost {
+		if !x.Soon && !x.Freezing || watched[x.ID] && now.Sub(x.At) <= RadarLost {
 			continue
 		}
 		cur, err := e.db.RadarWatches(ctx) // it may just have been looked at

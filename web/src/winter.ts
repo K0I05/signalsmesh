@@ -62,7 +62,7 @@ export function says(r: WinterRoute, names: Record<string, string> = {}): Says |
   if (!best || !none) return undefined
   const a = best.acts[0]
   if (!a) {
-    if (none.bad >= 0.1) return { level: 'warn', title: 'No round would help', text: `The route is not as it should be for ${hoursOf(none.bad)} in the next 24, but a round allowed here would not shorten that. Often that is because the road clears by itself as soon.` }
+    if (none.bad >= 0.1) return { level: 'warn', title: 'No round would help', text: `The route is not as it should be for ${hoursOf(none.bad)} in the next 24, but a round allowed here would not shorten that. Often the road clears by itself just as soon as it would with salt.` }
     return r.risk
       ? { level: 'warn', title: 'No round needed, but keep an eye on it', text: `${stop(`Something frozen is possible around ${dayTime(r.risk.at)}`)} The chance is ${Math.round(r.risk.chance * 100)} %.` }
       : { level: 'good', title: 'No round needed in the next 24 hours', text: 'The route is expected to stay as it should be.' }
