@@ -87,7 +87,7 @@ export interface Interlock {
 }
 export interface CommandSpec {
   name: string
-  params?: unknown[]
+  params?: { name: string; type: ValueType }[]
   interlocks?: Interlock[]
   [other: string]: unknown
 }
@@ -1116,8 +1116,21 @@ export interface EdgeDevice {
   name: string
   spec?: Record<string, any> // for admins
   enabled: boolean
+  fromFile: boolean // taken over from its configuration file
   updatedBy: string
   updatedAt: string
+}
+// A device that it reads as its configuration file says.
+export interface EdgeFileDevice {
+  section: string
+  name: string // in the file
+  spec?: Record<string, any> // for admins
+  reason?: string // why the app can't take it over
+  rules?: string[] // of the file that use it
+  deviceId?: string
+  deviceName?: string
+  workspaceId?: string
+  canTake: boolean
 }
 export interface EdgeResult {
   values?: Record<string, unknown>
@@ -1130,6 +1143,7 @@ export interface EdgeDeviceNew {
   spec: Record<string, any>
   enabled?: boolean
   deviceId?: string
+  fromFile?: boolean
   name?: string
   workspaceId?: string
   labels?: Record<string, string>
@@ -2098,14 +2112,14 @@ export const api = {
   // Edge nodes
   edgeNodes: (ws: string) => items<EdgeNode>(`/api/v1/workspaces/${ws}/edge-nodes?below=true`),
   createEdgeNode: (ws: string, n: { name?: string; deviceId?: string }) => post<{ node: EdgeNode; token?: string; server: string }>(`/api/v1/workspaces/${ws}/edge-nodes`, n),
-  edgeNode: (id: string) => request<{ node: EdgeNode; items: EdgeDevice[]; secrets: boolean; server: string }>(`/api/v1/edge-nodes/${id}`),
+  edgeNode: (id: string) => request<{ node: EdgeNode; items: EdgeDevice[]; file: EdgeFileDevice[]; secrets: boolean; server: string }>(`/api/v1/edge-nodes/${id}`),
   addEdgeDevice: (node: string, d: EdgeDeviceNew) => post<EdgeDevice>(`/api/v1/edge-nodes/${node}/devices`, d),
   updateEdgeDevice: (d: { id: string; nodeId: string; section?: string; spec?: Record<string, any>; enabled?: boolean }) =>
     put<EdgeDevice>(`/api/v1/edge-nodes/${d.nodeId}/devices/${d.id}`, { section: d.section, spec: d.spec, enabled: d.enabled }),
   removeEdgeDevice: (d: EdgeDevice) => del(`/api/v1/edge-nodes/${d.nodeId}/devices/${d.id}`),
-  startEdgeJob: (node: string, j: { kind: string; section?: string; spec?: Record<string, any>; deviceId?: string }) => post<{ id: string }>(`/api/v1/edge-nodes/${node}/jobs`, j),
+  startEdgeJob: (node: string, j: { kind: string; section?: string; spec?: Record<string, any>; deviceId?: string; fromFile?: boolean }) => post<{ id: string }>(`/api/v1/edge-nodes/${node}/jobs`, j),
   edgeJob: (node: string, id: string) => request<{ job: { result?: EdgeResult }; late: boolean }>(`/api/v1/edge-nodes/${node}/jobs/${id}`),
-  deviceEdge: (id: string) => request<{ device: EdgeDevice | null; nodeName?: string; canEdit?: boolean; isNode: boolean }>(`/api/v1/devices/${id}/edge`),
+  deviceEdge: (id: string) => request<{ device: EdgeDevice | null; file?: EdgeFileDevice; nodeId?: string; nodeName?: string; canEdit?: boolean; isNode: boolean }>(`/api/v1/devices/${id}/edge`),
 
   // Secrets and integrations
   secrets: (ws: string) => request<{ items: Secret[]; enabled: boolean }>(`/api/v1/workspaces/${ws}/secrets`),
@@ -2216,6 +2230,7 @@ export const api = {
   createAsset: (a: { workspaceId: string; name: string; labels?: Record<string, string> }) => post<Device>('/api/v1/assets', a),
 
   deviceTypes: (ws: string) => items<DeviceType>(`/api/v1/workspaces/${ws}/device-types`),
+  deviceType: (id: string) => request<DeviceType>(`/api/v1/device-types/${id}`),
   createDeviceType: (ws: string, t: Pick<DeviceType, 'name' | 'description' | 'spec'>) =>
     post<DeviceType>(`/api/v1/workspaces/${ws}/device-types`, t),
   updateDeviceType: (t: Pick<DeviceType, 'id' | 'name' | 'description' | 'spec'>) =>

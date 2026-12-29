@@ -86,7 +86,11 @@ can still operate it on site.
 ## Device types and assets
 
 A **device type** says which streams a kind of device has, with their units, and which commands it takes. Packs bring their
-own; add yours under **Device types**.
+own; add yours under **Device types**. (Other platforms call this a device profile.)
+
+Click a type to see all of it, and press **Give it to devices** to choose which devices are of that type. For message signs, detectors,
+signals and other road equipment, install the pack **Roadside equipment types**: its types know which label their devices have, so
+those are chosen already. A type of a workspace above is used here too, and is changed there.
 
 An **asset** is a thing that is not a device: a building, a tank, a stretch of road. Assets have labels and attributes too, and
 can be drawn on a map.
@@ -136,6 +140,23 @@ not part of what the app can change, so it stays reachable.
 
 If smedge runs already, choose **One that runs already** when you add it, and put `app: {}` in its file. All other rules are in the
 [README](../README.md#setting-it-up-in-the-app).
+
+#### Equipment that is already in the file
+
+The page of the edge node also lists what its configuration file has. Every setting shows there and on the tab **Connection** of the
+device, except passwords, which stay on the edge computer.
+
+![An edge node with equipment from its configuration file](images/edge-file.png)
+
+Press **Edit** to change one. When you save, the app takes the device over: the edge node reads it as the app says, and leaves that part
+of its file alone. **Take over all** does it for all at once, with the settings they have. The device, its history and its password stay.
+**Give back** undoes it.
+
+Before you do that, know that:
+
+- Signs, lights and other equipment that is controlled can only be read after it, until the file has `allowWrites: true` under `app`.
+- Equipment that a warning rule in the file uses, such as `queueWarnings`, can only be changed in the file. The page names the rule.
+- The same goes for equipment with a password inside its address. Put it in `username` and `password` in the file first.
 
 #### Try it, or set it up in a file
 

@@ -54,6 +54,7 @@ type SetupDevice struct {
 	Name    string          `json:"name"`
 	Spec    json.RawMessage `json:"spec"`            // as in the configuration file, without name and token
 	Error   string          `json:"error,omitempty"` // why the server can't give its settings
+	File    string          `json:"file,omitempty"`  // the key of the device of the file that it was taken over from
 }
 
 // CheckDevice checks the setup of a device without the edge node's own
@@ -104,7 +105,17 @@ func checkSetup(section string, spec json.RawMessage) error {
 	if p, _ := v["points"].([]any); len(p) > maxPoints {
 		return fmt.Errorf("a device has at most %d points", maxPoints)
 	}
-	_, err := eachText(spec, func(key, s string) (string, error) {
+	// Only passwords can be in the file. A header has any name, so ask by path.
+	bare, err := EachSecret(spec, func(_, s string) string {
+		if s == InFile {
+			return "x"
+		}
+		return s
+	})
+	if err != nil {
+		return err
+	}
+	_, err = eachText(bare, func(key, s string) (string, error) {
 		if strings.Contains(s, "\x00") {
 			return "", fmt.Errorf("%s has a character that can't be used", key)
 		}
@@ -344,18 +355,30 @@ func (c *Config) device(d SetupDevice) (*Config, error) {
 	if err := checkSetup(d.Section, d.Spec); err != nil {
 		return nil, err
 	}
-	dir := c.App.CertDir
-	if dir == "" {
-		dir = filepath.Join(c.DataDir, "certs")
+	var file *FileDevice
+	if d.File != "" {
+		if file = c.byKey(d.File); file != nil && len(file.Rules) > 0 {
+			return nil, fmt.Errorf("the rule %s in the configuration file uses it, so it is still read as the file says", file.Rules[0])
+		}
 	}
+	if err := CheckInFile(d.Section, d.Spec, file); err != nil {
+		return nil, err
+	}
+	dir := c.certDir()
 	spec, err := eachText(d.Spec, func(key, s string) (string, error) {
 		if (key == "certFile" || key == "keyFile") && s != "" {
 			return filepath.Join(dir, s), nil
+		}
+		if s == InFile {
+			return s, nil
 		}
 		err := expandEnv(&s)
 		return s, err
 	})
 	if err != nil {
+		return nil, err
+	}
+	if spec, err = file.fromFile(spec); err != nil {
 		return nil, err
 	}
 	one, err := oneDevice(&Config{Server: c.Server, DataDir: c.DataDir}, d.Section, d.Name, deviceToken(c.Token, d.ID), spec)

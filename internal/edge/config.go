@@ -46,6 +46,7 @@ type Config struct {
 	// for it in the web app. It needs Token.
 	App     *AppSettings `json:"app"`
 	fromApp bool         // these are those devices
+	file    []FileDevice // with App: the devices of the file, as the app shows them
 	// Modbus lists the Modbus TCP devices to poll.
 	Modbus []ModbusDevice `json:"modbus"`
 	// PLC lists the PLCs to read in their maker's own protocol.
@@ -226,7 +227,13 @@ func ParseConfig(b []byte) (*Config, error) {
 	if err := yaml.UnmarshalStrict(b, &c); err != nil {
 		return nil, err
 	}
-	return &c, c.check()
+	if err := c.check(); err != nil {
+		return &c, err
+	}
+	if c.App != nil {
+		return &c, c.readDevices(b)
+	}
+	return &c, nil
 }
 
 func (c *Config) check() error {

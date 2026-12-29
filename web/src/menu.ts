@@ -41,8 +41,8 @@ export const MENU: { title: string; pages: Page[] }[] = [
   {
     title: 'Connect',
     pages: [
-      { to: '/edge-nodes', name: 'Edge nodes', icon: 'edge', also: 'smedge protocols serial cs125 modbus plc siemens s7 rockwell dnp3 opc ua bacnet ntcip onvif camera gateway connect equipment' },
-      { to: '/device-types', name: 'Device types', icon: 'types', also: 'units streams profile' },
+      { to: '/edge-nodes', name: 'Edge nodes', icon: 'edge', also: 'smedge device connection settings configuration protocols serial cs125 modbus plc siemens s7 rockwell dnp3 opc ua bacnet ntcip onvif camera gateway connect equipment' },
+      { to: '/device-types', name: 'Device types', icon: 'types', also: 'device profiles configuration units streams commands' },
       { to: '/integrations', name: 'Integrations', icon: 'integrations', also: 'webhook ttn chirpstack secrets' },
       { to: '/lorawan', name: 'LoRaWAN', icon: 'lorawan', also: 'gateways' },
       { to: '/firmware', name: 'Firmware', icon: 'firmware', also: 'ota update rollout' },

@@ -1238,4 +1238,14 @@ td > .pill { white-space: nowrap; }
 .edge-result { background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: 12px; max-height: 300px; overflow: auto; }
 .edge-result td { padding: 4px 8px 4px 0; }
 @media (max-width: 700px) { .edge-acts { flex-wrap: wrap; } }
+.edge-file-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 28px; }
+.edge-file-head h2 { margin: 0; }
+.edge-settings { margin: 0 0 16px; }
+.edge-settings dl { display: grid; grid-template-columns: minmax(120px, max-content) minmax(0, 1fr); gap: 6px 18px; margin: 0 0 14px; font-size: 14px; }
+.edge-settings dt { color: var(--muted); }
+.edge-settings dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.type-facts { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 14px; }
+.type-devices { max-height: 340px; overflow: auto; }
+.form .type-devices label { flex-direction: row; font-size: 14px; display: flex; align-items: center; gap: 8px; padding: 6px 0; }
+.modal .form .type-devices input { width: auto; flex: none; }
 .edge-good { color: var(--good); font-weight: 600; }

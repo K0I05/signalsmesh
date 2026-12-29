@@ -1,0 +1,250 @@
+apiVersion: signalsmesh/v1
+# What roadside equipment sends, with units. Numbered streams, such as those of zones, are listed for the
+# first few; others come in all the same, as the types are not strict. Weather stations have their type in
+# road-weather.yaml. No commands are listed: a type that lists some takes no others.
+deviceTypes:
+- name: Message sign
+  description: "A sign that shows messages to drivers (NTCIP 1203), read by smedge. Give it the label kind=message-sign."
+  spec:
+    strict: false
+    streams:
+    - {name: message, type: string, description: "What it shows"}
+    - {name: message_multi, type: string, description: "The same with its markup"}
+    - {name: minutes_left, type: number, unit: "min", description: "Until it ends, 0 when it has no end"}
+    - {name: control_mode, type: string}
+    - {name: message_source, type: string}
+    - {name: error, type: bool}
+    - {name: errors, type: string}
+    - {name: door_open, type: bool}
+    - {name: faults, type: string, description: "A line for each fault"}
+    - {name: failed_pixels, type: number}
+    - {name: temperature1, type: number, unit: "°C", description: "Sensor of the sign, version 2 on"}
+    - {name: humidity1, type: number, unit: "%"}
+    - {name: voltage1, type: number, unit: "V"}
+- name: Vehicle detector
+  description: "Counts and measures traffic by zone (NTCIP 1209), read by smedge. The first four zones are listed. Give it the label kind=vehicle-detector."
+  spec:
+    strict: false
+    streams:
+    - {name: status, type: string}
+    - {name: zone1.volume, type: number, description: "Vehicles in the sample period"}
+    - {name: zone1.flow, type: number, unit: "veh/h"}
+    - {name: zone1.occupancy, type: number, unit: "%"}
+    - {name: zone1.speed, type: number, unit: "km/h"}
+    - {name: zone1.status, type: string}
+    - {name: zone2.volume, type: number, description: "Vehicles in the sample period"}
+    - {name: zone2.flow, type: number, unit: "veh/h"}
+    - {name: zone2.occupancy, type: number, unit: "%"}
+    - {name: zone2.speed, type: number, unit: "km/h"}
+    - {name: zone2.status, type: string}
+    - {name: zone3.volume, type: number, description: "Vehicles in the sample period"}
+    - {name: zone3.flow, type: number, unit: "veh/h"}
+    - {name: zone3.occupancy, type: number, unit: "%"}
+    - {name: zone3.speed, type: number, unit: "km/h"}
+    - {name: zone3.status, type: string}
+    - {name: zone4.volume, type: number, description: "Vehicles in the sample period"}
+    - {name: zone4.flow, type: number, unit: "veh/h"}
+    - {name: zone4.occupancy, type: number, unit: "%"}
+    - {name: zone4.speed, type: number, unit: "km/h"}
+    - {name: zone4.status, type: string}
+- name: Traffic counter
+  description: "A data collection station (NTCIP 1206), read by smedge. Give it the label kind=traffic-counter."
+  spec:
+    strict: false
+    streams:
+    - {name: study1.array1.volume, type: number, description: "Vehicles in the recording interval"}
+    - {name: study1.status, type: string}
+    - {name: battery_voltage, type: number, unit: "V"}
+    - {name: charging_current, type: number}
+    - {name: clock_error, type: number, unit: "s"}
+- name: Ramp meter
+  description: "Meters the traffic onto a highway (NTCIP 1207), read by smedge. The first two lanes are listed. Give it the label kind=ramp-meter."
+  spec:
+    strict: false
+    streams:
+    - {name: mainline.flow, type: number, unit: "veh/h"}
+    - {name: mainline.occupancy, type: number, unit: "%"}
+    - {name: mainline.speed, type: number, unit: "km/h"}
+    - {name: lane1.metering, type: bool}
+    - {name: lane1.interval, type: string, description: "What the signal shows"}
+    - {name: lane1.action, type: string}
+    - {name: lane1.source, type: string, description: "Who told it to"}
+    - {name: lane1.rate, type: number, unit: "veh/h"}
+    - {name: lane1.vehicles_per_green, type: number}
+    - {name: lane1.plan, type: number}
+    - {name: lane1.queue, type: bool}
+    - {name: lane1.demand_detector, type: string}
+    - {name: lane1.command, type: string, description: "What smedge has it do"}
+    - {name: lane2.metering, type: bool}
+    - {name: lane2.interval, type: string, description: "What the signal shows"}
+    - {name: lane2.action, type: string}
+    - {name: lane2.source, type: string, description: "Who told it to"}
+    - {name: lane2.rate, type: number, unit: "veh/h"}
+    - {name: lane2.vehicles_per_green, type: number}
+    - {name: lane2.plan, type: number}
+    - {name: lane2.queue, type: bool}
+    - {name: lane2.demand_detector, type: string}
+    - {name: lane2.command, type: string, description: "What smedge has it do"}
+- name: Street lighting
+  description: "A lighting controller (NTCIP 1213), read by smedge. The first four lights and one circuit are listed. Give it the label kind=lighting."
+  spec:
+    strict: false
+    streams:
+    - {name: luminaires, type: number}
+    - {name: luminaires_on, type: number}
+    - {name: luminaire_faults, type: number}
+    - {name: error, type: bool}
+    - {name: faults, type: string}
+    - {name: photocell, type: string}
+    - {name: light_level, type: number}
+    - {name: light1.on, type: bool}
+    - {name: light1.level, type: number, unit: "%"}
+    - {name: light1.status, type: string}
+    - {name: light1.temperature, type: number, unit: "°C"}
+    - {name: light1.voltage, type: number, unit: "V"}
+    - {name: light1.current, type: number, unit: "A"}
+    - {name: light1.energy, type: number, unit: "kWh"}
+    - {name: light1.burn_hours, type: number, unit: "h"}
+    - {name: light2.on, type: bool}
+    - {name: light2.level, type: number, unit: "%"}
+    - {name: light2.status, type: string}
+    - {name: light2.temperature, type: number, unit: "°C"}
+    - {name: light2.voltage, type: number, unit: "V"}
+    - {name: light2.current, type: number, unit: "A"}
+    - {name: light2.energy, type: number, unit: "kWh"}
+    - {name: light2.burn_hours, type: number, unit: "h"}
+    - {name: light3.on, type: bool}
+    - {name: light3.level, type: number, unit: "%"}
+    - {name: light3.status, type: string}
+    - {name: light3.temperature, type: number, unit: "°C"}
+    - {name: light3.voltage, type: number, unit: "V"}
+    - {name: light3.current, type: number, unit: "A"}
+    - {name: light3.energy, type: number, unit: "kWh"}
+    - {name: light3.burn_hours, type: number, unit: "h"}
+    - {name: light4.on, type: bool}
+    - {name: light4.level, type: number, unit: "%"}
+    - {name: light4.status, type: string}
+    - {name: light4.temperature, type: number, unit: "°C"}
+    - {name: light4.voltage, type: number, unit: "V"}
+    - {name: light4.current, type: number, unit: "A"}
+    - {name: light4.energy, type: number, unit: "kWh"}
+    - {name: light4.burn_hours, type: number, unit: "h"}
+    - {name: circuit1.status, type: string}
+    - {name: circuit1.on, type: bool}
+    - {name: circuit1.power, type: number, unit: "kW"}
+    - {name: circuit1.energy, type: number, unit: "kWh"}
+    - {name: circuit1.voltage_an, type: number, unit: "V"}
+    - {name: circuit1.current, type: number, unit: "A"}
+    - {name: circuit1.leakage, type: number, unit: "mA"}
+- name: Roadside unit
+  description: "Talks to vehicles by radio (NTCIP 1218), read by smedge. Give it the label kind=roadside-unit."
+  spec:
+    strict: false
+    streams:
+    - {name: mode, type: string}
+    - {name: status, type: string}
+    - {name: uptime, type: number, unit: "h"}
+    - {name: temperature, type: number, unit: "°C"}
+    - {name: satellites, type: number}
+    - {name: clock_source, type: string}
+    - {name: latitude, type: number, unit: "°"}
+    - {name: longitude, type: number, unit: "°"}
+    - {name: elevation, type: number, unit: "m"}
+    - {name: position_deviation, type: number, unit: "m"}
+    - {name: radio1.enabled, type: bool}
+    - {name: radio1.channel, type: number}
+    - {name: radio1.power, type: number, unit: "dBm"}
+    - {name: pc5_status, type: string}
+    - {name: stored_messages, type: number}
+    - {name: stored_messages_on, type: number}
+    - {name: certificates_valid, type: number}
+    - {name: certificate_hours, type: number, unit: "h"}
+    - {name: enrollment, type: string}
+    - {name: enrollment_days, type: number, unit: "d"}
+    - {name: error, type: bool}
+    - {name: faults, type: string}
+- name: Traffic signal
+  description: "A signal controller (NTCIP 1202), read by smedge. The first eight phases and four detectors are listed. Give it the label kind=traffic-signal."
+  spec:
+    strict: false
+    streams:
+    - {name: phases_green, type: string}
+    - {name: phases_yellow, type: string}
+    - {name: phases_walk, type: string}
+    - {name: phases_ped_clear, type: string}
+    - {name: vehicle_calls, type: string}
+    - {name: ped_calls, type: string}
+    - {name: overlaps_green, type: string}
+    - {name: pattern, type: number}
+    - {name: plan, type: string}
+    - {name: control, type: string, description: "Who chose the plan"}
+    - {name: flash, type: string}
+    - {name: free_reason, type: string}
+    - {name: preempt, type: string}
+    - {name: preempt_state, type: string}
+    - {name: alarms, type: string}
+    - {name: failed_detectors, type: string}
+    - {name: priority_requests, type: number}
+    - {name: clock_error, type: number, unit: "s"}
+    - {name: phase1.green, type: number, unit: "s", description: "How long its last green took"}
+    - {name: phase2.green, type: number, unit: "s", description: "How long its last green took"}
+    - {name: phase3.green, type: number, unit: "s", description: "How long its last green took"}
+    - {name: phase4.green, type: number, unit: "s", description: "How long its last green took"}
+    - {name: phase5.green, type: number, unit: "s", description: "How long its last green took"}
+    - {name: phase6.green, type: number, unit: "s", description: "How long its last green took"}
+    - {name: phase7.green, type: number, unit: "s", description: "How long its last green took"}
+    - {name: phase8.green, type: number, unit: "s", description: "How long its last green took"}
+    - {name: detector1.volume, type: number}
+    - {name: detector1.flow, type: number, unit: "veh/h"}
+    - {name: detector1.occupancy, type: number, unit: "%"}
+    - {name: detector2.volume, type: number}
+    - {name: detector2.flow, type: number, unit: "veh/h"}
+    - {name: detector2.occupancy, type: number, unit: "%"}
+    - {name: detector3.volume, type: number}
+    - {name: detector3.flow, type: number, unit: "veh/h"}
+    - {name: detector3.occupancy, type: number, unit: "%"}
+    - {name: detector4.volume, type: number}
+    - {name: detector4.flow, type: number, unit: "veh/h"}
+    - {name: detector4.occupancy, type: number, unit: "%"}
+- name: Field master of signals
+  description: "Chooses plans for sections of signals (NTCIP 1210), read by smedge. The first section and four signals are listed. Give it the label kind=signal-master."
+  spec:
+    strict: false
+    streams:
+    - {name: section1.plan, type: string}
+    - {name: section1.pattern, type: number}
+    - {name: section1.mode, type: string, description: "Who chose it"}
+    - {name: section1.failed_intersections, type: number}
+    - {name: intersection1.plan, type: string}
+    - {name: intersection1.control, type: string}
+    - {name: intersection1.alarms, type: string}
+    - {name: intersection1.communication, type: string}
+    - {name: intersection2.plan, type: string}
+    - {name: intersection2.control, type: string}
+    - {name: intersection2.alarms, type: string}
+    - {name: intersection2.communication, type: string}
+    - {name: intersection3.plan, type: string}
+    - {name: intersection3.control, type: string}
+    - {name: intersection3.alarms, type: string}
+    - {name: intersection3.communication, type: string}
+    - {name: intersection4.plan, type: string}
+    - {name: intersection4.control, type: string}
+    - {name: intersection4.alarms, type: string}
+    - {name: intersection4.communication, type: string}
+- name: Flashing beacon
+  description: "A beacon switched by web requests, by smedge. Give it the label kind=beacon."
+  spec:
+    strict: false
+    streams:
+    - {name: flashing, type: bool, description: "What it reports"}
+    - {name: answering, type: bool}
+    - {name: wanted, type: bool, description: "Whether it was told to flash"}
+    - {name: reasons, type: string}
+    - {name: minutes_left, type: number, unit: "min"}
+    - {name: fault, type: bool, description: "It stays dark, or does not go off"}
+- name: Camera
+  description: "Pictures, and live video over ONVIF, by smedge. Give it the label kind=camera."
+  spec:
+    strict: false
+    streams:
+    - {name: image, type: number, unit: "kB", description: "The size of the newest picture"}

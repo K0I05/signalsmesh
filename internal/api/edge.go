@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
@@ -147,11 +148,98 @@ func (s *Server) getEdgeNode(w http.ResponseWriter, r *http.Request, c *caller) 
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"node": n, "items": nonNil(list), "secrets": s.opts.Sealer.Enabled(), "server": s.publicURL(r)})
+	file, err := s.db.EdgeFile(r.Context(), n.ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	taken := map[string]bool{}
+	for _, x := range list {
+		taken[x.FileKey] = true
+	}
+	shown := []fileDevice{}
+	for _, f := range file {
+		if !taken[f.Key] {
+			shown = append(shown, s.fileDevice(c, n, f))
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"node": n, "items": nonNil(list), "file": shown, "secrets": s.opts.Sealer.Enabled(), "server": s.publicURL(r)})
+}
+
+// fileDevice is a device of the configuration file of an edge node, for its
+// admins.
+type fileDevice struct {
+	store.EdgeFileDevice
+	Key         string `json:"key,omitempty"` // left out
+	DeviceID    string `json:"deviceId,omitempty"`
+	DeviceName  string `json:"deviceName,omitempty"`
+	WorkspaceID string `json:"workspaceId,omitempty"`
+	CanTake     bool   `json:"canTake"`
+}
+
+func (s *Server) fileDevice(c *caller, n store.EdgeNode, f store.EdgeFileDevice) fileDevice {
+	out := fileDevice{EdgeFileDevice: f}
+	if d := f.Device; d != nil && c.visibleWorkspace(d.OwnerWorkspace) {
+		out.DeviceID, out.DeviceName, out.WorkspaceID = d.ID, d.Name, d.OwnerWorkspace
+	}
+	switch {
+	case out.Reason != "" || len(f.Rules) > 0:
+	case out.DeviceID == "":
+		out.Reason = "its token is not that of a device you can see"
+	case out.DeviceID == n.ID:
+		out.Reason = "its token is that of the edge node itself"
+	case !c.can(out.WorkspaceID, "admin"):
+		out.Reason = "you need the admin role on the workspace of the device"
+	default:
+		out.CanTake = true
+	}
+	return out
+}
+
+// takeable finds the device of the file that a person wants to take over.
+func (s *Server) takeable(w http.ResponseWriter, r *http.Request, c *caller, n store.EdgeNode, id string) (store.EdgeFileDevice, bool) {
+	file, err := s.db.EdgeFile(r.Context(), n.ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return store.EdgeFileDevice{}, false
+	}
+	for _, f := range file {
+		if f.Device == nil || f.Device.ID != id {
+			continue
+		}
+		if x := s.fileDevice(c, n, f); x.CanTake {
+			return f, true
+		} else if x.DeviceID != "" {
+			why := x.Reason
+			if why == "" {
+				why = "the rule " + f.Rules[0] + " in the file uses it"
+			}
+			writeError(w, http.StatusConflict, "this device can only be changed in the configuration file: "+why)
+			return f, false
+		}
+	}
+	writeError(w, http.StatusBadRequest, "the configuration file of this edge node does not have that device")
+	return store.EdgeFileDevice{}, false
+}
+
+// inFile finds what the file has for a device that was taken over from it.
+// It is nil if there is nothing any more.
+func (s *Server) inFile(r *http.Request, node, key string) (*edge.FileDevice, error) {
+	if key == "" {
+		return nil, nil
+	}
+	file, err := s.db.EdgeFile(r.Context(), node)
+	for _, f := range file {
+		if f.Key == key {
+			return &edge.FileDevice{Section: f.Section, Name: f.Name, Spec: f.Spec}, err
+		}
+	}
+	return nil, err
 }
 
 // deviceForEdge returns a device that an edge node may be given: one that the
-// caller is an admin of, in one of the workspaces, and not a public station.
+// caller is an admin of, in one of the workspaces if any are given, and not a
+// public station.
 func (s *Server) deviceForEdge(w http.ResponseWriter, r *http.Request, c *caller, within []string, id string) (model.Resource, bool) {
 	d, err := s.db.GetResource(r.Context(), id)
 	if errors.Is(err, store.ErrNotFound) || err == nil && (d.Kind != model.KindDevice || !c.visibleWorkspace(d.OwnerWorkspace)) {
@@ -165,7 +253,7 @@ func (s *Server) deviceForEdge(w http.ResponseWriter, r *http.Request, c *caller
 		writeError(w, http.StatusForbidden, "you need the admin role on the workspace of the device")
 		return d, false
 	}
-	if !slices.Contains(within, d.OwnerWorkspace) {
+	if within != nil && !slices.Contains(within, d.OwnerWorkspace) {
 		writeError(w, http.StatusBadRequest, "the device must be in the workspace of the edge node or in one inside it")
 		return d, false
 	}
@@ -183,6 +271,8 @@ type edgeDeviceIn struct {
 	Name         string            `json:"name"`
 	Labels       map[string]string `json:"labels"`
 	DeviceTypeID string            `json:"deviceTypeId"`
+	// FromFile takes over a device that the edge node reads as its file says.
+	FromFile bool `json:"fromFile"`
 }
 
 func (s *Server) addEdgeDevice(w http.ResponseWriter, r *http.Request, c *caller) {
@@ -203,6 +293,11 @@ func (s *Server) addEdgeDevice(w http.ResponseWriter, r *http.Request, c *caller
 	if in.WorkspaceID == "" {
 		in.WorkspaceID = n.WorkspaceID
 	}
+	if in.FromFile {
+		// The edge node has the token of the device already, so it may be in
+		// any workspace that the caller is an admin of.
+		within = nil
+	}
 	x := store.EdgeDevice{ID: in.DeviceID, NodeID: n.ID, Section: in.Section, Name: strings.TrimSpace(in.Name), Enabled: in.Enabled == nil || *in.Enabled, UpdatedBy: c.user.Email}
 	if x.ID != "" {
 		d, ok := s.deviceForEdge(w, r, c, within, x.ID)
@@ -217,7 +312,18 @@ func (s *Server) addEdgeDevice(w http.ResponseWriter, r *http.Request, c *caller
 			return
 		}
 		x.Name = d.Name
+		if in.FromFile {
+			f, ok := s.takeable(w, r, c, n, d.ID)
+			if !ok {
+				return
+			}
+			x.FileKey = f.Key
+		}
 	} else {
+		if in.FromFile {
+			writeError(w, http.StatusBadRequest, "say which device to take over")
+			return
+		}
 		if x.Name == "" || len(x.Name) > 200 {
 			writeError(w, http.StatusBadRequest, "name is required (max 200 characters)")
 			return
@@ -240,7 +346,7 @@ func (s *Server) addEdgeDevice(w http.ResponseWriter, r *http.Request, c *caller
 			}
 		}
 	}
-	full, ok := s.edgeSpec(w, in.Section, x.Name, in.Spec, nil)
+	full, ok := s.edgeSpec(w, r, in.Section, in.Spec, x, false)
 	if !ok {
 		return
 	}
@@ -353,7 +459,7 @@ func (s *Server) updateEdgeDevice(w http.ResponseWriter, r *http.Request, c *cal
 	}
 	full := x.Spec
 	if in.Spec != nil { // without it, this only pauses or resumes
-		if full, ok = s.edgeSpec(w, in.Section, x.Name, in.Spec, &x); !ok {
+		if full, ok = s.edgeSpec(w, r, in.Section, in.Spec, x, true); !ok {
 			return
 		}
 		var err error
@@ -392,7 +498,8 @@ func (s *Server) deleteEdgeDevice(w http.ResponseWriter, r *http.Request, c *cal
 
 // edgeSpec checks settings from a person and returns them with the passwords
 // that were set before in place of the mask.
-func (s *Server) edgeSpec(w http.ResponseWriter, section, name string, spec json.RawMessage, before *store.EdgeDevice) (json.RawMessage, bool) {
+// x is the device they are for, and stored whether it has settings already.
+func (s *Server) edgeSpec(w http.ResponseWriter, r *http.Request, section string, spec json.RawMessage, x store.EdgeDevice, stored bool) (json.RawMessage, bool) {
 	bad := func(msg string) (json.RawMessage, bool) {
 		writeError(w, http.StatusBadRequest, msg)
 		return nil, false
@@ -401,14 +508,14 @@ func (s *Server) edgeSpec(w http.ResponseWriter, section, name string, spec json
 		return bad("these settings are too long")
 	}
 	var had map[string]string
-	if before != nil && before.Section == section {
+	if stored && x.Section == section {
 		var err error
-		if had, err = s.openEdge(before.Sealed, "edge:"+before.ID); err != nil {
+		if had, err = s.openEdge(x.Sealed, "edge:"+x.ID); err != nil {
 			had = nil // they have to be typed again
 		}
 		// Passwords go to nobody but the one they were typed for.
 		for _, d := range edge.Destinations(spec) {
-			if !slices.Contains(edge.Destinations(before.Spec), d) {
+			if !slices.Contains(edge.Destinations(x.Spec), d) {
 				had = nil
 			}
 		}
@@ -429,7 +536,15 @@ func (s *Server) edgeSpec(w http.ResponseWriter, section, name string, spec json
 	if missing != "" {
 		return bad("type " + missing + " again: a stored password is only used for the address it was given for")
 	}
-	if err := edge.CheckDevice(section, name, full); err != nil {
+	if err := edge.CheckDevice(section, x.Name, full); err != nil {
+		return bad(err.Error())
+	}
+	file, err := s.inFile(r, x.NodeID, x.FileKey)
+	if err != nil {
+		s.fail(w, r, err)
+		return nil, false
+	}
+	if err := edge.CheckInFile(section, full, file); err != nil {
 		return bad(err.Error())
 	}
 	return full, true
@@ -507,6 +622,7 @@ func (s *Server) createEdgeJob(w http.ResponseWriter, r *http.Request, c *caller
 		Section  string          `json:"section"`
 		Spec     json.RawMessage `json:"spec"`
 		DeviceID string          `json:"deviceId"` // whose stored passwords the mask stands for
+		FromFile bool            `json:"fromFile"` // that is still read as the file says
 	}
 	if !decode(w, r, &in) {
 		return
@@ -515,9 +631,16 @@ func (s *Server) createEdgeJob(w http.ResponseWriter, r *http.Request, c *caller
 	switch in.Kind {
 	case edge.JobFindBACnet, edge.JobFindONVIF:
 	case edge.JobTest:
-		var before *store.EdgeDevice
-		if in.DeviceID != "" {
-			x, err := s.db.GetEdgeDevice(r.Context(), in.DeviceID)
+		x := store.EdgeDevice{NodeID: n.ID, Name: "test"}
+		if in.FromFile {
+			f, ok := s.takeable(w, r, c, n, in.DeviceID)
+			if !ok {
+				return
+			}
+			x.FileKey = f.Key
+		} else if in.DeviceID != "" {
+			var err error
+			x, err = s.db.GetEdgeDevice(r.Context(), in.DeviceID)
 			if errors.Is(err, store.ErrNotFound) || err == nil && x.NodeID != n.ID {
 				writeError(w, http.StatusBadRequest, "this edge node does not read that device")
 				return
@@ -525,9 +648,8 @@ func (s *Server) createEdgeJob(w http.ResponseWriter, r *http.Request, c *caller
 				s.fail(w, r, err)
 				return
 			}
-			before = &x
 		}
-		full, ok := s.edgeSpec(w, in.Section, "test", in.Spec, before)
+		full, ok := s.edgeSpec(w, r, in.Section, in.Spec, x, x.ID != "")
 		if !ok {
 			return
 		}
@@ -539,7 +661,7 @@ func (s *Server) createEdgeJob(w http.ResponseWriter, r *http.Request, c *caller
 			s.fail(w, r, err)
 			return
 		}
-		j.Section = in.Section
+		j.Section, j.FileKey = in.Section, x.FileKey
 		s.audit(r, c, n.WorkspaceID, "edge.test", "device:"+n.ID, nil, map[string]any{"protocol": in.Section, "address": edge.Destinations(full)})
 	default:
 		writeError(w, http.StatusBadRequest, "kind must be test, find-bacnet or find-onvif")
@@ -582,28 +704,54 @@ func (s *Server) deviceEdge(w http.ResponseWriter, r *http.Request, c *caller) {
 		return
 	}
 	x, err := s.db.GetEdgeDevice(r.Context(), d.ID)
-	if errors.Is(err, store.ErrNotFound) {
-		_, err := s.db.GetEdgeNode(r.Context(), d.ID)
-		if err != nil && !errors.Is(err, store.ErrNotFound) {
-			s.fail(w, r, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"device": nil, "isNode": err == nil})
-		return
-	} else if err != nil {
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		s.fail(w, r, err)
 		return
 	}
-	n, err := s.db.GetEdgeNode(r.Context(), x.NodeID)
+	node, found := x.NodeID, err == nil
+	var f store.EdgeFileDevice
+	if !found {
+		if _, err := s.db.GetEdgeNode(r.Context(), d.ID); err == nil {
+			writeJSON(w, http.StatusOK, map[string]any{"device": nil, "isNode": true})
+			return
+		} else if !errors.Is(err, store.ErrNotFound) {
+			s.fail(w, r, err)
+			return
+		}
+		node, f, err = s.db.EdgeFileOf(r.Context(), d.ID)
+		if errors.Is(err, store.ErrNotFound) {
+			writeJSON(w, http.StatusOK, map[string]any{"device": nil, "isNode": false})
+			return
+		} else if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
+	n, err := s.db.GetEdgeNode(r.Context(), node)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	admin := c.can(n.WorkspaceID, "admin")
-	if !admin {
-		x.Spec = nil
+	out := map[string]any{"device": nil, "nodeId": n.ID, "canEdit": admin, "isNode": false}
+	// The edge node can be in a workspace that has nothing to do with this one.
+	if c.visibleWorkspace(n.WorkspaceID) {
+		out["nodeName"] = n.Name
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"device": x, "nodeName": n.Name, "canEdit": admin, "isNode": false})
+	if found {
+		if !admin {
+			x.Spec = nil
+		}
+		out["device"] = x
+	} else {
+		f.Device = &d
+		file := s.fileDevice(c, n, f)
+		if !admin {
+			file.Spec, file.Reason, file.Rules, file.CanTake = nil, "", nil, false
+		}
+		out["file"] = file
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // ---- The edge node's side ----
@@ -614,8 +762,10 @@ func (s *Server) edgeSync(w http.ResponseWriter, r *http.Request, d model.Resour
 	ctx := r.Context()
 	// Fields that a newer edge node adds are no reason to refuse it.
 	var in struct {
-		Revision string       `json:"revision"`
-		Report   *edge.Report `json:"report"`
+		Revision     string            `json:"revision"`
+		Report       *edge.Report      `json:"report"`
+		FileRevision string            `json:"fileRevision"`
+		File         []edge.FileDevice `json:"file"` // null when it only says which it has
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxEdgeSays))
 	if err != nil || json.Unmarshal(body, &in) != nil {
@@ -642,17 +792,32 @@ func (s *Server) edgeSync(w http.ResponseWriter, r *http.Request, d model.Resour
 		return
 	}
 	out := map[string]any{}
+	switch {
+	case in.File != nil:
+		if msg, err := s.keepEdgeFile(ctx, n.ID, in.FileRevision, in.File); err != nil {
+			s.fail(w, r, err)
+			return
+		} else if msg != "" {
+			writeError(w, http.StatusBadRequest, msg)
+			return
+		}
+	case in.FileRevision != "" && in.FileRevision != n.FileRev:
+		out["wantFile"] = true
+	}
 	if in.Revision != n.Revision {
 		list, err := s.db.EdgeDevices(ctx, n.ID)
 		if err != nil {
 			s.fail(w, r, err)
 			return
 		}
-		setup := edge.Setup{Revision: n.Revision, Devices: []edge.SetupDevice{}}
+		setup := edge.Setup{Revision: n.Revision, Devices: []edge.SetupDevice{}, Taken: map[string]string{}}
 		for _, x := range list {
+			if x.FileKey != "" {
+				setup.Taken[x.FileKey] = x.Name
+			}
 			if x.Enabled {
 				spec, problem := s.wholeEdge(x.Spec, x.Sealed, "edge:"+x.ID)
-				setup.Devices = append(setup.Devices, edge.SetupDevice{ID: x.ID, Section: x.Section, Name: x.Name, Spec: spec, Error: problem})
+				setup.Devices = append(setup.Devices, edge.SetupDevice{ID: x.ID, Section: x.Section, Name: x.Name, Spec: spec, Error: problem, File: x.FileKey})
 			}
 		}
 		out["setup"] = setup
@@ -665,10 +830,34 @@ func (s *Server) edgeSync(w http.ResponseWriter, r *http.Request, d model.Resour
 	jobs := []edge.Job{}
 	for _, j := range waiting {
 		spec, problem := s.wholeEdge(j.Spec, j.Sealed, "edge-job:"+j.ID)
-		jobs = append(jobs, edge.Job{ID: j.ID, Kind: j.Kind, Section: j.Section, Spec: spec, Error: problem})
+		jobs = append(jobs, edge.Job{ID: j.ID, Kind: j.Kind, Section: j.Section, Spec: spec, Error: problem, File: j.FileKey})
 	}
 	out["jobs"] = jobs
 	writeJSON(w, http.StatusOK, out)
+}
+
+// keepEdgeFile takes what an edge node says about its configuration file.
+func (s *Server) keepEdgeFile(ctx context.Context, id, revision string, file []edge.FileDevice) (string, error) {
+	if len(file) > 10000 || len(revision) > 100 {
+		return "too many devices in the file", nil
+	}
+	keep := []store.EdgeFileDevice{}
+	for _, f := range file {
+		if !slices.Contains(edge.Sections, f.Section) {
+			continue // of a newer edge node
+		}
+		// It leaves the passwords out itself; make sure of it.
+		spec, err := edge.EachSecret(f.Spec, func(string, string) string { return edge.InFile })
+		if err != nil {
+			return f.Name + ": " + err.Error(), nil
+		}
+		keep = append(keep, store.EdgeFileDevice{Section: f.Section, Name: f.Name, Key: f.Key, Spec: spec, Reason: f.Reason, Rules: f.Rules})
+	}
+	b, err := json.Marshal(keep)
+	if err != nil {
+		return "", err
+	}
+	return "", s.db.SetEdgeFile(ctx, id, revision, withoutNUL(b))
 }
 
 // withoutNUL leaves out a character that Postgres does not take in JSON.

@@ -48,6 +48,7 @@ const (
 	jobTime     = 50 * time.Second
 	maxJobs     = 4 // at a time
 	maxSetup    = 32 << 20
+	maxFile     = 3 << 20 // what the server gets to see of the file
 	maxResults  = 1000
 
 	// settleTime is how long a new setup has to run before it counts as good,
@@ -77,6 +78,7 @@ func Run(ctx context.Context, cfg *Config, log *slog.Logger) error {
 	ctx, cancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup
 	wg.Add(1)
+	n.begin(ctx) // first, so that the file's agent knows what it does not read
 	go func() { defer wg.Done(); n.run(ctx) }()
 	err = main.Run(ctx)
 	cancel()
@@ -109,12 +111,21 @@ type node struct {
 	reports time.Time // when the last one went out
 	last    []byte    // what it said, without times
 	old     bool      // the server knows nothing of this
+
+	file     []FileDevice // what the server gets to see of the file
+	fileRev  string       // of that
+	sendFile bool         // the server asked for it
+	noFile   time.Time    // it could not be sent; not again before then
+	flashing string       // which beacons did not go off when they were taken over
 }
 
 // Setup is what the server has for an edge node.
 type Setup struct {
 	Revision string        `json:"revision"`
 	Devices  []SetupDevice `json:"devices"`
+	// Taken has the keys of the devices of the file that the app has taken
+	// over, paused ones too, and their names in the app.
+	Taken map[string]string `json:"taken,omitempty"`
 }
 
 // nodeState is kept on disk, so that the edge node starts without the server.
@@ -127,7 +138,29 @@ type nodeState struct {
 }
 
 func newNode(cfg *Config, main *Agent, log *slog.Logger) *node {
-	return &node{cfg: cfg, main: main, log: log, http: main.http, path: filepath.Join(cfg.DataDir, "app", "setup.json"), jobs: map[string]bool{}}
+	n := &node{cfg: cfg, main: main, log: log, http: main.http, path: filepath.Join(cfg.DataDir, "app", "setup.json"), jobs: map[string]bool{}, file: cfg.file}
+	b, _ := json.Marshal(n.file)
+	if len(b) > maxFile {
+		n.file = slices.Clone(n.file)
+		for i := range n.file {
+			n.file[i].Spec, n.file[i].Reason = json.RawMessage("{}"), "the configuration file is too long to show here"
+		}
+		b, _ = json.Marshal(n.file)
+	}
+	n.fileRev = tokenKey(string(b))
+	return n
+}
+
+// taken has the devices of the file that a setup takes over, by their names
+// there. Those that a rule of the file uses stay.
+func (n *node) taken(s Setup) map[string]string {
+	out := map[string]string{}
+	for key, name := range s.Taken {
+		if f := n.cfg.byKey(key); f != nil && len(f.Rules) == 0 {
+			out[f.Name] = name
+		}
+	}
+	return out
 }
 
 func (n *node) agent() *Agent {
@@ -144,7 +177,6 @@ func (n *node) save() {
 }
 
 func (n *node) run(ctx context.Context) {
-	n.begin(ctx)
 	defer n.halt()
 	usual := n.cfg.CommandsEvery.or(5 * time.Second)
 	for {
@@ -210,6 +242,7 @@ func (n *node) settle() {
 
 // start runs a setup. Nothing may run before.
 func (n *node) start(ctx context.Context, s Setup) error {
+	flashing := n.main.leave(n.taken(s))
 	cfg, problems := n.cfg.build(s.Devices)
 	a, err := New(cfg, n.log)
 	if err != nil {
@@ -227,6 +260,9 @@ func (n *node) start(ctx context.Context, s Setup) error {
 	n.stop = func() { cancel(); <-done }
 	for id, p := range problems {
 		n.log.Warn("a device from the app can't be used", "device", nameIn(s, id), "err", p)
+	}
+	if len(flashing) > 0 {
+		n.flashing = mayFlash(flashing)
 	}
 	n.log.Info("reading the devices from the app", "devices", len(s.Devices)-len(problems), "revision", s.Revision)
 	return nil
@@ -269,14 +305,17 @@ func (n *node) use(ctx context.Context, next Setup) {
 		n.save()
 		n.setProblem("The edge node can't use the newest settings and stays with those before: " + err.Error())
 		n.log.Error("can't use the new setup from the app; staying with the one before", "err", err)
-		if before.Revision != "" {
+		if before.Revision == "" {
+			n.main.leave(nil)
+		} else {
 			if err := n.start(ctx, before); err != nil {
 				n.log.Error("could not start with the setup before either", "err", err)
 			}
 		}
 		return
 	}
-	n.setProblem(left)
+	n.setProblem(cmp.Or(left, n.flashing))
+	n.flashing = ""
 	n.forget(before, next)
 }
 
@@ -309,7 +348,11 @@ func (n *node) retire(old *Agent, next Setup) string {
 	if len(failed) == 0 {
 		return ""
 	}
-	return "May still flash, because it did not go off when its settings changed: " + strings.Join(failed, ", ")
+	return mayFlash(failed)
+}
+
+func mayFlash(names []string) string {
+	return "May still flash, because it did not go off when its settings changed: " + strings.Join(names, ", ")
 }
 
 // retire switches the beacon off if the edge node has it flash.
@@ -372,6 +415,7 @@ type Job struct {
 	Section string          `json:"section,omitempty"`
 	Spec    json.RawMessage `json:"spec,omitempty"`
 	Error   string          `json:"error,omitempty"`
+	File    string          `json:"file,omitempty"` // as of SetupDevice
 }
 
 // Jobs that an edge node takes.
@@ -430,7 +474,13 @@ func (n *node) sync(ctx context.Context) {
 	in := struct {
 		Revision string  `json:"revision"`
 		Report   *Report `json:"report,omitempty"`
-	}{Revision: r.Revision}
+		// The devices of the file only change with a restart.
+		FileRevision string        `json:"fileRevision"`
+		File         *[]FileDevice `json:"file,omitempty"`
+	}{Revision: r.Revision, FileRevision: n.fileRev}
+	if n.sendFile {
+		in.File = &n.file
+	}
 	if n.refused != "" {
 		in.Revision = n.refused // not again
 	}
@@ -450,6 +500,9 @@ func (n *node) sync(ctx context.Context) {
 		n.old = true
 		return
 	case status != http.StatusOK:
+		if n.sendFile {
+			n.sendFile, n.noFile = false, time.Now().Add(time.Hour)
+		}
 		n.log.Warn("could not ask for the setup from the app", "status", status, "err", errorIn(b))
 		return
 	}
@@ -460,10 +513,15 @@ func (n *node) sync(ctx context.Context) {
 	var out struct {
 		Setup *Setup `json:"setup"` // only if it differs
 		Jobs  []Job  `json:"jobs"`
+		// WantFile: it does not know what the file has now.
+		WantFile bool `json:"wantFile"`
 	}
 	if err := json.Unmarshal(b, &out); err != nil {
 		n.log.Warn("could not read the setup from the app", "err", err)
 		return
+	}
+	if n.sendFile = out.WantFile && time.Now().After(n.noFile); n.sendFile {
+		n.hurry = time.Now().Add(3 * time.Second)
 	}
 	for _, j := range out.Jobs {
 		n.hurry = time.Now().Add(hurryFor)
@@ -577,7 +635,7 @@ func (n *node) job(ctx context.Context, j Job) JobResult {
 	}
 	switch j.Kind {
 	case JobTest:
-		cfg, err := n.cfg.device(SetupDevice{ID: "test", Section: j.Section, Name: "test", Spec: j.Spec})
+		cfg, err := n.cfg.device(SetupDevice{ID: "test", Section: j.Section, Name: "test", Spec: j.Spec, File: j.File})
 		if err != nil {
 			return fail(err)
 		}

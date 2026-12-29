@@ -238,3 +238,103 @@ func TestEdgeSetupRuns(t *testing.T) {
 	e.root.must(204, "DELETE", base+"/devices/"+id, nil)
 	eventually(t, "no devices", func() bool { return !strings.Contains(report(), id) })
 }
+
+// TestEdgeFile has the app show what a configuration file has, take a device
+// of it over, and give it back.
+func TestEdgeFile(t *testing.T) {
+	e := newEnvWith(t, "api_edge_file", Options{Sealer: testSealer(t)})
+	ws, other := e.workspace("Plant", "plant"), e.workspace("Harbour Foods", "harbour")
+	made := e.root.must(201, "POST", "/api/v1/workspaces/"+ws+"/edge-nodes", map[string]any{"name": "Pump house"})
+	node, token := made["node"].(map[string]any)["id"].(string), made["token"].(string)
+	base := "/api/v1/edge-nodes/" + node
+	tank, tankTok := e.device(other, "tank", nil, "") // not in the workspace of the edge node
+	gate, gateTok := e.device(ws, "gate", nil, "")
+	plain, _ := e.device(ws, "plain", nil, "")
+	var plc modbus.Server
+	if err := plc.Listen("127.0.0.1:0"); err != nil {
+		t.Fatal(err)
+	}
+	defer plc.Close()
+	plc.Update(func(s *modbus.Server) { s.Holding[1] = 7 })
+	cfg, err := edge.ParseConfig([]byte(`{server: "` + e.srv.URL + `", token: ` + token + `, dataDir: "` + t.TempDir() + `", commandsEvery: 1s, forwardEvery: 1s, app: {},
+modbus: [{name: old-tank, address: "` + plc.Addr() + `", token: ` + tankTok + `, every: 1s, points: [{stream: level, table: holding, address: 1}]}],
+cameras: [{name: gate, url: "http://127.0.0.1:1/x.jpg", username: u, password: sesame, token: ` + gateTok + `}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- edge.Run(ctx, cfg, slog.New(slog.NewTextHandler(io.Discard, nil))) }()
+	defer func() { cancel(); <-done }()
+
+	get := func() map[string]any { return e.root.must(200, "GET", base, nil) }
+	file := func() []any { return get()["file"].([]any) }
+	eventually(t, "the file", func() bool { return len(file()) == 2 })
+	if s := jsonText(get()); strings.Contains(s, "sesame") || strings.Contains(s, "smd_") || strings.Contains(s, `"key"`) || !strings.Contains(s, edge.InFile) {
+		t.Fatalf("the app gets %s", s)
+	}
+	of := func(c client, id string) map[string]any {
+		return c.must(200, "GET", "/api/v1/devices/"+id+"/edge", nil)
+	}
+	if s := jsonText(of(e.root, tank)); !strings.Contains(s, `"level"`) || !strings.Contains(s, `"canTake":true`) {
+		t.Fatalf("the device's own page gets %s", s)
+	}
+	if s := jsonText(of(e.root, plain)); strings.Contains(s, `"file"`) {
+		t.Fatalf("a device of no edge node: %s", s)
+	}
+	// Somebody of the other workspace learns only that it is read, and how.
+	theirs := e.member(other, "admin")
+	if s := jsonText(of(theirs, tank)); strings.Contains(s, "Pump house") || strings.Contains(s, plc.Addr()) || !strings.Contains(s, `"modbus"`) {
+		t.Fatalf("others get %s", s)
+	}
+	// An admin of the edge node's workspace alone can't take over what is elsewhere.
+	ours := e.member(ws, "admin")
+	spec := map[string]any{"address": plc.Addr(), "every": "1s", "points": []any{map[string]any{"stream": "depth", "table": "holding", "address": 1}}}
+	body := map[string]any{"section": "modbus", "spec": spec, "deviceId": tank, "fromFile": true}
+	if s := jsonText(ours.must(200, "GET", base, nil)["file"]); strings.Contains(s, tank) {
+		t.Fatalf("a device of another workspace shows: %s", s)
+	}
+	ours.must(400, "POST", base+"/devices", body)
+	e.root.must(400, "POST", base+"/devices", map[string]any{"section": "modbus", "spec": spec, "deviceId": plain, "fromFile": true})
+	e.root.must(400, "POST", base+"/devices", map[string]any{"section": "modbus", "spec": spec, "deviceId": tank})
+
+	latest := func(stream string) map[string]any {
+		v, _ := e.root.must(200, "GET", "/api/v1/devices/"+tank+"/latest", nil)["streams"].(map[string]any)[stream].(map[string]any)
+		return v
+	}
+	eventually(t, "readings by the file", func() bool { return latest("level") != nil })
+	e.root.must(201, "POST", base+"/devices", body)
+	eventually(t, "readings by the app", func() bool { return latest("depth") != nil })
+	eventually(t, "the file left alone", func() bool { return len(file()) == 1 && !strings.Contains(jsonText(get()["node"]), "old-tank") })
+	time.Sleep(time.Second)
+	before := latest("level")["ts"]
+	time.Sleep(2500 * time.Millisecond)
+	if latest("level")["ts"] != before {
+		t.Fatal("still read as the file says")
+	}
+	// Paused is paused: the file does not step in.
+	e.root.must(200, "PUT", base+"/devices/"+tank, map[string]any{"enabled": false})
+	time.Sleep(3500 * time.Millisecond)
+	if latest("level")["ts"] != before {
+		t.Fatal("pausing gave it back to the file")
+	}
+	e.root.must(204, "DELETE", base+"/devices/"+tank, nil)
+	eventually(t, "readings by the file again", func() bool { return latest("level")["ts"] != before })
+	if len(file()) != 2 {
+		t.Fatal("not in the file any more")
+	}
+
+	// The password stays on the edge node, for its own address.
+	cam := func(code int, url string) {
+		t.Helper()
+		e.root.must(code, "POST", base+"/devices", map[string]any{"section": "cameras", "deviceId": gate, "fromFile": true,
+			"spec": map[string]any{"url": url, "username": "u", "password": edge.InFile}})
+	}
+	cam(400, "http://evil.example/x.jpg")
+	cam(201, "http://127.0.0.1:1/y.jpg")
+	e.root.must(400, "PUT", base+"/devices/"+gate, map[string]any{"section": "cameras", "spec": map[string]any{"url": "http://evil.example/x.jpg", "password": edge.InFile}})
+	eventually(t, "the camera", func() bool {
+		s := jsonText(get()["node"])
+		return strings.Contains(s, gate) && strings.Contains(s, "refused") && !strings.Contains(s, `"problem"`)
+	})
+}

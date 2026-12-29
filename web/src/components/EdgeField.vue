@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import { get, set, type Field, type Spec } from '../edge'
+import { IN_FILE, get, set, type Field, type Spec } from '../edge'
 
 // One setting of a device that an edge node reads. bare leaves out the label,
 // for a table that has it above.
@@ -83,7 +83,8 @@ const value = () => show(get(props.spec, f.key))
         :pattern="field.kind === 'time' ? DURATION : undefined" :title="field.kind === 'time' ? 'A time such as 500ms, 10s, 5m or 1h' : undefined"
         @input="put" @focus="field.kind === 'secret' && ($event.target as HTMLInputElement).select()"
       />
-      <span v-if="field.hint && !bare" class="hint">{{ field.hint }}</span>
+      <span v-if="field.kind === 'secret' && value() === IN_FILE" class="hint">Stays in the file on the edge computer. Type over it to use another.</span>
+      <span v-else-if="field.hint && !bare" class="hint">{{ field.hint }}</span>
     </template>
   </label>
 </template>
