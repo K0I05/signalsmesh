@@ -657,7 +657,7 @@ export interface ImageQuery {
   limit?: number
 }
 
-export type WidgetType = 'value' | 'chart' | 'table' | 'alarms' | 'text' | 'diagram' | 'gauge' | 'status' | 'map' | 'control' | 'camera' | 'approvals' | 'incidents'
+export type WidgetType = 'value' | 'chart' | 'table' | 'alarms' | 'text' | 'diagram' | 'gauge' | 'status' | 'map' | 'control' | 'loop' | 'camera' | 'approvals' | 'incidents'
 export interface Threshold {
   value: number
   label?: string
@@ -679,7 +679,23 @@ export interface Control {
   reason?: boolean // ask why, for the operator log
   ttl?: string // how long the device has to collect it
 }
+// A control loop of a controller; all but the numbers and units are streams.
+export interface Loop {
+  value: string
+  setpoint: string
+  output?: string
+  auto?: string // on in automatic
+  manual?: string // or on in manual
+  min?: number
+  max?: number
+  outputMin?: number
+  outputMax?: number
+  outputUnit?: string
+  change?: ('setpoint' | 'mode' | 'output')[]
+  reason?: boolean
+}
 export interface WidgetOptions {
+  loop?: Loop
   unit?: string
   decimals?: number
   fn?: string

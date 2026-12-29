@@ -72,6 +72,22 @@ a counter of its own, read that one instead. Do not bill from this total.
 
 For the total of a day or a month, make a [flow](processing.md) with the change of `flow_total`.
 
+## Watch and steer a control loop
+
+![Two level loops on a dashboard](images/loop.png)
+
+A **Control loop** tile shows a loop that a PLC runs: the measured value as a bar with the setpoint as a mark, the output below it, whether the loop is in
+automatic or manual, and a trend.
+
+1. Give the edge node a point for each: the measured value, the setpoint, the output, and the bit that is on in automatic. Add
+   `writable: true` to those that people may change, with `min` and `max` on the numbers.
+2. On a dashboard, press **Edit** and add **Control loop**. Choose the device and name the streams.
+3. Under **People may change**, tick what is allowed. Without a tick, the tile only shows.
+
+Every change asks first and then checks that the PLC took it. The output can be changed in manual only. The operator log keeps who changed what.
+
+The PLC runs the loop. It goes on when SignalsMesh or the network is down, and its own limits and interlocks still count.
+
 ## Keep track of calibrations
 
 ![The Calibrations page](images/calibrations.png)

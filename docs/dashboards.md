@@ -29,6 +29,7 @@ Press **Edit**. Add tiles, drag them by their title, and pull a corner to resize
 | Map | devices and assets where they are |
 | Camera | the newest picture or live video |
 | Controls | switches, sliders and buttons that send commands |
+| Control loop | a loop of a PLC: measured value, setpoint, output, automatic or manual, with a trend |
 | Alarms, Approvals, Incidents | what is open now |
 | Diagram | your own drawing with live values |
 | Text | notes and links |

@@ -1417,6 +1417,29 @@ new controls, 1 hour where none is set. Once the device has answered, the tile w
 state for half a minute and says so when nothing changed: a device can answer and still not move. A switch whose
 state is unknown or old has an On and an Off button instead. The usual `command` and `write_attributes` permissions apply.
 
+**Control loops** (`loop`) show a loop that a PLC or controller runs: the measured value against its setpoint, the output, whether it is in
+automatic or manual, and a trend of all three in tiles of 4 rows or more:
+
+```yaml
+- type: loop
+  source: {variable: tank}
+  options:
+    unit: "%"
+    loop:
+      value: level                 # streams
+      setpoint: level_setpoint
+      output: valve                # optional
+      auto: auto                   # on in automatic; or manual: for one that is on in manual
+      min: 0                       # of the value and the setpoint; outputMin, outputMax and outputUnit for the output
+      max: 100
+      change: [setpoint, mode, output]   # what people may change; nothing unless given
+      reason: true                 # ask why, for the operator log
+```
+
+Changes go out as the `write` command of an [edge node](#edge-node-plcs-modbus-opc-ua-and-bacnet), so the points need `writable: true`. They ask first, and tags, interlocks and the
+check afterwards work as for controls. The output can be set only while the loop is known to be in manual. SignalsMesh does not run the loop: tuning, limits and the change between automatic and
+manual without a jump are the controller's work. On a public link the tile shows the loop and changes nothing.
+
 **Old readings.** Set `staleAfter: 15m` on a dashboard, or on one of its tiles, and readings older than that are
 shown as old: muted, with their age, and in a diagram nothing spins or flows on them. Attributes never grow old, except on a
 map with an age of its own. On a public link it takes at least 90 seconds,

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -212,6 +213,15 @@ func visitorSpec(spec model.DashboardSpec) model.DashboardSpec {
 		switch w.Type {
 		case model.WidgetControl:
 			w.Options, w.Source = nil, model.WidgetSource{}
+		case model.WidgetLoop:
+			opts := maps.Clone(w.Options)
+			if l, ok := opts["loop"].(map[string]any); ok {
+				l = maps.Clone(l)
+				delete(l, "change")
+				delete(l, "reason")
+				opts["loop"] = l
+			}
+			w.Options = opts
 		case model.WidgetDiagram:
 			opts := map[string]any{}
 			for k, v := range w.Options {

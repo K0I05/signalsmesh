@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import type { Control, Threshold, Widget, WidgetOptions } from '../api'
+import type { Control, Loop, Threshold, Widget, WidgetOptions } from '../api'
 import { parseRules } from './diagram'
 import { COMPARE } from './timerange'
 
@@ -32,7 +32,12 @@ const ruleError = computed(() => {
   }
 })
 
-const AGES = ['value', 'gauge', 'status', 'table', 'map', 'diagram', 'control']
+const AGES = ['value', 'gauge', 'status', 'table', 'map', 'diagram', 'control', 'loop']
+const loop = computed<Loop>(() => o.value.loop ?? { value: '', setpoint: '' })
+const setLoop = (patch: Partial<Loop>) => set({ loop: { ...loop.value, ...patch } })
+const LOOP: [keyof Loop, string, string][] = [['value', 'Measured value', 'level'], ['setpoint', 'Setpoint', 'level_setpoint'], ['output', 'Output', 'valve_output']]
+const CHANGE = { setpoint: 'the setpoint', mode: 'automatic or manual', output: 'the output, in manual' } as const
+const toggleChange = (k: keyof typeof CHANGE, on: boolean) => setLoop({ change: (Object.keys(CHANGE) as (keyof typeof CHANGE)[]).filter((x) => (x === k ? on : loop.value.change?.includes(x))) })
 const controls = computed(() => o.value.controls ?? [])
 const setControl = (i: number, patch: Partial<Control>) => set({ controls: controls.value.map((c, j) => (j === i ? { ...c, ...patch } : c)) })
 // Params are typed as text and kept once they are valid JSON.
@@ -164,6 +169,34 @@ function removeControl(i: number) {
   <label v-if="widget.type === 'camera' && !widget.source.labels" class="check">
     <input type="checkbox" :checked="!!o.live" @change="set({ live: flag($event) })" /> Show live video, for cameras that an edge node reaches over ONVIF
   </label>
+
+  <template v-if="widget.type === 'loop'">
+    <h3>Streams</h3>
+    <label v-for="[k, name, eg] in LOOP" :key="k">{{ name }} <input size="14" :placeholder="eg" :value="loop[k]" @input="setLoop({ [k]: val($event).trim() || (k === 'output' ? undefined : '') })" /></label>
+    <label>On in
+      <select :value="loop.manual !== undefined ? 'manual' : 'auto'" @change="setLoop(val($event) === 'manual' ? { manual: loop.auto ?? '', auto: undefined } : { auto: loop.manual ?? '', manual: undefined })">
+        <option value="auto">automatic</option>
+        <option value="manual">manual</option>
+      </select>
+      <input size="10" placeholder="auto" aria-label="Stream of the mode" :value="loop.manual ?? loop.auto" @input="setLoop({ [loop.manual !== undefined ? 'manual' : 'auto']: val($event).trim() })" />
+    </label>
+    <div class="row">
+      <label>From <input type="number" step="any" class="num" placeholder="0" :value="loop.min" @input="setLoop({ min: num($event) })" /></label>
+      <label>to <input type="number" step="any" class="num" placeholder="100" :value="loop.max" @input="setLoop({ max: num($event) })" /></label>
+    </div>
+    <label>Unit <input size="4" :value="o.unit" @input="set({ unit: val($event) || undefined })" /></label>
+    <div v-if="loop.output" class="row">
+      <label>Output from <input type="number" step="any" class="num" placeholder="0" :value="loop.outputMin" @input="setLoop({ outputMin: num($event) })" /></label>
+      <label>to <input type="number" step="any" class="num" placeholder="100" :value="loop.outputMax" @input="setLoop({ outputMax: num($event) })" /></label>
+    </div>
+    <label v-if="loop.output">Its unit <input size="4" placeholder="%" :value="loop.outputUnit" @input="setLoop({ outputUnit: val($event) || undefined })" /></label>
+    <fieldset class="stack">
+      <legend>People may change</legend>
+      <label v-for="(name, k) in CHANGE" :key="k" class="check"><input type="checkbox" :checked="loop.change?.includes(k)" @change="toggleChange(k, !!flag($event))" /> {{ name }}</label>
+      <label class="check"><input type="checkbox" :checked="loop.reason" @change="setLoop({ reason: flag($event) })" /> Ask why, for the operator log</label>
+    </fieldset>
+    <p class="hint">These points need writable: true on the edge node, and people need permission to send commands. The trend shows in tiles of 4 rows or more.</p>
+  </template>
 
   <template v-if="widget.type === 'control'">
     <div v-for="(c, i) in controls" :key="i" class="control-form">

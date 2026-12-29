@@ -25,6 +25,7 @@ const (
 	WidgetGauge   = "gauge"   // latest numbers of one device on a dial or bar
 	WidgetStatus  = "status"  // a light and a word per device, by rules
 	WidgetMap     = "map"     // devices at their coordinates, optionally with trails, and assets as points or lines
+	WidgetLoop    = "loop"    // one control loop: measured value, setpoint, output and mode
 	WidgetControl = "control" // buttons, switches and setpoints for one device
 	// WidgetApprovals lists what waits for a person's approval in the
 	// dashboard's workspace. Public links do not show it.
@@ -36,7 +37,7 @@ const (
 )
 
 var widgetTypes = []string{WidgetValue, WidgetChart, WidgetTable, WidgetAlarms, WidgetText, WidgetDiagram,
-	WidgetGauge, WidgetStatus, WidgetMap, WidgetControl, WidgetCamera, WidgetApprovals, WidgetIncidents}
+	WidgetGauge, WidgetStatus, WidgetMap, WidgetControl, WidgetLoop, WidgetCamera, WidgetApprovals, WidgetIncidents}
 
 // AttrPrefix marks an attribute where a tile lists streams: "attr:site"
 // is the attribute "site".
@@ -253,7 +254,7 @@ func (s *DashboardSpec) Validate() error {
 			if set != 1 {
 				return fmt.Errorf("widget %s: pick a device, a variable or labels", w.ID)
 			}
-		case WidgetControl:
+		case WidgetControl, WidgetLoop:
 			if set != 1 || len(src.Labels) > 0 {
 				return fmt.Errorf("widget %s: pick a device or a variable", w.ID)
 			}
@@ -336,6 +337,14 @@ func (w Widget) Readings() (names []string, all bool) {
 	switch w.Type {
 	case WidgetValue, WidgetChart, WidgetGauge, WidgetStatus:
 		return w.Streams, false
+	case WidgetLoop:
+		l, _ := w.Options["loop"].(map[string]any)
+		for _, k := range []string{"value", "setpoint", "output", "auto", "manual"} {
+			if st, _ := l[k].(string); st != "" {
+				names = append(names, st)
+			}
+		}
+		return names, false
 	case WidgetCamera:
 		return []string{images.Stream}, false
 	case WidgetTable:
