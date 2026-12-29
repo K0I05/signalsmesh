@@ -6,7 +6,7 @@
 
 | Part | Pages |
 | --- | --- |
-| **Monitor** | Overview, Systems, Dashboards, Devices, Assets, Cameras, Signals, Alarms, Operator log, Incidents, Approvals, Ask |
+| **Monitor** | Overview, Systems, Dashboards, Devices, Assets, Cameras, Signals, Alarms, Operator log, Calibrations, Incidents, Approvals, Ask |
 | **Process** | Flows, Calculations, Automations, Reports |
 | **Connect** | Device types, Integrations, LoRaWAN, Firmware |
 | **Manage** | Workspaces, Sharing, Starter packs, Admin |

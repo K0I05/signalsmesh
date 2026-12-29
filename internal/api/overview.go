@@ -166,7 +166,8 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request, c *caller) {
 	})
 }
 
-// peopleNeeds are the commands that wait for a person and the open incidents.
+// peopleNeeds are the commands that wait for a person, the open incidents and
+// the instruments whose calibration is overdue.
 func (s *Server) peopleNeeds(ctx context.Context, scope []string) ([]overview.Need, error) {
 	var out []overview.Need
 	waiting, err := s.db.Approvals(ctx, scope, true, s.now(), maxNeeds)
@@ -187,6 +188,13 @@ func (s *Server) peopleNeeds(ctx context.Context, scope []string) ([]overview.Ne
 			n.Status = overview.Urgent
 		}
 		out = append(out, n)
+	}
+	due, err := s.db.CalibrationsDue(ctx, scope, s.now())
+	if err != nil {
+		return nil, err
+	}
+	for ws, count := range due {
+		out = append(out, overview.Need{Kind: "calibration", WorkspaceID: ws, Status: overview.Attention, Count: count})
 	}
 	return out, nil
 }

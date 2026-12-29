@@ -132,7 +132,7 @@ export interface Shelf {
   open: boolean
 }
 
-export type LogKind = 'alarm' | 'command' | 'tag' | 'shelf' | 'note' | 'handover' | 'quality'
+export type LogKind = 'alarm' | 'command' | 'tag' | 'shelf' | 'note' | 'handover' | 'quality' | 'calibration'
 export interface LogLine {
   id: string
   at: string
@@ -145,6 +145,24 @@ export interface LogLine {
   text: string
   severity?: string
   status?: string
+}
+export interface Calibration {
+  id: string
+  deviceId: string
+  deviceName: string
+  workspaceId: string
+  stream: string
+  doneOn: string // a day, like 2026-05-01
+  dueOn?: string
+  result: 'passed' | 'adjusted' | 'failed'
+  foundError?: number
+  leftError?: number
+  doneBy?: string
+  certificate?: string
+  note?: string
+  recordedBy: string
+  recordedAt: string
+  state?: 'failed' | 'overdue' | 'soon' | 'ok' | 'none' // of the newest one of a stream
 }
 export interface LogPage {
   items: LogLine[]
@@ -1523,7 +1541,7 @@ export interface MapFilter {
 }
 export interface MapView { id: string; name: string; shared: boolean; spec: MapFilter & { center?: number[]; zoom?: number } }
 export interface Need {
-  kind: 'system' | 'device' | 'asset' | 'quiet' | 'approval' | 'incident'
+  kind: 'system' | 'device' | 'asset' | 'quiet' | 'calibration' | 'approval' | 'incident'
   id?: string
   name: string
   workspaceId: string
@@ -1797,6 +1815,11 @@ export const api = {
   shelveAlarm: (id: string, s: { for: string; reason: string }) => post<Alarm>(`/api/v1/alarms/${id}/shelve`, s),
   shelves: (ws: string) => items<Shelf>(`/api/v1/workspaces/${ws}/shelves?below=true`),
   unshelve: (id: string) => del(`/api/v1/shelves/${id}`),
+  calibrations: (device: string) => request<{ items: Calibration[]; canEdit: boolean }>(`/api/v1/devices/${device}/calibrations`),
+  addCalibration: (device: string, c: Partial<Calibration>) => post<Calibration>(`/api/v1/devices/${device}/calibrations`, c),
+  deleteCalibration: (device: string, id: string) => del(`/api/v1/devices/${device}/calibrations/${id}`),
+  workspaceCalibrations: (ws: string) => items<Calibration>(`/api/v1/workspaces/${ws}/calibrations?below=true`),
+  calibrationsCsv: (ws: string) => requestText(`/api/v1/workspaces/${ws}/calibrations.csv?below=true`),
   quality: (device: string) => request<{ quality: DeviceQuality; canEdit: boolean }>(`/api/v1/devices/${device}/quality`),
   setQualityLimits: (device: string, limits: QualityChanges) => request<void>(`/api/v1/devices/${device}/quality/limits`, { method: 'PUT', body: JSON.stringify({ limits }) }),
   holdQuality: (device: string, stream: string, h: { mark: 'good' | 'bad'; note: string; since?: string; until?: string }) =>

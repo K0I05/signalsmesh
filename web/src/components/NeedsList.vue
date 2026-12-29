@@ -14,6 +14,7 @@ function what(n: Need): string {
   const said: string[] = []
   if (n.kind === 'approval') return `Waits for approval${n.label ? `, for ${n.label}` : ''}`
   if (n.kind === 'incident') return n.label ? `Open incident, ${n.label}` : 'Open incident'
+  if (n.kind === 'calibration') return 'Overdue or failed'
   if (n.kind === 'quiet') return 'No data for longer than usual'
   if (n.level && n.level !== 'normal' && n.label) said.push(n.label)
   // An alarm that says the same as the state is not said twice.
@@ -31,9 +32,9 @@ function what(n: Need): string {
       <button type="button" :class="{ acked: n.acked }" @click="emit('pick', n)">
         <StatusDot :status="n.status" />
         <span class="grow-name">
-          <strong>{{ n.kind === 'quiet' ? `${plural(n.count ?? 0, 'quiet device')}` : n.name }}</strong>
+          <strong>{{ n.kind === 'quiet' ? plural(n.count ?? 0, 'quiet device') : n.kind === 'calibration' ? plural(n.count ?? 0, 'calibration') : n.name }}</strong>
           <span>{{ what(n) }}</span>
-          <small v-if="hasChildren || n.kind === 'quiet'">{{ nameOf(n.workspaceId) || 'shared with you' }}</small>
+          <small v-if="hasChildren || n.count">{{ nameOf(n.workspaceId) || 'shared with you' }}</small>
         </span>
         <small v-if="n.since" class="nowrap" :title="when(n.since)">{{ ago(n.since) }}</small>
       </button>

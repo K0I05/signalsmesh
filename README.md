@@ -406,6 +406,44 @@ system: a command can come late or not at all, so the PLC must stay safe without
 This has been tried with simulated PLCs only, not with real ones. Start with a point that you only read, and compare it with the
 programming tool, before you write anything.
 
+#### Measurements: 4-20 mA, tanks and totals
+
+Points of PLCs, Modbus, OPC UA and BACnet can turn what an instrument sends into a measurement:
+
+```yaml
+    points:
+      - stream: volume
+        address: IW64
+        type: int
+        signal: {type: 4-20mA, raw: [0, 27648], range: [0, 5]}   # the card counts 0 at 4 mA, 27648 at 20 mA: 0 to 5 m
+        lookup: [[0, 0], [1, 2.1], [2.5, 7.8], [5, 15.7]]        # a level of 1 m is 2.1 m³, and so on
+      - stream: flow
+        address: DB5.DBD8
+        type: real
+        cutoff: 0.2                                              # anything smaller is 0
+        total: {stream: flow_total, per: h}                      # flow is in m³ per hour, so this is in m³
+```
+
+| Field | What it does |
+| --- | --- |
+| `signal` | An analog signal: `type` is `4-20mA` (unless given), `1-5V`, `2-10V`, `0-20mA`, `0-10V` or `0-5V`. `raw` is what the register holds at both ends; without it, the register holds the mA or V. `range` is what the ends mean, and may run backwards. `root: true` takes the square root, for a flow measured by pressure drop when the transmitter does not. It takes the place of `scale` and `offset`. |
+| `cutoff` | Values closer to 0 than this are 0, so that a resting meter does not count |
+| `lookup` | Pairs from low to high, with a straight line between them, and the first and last value beyond them |
+| `total` | Adds the value up in a stream of its own; `per` is the time of the rate: `s`, `min` or `h` |
+
+They apply in that order, and a point that has one of them cannot be `writable`.
+
+- **Sensor faults.** A signal that starts above 0 shows when its wire is broken: 3.6 mA or less and 21 mA or more is a fault, as in the
+  NAMUR recommendation NE 43 (in the same proportion for volts). The point then sends **no value**, and `<stream>.fault` is 1 for too low and 2 for
+  too high, or 0 while all is well. Make an [alarm](#flows-and-alarms) on it. `faultBelow` and `faultAbove` (mA or V) change the
+  limits, or set some for a signal that starts at 0.
+- **Totals** are kept on the edge node's disk, so they go on after a restart. Time without readings is left out once it is longer than five
+  polls and a minute; what flowed then is unknown. Where the meter or PLC has a counter of its own, read that instead: it misses nothing. A total needs
+  regular polls, so it does not go together with OPC UA `subscribe`. To start again from 0, stop the edge node and delete the
+  device's file in `totals` under `dataDir`.
+
+Do not use these totals for billing or custody transfer, which need a certified meter. The guide [Measurement and calibration](docs/measurement.md) goes through an example.
+
 #### Flashing beacons (HTTP)
 
 Roadside beacons with a network relay or controller are switched with HTTP requests, and every maker has its own. `smedge`
@@ -2165,6 +2203,19 @@ carried out goes on, and rules in an edge node work without the server.
 shelving, and what people write themselves, for a workspace and what is inside it. A handover note stays on top for the
 next shift until there is a newer one, for a week at most. It can be searched and downloaded, and looks back up to 31 days at a time.
 Firmware updates are on their own page.
+
+### Calibrations
+
+`POST /api/v1/devices/{id}/calibrations` writes down the calibration of the instrument behind a stream:
+
+```json
+{"stream": "level", "doneOn": "2026-05-01", "dueOn": "2027-05-01", "result": "adjusted", "foundError": 1.4, "leftError": 0.1,
+ "doneBy": "Harbour Instruments", "certificate": "HI-2041", "note": "Zero had drifted."}
+```
+
+`result` is `passed`, `adjusted` or `failed`; all but `stream`, `doneOn` and `result` may be left out. The newest of a stream says how it stands: `failed`, `overdue`, `soon` (30 days or less),
+`ok`, or `none` without a next day. `GET` on the same address lists all of a device, `GET /api/v1/workspaces/{id}/calibrations` the newest of each stream (`.csv` too), both only
+for members of the owner's workspace. Editors write and delete; the operator log keeps a line about both.
 
 ## Incidents
 

@@ -42,6 +42,7 @@ type PLCPoint struct {
 	Offset   float64 `json:"offset"`
 	Writable bool    `json:"writable"`
 	Limits
+	Measure
 
 	tag *plc.Tag
 }
@@ -112,6 +113,9 @@ func (c *Config) checkPLC(names map[string]bool) error {
 				return fmt.Errorf("%s, address %q: %w", pw, p.Address, err)
 			}
 			p.tag = tag
+			if err := p.Measure.check(p.Stream, streams, p.Scale != 0 || p.Offset != 0, p.Writable); err != nil {
+				return fmt.Errorf("%s: %w", pw, err)
+			}
 			if p.Scale == 0 {
 				p.Scale = 1
 			}
@@ -176,7 +180,10 @@ func (s *plcSource) Name() string         { return s.dev.Name }
 func (s *plcSource) Address() string      { return s.dev.Address }
 func (s *plcSource) Token() string        { return s.dev.Token }
 func (s *plcSource) Every() time.Duration { return s.dev.Every.or(5 * time.Second) }
-func (s *plcSource) Close()               { s.client.Close() }
+func (s *plcSource) totals() map[string]*Total {
+	return totalsOf(s.dev.Points, func(p *PLCPoint) (string, *Total) { return p.Stream, p.Total })
+}
+func (s *plcSource) Close() { s.client.Close() }
 
 func (s *plcSource) Read() (map[string]any, []error) {
 	results, err := s.client.Read(s.tags)
@@ -191,7 +198,7 @@ func (s *plcSource) Read() (map[string]any, []error) {
 			errs = append(errs, fmt.Errorf("%s (%s): %w", p.Stream, p.Address, r.Err))
 			continue
 		}
-		values[p.Stream] = scaled(r.Value, p.Scale, p.Offset)
+		p.put(values, p.Stream, r.Value, p.Scale, p.Offset)
 	}
 	return values, errs
 }
