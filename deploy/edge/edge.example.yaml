@@ -32,6 +32,8 @@ plc:
     points:
       - {stream: level, address: DB5.DBD0, type: real}
       - {stream: pressure, address: DB5.DBW4, type: int, scale: 0.01}
+      # A 4-20 mA input card. A broken wire sends no value, and flow.fault says 1.
+      - {stream: flow, address: IW64, type: int, signal: {raw: [0, 27648], range: [0, 120]}, cutoff: 0.5, total: {stream: flow_total, per: h}}
       - {stream: setpoint, address: DB5.DBD12, type: real, writable: true, min: 0, max: 80}
       - {stream: pump, address: DB5.DBX16.0, writable: true}
   - name: mixer-2

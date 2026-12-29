@@ -13,6 +13,7 @@ import ChartWidget from '../widgets/ChartWidget.vue'
 import AttributesPanel from './AttributesPanel.vue'
 import BeaconPanel from './BeaconPanel.vue'
 import DeviceTags from './DeviceTags.vue'
+import CalibrationPanel from './CalibrationPanel.vue'
 import CameraPanel from './CameraPanel.vue'
 import ForecastPanel from './ForecastPanel.vue'
 import RadarPanel from './RadarPanel.vue'
@@ -38,13 +39,14 @@ const error = ref('')
 const loading = ref(true)
 // Kinds of devices that stand outside, where rain matters.
 const OUTSIDE = ['road-weather', 'weather-station', 'message-sign', 'camera', 'beacon', 'vehicle-detector']
-const TABS = { readings: 'Readings', quality: 'Quality', pictures: 'Pictures', attributes: 'Attributes', commands: 'Commands', sign: 'Sign', beacon: 'Beacon', wind: 'Wind warning', ramp: 'Ramp meter', station: 'Station', forecast: 'Road forecast', radar: 'Radar', lighting: 'Lighting', roadside: 'Roadside unit', signal: 'Signal', master: 'Signals', lorawan: 'LoRaWAN', settings: 'Settings' }
+const TABS = { readings: 'Readings', quality: 'Quality', calibration: 'Calibration', pictures: 'Pictures', attributes: 'Attributes', commands: 'Commands', sign: 'Sign', beacon: 'Beacon', wind: 'Wind warning', ramp: 'Ramp meter', station: 'Station', forecast: 'Road forecast', radar: 'Radar', lighting: 'Lighting', roadside: 'Roadside unit', signal: 'Signal', master: 'Signals', lorawan: 'LoRaWAN', settings: 'Settings' }
 type Tab = keyof typeof TABS
 const tab = ref<Tab>(props.start ?? 'readings')
 // Tabs that only some devices have.
 const has: Partial<Record<Tab, () => boolean>> = {
   settings: () => canEdit.value,
   quality: () => Object.values(latest.value).some((p) => p.mark) || props.device.labels?.kind === 'road-weather',
+  calibration: () => owned.value,
   commands: () => owned.value || !!canCommand.value,
   sign: () => !!latest.value.message_multi,
   beacon: () => (!!latest.value.wanted && !!latest.value.reasons) || (!!latest.value.flashing && !!latest.value.answering),
@@ -253,6 +255,7 @@ async function remove() {
     </template>
 
     <QualityPanel v-else-if="tab === 'quality'" :device="device.id" :bump="attrBump + tick" :unit-of="unitOf" />
+    <CalibrationPanel v-else-if="tab === 'calibration'" :device="device.id" :streams="streams" :unit-of="unitOf" />
     <template v-else-if="tab === 'pictures'">
       <CameraPanel :device="device.id" :name="device.name" :can-edit="canEdit" :shared="!owned" :commands="commands" :bump="attrBump" @commanded="refreshCommands" />
       <PicturesPanel :device="device.id" :name="device.name" :can-edit="canEdit" :bump="pictures" @commanded="refreshCommands" />

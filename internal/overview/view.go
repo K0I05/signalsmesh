@@ -327,7 +327,7 @@ func counts(m map[string]int) []Count {
 
 // Need is something that needs someone.
 type Need struct {
-	Kind        string     `json:"kind"` // system, device, asset, quiet (a number of devices), approval or incident
+	Kind        string     `json:"kind"` // system, device, asset, quiet or calibration (a number of them), approval or incident
 	ID          string     `json:"id,omitempty"`
 	Name        string     `json:"name"`
 	WorkspaceID string     `json:"workspaceId"`
