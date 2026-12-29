@@ -234,7 +234,7 @@ func TestIncidentKeepsUp(t *testing.T) {
 	f.newest(far, 3, noCrash)
 	f.keepUp(time.Hour)
 	f.newest(f.sign, 4, noCrash)
-	if log := f.log(i); !strings.Contains(log, "op@example.com: Closed. All clear") || strings.Count(log, "taken back on") != 2 {
+	if log := f.log(i); !strings.Contains(log, "op@example.com: All clear") || strings.Count(log, "taken back on") != 2 {
 		t.Error(log)
 	}
 	if _, err := f.db.EndActions(f.ctx, i.ID, nil, "x", f.user, "", f.now); !errors.Is(err, store.ErrNotFound) {

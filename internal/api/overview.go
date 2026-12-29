@@ -181,8 +181,18 @@ func (s *Server) peopleNeeds(ctx context.Context, scope []string) ([]overview.Ne
 	if err != nil {
 		return nil, err
 	}
+	shared, err := s.sharedIncidents(ctx, scope, true, maxNeeds)
+	if err != nil {
+		return nil, err
+	}
 	for _, i := range open {
+		shared = append(shared, incidentRow{Incident: i})
+	}
+	for _, i := range shared {
 		n := overview.Need{Kind: "incident", ID: i.ID, Name: i.Title, WorkspaceID: i.WorkspaceID, Status: overview.Attention, Label: i.Location, Since: &i.StartedAt, Lat: i.Lat, Lon: i.Lon}
+		if i.SharedBy != "" {
+			n.Label = strings.TrimSuffix("shared by "+i.SharedBy+", "+i.Location, ", ")
+		}
 		if i.Severity == "major" || i.Severity == "critical" {
 			n.Status = overview.Urgent
 		}

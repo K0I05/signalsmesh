@@ -295,8 +295,11 @@ func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options
 	auth("DELETE /api/v1/devices/{id}/hold", s.deleteHold)
 
 	s.incidentRoutes(auth)
+	s.incidentShareRoutes(auth)
 	s.overviewRoutes(auth)
 	s.systemRoutes(auth)
+	s.workZoneRoutes(auth)
+	mux.HandleFunc("GET /api/v1/feeds/work-zones/{token}", s.publishedWorkZones)
 
 	auth("GET /api/v1/workspaces/{id}/alarm-rules", s.listAlarmRules)
 	auth("POST /api/v1/workspaces/{id}/alarm-rules", s.createAlarmRule)

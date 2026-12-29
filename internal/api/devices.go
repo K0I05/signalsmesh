@@ -207,6 +207,12 @@ func (s *Server) granted(ctx context.Context, grants []access.Grant, kind model.
 			for _, y := range ys {
 				matches = append(matches, y.Resource)
 			}
+		case model.KindWorkZone:
+			var zs []model.WorkZone
+			zs, err = s.db.WorkZones(ctx, []string{g.OwnerWorkspace}, nil)
+			for _, z := range zs {
+				matches = append(matches, z.Resource)
+			}
 		}
 		if err != nil {
 			return err

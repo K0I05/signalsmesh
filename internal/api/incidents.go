@@ -45,7 +45,8 @@ func (s *Server) incidentRoutes(auth func(string, func(http.ResponseWriter, *htt
 // ---- Incidents ----
 
 // listIncidents lists a workspace's open incidents, or with ?closed=true the
-// closed ones, and with ?below=true those of the workspaces in it.
+// closed ones, and with ?below=true those of the workspaces in it. What others
+// share with them is in it too.
 func (s *Server) listIncidents(w http.ResponseWriter, r *http.Request, c *caller) {
 	id, q := r.PathValue("id"), r.URL.Query()
 	if !c.visibleWorkspace(id) {
@@ -65,11 +66,39 @@ func (s *Server) listIncidents(w http.ResponseWriter, r *http.Request, c *caller
 		}
 	}
 	list, err := s.db.Incidents(r.Context(), tree, q.Get("closed") != "true", limit)
+	var shared []incidentRow
+	if err == nil {
+		shared, err = s.sharedIncidents(r.Context(), tree, q.Get("closed") != "true", limit)
+	}
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": nonNil(list)})
+	out := make([]incidentRow, 0, len(list)+len(shared))
+	for _, i := range list {
+		out = append(out, incidentRow{Incident: i})
+	}
+	out = append(out, shared...)
+	slices.SortStableFunc(out, func(a, b incidentRow) int { return b.CreatedAt.Compare(a.CreatedAt) })
+	writeJSON(w, http.StatusOK, map[string]any{"items": out[:min(len(out), limit)]})
+}
+
+// loadShared finds an incident that others share with the caller; f is nil if
+// it is the caller's own, or they may not see it. When ok is false the answer
+// is written.
+func (s *Server) loadShared(w http.ResponseWriter, r *http.Request, c *caller) (i store.Incident, f *followed, ok bool) {
+	i, err := s.db.GetIncident(r.Context(), r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) || err == nil && c.visibleWorkspace(i.WorkspaceID) {
+		return i, nil, true
+	}
+	if err == nil {
+		f, err = s.follows(r.Context(), c, i)
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return i, nil, false
+	}
+	return i, f, true
 }
 
 func (s *Server) loadIncident(w http.ResponseWriter, r *http.Request, c *caller, minRole string) (store.Incident, bool) {
@@ -317,6 +346,12 @@ type planView struct {
 }
 
 func (s *Server) getIncident(w http.ResponseWriter, r *http.Request, c *caller) {
+	if i, f, ok := s.loadShared(w, r, c); !ok {
+		return
+	} else if f != nil {
+		s.getSharedIncident(w, r, i, f)
+		return
+	}
 	i, ok := s.loadIncident(w, r, c, "viewer")
 	if !ok {
 		return
@@ -330,6 +365,7 @@ func (s *Server) getIncident(w http.ResponseWriter, r *http.Request, c *caller) 
 		Log     []store.IncidentEntry `json:"log"`
 		Plans   []planView            `json:"plans"`
 		Alarm   *store.Alarm          `json:"alarm,omitempty"`
+		Shares  []store.IncidentShare `json:"shares"`
 	}{Incident: i, CanEdit: c.can(i.WorkspaceID, "editor"), Plans: []planView{}}
 	actions, err := s.db.IncidentActions(ctx, i.ID)
 	if err == nil {
@@ -340,6 +376,9 @@ func (s *Server) getIncident(w http.ResponseWriter, r *http.Request, c *caller) 
 	}
 	if err == nil {
 		out.Log, err = s.db.IncidentLog(ctx, i.ID)
+	}
+	if err == nil {
+		out.Shares, err = s.db.SharesOfIncident(ctx, i.ID)
 	}
 	if err == nil && i.AlarmID != nil {
 		var a store.Alarm
@@ -362,7 +401,7 @@ func (s *Server) getIncident(w http.ResponseWriter, r *http.Request, c *caller) 
 			out.Plans = append(out.Plans, planView{ID: p.ID, Name: p.Name, About: spec.About, Suggested: spec.Fits(i)})
 		}
 	}
-	out.Tasks, out.Log = nonNil(out.Tasks), nonNil(out.Log)
+	out.Tasks, out.Log, out.Shares = nonNil(out.Tasks), nonNil(out.Log), nonNil(out.Shares)
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -436,21 +475,40 @@ func (s *Server) updateIncident(w http.ResponseWriter, r *http.Request, c *calle
 }
 
 func (s *Server) addIncidentNote(w http.ResponseWriter, r *http.Request, c *caller) {
+	if i, f, ok := s.loadShared(w, r, c); !ok {
+		return
+	} else if f != nil {
+		s.noteAsPartner(w, r, c, i, f)
+		return
+	}
 	i, ok := s.loadIncident(w, r, c, "editor")
 	if !ok {
 		return
 	}
+	if text, shared, ok := s.noteInput(w, r); ok {
+		s.addNote(w, r, i, store.IncidentEntry{By: c.user.Email, Text: text, Shared: shared})
+	}
+}
+
+// noteInput reads a note. It stays inside the workspace unless shared is set.
+func (s *Server) noteInput(w http.ResponseWriter, r *http.Request) (text string, shared, ok bool) {
 	var in struct {
-		Text string `json:"text"`
+		Text   string `json:"text"`
+		Shared bool   `json:"shared"`
 	}
 	if !decode(w, r, &in) {
-		return
+		return "", false, false
 	}
 	if in.Text = strings.TrimSpace(in.Text); in.Text == "" || len(in.Text) > maxIncidentText {
 		writeError(w, http.StatusBadRequest, "text is required (max 2000 characters)")
-		return
+		return "", false, false
 	}
-	if err := s.db.AddNote(r.Context(), i.ID, c.user.Email, in.Text, s.now().UTC()); err != nil {
+	return in.Text, in.Shared, true
+}
+
+func (s *Server) addNote(w http.ResponseWriter, r *http.Request, i store.Incident, e store.IncidentEntry) {
+	e.At = s.now().UTC()
+	if err := s.db.AddNote(r.Context(), i.ID, e); err != nil {
 		s.fail(w, r, err)
 		return
 	}

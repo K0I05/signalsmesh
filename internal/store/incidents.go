@@ -25,6 +25,7 @@ const (
 	LogChange = "change" // details were corrected
 	LogAction = "action" // something was sent to a device or taken back
 	LogTask   = "task"   // a task or call was done
+	LogShare  = "share"  // another workspace may follow it, or no longer
 )
 
 // Incident is one event that people respond to.
@@ -102,6 +103,11 @@ type IncidentEntry struct {
 	By   string    `json:"by,omitempty"` // empty when no person did it
 	Kind string    `json:"kind"`
 	Text string    `json:"text"`
+	// Shared is whether those the incident is shared with see it.
+	Shared bool `json:"shared,omitempty"`
+	// FromWorkspace and From are who wrote it, when that is one of them.
+	FromWorkspace *string `json:"-"`
+	From          string  `json:"from,omitempty"`
 }
 
 // isActive picks the actions a that devices still carry out.
@@ -158,8 +164,15 @@ func (s *Store) touchIncident(id string, actions ...IncidentAction) {
 	}
 }
 
+// log writes a line. What happened is also for those the incident is shared
+// with; what was done and written about it is not.
 func (s *Store) log(ctx context.Context, incident string, at time.Time, by, kind, text string) error {
-	_, err := s.db.Exec(ctx, `INSERT INTO incident_log (incident_id, at, by_name, kind, text) VALUES ($1::uuid, $2, $3, $4, $5)`, incident, at, by, kind, text)
+	return s.logEntry(ctx, incident, IncidentEntry{At: at, By: by, Kind: kind, Text: text, Shared: kind == LogStatus || kind == LogChange})
+}
+
+func (s *Store) logEntry(ctx context.Context, incident string, e IncidentEntry) error {
+	_, err := s.db.Exec(ctx, `INSERT INTO incident_log (incident_id, at, by_name, kind, text, shared, from_workspace, from_name)
+		VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8)`, incident, e.At, e.By, e.Kind, e.Text, e.Shared, e.FromWorkspace, e.From)
 	return err
 }
 
@@ -225,7 +238,7 @@ func (s *Store) IncidentTasks(ctx context.Context, id string) ([]IncidentTask, e
 
 // IncidentLog lists what happened, the oldest first.
 func (s *Store) IncidentLog(ctx context.Context, id string) ([]IncidentEntry, error) {
-	rows, err := s.db.Query(ctx, `SELECT id, at, by_name, kind, text FROM incident_log WHERE incident_id = $1::uuid ORDER BY id`, uid(id))
+	rows, err := s.db.Query(ctx, `SELECT id, at, by_name, kind, text, shared, from_workspace::text, from_name FROM incident_log WHERE incident_id = $1::uuid ORDER BY id`, uid(id))
 	if err != nil {
 		return nil, err
 	}
@@ -272,8 +285,9 @@ func (s *Store) lockIncident(ctx context.Context, id string) (Incident, error) {
 }
 
 // AddNote writes a line into the log, also of a closed incident.
-func (s *Store) AddNote(ctx context.Context, id, by, text string, now time.Time) error {
-	err := s.log(ctx, id, now, by, LogNote, text)
+func (s *Store) AddNote(ctx context.Context, id string, e IncidentEntry) error {
+	e.Kind = LogNote
+	err := s.logEntry(ctx, id, e)
 	if err == nil {
 		s.touchIncident(id)
 	}
@@ -539,11 +553,13 @@ func (s *Store) CloseIncident(ctx context.Context, id, outcome, note, user, user
 			return err
 		}
 		text := map[string]string{OutcomeResolved: "Closed", OutcomeFalseAlarm: "Closed as a false alarm", OutcomeDuplicate: "Closed as a duplicate"}[outcome]
-		if note != "" {
-			text += ". " + note
-		}
 		if err := tx.log(ctx, id, now, user, LogStatus, text); err != nil {
 			return err
+		}
+		if note != "" { // a line of its own, as others may see that it was closed
+			if err := tx.log(ctx, id, now, user, LogNote, note); err != nil {
+				return err
+			}
 		}
 		out, err = tx.GetIncident(ctx, id)
 		return err
@@ -629,7 +645,7 @@ func (s *Store) KeepUp(ctx context.Context, now time.Time, unattended time.Durat
 			AND (c.status = 'succeeded' AND a.lasts_until - LEAST(interval '10 minutes', a.lasts_seconds * interval '1 second' / 3) <= $1
 				OR a.renewals > 0 AND c.status IN ('failed', 'expired') AND a.sent_at <= $1 - interval '1 minute')
 			AND NOT EXISTS (SELECT 1 `+newer+` AND n.status IN ('queued', 'sent'))
-			AND (SELECT max(l.at) FROM incident_log l WHERE l.incident_id = i.id AND l.by_name <> '') > $2`, now, now.Add(-unattended))
+			AND (SELECT max(l.at) FROM incident_log l WHERE l.incident_id = i.id AND l.by_name <> '' AND l.from_workspace IS NULL) > $2`, now, now.Add(-unattended))
 	if err != nil {
 		return err
 	}
