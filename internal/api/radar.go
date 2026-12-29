@@ -131,6 +131,7 @@ func (s *Server) radarFrames(w http.ResponseWriter, r *http.Request, c *caller) 
 		ID    string    `json:"id"` // for the address of its tiles
 		Time  time.Time `json:"time"`
 		Ahead bool      `json:"ahead,omitempty"` // not seen yet, but where it is going
+		Plain bool      `json:"plain,omitempty"` // it does not tell rain from snow
 	}
 	out := struct {
 		Enabled   bool                           `json:"enabled"`
@@ -151,12 +152,15 @@ func (s *Server) radarFrames(w http.ResponseWriter, r *http.Request, c *caller) 
 		writeJSON(w, http.StatusOK, out)
 		return
 	}
+	if s.now().Sub(l.Newest) > engine.RadarLost {
+		out.Problem = "the radar service has no new pictures; these are old"
+	}
 	for at := l.Newest.Add(-radarPast); !at.After(l.Newest); at = at.Add(geomet.RadarEvery) {
-		out.Frames = append(out.Frames, frame{ID: strconv.FormatInt(at.Unix(), 10), Time: at})
+		out.Frames = append(out.Frames, frame{ID: strconv.FormatInt(at.Unix(), 10), Time: at, Plain: at.After(l.Typed)})
 	}
 	if !l.Run.IsZero() {
 		for at := l.Newest.Add(geomet.RadarEvery); !at.After(l.Until); at = at.Add(geomet.RadarEvery) {
-			out.Frames = append(out.Frames, frame{ID: fmt.Sprintf("%d-%d", at.Unix(), l.Run.Unix()), Time: at, Ahead: true})
+			out.Frames = append(out.Frames, frame{ID: fmt.Sprintf("%d-%d", at.Unix(), l.Run.Unix()), Time: at, Ahead: true, Plain: true})
 		}
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -336,6 +340,13 @@ func (s *Server) radarWatch(w http.ResponseWriter, r *http.Request, c *caller) {
 			return
 		} else if out.Problem == "" && state.Problem != "" {
 			out.Problem = state.Problem
+		}
+		if s.now().Sub(x.At) > engine.RadarLost && x.At.Unix() > 0 {
+			// An old picture says nothing about the next hour.
+			out.Soon, out.Freezing, out.Outlook = false, false, nil
+			if out.Problem == "" {
+				out.Problem = "there is no new radar picture"
+			}
 		}
 	}
 	writeJSON(w, http.StatusOK, out)

@@ -49,7 +49,8 @@ To propose a message on signs, make an automation on the stream `radar.freezing_
 - Whether it will be rain or snow is taken from what falls nearest to the road now.
 - Very light echoes often dry up before they reach the ground. That is why warnings start from **light** unless you say otherwise.
 - A single spot does not count, nor does one single picture end a warning.
-- When no new picture comes for 40 minutes, warnings end, and the tab says why. No warning does not mean that it stays dry.
+- When no new picture comes for 40 minutes, warnings end, and the tab says that the radar cannot tell and why. The map says that
+  its pictures are old. No warning does not mean that it stays dry.
 - We tried it with the radar of 28 December 2026, but nobody has compared the warnings with what fell on a road yet.
 
 All settings are under [Weather radar](../README.md#weather-radar) in the README.
