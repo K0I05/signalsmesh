@@ -19,12 +19,14 @@ ntcip:
   - {name: sign-km-12, kind: sign, address: "127.0.0.1:1162", token: smd_sign_12, every: 10s, writable: true}
   - {name: sign-km-15, kind: sign, address: "127.0.0.1:1163", token: smd_sign_15, every: 10s, writable: true}
   # kind=road-weather: smess -weather clear
+  # It also has the visibility and the precipitation, if it has a sensor for them.
   - {name: weather-station, kind: weather, address: "127.0.0.1:11204", token: smd_weather, every: 30s}
 
-sensors:
-  # kind=visibility-sensor: smpwx -weather clear
-  # A real one has port: /dev/ttyUSB0 or COM3 in place of address, unless a converter puts its line on the network.
-  - {name: visibility-sensor, kind: cs125, address: "127.0.0.1:4001", token: smd_visibility, every: 30s}
+# Only for a visibility sensor that stands alone, not on the weather station; see docs/warnings.md.
+# sensors:
+#   # kind=visibility-sensor: smpwx -weather clear
+#   # A real one has port: /dev/ttyUSB0 or COM3 in place of address, unless a converter puts its line on the network.
+#   - {name: visibility-sensor, kind: cs125, address: "127.0.0.1:4001", token: smd_visibility, every: 30s}
 
 cameras:
   # kind=camera and camera=traffic: smcam

@@ -237,6 +237,41 @@ func TestWarningGoesByItself(t *testing.T) {
 	}
 }
 
+// Questions that ran out while the server stood still are asked again.
+func TestWarningAsksAgainAfterAStop(t *testing.T) {
+	f := newWarned(t, "warning_stop")
+	f.look(0, 5000)
+	f.look(time.Minute, 120)
+	first := f.pending()["DENSE FOG"].ID
+	if first == "" {
+		t.Fatal(f.pending())
+	}
+	f.now = f.now.Add(40 * time.Minute)
+	if _, err := f.eng.RunDue(f.ctx); err != nil { // before anything new came in
+		t.Fatal(err)
+	}
+	if p := f.pending(); len(p) != 0 {
+		t.Fatal(p)
+	}
+	for range 3 {
+		f.look(time.Minute, 120)
+	}
+	p := f.pending()
+	if len(p) != 2 || p["DENSE FOG"].ID == first {
+		t.Fatalf("%+v", p)
+	}
+	// No to it is an answer: that one is not asked again.
+	if _, err := f.db.Decide(f.ctx, p["DENSE FOG"].ID, store.Decision{UserID: f.user, UserName: "op", Reason: "clear on the camera"}, f.now); err != nil {
+		t.Fatal(err)
+	}
+	for range 10 {
+		f.look(time.Minute, 120)
+	}
+	if p := f.pending(); p["DENSE FOG"].ID != "" {
+		t.Fatalf("%+v", p)
+	}
+}
+
 // A level that a person sets while the reading is missing puts no hole on a
 // sign: the line with the value stays away.
 func TestWarningWithoutReading(t *testing.T) {

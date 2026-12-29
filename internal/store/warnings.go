@@ -155,12 +155,15 @@ func (s *Store) LiveIDs(ctx context.Context, automationID string, now time.Time)
 
 // RetryResponses has the responses of a system that go out by themselves act
 // again where a device did not take the command, such as a sign that showed
-// something more important or did not answer.
+// something more important or did not answer. A question that ran out while
+// nobody could ask it anew, as when the server stood still, is asked again.
 func (s *Store) RetryResponses(ctx context.Context, system string, since, now time.Time) error {
 	_, err := s.db.Exec(ctx, `UPDATE automation_state t SET fired_at = NULL FROM automations m
 		WHERE m.system_id = $2::uuid AND t.automation_id = m.id AND t.active AND t.fired_at < $3
-			AND EXISTS (SELECT 1 FROM approvals a JOIN device_commands c ON c.id = ANY(a.command_ids)
-				WHERE `+isLive+` AND a.automation_id = m.id AND a.status = 'sent' AND c.status IN ('failed', 'expired'))`, now, uid(system), since)
+			AND (EXISTS (SELECT 1 FROM approvals a JOIN device_commands c ON c.id = ANY(a.command_ids)
+				WHERE `+isLive+` AND a.automation_id = m.id AND a.status = 'sent' AND c.status IN ('failed', 'expired'))
+			OR (SELECT a.status FROM approvals a WHERE a.automation_id = m.id ORDER BY a.created_at DESC LIMIT 1) = 'expired'
+				AND NOT EXISTS (SELECT 1 FROM automation_runs r WHERE r.automation_id = m.id AND r.status IN ('queued', 'running', 'waiting')))`, now, uid(system), since)
 	return err
 }
 

@@ -7,7 +7,7 @@ apiVersion: signalsmesh/v1
 # far ahead of the site have the label sign=ahead, those close to it sign=near.
 deviceTypes:
 - name: Present weather and visibility sensor
-  description: Tells how far one can see and what is falling. Give it the label kind=visibility-sensor.
+  description: One that stands alone, not on a weather station. Tells how far one can see and what is falling. Give it the label kind=visibility-sensor.
   spec:
     strict: false
     streams:
@@ -38,15 +38,17 @@ systemTemplates:
     by: site
     parts:
     - {key: signs, name: Message signs, labels: {kind: message-sign}, streams: [message, minutes_left], open: sign}
-    - {key: weather, name: Weather station, labels: {kind: road-weather}, streams: [road_surface_min, road_icy, temperature, wind_gust], open: station}
-    - {key: visibility, name: Present weather and visibility, labels: {kind: visibility-sensor}, streams: [visibility, precipitation_type]}
+    - {key: weather, name: Weather station, labels: {kind: road-weather}, streams: [road_surface_min, road_icy, visibility, precipitation_type, temperature, wind_gust], open: station}
+    - {key: visibility, name: Separate visibility sensor, labels: {kind: visibility-sensor}, streams: [visibility, precipitation_type]}
     - {key: traffic_camera, name: Traffic camera, labels: {kind: camera, camera: traffic}, open: pictures}
     - {key: station_camera, name: Camera at the station, labels: {kind: camera, camera: station}, open: pictures}
     - {key: road, name: Road, labels: {kind: road-segment}, follows: true}
     warning:
       inputs:
-      - {key: visibility, name: Visibility, unit: m, part: visibility, stream: visibility, combine: min}
-      - {key: precipitation, name: Precipitation, part: visibility, stream: precipitation_type}
+      # From the sensor on the weather station. For one that stands alone, choose the part visibility
+      # for these two.
+      - {key: visibility, name: Visibility, unit: m, part: weather, stream: visibility, combine: min}
+      - {key: precipitation, name: Precipitation, part: weather, stream: precipitation_type}
       - {key: surface, name: Coldest road surface, unit: "°C", part: weather, stream: road_surface_min, combine: min}
       # 1 when a road sensor sees ice, snow, slush or frost, and when one expects it.
       - {key: icy, name: Ice on the road, part: weather, stream: road_icy}

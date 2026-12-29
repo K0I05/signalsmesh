@@ -9,7 +9,7 @@ camera. Here a warning belongs to a [system](systems.md), and you decide in the 
 
 ![The page of a road condition warning with its level, readings and messages that wait for a yes](images/warning-system.png)
 
-This guide uses a road condition warning: four message signs, a weather station with a camera, a present weather and visibility
+This guide uses a road condition warning: four message signs, a weather station with a camera and a present weather and visibility
 sensor, and a traffic camera. The place, Alder Pass, is made up, and it was tried with simulators only.
 
 ## Set up the example
@@ -23,7 +23,7 @@ sensor, and a traffic camera. The place, Alder Pass, is made up, and it was trie
    | signs far ahead of the site | `kind=message-sign`, `sign=ahead` |
    | signs close to it | `kind=message-sign`, `sign=near` |
    | weather station | `kind=road-weather` |
-   | present weather and visibility sensor | `kind=visibility-sensor` |
+   | visibility sensor, only if it stands alone | `kind=visibility-sensor` |
    | traffic camera | `kind=camera`, `camera=traffic` |
    | camera at the station | `kind=camera`, `camera=station` |
    | the road, an asset | `kind=road-segment` |
@@ -34,8 +34,12 @@ sensor, and a traffic camera. The place, Alder Pass, is made up, and it was trie
    simulators to try it. You can also [set it up in the app](devices.md#set-it-up-in-the-app).
    Signs must be allowed to be written to.
 
-   The edge node reads a Campbell Scientific CS125 [directly](devices.md#visibility-sensors). Does the weather station read the
-   sensor already? Then choose the weather station as the part for the inputs *Visibility* and *Precipitation* (see [below](#1-what-it-looks-at)). Another sensor can send `visibility` in metres and `precipitation_type` over MQTT or HTTP.
+   A weather station with NTCIP 1204 also sends `visibility` and `precipitation_type`, if it has a sensor for them, such as a Campbell
+   Scientific CS125. Nothing else is needed then.
+
+   A sensor that **stands alone** is a device of its own. The edge node reads a CS125 [directly](devices.md#visibility-sensors); any other can send
+   `visibility` in metres and `precipitation_type` over MQTT or HTTP. Then choose the part *Separate visibility sensor* for the inputs *Visibility*
+   and *Precipitation*, under [What it looks at](#1-what-it-looks-at).
 
 4. Open **Systems**, the tab **Templates**, press **Make systems** and choose the label `site`.
 
