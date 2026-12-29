@@ -213,6 +213,15 @@ func (e *Engine) radarLapse(ctx context.Context, list []store.RadarWatch, sites 
 				continue
 			}
 			at := y.At
+			if at.Unix() <= 0 {
+				// Its setup changed, which forgets the picture. What was said
+				// has to end no earlier than it was said.
+				said, err := e.db.Latest(ctx, y.ID)
+				if err != nil {
+					return err
+				}
+				at = said["radar.soon"].TS
+			}
 			y.Soon, y.Freezing, y.Misses, y.Outlook = false, false, 0, nil
 			if err := e.saveRadar(ctx, []store.RadarWatch{y}, at, map[string]map[string]any{y.ID: {"radar.soon": 0.0, "radar.freezing_rain": 0.0}}); err != nil {
 				return err
