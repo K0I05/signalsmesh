@@ -211,6 +211,17 @@ beacons:
     status: {url: "http://10.20.0.70/api/beacon", value: beacon.state}    # or pattern: "<relay1>(.*?)</relay1>"
     # confirmWithin: 5s           # to report that it does as told
 
+sensors:                          # instruments that send text over a serial line
+  - name: pass-visibility
+    kind: cs125                   # Campbell Scientific CS125 (visibility and present weather) or CS120A
+    token: smd_replace_me_visibility
+    address: 10.20.0.80:4001      # a converter from serial to TCP, or instead:
+    # port: /dev/ttyUSB0          # a serial port of this computer, or COM3
+    # baud: 38400
+    # id: 0                       # more sensors on one line have IDs of their own, 0 to 9
+    every: 30s
+    # listen: true                # only take what it sends by itself, never ask
+
 cameras:
   - name: ramp-camera             # over ONVIF: pictures, live video, and pan, tilt and zoom
     onvif: 192.168.1.61           # "smedge discover onvif" finds cameras

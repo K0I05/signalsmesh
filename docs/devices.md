@@ -97,7 +97,7 @@ can be drawn on a map.
 
 | You have | Use |
 | --- | --- |
-| PLCs (Siemens, Rockwell, Mitsubishi, Omron and others), Modbus, OPC UA or BACnet equipment, RTUs and relays with DNP3, cameras, NTCIP roadside equipment | the [edge node](#the-edge-node) next to it |
+| PLCs (Siemens, Rockwell, Mitsubishi, Omron and others), Modbus, OPC UA or BACnet equipment, RTUs and relays with DNP3, visibility sensors, cameras, NTCIP roadside equipment | the [edge node](#the-edge-node) next to it |
 | The Things Network, ChirpStack, or a service with webhooks | an [integration](#integrations) |
 | LoRaWAN gateways without a network server | the [built-in one](../README.md#lorawan-network-server) |
 | ThingsBoard | [`smctl import-thingsboard`](../README.md#moving-from-thingsboard) |
@@ -202,6 +202,24 @@ dnp3:
 
 This has been tried with a simulated RTU only. DNP3 here has no password and no encryption, so use a private network. The
 [README](../README.md#dnp3-rtus-and-relays) has the rest, such as how breakers are operated.
+
+### Visibility sensors
+
+The edge node reads a Campbell Scientific CS125 visibility and present weather sensor directly, or a CS120A:
+
+1. Connect its RS-232 or RS-485 line to a converter that puts it on the network, or to a serial port of the edge node's computer.
+2. Open the edge node in the app, press **Add equipment** and pick **Visibility sensor**.
+3. Enter the address of the converter, such as `10.20.0.80:4001`, or the port, such as `/dev/ttyUSB0` or `COM3`.
+4. Press **Test connection**. It shows the visibility, the weather and what the sensor says about its own state.
+
+![Adding a visibility sensor, with the values of a test](images/edge-sensor.png)
+
+If nothing comes, compare the speed of the line and the ID with those of the sensor. From the factory they are 38400 and 0. Several sensors
+on one RS-485 line need IDs of their own.
+
+A dirty lens or another fault shows under `sensor_faults`. The starter pack [Road condition warning](warnings.md) raises an alarm for it.
+
+This has been tried with a simulated CS125 only. The [README](../README.md#visibility-sensors-on-a-serial-line) has all settings.
 
 ### Integrations
 

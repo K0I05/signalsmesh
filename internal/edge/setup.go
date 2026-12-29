@@ -19,12 +19,12 @@ import (
 
 // Sections are the parts of the configuration file whose devices can be set
 // up in the app.
-var Sections = []string{"modbus", "plc", "dnp3", "opcua", "bacnet", "ntcip", "beacons", "cameras"}
+var Sections = []string{"modbus", "plc", "dnp3", "opcua", "bacnet", "ntcip", "sensors", "beacons", "cameras"}
 
 var sectionTypes = map[string]reflect.Type{
 	"modbus": reflect.TypeFor[ModbusDevice](), "plc": reflect.TypeFor[PLCDevice](), "dnp3": reflect.TypeFor[DNP3Device](),
 	"opcua": reflect.TypeFor[OPCUADevice](), "bacnet": reflect.TypeFor[BACnetDevice](), "ntcip": reflect.TypeFor[NTCIPDevice](),
-	"beacons": reflect.TypeFor[Beacon](), "cameras": reflect.TypeFor[Camera](),
+	"sensors": reflect.TypeFor[Sensor](), "beacons": reflect.TypeFor[Beacon](), "cameras": reflect.TypeFor[Camera](),
 }
 
 const (
@@ -329,6 +329,7 @@ func (c *Config) build(devices []SetupDevice) (*Config, map[string]string) {
 		out.OPCUA = append(out.OPCUA, one.OPCUA...)
 		out.BACnet = append(out.BACnet, one.BACnet...)
 		out.NTCIP = append(out.NTCIP, one.NTCIP...)
+		out.Sensors = append(out.Sensors, one.Sensors...)
 		out.Beacons = append(out.Beacons, one.Beacons...)
 		out.Cameras = append(out.Cameras, one.Cameras...)
 	}
