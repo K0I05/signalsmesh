@@ -104,3 +104,15 @@ func TestStretch(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestSaltMeltsAtHeldTemperature(t *testing.T) {
+	r, cold := Road{Lat: 47, Lon: -66}, -2.0
+	for _, salt := range []float64{0, 4} {
+		s := r.Start(cold, time.Date(2026, 1, 5, 12, 0, 0, 0, time.UTC))
+		s.Ground[0], s.On = cold, Surface{Snow: 1, Salt: salt}
+		r.settle(s)
+		if melts := s.On.Water > 0; melts != (salt > 0) {
+			t.Errorf("salt %v: %+v", salt, s.On)
+		}
+	}
+}
