@@ -39,10 +39,15 @@ export function valueText(i: WarningInput | undefined, v: unknown): string {
   if (v === null || v === undefined) return 'no reading'
   return `${typeof v === 'number' ? Math.round(v * 100) / 100 : words(v)}${i?.unit && typeof v === 'number' ? ` ${i.unit}` : ''}`
 }
-export function doesText(r: WarningResponse): string {
+// textOf shows a message with the names of its live values, such as
+// "VISIBILITY [Visibility] M".
+export const textOf = (r: WarningResponse, inputs: WarningInput[] = []) => (r.text ?? '')
+  .replace(/\{\{(.*?)\}\}/gs, (_, e: string) => `[${inputs.filter((i) => new RegExp(`\\b${i.key}\\b`).test(e)).map((i) => i.name || i.key).join(', ') || e.trim()}]`)
+  .replace(/\s*\n\s*/g, ' ')
+export function doesText(r: WarningResponse, inputs: WarningInput[] = []): string {
   if (r.name) return r.name
   switch (r.action) {
-    case 'message': return `Show “${(r.text ?? '').replace(/\{\{.*?\}\}/g, '…').replace(/\s*\n\s*/g, ' ')}”`
+    case 'message': return `Show “${textOf(r, inputs)}”`
     case 'beacon': return 'Flash the beacons'
     case 'camera': return `Turn to ${r.preset}`
     case 'snapshot': return 'Take a picture'

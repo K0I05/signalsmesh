@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -596,8 +597,11 @@ func (x *executor) write(ctx context.Context, s Step) (string, error) {
 func (x *executor) prepare(ctx context.Context, s Step) (json.RawMessage, []model.Resource, error) {
 	params := any(map[string]any{})
 	if s.Params != nil {
-		var err error
-		if params, err = x.fill(s.Params); err != nil {
+		given, err := x.knownLines(s)
+		if err != nil {
+			return nil, nil, err
+		}
+		if params, err = x.fill(given); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -628,6 +632,37 @@ func (x *executor) prepare(ctx context.Context, s Step) (json.RawMessage, []mode
 		}
 	}
 	return raw, rs, nil
+}
+
+// knownLines returns the params of a command. From the text for a message sign
+// it takes out the lines with a value that is not known now, because "FOG  M"
+// tells drivers nothing.
+func (x *executor) knownLines(s Step) (any, error) {
+	value, _ := s.Params["value"].(map[string]any)
+	text, _ := value["text"].(string)
+	if s.Command != "write" || s.Params["stream"] != "message" || !strings.Contains(text, "{{") {
+		return s.Params, nil
+	}
+	if _, err := expr.ParseTemplate(text); err != nil {
+		return nil, Permanent(err)
+	}
+	var lines []string
+	for line := range strings.SplitSeq(text, "\n") {
+		t, err := expr.ParseTemplate(line)
+		if err != nil {
+			return s.Params, nil // an expression over several lines
+		}
+		if t.Known(x.env) {
+			lines = append(lines, line)
+		}
+	}
+	if len(lines) == 0 {
+		return nil, Permanent(errors.New("every line of the message has a value that is not known now"))
+	}
+	value, params := maps.Clone(value), maps.Clone(s.Params)
+	value["text"] = strings.Join(lines, "\n")
+	params["value"] = value
+	return params, nil
 }
 
 // tryCommand says what a command step would do.

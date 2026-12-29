@@ -237,6 +237,22 @@ func TestWarningGoesByItself(t *testing.T) {
 	}
 }
 
+// A level that a person sets while the reading is missing puts no hole on a
+// sign: the line with the value stays away.
+func TestWarningWithoutReading(t *testing.T) {
+	f := newWarned(t, "warning_hole")
+	f.look(0, 5000)
+	f.automatic()
+	f.now = f.now.Add(time.Hour)
+	m := warning.Manual{Level: "warning", Until: f.now.Add(time.Hour), By: "op", SetAt: f.now}
+	if err := f.db.SetWarningLevel(f.ctx, f.system, &m, f.now); err != nil {
+		t.Fatal(err)
+	}
+	f.work()
+	f.gets(f.first, "succeeded", "write SLOW DOWN")
+	f.gets(f.second, "succeeded", "write DENSE FOG")
+}
+
 func TestWarningChangesAndEnds(t *testing.T) {
 	f := newWarned(t, "warning_changes")
 	f.look(0, 5000)

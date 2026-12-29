@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from 'vue'
 import { api, type Point, type WarningAction, type WarningCondition, type WarningInput, type WarningLevel, type WarningResponse, type WarningSpec } from '../api'
-import { ACTIONS, COMBINE, LIMITS, LOST, OPS, PERIOD, isNew, keyFor, newCondition, newInput, newLevel, newResponse, needText } from '../warning'
+import { ACTIONS, COMBINE, LIMITS, LOST, OPS, PERIOD, isNew, keyFor, newCondition, newInput, newLevel, newResponse, needText, textOf } from '../warning'
 import JsonInput from './JsonInput.vue'
 import LabelsInput from './LabelsInput.vue'
 import MinutesInput from './MinutesInput.vue'
@@ -233,7 +233,7 @@ const problems = computed(() => {
       <p class="hint">Each response is for some equipment at some levels, so every sign can have words of its own. Messages, beacons, cameras and commands ask a person first, until someone sets them to automatic on the system's page.</p>
       <div v-for="(r, n) in responses" :key="r.key" class="step">
         <div class="step-head">
-          <strong>{{ r.name || (r.text && r.action === 'message' ? r.text.replace(/\s*\n\s*/g, ' ') : ACTIONS[r.action]) }}</strong>
+          <strong>{{ r.name || (r.text && r.action === 'message' ? textOf(r, w.inputs) : ACTIONS[r.action]) }}</strong>
           <span class="row"><button type="button" class="link" @click="copyResponse(n)">Copy</button><button type="button" class="link" @click="responses.splice(n, 1)">Remove</button></span>
         </div>
         <div class="step-body">
