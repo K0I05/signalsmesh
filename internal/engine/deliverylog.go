@@ -136,7 +136,7 @@ func (b bits) in(from, to int) (n int) {
 // deliveryLog makes the log of a device and fills in what x counts. times are
 // those of all it sent, from before the period to after it.
 func (e *Engine) deliveryLog(ctx context.Context, d *delivery, x *deviceDelivery, dev model.Resource, sent []string, times []time.Time, lateAt map[int64]time.Time, now time.Time) (*deliveryLog, error) {
-	l := &deliveryLog{slots: layOut(times, x.every, x.from, d.to, !d.to.Before(now)), loc: d.loc, limit: d.lateAfter, arrived: lateAt, reasons: map[int]string{}}
+	l := &deliveryLog{slots: layOut(times, x.every, x.from, x.to, !d.to.Before(now)), loc: d.loc, limit: x.lateAfter, arrived: lateAt, reasons: map[int]string{}}
 	n := len(l.got)
 
 	streams := d.spec.Streams

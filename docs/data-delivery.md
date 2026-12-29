@@ -71,6 +71,9 @@ log, so they can be checked against it. A month of 8 stations that send every 10
 
 - An outage says *No data from the device* or *Data came late*. The first can also be the edge node or its power: nothing was recorded, so
   the server cannot tell which.
+- A device that is new and has sent fewer than 10 messages is left out of the totals, unless you set how often it should send.
+- [Public stations](public-stations.md) are always published some time after they measure. Only what takes longer than it usually does
+  is late for them. For a device of your own that sends with a delay, set the label `late_after`, such as `late_after=30m`.
 - Planned maintenance is not taken out of the figures. The CSV with the outages lets you do that by hand.
 - A reading that the [quality checks](data-quality.md) mark as bad still counts as delivered. The report says how many there were, and the log which.
 - Why data failed is recorded from the update that brought the log on, and by edge nodes once `smedge` is updated too. Before that, the
