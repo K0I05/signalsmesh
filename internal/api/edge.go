@@ -212,7 +212,7 @@ func (s *Server) takeable(w http.ResponseWriter, r *http.Request, c *caller, n s
 		} else if x.DeviceID != "" {
 			why := x.Reason
 			if why == "" {
-				why = "the rule " + f.Rules[0] + " in the file uses it"
+				why = edge.UsedBy(f.Rules) + " there"
 			}
 			writeError(w, http.StatusConflict, "this device can only be changed in the configuration file: "+why)
 			return f, false

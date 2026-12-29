@@ -112,11 +112,12 @@ type node struct {
 	last    []byte    // what it said, without times
 	old     bool      // the server knows nothing of this
 
-	file     []FileDevice // what the server gets to see of the file
-	fileRev  string       // of that
-	sendFile bool         // the server asked for it
-	noFile   time.Time    // it could not be sent; not again before then
-	flashing string       // which beacons did not go off when they were taken over
+	file      []FileDevice // what the server gets to see of the file
+	fileRev   string       // of that
+	fileRules [][]string   // which rules use its devices
+	sendFile  bool         // the server asked for it
+	noFile    time.Time    // it could not be sent; not again before then
+	flashing  string       // which beacons did not go off when they were taken over
 }
 
 // Setup is what the server has for an edge node.
@@ -138,17 +139,35 @@ type nodeState struct {
 }
 
 func newNode(cfg *Config, main *Agent, log *slog.Logger) *node {
-	n := &node{cfg: cfg, main: main, log: log, http: main.http, path: filepath.Join(cfg.DataDir, "app", "setup.json"), jobs: map[string]bool{}, file: cfg.file}
+	n := &node{cfg: cfg, main: main, log: log, http: main.http, path: filepath.Join(cfg.DataDir, "app", "setup.json"), jobs: map[string]bool{}}
+	cfg.windUses = main.windUses
+	n.readFile()
+	return n
+}
+
+// readFile notes what the server gets to see of the file. Which rules use a
+// device can change while it runs.
+func (n *node) readFile() {
+	rules := make([][]string, len(n.cfg.file))
+	for i := range n.cfg.file {
+		rules[i] = n.cfg.rulesOf(&n.cfg.file[i])
+	}
+	if n.fileRev != "" && reflect.DeepEqual(rules, n.fileRules) {
+		return
+	}
+	n.fileRules = rules
+	n.file = slices.Clone(n.cfg.file)
+	for i := range n.file {
+		n.file[i].Rules = rules[i]
+	}
 	b, _ := json.Marshal(n.file)
 	if len(b) > maxFile {
-		n.file = slices.Clone(n.file)
 		for i := range n.file {
 			n.file[i].Spec, n.file[i].Reason = json.RawMessage("{}"), "the configuration file is too long to show here"
 		}
 		b, _ = json.Marshal(n.file)
 	}
 	n.fileRev = tokenKey(string(b))
-	return n
 }
 
 // taken has the devices of the file that a setup takes over, by their names
@@ -156,7 +175,7 @@ func newNode(cfg *Config, main *Agent, log *slog.Logger) *node {
 func (n *node) taken(s Setup) map[string]string {
 	out := map[string]string{}
 	for key, name := range s.Taken {
-		if f := n.cfg.byKey(key); f != nil && len(f.Rules) == 0 {
+		if f := n.cfg.byKey(key); f != nil && len(n.cfg.rulesOf(f)) == 0 {
 			out[f.Name] = name
 		}
 	}
@@ -242,8 +261,11 @@ func (n *node) settle() {
 
 // start runs a setup. Nothing may run before.
 func (n *node) start(ctx context.Context, s Setup) error {
+	n.main.windMu.Lock() // no rule may choose a device while the app takes it
 	flashing := n.main.leave(n.taken(s))
 	cfg, problems := n.cfg.build(s.Devices)
+	n.main.describeWinds()
+	n.main.windMu.Unlock()
 	a, err := New(cfg, n.log)
 	if err != nil {
 		return err
@@ -470,11 +492,12 @@ func (n *node) report() Report {
 
 // sync tells the server how things are, and does what it says.
 func (n *node) sync(ctx context.Context) {
+	n.readFile()
 	r := n.report()
 	in := struct {
 		Revision string  `json:"revision"`
 		Report   *Report `json:"report,omitempty"`
-		// The devices of the file only change with a restart.
+		// So that the file is only sent when the server does not have it.
 		FileRevision string        `json:"fileRevision"`
 		File         *[]FileDevice `json:"file,omitempty"`
 	}{Revision: r.Revision, FileRevision: n.fileRev}

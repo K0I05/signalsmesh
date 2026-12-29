@@ -198,6 +198,11 @@ func (a *Agent) changeWind(w *windRule, value json.RawMessage) error {
 	if err != nil {
 		return err
 	}
+	for _, name := range slices.Concat(cfg.Stations, cfg.Signs, cfg.Beacons) {
+		if a.leaves(name) {
+			return fmt.Errorf("%s is set up in the app now, where a wind warning can't use it; give it back to the configuration file first, on the page of the edge node", name)
+		}
+	}
 	b, _ := json.Marshal(changes)
 	if err := saveFile(a.cfg.windSettingsPath(i), b); err != nil {
 		return err
@@ -215,6 +220,25 @@ func (a *Agent) changeWind(w *windRule, value json.RawMessage) error {
 	a.describeWinds()
 	w.report()
 	return nil
+}
+
+// windUses names the wind warnings that use a device, or still have to let go
+// of it.
+func (a *Agent) windUses() map[string][]string {
+	out := map[string][]string{}
+	for _, w := range a.winds {
+		w.mu.Lock()
+		names := slices.Concat(w.cfg.Stations, w.cfg.Signs, w.cfg.Beacons)
+		for _, d := range w.devices {
+			names = append(names, d.ps.src.Name())
+		}
+		w.mu.Unlock()
+		slices.Sort(names)
+		for _, name := range slices.Compact(names) {
+			out[name] = append(out[name], w.file.Name)
+		}
+	}
+	return out
 }
 
 // describeWinds tells the server the settings of the wind warnings and what
@@ -238,6 +262,7 @@ func (a *Agent) describeWinds() {
 		stations, signs, beacons := []choice{}, []choice{}, []choice{}
 		for _, d := range a.cfg.NTCIP {
 			switch {
+			case a.leaves(d.Name): // the app reads it
 			case d.Kind == "weather":
 				stations = append(stations, choice{Name: d.Name})
 			case d.Kind == "sign" && d.Writable:
@@ -249,7 +274,7 @@ func (a *Agent) describeWinds() {
 			}
 		}
 		for _, b := range a.cfg.Beacons {
-			if b.Writable {
+			if b.Writable && !a.leaves(b.Name) {
 				beacons = append(beacons, choice{Name: b.Name})
 			}
 		}

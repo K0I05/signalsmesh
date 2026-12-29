@@ -220,6 +220,28 @@ func (c *Config) usedByRules() map[string][]string {
 	return out
 }
 
+// rulesOf names the rules that use a device of the file: as the file says, or
+// by the settings that a wind warning was given in the app.
+func (c *Config) rulesOf(f *FileDevice) []string {
+	out := slices.Clone(f.Rules)
+	if c.windUses != nil {
+		for _, r := range c.windUses()[f.Name] {
+			if !slices.Contains(out, r) {
+				out = append(out, r)
+			}
+		}
+	}
+	return out
+}
+
+// UsedBy says which rules use something.
+func UsedBy(rules []string) string {
+	if n := len(rules) - 1; n > 0 {
+		return "the rules " + strings.Join(rules[:n], ", ") + " and " + rules[n] + " use it"
+	}
+	return "the rule " + strings.Join(rules, "") + " uses it"
+}
+
 func (c *Config) byKey(key string) *FileDevice {
 	for i := range c.file {
 		if c.file[i].Key == key && key != "" {

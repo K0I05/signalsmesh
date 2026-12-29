@@ -4,7 +4,7 @@ import { useRoute } from 'vue-router'
 import { api, type EdgeDevice, type EdgeFileDevice, type EdgeNode } from '../api'
 import { when } from '../composables'
 import { confirm, say } from '../dialogs'
-import { NODE_STATE, addressOf, nodeState, protocolName } from '../edge'
+import { NODE_STATE, addressOf, nodeState, protocolName, usedBy } from '../edge'
 import { ago } from '../widgets/format'
 import { hasChildren, loadWorkspaces, nameOf } from '../workspace'
 import EdgeForm from '../components/EdgeForm.vue'
@@ -82,7 +82,7 @@ const fileRows = computed(() => {
 })
 const takeable = computed(() => file.value.filter((f) => f.canTake))
 const writes = (f: EdgeFileDevice) => !!f.spec?.writable || (f.spec?.points ?? []).some((p: { writable?: boolean }) => p.writable)
-const why = (f: EdgeFileDevice) => (f.rules?.length ? `the warning rule ${f.rules.join(', ')} in the file uses it` : f.reason)
+const why = (f: EdgeFileDevice) => (f.rules?.length ? usedBy(f.rules) : f.reason)
 const taking = ref(false)
 async function takeAll() {
   const all = takeable.value
@@ -156,8 +156,8 @@ async function takeAll() {
         <button v-if="takeable.length" class="secondary" :disabled="taking" @click="takeAll">{{ taking ? 'Taking over…' : takeable.length === 1 ? 'Take it over' : `Take over all ${takeable.length}` }}</button>
       </div>
       <p v-if="file.length" class="hint">
-        Press <strong>Edit</strong> to change one here: the app then takes it over, and the file stays as it is. Equipment that a warning rule of the file uses
-        can only be changed in the file, and so can the rules.
+        Press <strong>Edit</strong> to change one here: the app then takes it over, and the file stays as it is. Equipment that a warning rule of the edge node
+        uses can only be changed in the file.
       </p>
       <p v-else class="hint">These are set up in the file on the edge computer. To see their settings and change them here, update smedge there.</p>
       <table class="card">
