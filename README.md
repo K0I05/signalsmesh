@@ -1386,7 +1386,8 @@ token or a sign-in session).
 | GET | `/api/v1/devices/{id}/latest` | Latest value of each stream you may read |
 | GET | `/api/v1/devices/{id}/streams/{stream}` | History (`from`, `to`, `limit`; `bucket=5m&fn=avg` downsamples, `tz=America/Halifax` starts days at local midnight; `states=[{"op":">=","value":10}]` gives the seconds in each category instead, for each `bucket` or the whole period, where a reading counts for at most `hold=15m`), clamped to your grant |
 | GET, POST | `/api/v1/workspaces/{id}/device-types` | Device types (streams, units, strict mode), including inherited ones |
-| GET, PUT, DELETE | `/api/v1/device-types/{id}` | Read, change, delete a device type |
+| GET, PUT, DELETE | `/api/v1/device-types/{id}` | Read, change, delete a device type. `spec.connection` is its [connection profile](docs/devices.md#connection-profiles); a change of it reaches the devices that have it, and the answer says how many (`applied`) |
+| POST | `/api/v1/device-types/{id}/apply` | Give devices of the type its connection profile, also those with settings of their own (`{"ids": [...]}`) |
 | GET, POST | `/api/v1/assets` | List your workspaces' assets (`?label=`, `?workspace=`), create one (for example to hold group results) |
 | GET, POST | `/api/v1/workspaces/{id}/flows` | Flows: windowed aggregation per device or across a group |
 | POST | `/api/v1/workspaces/{id}/flows/preview` | What an unsaved `spec` would write for recent samples; writes nothing |

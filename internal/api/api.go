@@ -280,6 +280,7 @@ func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options
 	auth("GET /api/v1/device-types/{id}", s.getDeviceType)
 	auth("PUT /api/v1/device-types/{id}", s.updateDeviceType)
 	auth("DELETE /api/v1/device-types/{id}", s.deleteDeviceType)
+	auth("POST /api/v1/device-types/{id}/apply", s.applyDeviceType)
 
 	auth("GET /api/v1/assets", s.listAssets)
 	auth("POST /api/v1/assets", s.createAsset)

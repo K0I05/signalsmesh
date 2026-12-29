@@ -1245,6 +1245,8 @@ td > .pill { white-space: nowrap; }
 .connection-facts { grid-template-columns: 150px minmax(0, 1fr); }
 .connection-facts dt { color: var(--muted); }
 .connection-facts dd { margin: 0; overflow-wrap: anywhere; }
+.connection-profile { display: grid; gap: 8px; margin: 0 0 14px; padding: 10px 12px; }
+.connection-profile .connection-acts { margin: 0; align-items: center; }
 .connection-acts { justify-content: flex-start; margin: 0 0 12px; flex-wrap: wrap; }
 .edge-settings { margin: 0 0 16px; }
 .edge-settings dt { color: var(--muted); }

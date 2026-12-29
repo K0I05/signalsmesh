@@ -2,10 +2,9 @@
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { api, parseLabels, type Device, type DeviceType, type EdgeDevice, type EdgeFileDevice, type EdgeNode, type EdgeResult } from '../api'
 import { say } from '../dialogs'
-import { PROTOCOLS, nodeState, pointHint, tidy, type Field, type Spec } from '../edge'
+import { PROTOCOLS, nodeState, tidy, withShared, type Spec } from '../edge'
 import { hasRole, tree } from '../workspace'
-import EdgeField from './EdgeField.vue'
-import JsonInput from './JsonInput.vue'
+import EdgeSpecForm from './EdgeSpecForm.vue'
 import Modal from './Modal.vue'
 
 // Sets up a device that an edge node reads: which protocol, where, and what.
@@ -17,34 +16,22 @@ const error = ref('')
 const section = ref(props.device?.section ?? props.file?.section ?? '')
 const spec = ref<Spec>(JSON.parse(JSON.stringify(props.device?.spec ?? props.file?.spec ?? {})))
 const protocol = computed(() => PROTOCOLS[section.value])
+// A connection profile of a device type fills in all but the address.
+const profiles = computed(() => types.value.filter((t) => t.spec.connection?.edge))
+function follow(t: DeviceType) {
+  choose(t.spec.connection!.edge!.section)
+  spec.value = withShared(section.value, {}, t.spec.connection!.edge!.spec)
+  form.value.deviceTypeId = t.id
+}
 function choose(s: string) {
   section.value = s
   spec.value = JSON.parse(JSON.stringify(PROTOCOLS[s]!.start))
   result.value = null
   found.value = null
 }
-const shown = (fields: Field[], s: Spec, more: boolean) => fields.filter((f) => !!f.more === more && (!f.when || f.when(s, spec.value)))
 const all = ref(false) // every setting as text
 const wantsWrite = computed(() => !!spec.value.writable || (spec.value.points ?? []).some((p: Spec) => p.writable))
 const allowed = computed(() => props.node.report?.allowWrites)
-
-// ---- Points ----
-const COLUMNS = computed(() => {
-  const list = protocol.value?.points ?? []
-  return list.slice(0, list.findIndex((f) => f.key === 'writable') + 1)
-})
-const EXTRA = computed(() => (protocol.value?.points ?? []).slice(COLUMNS.value.length))
-const extra = (p: Spec) => EXTRA.value.filter((f) => !f.when || f.when(p, spec.value))
-const open = ref<Spec | null>(null)
-function addPoint() {
-  const last = spec.value.points?.at(-1)
-  const next: Spec = JSON.parse(JSON.stringify(protocol.value!.start.points[0]))
-  if (last) for (const k of ['table', 'type']) if (last[k] !== undefined) next[k] = last[k]
-  if (typeof last?.address === 'number') next.address = last.address + (/64/.test(last.type) ? 4 : /32/.test(last.type) ? 2 : 1)
-  spec.value.points = [...(spec.value.points ?? []), next]
-}
-const dropPoint = (i: number) => spec.value.points.splice(i, 1)
-const hints = computed<Record<string, string>>(() => pointHint(section.value, spec.value))
 
 // ---- Which device ----
 const mode = ref<'new' | 'there'>(props.pick ? 'there' : 'new')
@@ -67,7 +54,8 @@ const choices = computed(() => {
 })
 watch(() => form.value.workspaceId, async (ws) => {
   form.value.deviceTypeId = ''
-  types.value = there ? [] : await api.deviceTypes(ws).catch(() => [])
+  const all = there ? [] : await api.deviceTypes(props.pick?.ownerWorkspace ?? ws).catch(() => [])
+  types.value = props.pick ? all.filter((t) => t.id === props.pick!.deviceTypeId) : all
 }, { immediate: true })
 // Panels and packs find equipment by the label kind.
 let suggested = ''
@@ -133,7 +121,11 @@ async function save() {
     if (props.device) await api.updateEdgeDevice({ id: props.device.id, nodeId: props.node.id, ...it })
     else if (props.file) await api.addEdgeDevice(props.node.id, { ...it, deviceId: props.file.deviceId, fromFile: true })
     else if (mode.value === 'there') await api.addEdgeDevice(props.node.id, { ...it, deviceId: f.deviceId })
-    else await api.addEdgeDevice(props.node.id, { ...it, name: f.name, workspaceId: f.workspaceId, labels: parseLabels(f.labels), deviceTypeId: f.deviceTypeId || undefined })
+    else {
+      const made = await api.addEdgeDevice(props.node.id, { ...it, name: f.name, workspaceId: f.workspaceId, labels: parseLabels(f.labels), deviceTypeId: f.deviceTypeId || undefined })
+      const c = types.value.find((t) => t.id === f.deviceTypeId)?.spec.connection
+      if (c?.quietAfter || c?.reportEvery) await api.applyDeviceType(f.deviceTypeId, [made.id]).catch(() => {}) // how often it should send
+    }
     say(connected.value ? 'Saved. The edge node takes it over within seconds.' : 'Saved. The edge node takes it over when it connects again.')
     emit('saved')
     emit('close')
@@ -149,6 +141,7 @@ async function save() {
   <Modal :title="device || file ? `How ${device?.deviceName ?? file?.deviceName} is read` : pick ? `Read ${pick.name} through ${node.name}` : 'Add equipment'" wide v-model:error="error" @close="emit('close')">
     <div v-if="!section" class="edge-choice">
       <p>What does it speak?</p>
+      <button v-for="t in profiles" :key="t.id" type="button" @click="follow(t)"><strong>{{ t.name }}</strong><small>As the device type says: {{ PROTOCOLS[t.spec.connection!.edge!.section]!.name }}. You only add its address.</small></button>
       <button v-for="(p, k) in PROTOCOLS" :key="k" type="button" @click="choose(String(k))"><strong>{{ p.name }}</strong><small>{{ p.about }}</small></button>
     </div>
 
@@ -189,40 +182,7 @@ async function save() {
         <table v-else><tbody><tr v-for="(f, i) in found" :key="i"><td>{{ f.name }}</td><td><code>{{ f.spec.address ?? f.spec.onvif }}</code></td><td class="actions"><button type="button" class="small" @click="take(f)">Use this</button></td></tr></tbody></table>
       </div>
 
-      <label v-if="all" class="full">
-        <JsonInput v-model="spec" :rows="18" />
-        <span class="hint">The same names as in the configuration file of the edge node, as JSON.</span>
-      </label>
-      <template v-else>
-        <EdgeField v-for="f in shown(protocol!.fields, spec, false)" :key="section + f.key" :field="f" :spec="spec" />
-        <p v-if="!secrets && protocol!.fields.some((f) => f.kind === 'secret')" class="hint full">
-          This server can't keep passwords, as it has no <code>SIGNALSMESH_SECRET_KEY</code>. Write <code>${SMEDGE_NAME}</code> instead, and set that variable on the edge computer.
-        </p>
-        <details v-if="shown(protocol!.fields, spec, true).length" class="full">
-          <summary>More settings</summary>
-          <div class="form"><EdgeField v-for="f in shown(protocol!.fields, spec, true)" :key="section + f.key" :field="f" :spec="spec" /></div>
-        </details>
-
-        <template v-if="protocol!.points">
-          <h3 class="full">What to read</h3>
-          <div class="full edge-points">
-            <table>
-              <thead><tr><th v-for="f in COLUMNS" :key="f.key" :title="f.hint">{{ f.label }}</th><th></th></tr></thead>
-              <tbody v-for="(p, i) in spec.points" :key="i">
-                <tr>
-                  <td v-for="f in COLUMNS" :key="f.key"><EdgeField bare :field="f" :spec="p" :placeholder="hints[f.key]" /></td>
-                  <td class="nowrap">
-                    <button type="button" class="small secondary" :aria-expanded="open === p" @click="open = open === p ? null : p">More</button>
-                    <button type="button" class="link edge-drop" :aria-label="`Remove ${p.stream || 'this point'}`" title="Remove" @click="dropPoint(Number(i))">×</button>
-                  </td>
-                </tr>
-                <tr v-if="open === p"><td :colspan="COLUMNS.length + 1"><div class="form"><EdgeField v-for="f in extra(p)" :key="f.key" :field="f" :spec="p" /></div></td></tr>
-              </tbody>
-            </table>
-            <button type="button" class="small secondary" @click="addPoint">Add a line</button>
-          </div>
-        </template>
-      </template>
+      <EdgeSpecForm :section="section" :spec="spec" :all="all" :secrets="secrets" @all="spec = $event" />
 
       <p v-if="wantsWrite && allowed === false" class="notice card full">
         The computer of this edge node only allows reading, so nothing is written to this equipment. To change that, set

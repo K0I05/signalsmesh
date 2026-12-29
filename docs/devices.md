@@ -114,6 +114,30 @@ Click a type to see all of it, and press **Give it to devices** to choose which 
 signals and other road equipment, install the pack **Roadside equipment types**: its types know which label their devices have, so
 those are chosen already. A type of a workspace above is used here too, and is changed there.
 
+### Connection profiles
+
+A type can also say how its devices connect. Many devices then share one set of settings, and one change reaches all of them.
+
+1. Connect one device, and give it the type under **Settings**.
+2. On its tab **Connection**, press **Make this the profile**. Or press **Set up** next to the type under **Device types** and fill in the form.
+3. Give the type to other devices with **Give it to devices**, and leave *Also give them its connection profile* ticked. When you add new
+   equipment to an edge node, the type is offered first, and you only type the address.
+
+![The connection profile of a meter: what to read, and how often](images/connection-profile.png)
+
+| Shared | Each device keeps its own |
+| --- | --- |
+| what an edge node reads and how: protocol, registers, scales, limits, times | address, unit or station number, user name, password |
+| LoRaWAN class and payload format | DevEUI and keys |
+| **Quiet after** and **Expected every** | |
+
+When you change the profile, every device that has its settings gets the new ones. A device that was given settings of its own is left alone;
+its tab **Connection** says so, and **Use the profile** brings it back. The app names a device that could not be changed.
+
+To change what an edge node reads you need to be an admin. Three things can't use that part of a profile: flashing beacons, whose web
+requests are their own; equipment that is read as the file of the edge node says, until the app takes it over; and devices that send by
+themselves over MQTT or HTTP, which only share the times.
+
 An **asset** is a thing that is not a device: a building, a tank, a stretch of road. Assets have labels and attributes too, and
 can be drawn on a map.
 

@@ -433,6 +433,9 @@ func (s *Server) planBundle(ctx context.Context, c *caller, ws string, b Bundle)
 		if err := bt.Spec.Validate(); err != nil {
 			return nil, nil, invalid("device type %q: %v", bt.Name, err)
 		}
+		if err := checkProfile(bt.Spec.Connection); err != nil {
+			return nil, nil, invalid("device type %q: %v", bt.Name, err)
+		}
 		i := slices.IndexFunc(types, func(t model.DeviceType) bool { return t.Name == bt.Name })
 		if i < 0 {
 			t := model.DeviceType{WorkspaceID: ws, Name: bt.Name, Description: bt.Description, Spec: bt.Spec}
@@ -440,6 +443,9 @@ func (s *Server) planBundle(ctx context.Context, c *caller, ws string, b Bundle)
 			continue
 		}
 		t := types[i]
+		if bt.Spec.Connection == nil {
+			bt.Spec.Connection = t.Spec.Connection // set up here since
+		}
 		action := "unchanged"
 		if t.Description != bt.Description || !sameJSON(t.Spec, bt.Spec) {
 			action = "update"

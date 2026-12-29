@@ -69,12 +69,23 @@ export interface StreamSpec {
   unit?: string
   description?: string
 }
+// What the connections of all devices of a type have in common.
+export interface ConnectionProfile {
+  edge?: { section: string; spec: Record<string, any> }
+  lorawan?: { class: 'A' | 'C'; codec: LoRaCodec }
+  quietAfter?: string
+  reportEvery?: string
+}
+export interface ProfileApplied {
+  changed: number
+  skipped: { id: string; name: string; why: string }[]
+}
 export interface DeviceType {
   id: string
   workspaceId: string
   name: string
   description: string
-  spec: { streams: StreamSpec[]; attributes?: unknown[]; commands?: CommandSpec[]; strict: boolean }
+  spec: { streams: StreamSpec[]; attributes?: unknown[]; commands?: CommandSpec[]; strict: boolean; connection?: ConnectionProfile }
   createdAt: string
 }
 // A condition for sending a command, checked when it is sent.
@@ -734,6 +745,7 @@ export interface DeviceConnection {
   mqtt?: { addr?: string; tlsAddr?: string }
   topics: { streams: string; attributes: string; commands: string; results: string; shared: string; images: string }
   lorawan?: { region: string; addr: string }
+  profile?: { typeId: string; typeName: string; has: boolean; differs: ('edge' | 'lorawan' | 'times')[] }
 }
 export interface DeviceFeed {
   feed: { source: string; station: string; checkedAt?: string; problem?: string } | null
@@ -2247,7 +2259,8 @@ export const api = {
   createDeviceType: (ws: string, t: Pick<DeviceType, 'name' | 'description' | 'spec'>) =>
     post<DeviceType>(`/api/v1/workspaces/${ws}/device-types`, t),
   updateDeviceType: (t: Pick<DeviceType, 'id' | 'name' | 'description' | 'spec'>) =>
-    put<DeviceType>(`/api/v1/device-types/${t.id}`, { name: t.name, description: t.description, spec: t.spec }),
+    put<DeviceType & { applied?: ProfileApplied }>(`/api/v1/device-types/${t.id}`, { name: t.name, description: t.description, spec: t.spec }),
+  applyDeviceType: (id: string, ids: string[]) => post<ProfileApplied>(`/api/v1/device-types/${id}/apply`, { ids }),
   deleteDeviceType: (id: string) => del(`/api/v1/device-types/${id}`),
 
   flows: (ws: string) => items<Flow>(`/api/v1/workspaces/${ws}/flows`),

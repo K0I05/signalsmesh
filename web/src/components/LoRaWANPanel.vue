@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { ApiError, api, type LoRaCodec, type LoRaDevice, type LoRaField } from '../api'
+import { ApiError, api, type ConnectionProfile, type LoRaCodec, type LoRaDevice } from '../api'
 import { when } from '../composables'
 import { confirm } from '../dialogs'
+import { fieldsText, parseFields } from '../lorawan'
 
-const props = defineProps<{ deviceId: string; canManage: boolean; start?: boolean }>()
+const props = defineProps<{ deviceId: string; canManage: boolean; start?: boolean; profile?: ConnectionProfile['lorawan'] }>()
 const emit = defineEmits<{ sent: []; changed: [] }>()
 
 const dev = ref<LoRaDevice | null>(null)
@@ -38,19 +39,6 @@ async function load() {
 }
 watch(() => props.deviceId, load, { immediate: true })
 
-// Fields are written one per line: stream offset type [scale]
-const fieldsText = (fs?: LoRaField[]) => (fs ?? []).map((f) => `${f.stream} ${f.offset} ${f.type}${f.scale && f.scale !== 1 ? ' ' + f.scale : ''}`).join('\n')
-function parseFields(text: string): LoRaField[] {
-  return text
-    .split('\n')
-    .map((l) => l.trim())
-    .filter(Boolean)
-    .map((l) => {
-      const [stream, offset, type, scale] = l.split(/\s+/)
-      return { stream, offset: Number(offset), type: type ?? 'uint8', scale: scale ? Number(scale) : undefined }
-    })
-}
-
 function edit() {
   const d = dev.value
   form.value = blank()
@@ -65,6 +53,9 @@ function edit() {
       format: d.codec?.format || 'hex',
       fields: fieldsText(d.codec?.fields),
     })
+  } else if (props.profile) {
+    const p = props.profile
+    Object.assign(form.value, { cls: p.class, format: p.codec.format || 'hex', fields: fieldsText(p.codec.fields) })
   }
   editing.value = true
 }
