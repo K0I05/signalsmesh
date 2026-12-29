@@ -138,7 +138,7 @@ mosquitto_pub -h localhost -u <device-token> -t sm/v1/images -f photo.jpg
 
 Cameras that upload by themselves can use the same address with the token as password (Basic
 sign-in), and may send the picture as a form file. Cameras that only serve a picture on their own
-network are read by the [edge node](#edge-node-plcs-modbus-opc-ua-and-bacnet). The same picture sent
+network are read by the [edge node](#edge-node-plcs-modbus-dnp3-opc-ua-and-bacnet). The same picture sent
 twice for the same time is stored once.
 
 **Looking at them.** The Cameras page shows the newest picture of every camera. A device's Pictures tab
@@ -158,7 +158,7 @@ Pictures are stored as sent, including any location the camera wrote into the fi
 
 #### Live video and pan-tilt-zoom (ONVIF)
 
-The [edge node](#edge-node-plcs-modbus-opc-ua-and-bacnet) reaches cameras on its network over ONVIF (Profile S, and
+The [edge node](#edge-node-plcs-modbus-dnp3-opc-ua-and-bacnet) reaches cameras on its network over ONVIF (Profile S, and
 the media service of Profile T), so the server needs no way in to them:
 
 ```yaml
@@ -305,9 +305,9 @@ SHA-256 and reports the result like any command. The next wave starts after the 
 once the current one has finished. If more of a wave fails than the limit you set, the rollout pauses
 with the reason shown; resuming accepts that wave and carries on.
 
-### Edge node: PLCs, Modbus, OPC UA and BACnet
+### Edge node: PLCs, Modbus, DNP3, OPC UA and BACnet
 
-`smedge` runs next to the equipment (a Raspberry Pi is plenty). It polls PLCs, Modbus TCP units, OPC UA
+`smedge` runs next to the equipment (a Raspberry Pi is plenty). It polls PLCs, Modbus TCP units, RTUs with DNP3, OPC UA
 servers, BACnet/IP controllers, roadside equipment (NTCIP) and flashing beacons (HTTP), accepts readings from local devices on the LAN, keeps everything
 in a disk buffer while the link to the server is down, and sends it in order, with the original
 times, when the link is back. Each unit, server or controller maps to one SignalsMesh device by its
@@ -408,9 +408,48 @@ system: a command can come late or not at all, so the PLC must stay safe without
 This has been tried with simulated PLCs only, not with real ones. Start with a point that you only read, and compare it with the
 programming tool, before you write anything.
 
+#### DNP3: RTUs and relays
+
+For the remote terminal units (RTUs), protection relays and controllers of water, power and gas sites that speak DNP3 (IEEE 1815) over TCP:
+
+```yaml
+dnp3:
+  - name: pumping-station-4
+    address: 10.20.0.14          # port 20000 unless given
+    outstation: 10               # the DNP3 address of the RTU
+    master: 1                    # the DNP3 address that it expects from us, 1 unless given
+    token: smd_replace_me
+    every: 10s
+    points:
+      - {stream: level, point: "analog-input:0", scale: 0.1}
+      - {stream: door_open, point: "bi:8"}
+      - {stream: pumped, point: "counter:0"}
+      - {stream: setpoint, point: "analog-output:0", writable: true, min: 10, max: 90}
+      - {stream: breaker, point: "binary-output:1", writable: true, control: trip-close, pulse: 500ms}
+```
+
+- **Points:** `binary-input` (`bi`), `double-bit-input` (`dbi`), `binary-output` (`bo`), `counter` (`ctr`), `frozen-counter` (`fctr`),
+  `analog-input` (`ai`) and `analog-output` (`ao`), with the index from the RTU's point list, which starts at 0.
+- **Nothing is lost while the line is down.** Each time, the edge node first fetches the events that the RTU has kept, with the times when they
+  happened, and then all present values. The RTU forgets an event only once it is on the edge node's disk. If its memory ran full, the
+  device's failures say so.
+- `events: false` leaves the events in the RTU, for one that has a memory for a single master and already has another one.
+- **The clock** of the RTU is set when it asks for that, in UTC. `setClock: false` leaves it to someone else. Events from a clock that is
+  plainly wrong get the time at which they were fetched.
+- **Quality:** a value that the RTU marks as offline, out of range, or not measured since its restart is left out, with the reason.
+- **Commands** are selected first and then operated; `direct: true` on the device is for RTUs that only take direct operation. `control` of a
+  `binary-output` is `latch` (unless given), `pulse`, which only takes true, or `trip-close`, where true closes and false trips. `pulse` is how long,
+  1s unless given. `type` of an `analog-output` is `float` (unless given), `double`, `int32` or `int16`. A command that gets no answer is
+  **not** sent again, and says that it may have been carried out.
+- **Not possible yet:** secure authentication and TLS, serial lines and UDP, and RTUs that send without being asked or that call the master. The edge node
+  asks the RTU to wait until it is asked, so an alarm takes up to `every` to arrive.
+
+DNP3 in this form has **no password and no encryption**: put a VPN or a private network between. It has been tried with a simulated RTU only,
+and has no conformance certificate. Start with reading, and do not put it in place of a master station that people rely on.
+
 #### Measurements: 4-20 mA, tanks and totals
 
-Points of PLCs, Modbus, OPC UA and BACnet can turn what an instrument sends into a measurement:
+Points of PLCs, Modbus, DNP3, OPC UA and BACnet can turn what an instrument sends into a measurement:
 
 ```yaml
     points:
@@ -1477,7 +1516,7 @@ automatic or manual, and a trend of all three in tiles of 4 rows or more:
       reason: true                 # ask why, for the operator log
 ```
 
-Changes go out as the `write` command of an [edge node](#edge-node-plcs-modbus-opc-ua-and-bacnet), so the points need `writable: true`. They ask first, and tags, interlocks and the
+Changes go out as the `write` command of an [edge node](#edge-node-plcs-modbus-dnp3-opc-ua-and-bacnet), so the points need `writable: true`. They ask first, and tags, interlocks and the
 check afterwards work as for controls. The output can be set only while the loop is known to be in manual. SignalsMesh does not run the loop: tuning, limits and the change between automatic and
 manual without a jump are the controller's work. On a public link the tile shows the loop and changes nothing.
 
@@ -2372,7 +2411,7 @@ cmd/signalsmesh        server entry point
 cmd/smctl              command-line tool (sync, ThingsBoard import, CSV import, packs, secrets)
 cmd/smload             load test tool
 cmd/smbeacon           simulated flashing beacon that takes HTTP requests, with a web page to watch and break it
-cmd/smedge             edge node: PLC, Modbus TCP, OPC UA, BACnet and NTCIP polling, cameras, disk buffer, local ingest
+cmd/smedge             edge node: PLC, Modbus TCP, DNP3, OPC UA, BACnet and NTCIP polling, cameras, disk buffer, local ingest
 internal/auth        passwords (Argon2id), TOTP two-factor codes, secret sealing (AES-GCM)
 internal/convert     declarative converters for integrations (TTN, ChirpStack, generic JSON)
 internal/secrets     workspace secrets and ${secret:NAME} expansion
@@ -2389,6 +2428,7 @@ internal/edge        edge node agent (buffer, pollers, forwarding)
 internal/images      camera picture checks and previews
 internal/modbus      Modbus TCP client and in-memory server
 internal/plc         PLC clients: Siemens S7, EtherNet/IP tags (Rockwell, Omron), MELSEC and FINS
+internal/dnp3        DNP3 master over TCP (events, present values, select and operate, clock) and test outstation
 internal/bacnet      BACnet/IP client (Who-Is, ReadProperty(Multiple), WriteProperty, segmentation) and test device
 internal/ntcip       NTCIP client for signs, detectors, counters, ramp meters, weather stations, lighting and roadside units, and test device
 internal/vehicle     trips of vehicles, and their passes over roads

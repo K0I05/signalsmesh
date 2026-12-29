@@ -20,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/K0I05/signalsmesh/internal/dnp3"
 	"github.com/K0I05/signalsmesh/internal/ingest"
 	"github.com/K0I05/signalsmesh/internal/modbus"
 )
@@ -405,7 +406,19 @@ func Read(c *modbus.Client, d *ModbusDevice) (map[string]any, []error) {
 // Poll reads one source and buffers what it got.
 func (a *Agent) Poll(ps *pollState) {
 	ts := a.now()
+	var early []error
+	if e, ok := ps.src.(Eventer); ok {
+		err := e.Events(ts, func(readings []Reading) error { return a.keep(ps, readings) })
+		var refused *dnp3.Error
+		if err != nil && !errors.As(err, &refused) {
+			a.record(ps, ts, nil, []error{fmt.Errorf("%s: %w", ps.src.Name(), err)})
+			return // reading would only wait for an answer once more
+		} else if err != nil {
+			early = append(early, err)
+		}
+	}
 	values, errs := ps.src.Read()
+	errs = append(early, errs...)
 	if d, ok := ps.src.(Describer); ok && len(errs) == 0 {
 		attrs, err := d.Describe()
 		if err != nil {
@@ -419,6 +432,22 @@ func (a *Agent) Poll(ps *pollState) {
 	a.record(ps, ts, values, errs)
 }
 
+// keep buffers readings from the past.
+func (a *Agent) keep(ps *pollState, readings []Reading) error {
+	qs, err := a.queue(ps.src.Token(), ps.src.Name())
+	if err != nil || len(readings) == 0 {
+		return err
+	}
+	var lines [][]byte
+	for _, r := range readings {
+		lines = append(lines, line(r.Time, r.Values))
+	}
+	if err := qs.q.Append(lines...); err != nil {
+		return fmt.Errorf("buffering failed: %w", err)
+	}
+	return nil
+}
+
 // catchUp buffers what a source kept for us. What has been read is only
 // noted once it is in the buffer, so that nothing gets lost; at worst some
 // is sent twice, which changes nothing. Rules don't see it: it is history.
@@ -430,18 +459,10 @@ func (a *Agent) catchUp(ps *pollState, b Backlogger) []error {
 		if next == nil {
 			return errs
 		}
-		qs, err := a.queue(ps.src.Token(), ps.src.Name())
-		if err != nil {
+		// There may be none: files with nothing new in them, so that only the
+		// state changed.
+		if err := a.keep(ps, readings); err != nil {
 			return append(errs, err)
-		}
-		var lines [][]byte
-		for _, r := range readings {
-			lines = append(lines, line(r.Time, r.Values))
-		}
-		if len(lines) == 0 {
-			// Files with nothing new in them; only the state changed.
-		} else if err := qs.q.Append(lines...); err != nil {
-			return append(errs, fmt.Errorf("buffering failed: %w", err))
 		}
 		if bytes.Equal(next, state) {
 			return errs // no progress
@@ -727,7 +748,7 @@ func (a *Agent) trim() {
 // ---- commands ----
 
 // WriteCommand is what the edge node does with commands: set a writable
-// point on a PLC or a Modbus, OPC UA or BACnet source, or the message, a font or a
+// point on a PLC, an RTU or a Modbus, OPC UA or BACnet source, or the message, a font or a
 // graphic on a sign.
 // Params: {"stream": "setpoint", "value": 21.5}. The older name modbus_write is still taken.
 const WriteCommand = "write"

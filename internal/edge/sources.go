@@ -57,6 +57,14 @@ type Backlogger interface {
 	Backlog(state json.RawMessage) (readings []Reading, next json.RawMessage, more bool, errs []error)
 }
 
+// Eventer is a Source that keeps what has changed, with the time, until
+// someone has it, such as an RTU. Events gives it to keep in parts; the
+// source forgets a part once keep has returned nil. Now is the time for what
+// comes without one.
+type Eventer interface {
+	Events(now time.Time, keep func([]Reading) error) error
+}
+
 // Reading is one from the past.
 type Reading struct {
 	Time   time.Time
@@ -81,6 +89,9 @@ func OpenSources(cfg *Config) []Source {
 	}
 	for i := range cfg.PLC {
 		out = append(out, newPLCSource(&cfg.PLC[i]))
+	}
+	for i := range cfg.DNP3 {
+		out = append(out, newDNP3Source(&cfg.DNP3[i]))
 	}
 	for i := range cfg.OPCUA {
 		out = append(out, &opcuaSource{dev: &cfg.OPCUA[i]})

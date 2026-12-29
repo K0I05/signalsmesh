@@ -3,8 +3,8 @@
 For tanks, pumps, flow meters and other instruments in a plant: how to turn what they send into numbers you can use, how to notice
 a broken sensor, and how to keep track of calibrations.
 
-SignalsMesh reads these instruments through the [edge node](devices.md#the-edge-node), from a [PLC](devices.md#plcs) or over Modbus, OPC UA or
-BACnet. All of this has been tried with simulated PLCs only, not with real instruments.
+SignalsMesh reads these instruments through the [edge node](devices.md#the-edge-node), from a [PLC](devices.md#plcs) or over Modbus, [DNP3](devices.md#rtus-over-dnp3),
+OPC UA or BACnet. All of this has been tried with simulated PLCs only, not with real instruments.
 
 ## A 4-20 mA signal
 

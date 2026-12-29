@@ -13,7 +13,7 @@ import (
 )
 
 // Measure is how the number in a register becomes a measurement. Points of
-// PLCs, Modbus, OPC UA and BACnet all take it.
+// PLCs, Modbus, DNP3, OPC UA and BACnet all take it.
 type Measure struct {
 	// Signal turns the count of an analog input into units, instead of scale
 	// and offset.
