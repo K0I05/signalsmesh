@@ -19,6 +19,7 @@ import Calibrations from './views/Calibrations.vue'
 import OperatorLog from './views/OperatorLog.vue'
 import Incidents from './views/Incidents.vue'
 import IncidentPage from './views/Incident.vue'
+import WorkZones from './views/WorkZones.vue'
 import Approvals from './views/Approvals.vue'
 import Dashboards from './views/Dashboards.vue'
 import DashboardView from './views/Dashboard.vue'
@@ -65,6 +66,7 @@ const router = createRouter({
     { path: '/log', component: OperatorLog },
     { path: '/incidents', component: Incidents },
     { path: '/incidents/:id', component: IncidentPage },
+    { path: '/work-zones', component: WorkZones },
     { path: '/approvals', component: Approvals },
     { path: '/dashboards', component: Dashboards },
     { path: '/dashboards/:id', component: DashboardView },

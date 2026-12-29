@@ -34,6 +34,7 @@ every setting.
 | [Flows, automations and reports](docs/processing.md) | averages, formulas, actions, emailed summaries |
 | [Workspaces and sharing](docs/sharing.md) | roles, and sharing devices with other organizations |
 | [A highway corridor](docs/highway-corridor.md) | signs, weather, signals, cameras, approvals, incidents |
+| [Incidents and work zones across agencies](docs/across-agencies.md) | share a live incident, plan road work, read and publish work zone feeds |
 | [High wind warnings](docs/high-wind.md) | gusts on signs, beacons above a limit |
 | [Road forecast](docs/road-forecast.md) | ice and grip in the next 24 hours |
 | [Air, water and sea](docs/air-water-sea.md) | air quality indexes, river and lake probes, buoys and tide gauges |
@@ -1246,8 +1247,16 @@ token or a sign-in session).
 | GET, POST | `/api/v1/workspaces/{id}/incidents` | Open incidents (`?closed=true` for closed ones, `?below=true`, `limit`); open one, also with an `alarmId` |
 | GET, PATCH | `/api/v1/incidents/{id}` | One with its actions, tasks and log; correct its details, `position` (`[lat, lon]`) and `times` (`confirmed`, `responded`, `lanesOpen`, `cleared`; null takes one back) |
 | POST | `/api/v1/incidents/{id}/notes`, `.../tasks`, `.../close`, `.../reopen` | Write in the log, add a task, close, open again; `PUT .../tasks/{task}` ticks one off |
+| POST, DELETE | `/api/v1/incidents/{id}/shares`, `.../shares/{share}` | Share it with another workspace (`workspaceId`, `response`, `notes`, `expiresAt`; admins: `partner` lets editors share others with it); end that |
+| GET, PUT, DELETE | `/api/v1/workspaces/{id}/incident-partners`, `.../{workspace}` | With whom editors may share incidents |
 | GET | `/api/v1/incidents/{id}/plans/{plan}` | What a response plan would send for this incident; nothing is sent |
 | POST | `/api/v1/incidents/{id}/actions`, `.../actions/end` | Send commands for the incident; take them back |
+| GET, POST | `/api/v1/workspaces/{id}/work-zones` | Work zones that are planned or going on (`?over=true` for the others, `?below=true`), shared ones too; plan one (`name`, `labels`, `spec`) |
+| GET, PUT, PATCH, DELETE | `/api/v1/work-zones/{id}` | One; change its plan; say what happened (`beganAt`, `endedAt`, `workers`, `cancelled`; null takes a time back); delete it |
+| GET | `/api/v1/workspaces/{id}/work-zones/map` | Those in `?bbox=south,west,north,east`, those of feeds too |
+| GET, POST | `/api/v1/workspaces/{id}/work-zone-sources` | WZDx feeds to read (`name`, `url`, `area`, `enabled`); `PUT` and `DELETE /api/v1/work-zone-sources/{id}`, `POST .../read` reads one now |
+| GET, PUT, DELETE | `/api/v1/workspaces/{id}/work-zone-feed` | The feed for others and its address (`publisher`, `contactName`, `contactEmail`, `publicDomain`; `renew` makes a new address) |
+| GET | `/api/v1/wzdx/{token}` | That feed, as WZDx 4.2, for anyone who has the address |
 | GET, POST | `/api/v1/workspaces/{id}/response-plans` | Response plans (`?above=true` with those of the workspaces above) |
 | GET, PUT, DELETE | `/api/v1/response-plans/{id}` | Read, change, delete one |
 | POST | `/api/v1/grants` | Share a device or a label selector; pass on a received share with `parentGrantId` |
@@ -2288,6 +2297,40 @@ responsePlans:
 
 Contacts are shown for people to call; SignalsMesh does not call, text or email them. Plans have been tried with
 simulated signs, signals and cameras only.
+
+### Sharing an incident
+
+An incident can be shared with other workspaces from its page, each with limits of its own, and the share can be ended at any
+time. An admin may share with any workspace, an editor with the partners that an admin picked under **Sharing**.
+
+- **They see** what happened, where, severity, lanes, times, changes of these, and notes that were marked for them. With
+  `response` they also see what was sent to devices. They follow it live, in their list of incidents and on their map.
+- **They never see** tasks, calls, plans, the alarm, labels, other notes, or names of people. The names of devices are part of `response`.
+- **They cannot change anything.** With `notes` their editors can write in the log; the owner sees who wrote it, other partners
+  only from which workspace. They cannot pass it on.
+- A share ends when an editor of the owner ends it or at `expiresAt`. A closed incident stays shared until then. The log
+  says when it was shared and with whom.
+
+## Work zones
+
+A work zone is a stretch of road where people work: a line on the map in the direction of travel, planned times, lanes from the
+left edge of the road, and the signs, arrow boards and cameras that belong to it. Plan them on the **Work zones** page. They are on the
+**Overview** map from a week before they start.
+
+- **What happened counts before the plan.** A zone starts and ends as planned, until someone says that work began. From then on it
+  goes on until someone says it ended, and is *running late* after its planned end.
+- Its devices only belong to it: a work zone sends nothing to signs by itself.
+- **Share** them like devices, by labels, under **Sharing**. The others see everything but devices and labels.
+- **Feeds of others.** Admins can add [WZDx](https://github.com/usdot-jpo-ode/wzdx) feeds of version 4, the format in which road
+  agencies in the United States publish work zones. They are read every five minutes, also for the workspaces inside. If a feed
+  breaks, the last reading stays on the map for 24 hours, and the page says what is wrong. A feed may hold up to 40 MB, and up to 5,000 work
+  zones in the area you name. A key belongs in a [secret](#secrets): `https://example.com/wzdx?key=${secret:WZDX_KEY}`.
+- **A feed for others.** An admin can publish the work zones that are marked for it, those of the workspaces inside too, as WZDx 4.2 at
+  an address that needs no sign-in. A zone that runs late stays in it with an unverified end one to two hours ahead. Devices and labels
+  are never in it.
+
+Not covered: work that repeats every night (plan each night, or one zone for the whole time), WZDx's own feeds of devices and
+restrictions, and WZDx before version 4.
 
 ## Layout
 

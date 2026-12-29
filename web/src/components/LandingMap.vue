@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import type * as Leaflet from 'leaflet'
-import { api, type MapFilter, type MapPart, type Marker, type Status } from '../api'
+import { api, type MapFilter, type MapPart, type Marker, type Need, type Status } from '../api'
 import { onEarth, startMap } from '../map'
 import { STATUS, STATUSES } from '../systems'
 import RadarLayer from './RadarLayer.vue'
+import WorkZoneLayer from './WorkZoneLayer.vue'
 
 // The map of everything. The server joins what would lie on top of each other
 // into groups, so it stays readable with thousands of devices.
@@ -13,15 +14,17 @@ const props = defineProps<{
   filter: MapFilter
   tick: number // a change reads it again
   picked?: string // of a system, to mark it
+  incidents?: Need[] // that are open, to mark where they are
   view?: { center?: number[]; zoom?: number; bounds?: number[] | null } // where to look; a change moves the map
 }>()
-const emit = defineEmits<{ pick: [m: Marker]; group: [items: Marker[]]; error: [msg: string] }>()
+const emit = defineEmits<{ pick: [m: Marker]; group: [items: Marker[]]; work: [id: string]; incident: [id: string]; error: [msg: string] }>()
 
 const el = ref<HTMLElement | null>(null)
 const more = ref(false)
 let lib: typeof Leaflet | null = null
 let map: Leaflet.Map | null = null
 let layer: Leaflet.LayerGroup | null = null
+let pins: Leaflet.LayerGroup | null = null
 const started = shallowRef<{ lib: typeof Leaflet; map: Leaflet.Map } | null>(null)
 let alive = true
 let run = 0
@@ -102,6 +105,20 @@ function draw(part: MapPart) {
     mark.getElement()?.setAttribute('aria-label', label)
   }
 }
+let pinned = ''
+function drawIncidents() {
+  const list = (props.incidents ?? []).filter((n) => onEarth(n.lat, n.lon))
+  const text = JSON.stringify(list.map((n) => [n.id, n.name, n.label, n.lat, n.lon]))
+  if (!lib || !pins || text === pinned) return
+  pinned = text
+  pins.clearLayers()
+  for (const n of list) {
+    const m = lib.marker([n.lat!, n.lon!], { icon: lib.divIcon({ className: 'incident-pin', html: '<b>!</b>', iconSize: [28, 28] }), zIndexOffset: 9000, riseOnHover: true })
+      .bindTooltip(tip({ name: n.name, label: `Open incident${n.label ? `, ${n.label}` : ''}`, status: n.status }), { direction: 'top', offset: [0, -14] })
+      .on('click', () => emit('incident', n.id!)).addTo(pins)
+    m.getElement()?.setAttribute('aria-label', `Incident: ${n.name}`)
+  }
+}
 function click(m: Marker) {
   if (!m.count) return emit('pick', m)
   if (m.items) return emit('group', m.items)
@@ -152,7 +169,9 @@ onMounted(async () => {
     map = it.map
     map.options.zoomSnap = 1 // whole steps, so that streets and names stay sharp
     layer = lib.layerGroup().addTo(map)
+    pins = lib.layerGroup().addTo(map)
     look()
+    drawIncidents()
     map.on('moveend', read)
     started.value = it
     await read()
@@ -166,6 +185,7 @@ onUnmounted(() => {
   map?.remove()
   map = null
 })
+watch(() => props.incidents, drawIncidents)
 watch(() => props.view, () => (look(), read()))
 watch(() => [JSON.stringify(props.filter), props.workspace, props.tick, props.picked], read)
 </script>
@@ -173,7 +193,10 @@ watch(() => [JSON.stringify(props.filter), props.workspace, props.tick, props.pi
 <template>
   <div class="landing-map">
     <div ref="el" class="landing-map-box"></div>
-    <RadarLayer v-if="started" :lib="started.lib" :map="started.map" />
+    <div v-if="started" class="map-layers">
+      <div class="radar"><WorkZoneLayer :lib="started.lib" :map="started.map" :workspace="workspace" @pick="(id) => emit('work', id)" /></div>
+      <RadarLayer :lib="started.lib" :map="started.map" />
+    </div>
     <p v-if="more" class="w-map-note">There is more here than the map can show. Zoom in, or filter.</p>
   </div>
 </template>

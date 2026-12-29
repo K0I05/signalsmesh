@@ -49,7 +49,7 @@ onUnmounted(() => clearInterval(timer))
 const search = ref('')
 const found = computed(() => {
   const q = search.value.trim().toLowerCase()
-  return list.value.filter((i) => !q || `${i.number} ${i.title} ${kindName(i.kind)} ${i.location} ${i.lanes}`.toLowerCase().includes(q))
+  return list.value.filter((i) => !q || `${i.number} ${i.title} ${kindName(i.kind)} ${i.location} ${i.lanes} ${i.sharedBy ?? ''}`.toLowerCase().includes(q))
 })
 const stage = (i: Incident) =>
   i.clearedAt ? 'scene cleared' : i.lanesOpenAt ? 'lanes open' : i.respondedAt ? 'responders on scene' : i.confirmedAt ? 'confirmed' : 'not confirmed'
@@ -142,7 +142,7 @@ async function remove(p: ResponsePlan) {
           <td class="n">{{ i.number }}</td>
           <td>
             <RouterLink class="name" :to="`/incidents/${i.id}`">{{ i.title }}</RouterLink>
-            <div class="hint">{{ [kindName(i.kind), i.location, i.lanes, hasChildren ? nameOf(i.workspaceId) : ''].filter(Boolean).join(' · ') }}</div>
+            <div class="hint">{{ [kindName(i.kind), i.location, i.lanes, hasChildren && !i.sharedBy ? nameOf(i.workspaceId) : ''].filter(Boolean).join(' · ') }}<span v-if="i.sharedBy" class="pill shared">shared by {{ i.sharedBy }}</span></div>
           </td>
           <td><span class="pill" :class="severityClass(i.severity)">{{ i.severity }}</span></td>
           <td class="opt">{{ view === 'open' ? stage(i) : outcome(i) }}</td>
@@ -150,7 +150,7 @@ async function remove(p: ResponsePlan) {
             <span v-if="view === 'open'" :title="when(i.startedAt)">{{ lasted(i.startedAt, now) }}</span>
             <span v-else :title="when(i.closedAt)">{{ clock(i.closedAt!) }}</span>
           </td>
-          <td class="opt">{{ view === 'open' ? (i.active ? `${i.active} device${i.active === 1 ? '' : 's'}` : 'nothing') : i.lanesOpenAt ? lasted(i.startedAt, i.lanesOpenAt) : '' }}</td>
+          <td class="opt">{{ i.sharedBy && view === 'open' ? '' : view === 'open' ? (i.active ? `${i.active} device${i.active === 1 ? '' : 's'}` : 'nothing') : i.lanesOpenAt ? lasted(i.startedAt, i.lanesOpenAt) : '' }}</td>
         </tr>
         <tr v-if="!found.length">
           <td colspan="6" class="empty">{{ !loaded ? 'Loading…' : list.length ? 'No incident matches.' : view === 'open' ? 'No open incidents.' : 'No incident has been closed so far.' }}</td>

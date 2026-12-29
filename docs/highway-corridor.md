@@ -199,6 +199,8 @@ incident** next to an alarm, which fills in what is known.
 4. **Tick off tasks and calls,** and write notes. SignalsMesh does not call anyone; the numbers are there for you.
 5. **Close the incident.** The signs go blank and the signals return to their schedule. The camera stays where it is.
 
+To let the police or a neighbouring road agency follow it, [share the incident](across-agencies.md#share-an-incident) with them.
+
 The log keeps every step with its time and the person, and nothing in it can be changed.
 
 Put the phone numbers of your police and tow operators in plans of your own under **Response plans**. Give them other names than those of the

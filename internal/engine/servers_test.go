@@ -375,6 +375,12 @@ func TestNothingLostOrDoubled(t *testing.T) {
 	for _, s := range servers {
 		s.leave()
 	}
+	// A server whose connection broke as it left still has its work until
+	// another server, of which there is none now, finds it gone.
+	waitFor(t, "no server is left", 20*time.Second, func() bool {
+		left, _, err := f.db.DropGoneServers(f.ctx, time.Now().UTC())
+		return err == nil && left == 0
+	})
 	f.now = time.Now().Add(15 * time.Second) // when the last window is over
 	if err := f.eng.RunOnce(f.ctx); err != nil {
 		t.Fatal(err)
