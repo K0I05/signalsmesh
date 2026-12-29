@@ -950,8 +950,8 @@ look at every second or third picture. The credit of [Road forecasts](#road-fore
 
 ### Public stations
 
-Weather, road and tide stations that others publish can be devices: **Add public stations** on the Devices page finds them on a map. The
-[guide](docs/public-stations.md) lists the sources and their limits. The server looks at each station every 10 to 12 minutes, less often
+Weather, road, air and water stations that others publish can be devices: **Add public stations** on the Devices page finds them on a map. The
+[guide](docs/public-stations.md) lists the sources and their limits. The server looks at each station every 10 to 30 minutes, less often
 while it has nothing (up to every 2 hours), and stores only what is new. A station that several workspaces have is asked for once.
 
 | Method | Path | |
@@ -963,8 +963,10 @@ while it has nothing (up to every 2 hours), and stores only what is new. A stati
 
 Streams have the names and units of our own stations: `temperature`, `dewpoint`, `humidity`, `pressure`, `pressure_sea_level`,
 `wind_speed`, `wind_gust`, `wind_direction`, `visibility`, `precipitation_1h`, `pavement1.surface_temperature` and so on. Tide gauges have
-`water_level` and `water_level_predicted`, in m. The server needs a way out to `aviationweather.gov`, `api.weather.gc.ca`,
-`dd.weather.gc.ca`, `api.weather.gov`, `mesonet.agron.iastate.edu` and `api.tidesandcurrents.noaa.gov`; it tells them nothing about you.
+`water_level` and `water_level_predicted`, in m. Buoys, rivers and the air have the names of the [packs](docs/air-water-sea.md) for them. The
+server needs a way out to `aviationweather.gov`, `api.weather.gc.ca`, `dd.weather.gc.ca`, `api.weather.gov`, `mesonet.agron.iastate.edu`,
+`api.tidesandcurrents.noaa.gov`, `www.ndbc.noaa.gov`, `api-iwls.dfo-mpo.gc.ca` and `api.waterdata.usgs.gov`; it tells them nothing about
+you.
 `SIGNALSMESH_STATION_FEEDS=false` switches all of it off.
 
 ### LoRaWAN network server

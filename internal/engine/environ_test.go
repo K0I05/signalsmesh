@@ -199,4 +199,14 @@ func TestMetOceanPack(t *testing.T) {
 	f.open(gauge, "Storm surge")
 	f.send(buoy, f.now.Add(time.Minute), map[string]any{"wave_height": 6.0, "wave_period": 4.0})
 	f.marked(buoy, "wave_height", quality.Suspect, "Waves are steeper than water allows")
+
+	// A public buoy reports once an hour, and what it says comes 45 minutes late.
+	far := f.device("far", kind)
+	for i := range 5 {
+		f.send(far, f.now.Add(-45*time.Minute), map[string]any{"wind_speed": 18.0, "wind_direction": 90.0, "pressure": 1000 - 2.5*float64(i), "wave_height": 5.0})
+		f.runFor(time.Hour, 10*time.Minute, nil)
+	}
+	f.near(far, "wind_10m", 18, 0.001)
+	f.near(far, "pressure_change_3h", -7.5, 0.001)
+	f.open(far, "Gale at sea", "Very rough sea", "Pressure falls very fast")
 }
