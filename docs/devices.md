@@ -96,7 +96,7 @@ can be drawn on a map.
 
 | You have | Use |
 | --- | --- |
-| PLCs (Siemens, Rockwell, Mitsubishi, Omron and others), Modbus, OPC UA or BACnet equipment, cameras, NTCIP roadside equipment | the [edge node](#the-edge-node) next to it |
+| PLCs (Siemens, Rockwell, Mitsubishi, Omron and others), Modbus, OPC UA or BACnet equipment, RTUs and relays with DNP3, cameras, NTCIP roadside equipment | the [edge node](#the-edge-node) next to it |
 | The Things Network, ChirpStack, or a service with webhooks | an [integration](#integrations) |
 | LoRaWAN gateways without a network server | the [built-in one](../README.md#lorawan-network-server) |
 | ThingsBoard | [`smctl import-thingsboard`](../README.md#moving-from-thingsboard) |
@@ -121,7 +121,7 @@ Then, in a second window:
 3. `./smedge run -config my-edge.yaml` keeps going.
 
 Nothing can be written to the equipment unless its point says `writable: true`. Add `min` and `max` to a number, so that nobody can
-write a value beyond them. All settings are in the [README](../README.md#edge-node-plcs-modbus-opc-ua-and-bacnet).
+write a value beyond them. All settings are in the [README](../README.md#edge-node-plcs-modbus-dnp3-opc-ua-and-bacnet).
 
 ### PLCs
 
@@ -145,6 +145,30 @@ This has been tried with simulated PLCs only. SignalsMesh watches over a PLC and
 safety system.
 
 [Measurement and calibration](measurement.md) shows how to read 4-20 mA signals, tanks and flow meters.
+
+### RTUs over DNP3
+
+Remote terminal units, protection relays and controllers at water, power and gas sites often speak DNP3. The edge node fetches the changes
+that they kept while the line was down, with their own times, then the present values:
+
+```yaml
+dnp3:
+  - name: pumping-station-4
+    address: 10.20.0.14
+    outstation: 10                 # the DNP3 address of the RTU
+    token: smd_replace_me
+    points:
+      - {stream: level, point: "analog-input:0"}
+      - {stream: door_open, point: "binary-input:8"}
+      - {stream: setpoint, point: "analog-output:0", writable: true, min: 10, max: 90}
+```
+
+1. Get the point list of the RTU, and its two DNP3 addresses: its own, and the one of the master that it expects (1 here unless you give `master`).
+2. If the RTU has another master, ask whether it can keep events for two. If not, add `events: false`, or that master misses them.
+3. Run `smedge check`. It only reads present values, so it takes no events away from anyone.
+
+This has been tried with a simulated RTU only. DNP3 here has no password and no encryption, so use a private network. The
+[README](../README.md#dnp3-rtus-and-relays) has the rest, such as how breakers are operated.
 
 ### Integrations
 

@@ -1,5 +1,5 @@
 // Package edge is the SignalsMesh edge node: it reads local equipment
-// (PLCs, Modbus TCP, OPC UA, BACnet/IP and NTCIP), accepts readings from local devices, buffers
+// (PLCs, Modbus TCP, DNP3, OPC UA, BACnet/IP and NTCIP), accepts readings from local devices, buffers
 // everything on disk while the server is unreachable, forwards it in order
 // when the link comes back, and carries out write commands from the server.
 package edge
@@ -46,6 +46,8 @@ type Config struct {
 	Modbus []ModbusDevice `json:"modbus"`
 	// PLC lists the PLCs to read in their maker's own protocol.
 	PLC []PLCDevice `json:"plc"`
+	// DNP3 lists the RTUs and relays to read over DNP3.
+	DNP3 []DNP3Device `json:"dnp3"`
 	// OPCUA lists the OPC UA servers to read.
 	OPCUA []OPCUADevice `json:"opcua"`
 	// BACnet lists the BACnet/IP devices to read.
@@ -241,6 +243,9 @@ func (c *Config) check() error {
 		return err
 	}
 	if err := c.checkPLC(names); err != nil {
+		return err
+	}
+	if err := c.checkDNP3(names); err != nil {
 		return err
 	}
 	if err := c.checkOPCUA(names); err != nil {

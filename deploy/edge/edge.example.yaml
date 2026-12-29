@@ -21,6 +21,21 @@ modbus:
       - {stream: pump, table: coil, address: 0, writable: true}
       - {stream: door_open, table: discrete, address: 0}
 
+# RTUs and protection relays that speak DNP3 over TCP. Only a simulated RTU has been tried.
+dnp3:
+  - name: pumping-station-4
+    address: 10.20.0.14           # port 20000 unless given
+    outstation: 10                # the DNP3 address of the RTU
+    # master: 1                   # the one it expects from us
+    token: smd_replace_me
+    every: 10s
+    points:
+      - {stream: level, point: "analog-input:0"}
+      - {stream: door_open, point: "binary-input:8"}
+      - {stream: pumped, point: "counter:0"}
+      - {stream: setpoint, point: "analog-output:0", writable: true, min: 10, max: 90}
+      - {stream: auto, point: "binary-output:2", writable: true}
+
 # PLCs in their maker's own protocol. The README says what to set up in each first.
 plc:
   - name: tank-1
