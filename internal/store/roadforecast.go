@@ -31,16 +31,17 @@ type RoadStation struct {
 	WeatherProblem string
 	Soon           bool
 	Memory         *roadcast.Memory
+	Source         string // the forecast in use
 }
 
 const roadStationCols = `a.resource_id::text, a.value, coalesce(r.cell, ''), coalesce(r.cell_at, 'epoch'), coalesce(r.hour, 'epoch'), coalesce(r.run, 'epoch'),
-	coalesce(r.problem, ''), coalesce(r.weather_problem, ''), coalesce(r.soon, false), r.memory
+	coalesce(r.problem, ''), coalesce(r.weather_problem, ''), coalesce(r.soon, false), r.memory, coalesce(r.source, '')
 	FROM device_attributes a LEFT JOIN road_stations r ON r.resource_id = a.resource_id
 	WHERE a.scope = 'server' AND a.key = '` + roadcast.SetupKey + `'`
 
 func scanRoadStation(r pgx.CollectableRow) (RoadStation, error) {
 	var x RoadStation
-	return x, r.Scan(&x.ID, &x.Setup, &x.Cell, &x.CellAt, &x.Hour, &x.Run, &x.Problem, &x.WeatherProblem, &x.Soon, &x.Memory)
+	return x, r.Scan(&x.ID, &x.Setup, &x.Cell, &x.CellAt, &x.Hour, &x.Run, &x.Problem, &x.WeatherProblem, &x.Soon, &x.Memory, &x.Source)
 }
 
 // roadEnabled is true for setups that are switched on.
@@ -213,8 +214,9 @@ type RoadForecast struct {
 // RoadForecastBody is what it says.
 type RoadForecastBody struct {
 	Hours    []roadcast.Hour `json:"hours"`
-	Measured bool            `json:"measured"`      // the grip starts from a sensor's
-	Run      *time.Time      `json:"run,omitempty"` // when the public weather forecast was made
+	Measured bool            `json:"measured"`        // the grip starts from a sensor's
+	Run      *time.Time      `json:"run,omitempty"`   // when the weather forecast was made
+	Place    string          `json:"place,omitempty"` // whose it is, such as an airport
 }
 
 // RoadScore is how a forecast did when its time came.
@@ -230,6 +232,7 @@ type RoadScore struct {
 	Ice                *bool
 	IceForecast        bool
 	GripOff            *float64
+	AirOff             *float64
 }
 
 // RoadOutcome is all that one round found about a station.
@@ -240,6 +243,7 @@ type RoadOutcome struct {
 	WeatherProblem string
 	Soon           bool
 	Memory         *roadcast.Memory
+	Source         string // the forecast in use
 	Forecasts      []RoadForecast
 	Scores         []RoadScore
 }
@@ -254,10 +258,10 @@ func (s *Store) SetRoadOutcome(ctx context.Context, id string, o RoadOutcome) er
 		if !o.Run.IsZero() {
 			run = &o.Run
 		}
-		if _, err := tx.db.Exec(ctx, `INSERT INTO road_stations (resource_id, hour, run, problem, weather_problem, soon, memory) VALUES ($1::uuid, $2, $3, $4, $5, $6, $7)
+		if _, err := tx.db.Exec(ctx, `INSERT INTO road_stations (resource_id, hour, run, problem, weather_problem, soon, memory, source) VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8)
 			ON CONFLICT (resource_id) DO UPDATE SET hour = EXCLUDED.hour, run = EXCLUDED.run, problem = EXCLUDED.problem,
-				weather_problem = EXCLUDED.weather_problem, soon = EXCLUDED.soon, again = false, memory = coalesce(EXCLUDED.memory, road_stations.memory)`,
-			uid(id), o.Hour, run, o.Problem, o.WeatherProblem, o.Soon, o.Memory); err != nil {
+				weather_problem = EXCLUDED.weather_problem, soon = EXCLUDED.soon, again = false, source = EXCLUDED.source, memory = coalesce(EXCLUDED.memory, road_stations.memory)`,
+			uid(id), o.Hour, run, o.Problem, o.WeatherProblem, o.Soon, o.Memory, o.Source); err != nil {
 			return mapErr(err)
 		}
 		for _, f := range o.Forecasts {
@@ -277,16 +281,21 @@ func (s *Store) SetRoadOutcome(ctx context.Context, id string, o RoadOutcome) er
 			if c.GripOff != nil {
 				gripN, gripOff = 1, max(*c.GripOff, -*c.GripOff)
 			}
+			airN, airOff := 0, 0.0
+			if c.AirOff != nil {
+				airN, airOff = 1, max(*c.AirOff, -*c.AirOff)
+			}
 			if _, err := tx.db.Exec(ctx, `INSERT INTO road_scores AS r (resource_id, source, lead, day, n, off, warm, stay_off, within,
-					cold_hit, cold_miss, cold_false, ice_n, ice_hit, ice_miss, ice_false, grip_n, grip_off)
-				VALUES ($1::uuid, $2, $3, $4, 1, abs($5::float8), $5, abs($6::float8), $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+					cold_hit, cold_miss, cold_false, ice_n, ice_hit, ice_miss, ice_false, grip_n, grip_off, air_n, air_off)
+				VALUES ($1::uuid, $2, $3, $4, 1, abs($5::float8), $5, abs($6::float8), $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
 				ON CONFLICT (resource_id, source, lead, day) DO UPDATE SET n = r.n + 1, off = r.off + EXCLUDED.off, warm = r.warm + EXCLUDED.warm,
 					stay_off = r.stay_off + EXCLUDED.stay_off, within = r.within + EXCLUDED.within, cold_hit = r.cold_hit + EXCLUDED.cold_hit,
 					cold_miss = r.cold_miss + EXCLUDED.cold_miss, cold_false = r.cold_false + EXCLUDED.cold_false, ice_n = r.ice_n + EXCLUDED.ice_n,
 					ice_hit = r.ice_hit + EXCLUDED.ice_hit, ice_miss = r.ice_miss + EXCLUDED.ice_miss, ice_false = r.ice_false + EXCLUDED.ice_false,
-					grip_n = r.grip_n + EXCLUDED.grip_n, grip_off = r.grip_off + EXCLUDED.grip_off`,
+					grip_n = r.grip_n + EXCLUDED.grip_n, grip_off = r.grip_off + EXCLUDED.grip_off,
+					air_n = r.air_n + EXCLUDED.air_n, air_off = r.air_off + EXCLUDED.air_off`,
 				uid(id), c.Source, c.Lead, c.Day, c.Off, c.StayOff, one(c.Within), one(c.Cold && c.ColdForecast), one(c.Cold && !c.ColdForecast), one(!c.Cold && c.ColdForecast),
-				one(c.Ice != nil), one(ice && c.IceForecast), one(ice && !c.IceForecast), one(c.Ice != nil && !ice && c.IceForecast), gripN, gripOff); err != nil {
+				one(c.Ice != nil), one(ice && c.IceForecast), one(ice && !c.IceForecast), one(c.Ice != nil && !ice && c.IceForecast), gripN, gripOff, airN, airOff); err != nil {
 				return mapErr(err)
 			}
 		}
@@ -329,13 +338,14 @@ type RoadScoreSum struct {
 	IceFalse  int      `json:"iceFalse"`
 	GripN     int      `json:"gripN"`
 	GripOff   *float64 `json:"gripOff,omitempty"`
+	AirOff    *float64 `json:"airOff,omitempty"` // °C
 }
 
 // RoadScores sums up how the forecasts of a station did since a day.
 func (s *Store) RoadScores(ctx context.Context, id string, since time.Time) ([]RoadScoreSum, error) {
 	rows, err := s.db.Query(ctx, `SELECT source, lead, sum(n)::int, sum(off) / sum(n), sum(warm) / sum(n), sum(stay_off) / sum(n), sum(within)::float8 / sum(n),
 			sum(cold_hit)::int, sum(cold_miss)::int, sum(cold_false)::int, sum(ice_n)::int, sum(ice_hit)::int, sum(ice_miss)::int, sum(ice_false)::int,
-			sum(grip_n)::int, sum(grip_off) / nullif(sum(grip_n), 0)
+			sum(grip_n)::int, sum(grip_off) / nullif(sum(grip_n), 0), sum(air_off) / nullif(sum(air_n), 0)
 		FROM road_scores WHERE resource_id = $1::uuid AND day >= $2::date GROUP BY source, lead ORDER BY source, lead`, uid(id), since)
 	if err != nil {
 		return nil, mapErr(err)
@@ -343,7 +353,91 @@ func (s *Store) RoadScores(ctx context.Context, id string, since time.Time) ([]R
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (RoadScoreSum, error) {
 		var x RoadScoreSum
 		return x, r.Scan(&x.Source, &x.Lead, &x.N, &x.Off, &x.Warm, &x.StayOff, &x.Within, &x.ColdHit, &x.ColdMiss, &x.ColdFalse,
-			&x.IceN, &x.IceHit, &x.IceMiss, &x.IceFalse, &x.GripN, &x.GripOff)
+			&x.IceN, &x.IceHit, &x.IceMiss, &x.IceFalse, &x.GripN, &x.GripOff, &x.AirOff)
+	})
+}
+
+// RoadScoreDays returns how the forecasts for some hours ahead did, by day.
+func (s *Store) RoadScoreDays(ctx context.Context, id string, since time.Time, leads []int) ([]roadcast.Day, error) {
+	rows, err := s.db.Query(ctx, `SELECT source, day::timestamptz, sum(n)::int, sum(off) FROM road_scores
+		WHERE resource_id = $1::uuid AND day >= $2::date AND lead = ANY($3) GROUP BY source, day`, uid(id), since, leads)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[roadcast.Day])
+}
+
+// ForecastPoint is the forecast of a source for a place.
+type ForecastPoint struct {
+	Source, Cell string
+	Due          time.Time
+	Issued       *time.Time
+	Place        string
+	Weather      []roadcast.Weather // nil if there is none
+	Problem      string
+	Fails        int
+}
+
+// ForecastPoints returns those there are for some cells, without the weather.
+func (s *Store) ForecastPoints(ctx context.Context, source string, cells []string) (map[string]ForecastPoint, error) {
+	rows, err := s.db.Query(ctx, `SELECT source, cell, due, issued, place, problem, fails FROM forecast_points WHERE source = $1 AND cell = ANY($2)`, source, cells)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]ForecastPoint{}
+	var x ForecastPoint
+	_, err = pgx.ForEachRow(rows, []any{&x.Source, &x.Cell, &x.Due, &x.Issued, &x.Place, &x.Problem, &x.Fails}, func() error {
+		out[x.Cell] = x
+		return nil
+	})
+	return out, err
+}
+
+// ForecastsFor returns all forecasts for a cell, and one's own for a device.
+func (s *Store) ForecastsFor(ctx context.Context, cell, device string) (map[string]ForecastPoint, error) {
+	rows, err := s.db.Query(ctx, `SELECT source, cell, due, issued, place, problem, fails, weather FROM forecast_points
+		WHERE cell = $1 AND source <> $3 OR cell = $2 AND source = $3`, cell, device, roadcast.Own)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]ForecastPoint{}
+	for rows.Next() {
+		var x ForecastPoint
+		if err := rows.Scan(&x.Source, &x.Cell, &x.Due, &x.Issued, &x.Place, &x.Problem, &x.Fails, &x.Weather); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		out[x.Source] = x
+	}
+	return out, rows.Err()
+}
+
+// SetForecastPoint keeps a forecast. Without weather, the one before stays,
+// unless gone says that there is none for this place. Stations that had to do
+// without the weather they should have are looked at again.
+func (s *Store) SetForecastPoint(ctx context.Context, x ForecastPoint, gone bool) error {
+	var b []byte
+	if x.Weather != nil {
+		var err error
+		if b, err = json.Marshal(x.Weather); err != nil {
+			return err
+		}
+	}
+	return s.InTx(ctx, func(tx *Store) error {
+		if err := holds(ctx, tx.db); err != nil {
+			return err
+		}
+		_, err := tx.db.Exec(ctx, `INSERT INTO forecast_points AS f (source, cell, due, issued, place, weather, problem, fails) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+			ON CONFLICT (source, cell) DO UPDATE SET due = EXCLUDED.due, problem = EXCLUDED.problem, fails = EXCLUDED.fails,
+				issued = CASE WHEN $9 OR EXCLUDED.weather IS NOT NULL THEN EXCLUDED.issued ELSE f.issued END,
+				place = CASE WHEN $9 OR EXCLUDED.weather IS NOT NULL THEN EXCLUDED.place ELSE f.place END,
+				weather = CASE WHEN $9 OR EXCLUDED.weather IS NOT NULL THEN EXCLUDED.weather ELSE f.weather END`,
+			x.Source, x.Cell, x.Due, x.Issued, x.Place, b, x.Problem, x.Fails, gone)
+		if err != nil || b == nil {
+			return err
+		}
+		_, err = tx.db.Exec(ctx, `UPDATE road_stations SET again = true WHERE weather_problem <> '' AND (cell = $1 OR resource_id::text = $1)`, x.Cell)
+		return err
 	})
 }
 
@@ -356,6 +450,7 @@ func (s *Store) PruneRoadForecasts(ctx context.Context, now time.Time) error {
 		{`DELETE FROM road_forecasts WHERE made_at < $1`, roadForecastDays},
 		{`DELETE FROM road_scores WHERE day < $1`, roadScoreDays},
 		{`DELETE FROM road_weather WHERE run < $1`, roadWeatherDays},
+		{`DELETE FROM forecast_points WHERE due < $1`, roadWeatherDays},
 	} {
 		if _, err := s.db.Exec(ctx, q.sql, now.AddDate(0, 0, -q.days)); err != nil {
 			return err

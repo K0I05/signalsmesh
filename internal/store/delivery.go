@@ -190,3 +190,33 @@ func (s *Store) LateSamples(ctx context.Context, id string, from, to time.Time) 
 	_, err = pgx.ForEachRow(rows, []any{&ts, &at}, func() error { out[ts.UnixMicro()] = at; return nil })
 	return out, err
 }
+
+// EachReading calls fn for every value of the streams in [from, to), in no
+// order. bad: a quality check or a person marked it so. nil means all streams.
+func (s *Store) EachReading(ctx context.Context, id string, streams []string, from, to time.Time, fn func(stream string, ts time.Time, bad bool)) error {
+	rows, err := s.db.Query(ctx, `SELECT stream, ts, mark IS NOT DISTINCT FROM 2 FROM stream_points
+		WHERE resource_id = $1::uuid AND ($2::text[] IS NULL OR stream = ANY($2)) AND ts >= $3 AND ts < $4`, uid(id), streams, from, to)
+	if err != nil {
+		return err
+	}
+	var stream string
+	var ts time.Time
+	var bad bool
+	_, err = pgx.ForEachRow(rows, []any{&stream, &ts, &bad}, func() error { fn(stream, ts, bad); return nil })
+	return err
+}
+
+// FirstReadings returns when each of the streams had its first value, for
+// those that have any.
+func (s *Store) FirstReadings(ctx context.Context, id string, streams []string) (map[string]time.Time, error) {
+	rows, err := s.db.Query(ctx, `SELECT n.stream, p.ts FROM unnest($2::text[]) AS n(stream), LATERAL (
+		SELECT ts FROM stream_points WHERE resource_id = $1::uuid AND stream = n.stream ORDER BY ts LIMIT 1) p`, uid(id), streams)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]time.Time{}
+	var stream string
+	var ts time.Time
+	_, err = pgx.ForEachRow(rows, []any{&stream, &ts}, func() error { out[stream] = ts; return nil })
+	return out, err
+}

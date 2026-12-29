@@ -106,6 +106,20 @@ lorawan:
     port: 1700
     annotations: {}
 
+# GPS trackers of vehicles that connect to the server itself (Teltonika
+# Codec 8 over TCP). A tracker says who it is with its IMEI alone, so keep
+# this port to the private network (APN or VPN) that the trackers use.
+tracker:
+  enabled: false
+  plain: true          # false: only the encrypted port
+  tls:
+    enabled: false     # needs mqtt.tls.existingSecret, whose certificate it uses
+    port: 5028
+  service:
+    type: LoadBalancer
+    port: 5027
+    annotations: {}
+
 service:
   type: ClusterIP
   port: 80

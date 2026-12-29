@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { api, parseLabels, formatLabels, reportPDF, type Report, type ReportSpec } from '../api'
+import { api, parseLabels, formatLabels, reportFile, type Report, type ReportSpec } from '../api'
 import { useWorkspace, when } from '../composables'
 import InsideHint from '../components/InsideHint.vue'
 import PageHead from '../components/PageHead.vue'
@@ -65,13 +65,13 @@ async function create() {
   }
 }
 
-async function openPDF(r: Report, current = false) {
+async function download(r: Report, what: 'pdf' | 'log', current = false) {
   await attempt(async () => {
     // A download link works after an await, where a pop-up would be blocked.
-    const url = URL.createObjectURL(await reportPDF(r.id, current))
+    const url = URL.createObjectURL(await reportFile(r.id, what, current))
     const a = document.createElement('a')
     a.href = url
-    a.download = `${r.name.replace(/[^\w-]+/g, '-')}.pdf`
+    a.download = `${r.name.replace(/[^\w-]+/g, '-')}${what === 'pdf' ? '.pdf' : '-log.csv'}`
     a.click()
     setTimeout(() => URL.revokeObjectURL(url), 60000)
   })
@@ -96,11 +96,11 @@ function parseCSV(text: string): string[][] {
   return rows
 }
 
-const preview = ref<{ report: Report; current: boolean; text: string; rows: string[][] } | null>(null)
+const preview = ref<{ report: Report; current: boolean; text: string; rows: string[][]; failures: string[][] | null } | null>(null)
 async function show(report: Report, current = false) {
   await attempt(async () => {
     const p = await api.previewReport(report.id, current)
-    preview.value = { report, current, text: p.text, rows: parseCSV(p.csv) }
+    preview.value = { report, current, text: p.text, rows: parseCSV(p.csv), failures: p.failures ? parseCSV(p.failures).slice(1) : null }
   })
 }
 const LAST = { day: 'Yesterday', week: 'Last 7 full days', month: 'Last month' }
@@ -118,18 +118,31 @@ const SHOWN: [string, string, string?][] = [
   ['feed_percent', 'Feed %', 'feed'],
   ['uptime_percent', 'Uptime %', 'uptime'],
 ]
+// The newest failures, as many as a screen can hold.
+const MOST = 200
+const STATUS: Record<string, string> = { missing: 'Missing', late: 'Late', incomplete: 'Incomplete' }
+const short = (at: string) => at.replace(/:00$/, '') // no seconds, if there are none
+const failures = computed(() =>
+  (preview.value?.failures ?? [])
+    .filter((f) => f[1])
+    .sort((a, b) => (a[1] < b[1] ? 1 : a[1] > b[1] ? -1 : 0))
+    .slice(0, MOST)
+    .map(([device, from, to, status, messages, readings, streams, reason]) => ({ device, from, to, status: STATUS[status] ?? status, messages, readings, streams: status === 'incomplete' ? streams : '', reason })),
+)
 const table = computed(() => {
   const [head = [], ...rows] = preview.value?.rows ?? []
   if (preview.value?.report.spec.kind !== 'delivery') return { head, rows: rows.map((r) => r.map((c) => ({ text: rounded(c), bad: false }))) }
   const targets = preview.value.report.spec.targets ?? {}
   return {
     head: SHOWN.map(([, title]) => title),
-    rows: rows.map((r) =>
+    rows: rows.map((r, i) =>
       SHOWN.map(([key, , target]) => {
-        const text = r[head.indexOf(key)] ?? ''
+        // What is said of a device as a whole stands once, on its first line.
+        const again = ['device', 'every', 'feed_percent', 'uptime_percent'].includes(key) && i > 0 && r[head.indexOf('stream')] !== 'messages'
+        const text = again ? '' : (r[head.indexOf(key)] ?? '')
         const least = target && targets[target as keyof typeof targets]
         const about = key === 'every' && ['estimate', 'others'].includes(r[head.indexOf('every_from')])
-        return { text: about ? `about ${text}` : text, bad: !!least && text !== '' && Number(text) < least }
+        return { text: about && text ? `about ${text}` : text, bad: !!least && text !== '' && Number(text) < least }
       }),
     ),
   }
@@ -150,8 +163,8 @@ const schedule = (s: ReportSpec) =>
   <PageHead title="Reports" scoped>
     Email a summary of the last day, week or month on a schedule: count, minimum, average, maximum and last value of each
     stream, with a CSV attached, and a list of devices that sent nothing. Or the high wind events and faults of a wind
-    warning, with every period it looked at. Or data delivery and uptime: the data points expected and received, and how
-    long each device and its data feed worked, against the targets of a contract.
+    warning, with every period it looked at. Or data delivery and uptime: the messages and sensor readings expected and
+    received, with a log of each, and how long each device and its data feed worked, against the targets of a contract.
     <template #actions>
       <button v-if="canEdit" @click="adding = true">New report</button>
     </template>
@@ -172,7 +185,7 @@ const schedule = (s: ReportSpec) =>
     <label class="wide">Devices with labels <input v-model="form.labels" required :placeholder="form.kind === 'wind' ? 'kind=wind-warning' : form.kind ? 'kind=weather-station' : 'kind=cold-storage'" /></label>
     <label v-if="!form.kind" class="wide">Streams (blank for all) <input v-model="form.streams" placeholder="temperature, door_open" /></label>
     <template v-if="form.kind === 'delivery'">
-      <label class="wide row">Count the data points of these streams (* for every stream, blank to count messages) <input v-model="form.streams" placeholder="air_temperature, wind_speed" /></label>
+      <label class="wide row">Count only these sensors (blank for all, * for all with a line for each) <input v-model="form.streams" placeholder="air_temperature, wind_speed" /></label>
       <fieldset class="row">
         <legend>Timing</legend>
         <label>A device sends every <input v-model="form.every" size="12" placeholder="estimated" /></label>
@@ -230,7 +243,7 @@ const schedule = (s: ReportSpec) =>
         </td>
         <td class="actions">
           <button class="small" @click="show(r)">Preview</button>
-          <button class="small" @click="openPDF(r)">PDF</button>
+          <button class="small" @click="download(r, 'pdf')">PDF</button>
           <template v-if="canEdit">
             <button class="small" @click="send(r)">Send now</button>
             <button class="small" @click="toggle(r)">{{ r.enabled ? 'Pause' : 'Resume' }}</button>
@@ -249,7 +262,8 @@ const schedule = (s: ReportSpec) =>
         <option value="false">{{ LAST[preview.report.spec.period] }}</option>
         <option value="true">{{ NOW[preview.report.spec.period] }}</option>
       </select>
-      <button class="small" @click="openPDF(preview.report, preview.current)">PDF</button>
+      <button class="small" @click="download(preview.report, 'pdf', preview.current)">PDF</button>
+      <button v-if="preview.failures" class="small" title="A line for each message that was due, with what became of it" @click="download(preview.report, 'log', preview.current)">Full log (CSV)</button>
     </div>
     <pre class="note">{{ preview.text }}</pre>
     <div class="scroll-x">
@@ -260,6 +274,22 @@ const schedule = (s: ReportSpec) =>
         </tbody>
       </table>
     </div>
+    <template v-if="preview.failures">
+      <h3>What failed</h3>
+      <p v-if="!failures.length" class="hint">Nothing. Every message came in time with all its readings.</p>
+      <div v-else class="scroll-x">
+        <table>
+          <thead><tr><th>Device</th><th>When</th><th>Status</th><th>Messages</th><th>Missing readings</th><th>Reason</th></tr></thead>
+          <tbody>
+            <tr v-for="(f, i) in failures" :key="i">
+              <td>{{ f.device }}</td><td class="time">{{ short(f.from) }}<div class="hint">to {{ short(f.to) }}</div></td><td>{{ f.status }}</td><td>{{ f.messages }}</td>
+              <td>{{ f.readings }}<div v-if="f.streams" class="hint">{{ f.streams }}</div></td><td class="reason">{{ f.reason }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p v-if="failures.length === MOST" class="hint">These are the newest {{ MOST }}. The full log has them all.</p>
+    </template>
   </Modal>
 </template>
 
@@ -268,5 +298,7 @@ const schedule = (s: ReportSpec) =>
 .row { flex: 1 1 100%; }
 fieldset .hint { margin: 0; flex: 1 1 100%; }
 @media (min-width: 641px) { fieldset input { width: 150px; box-sizing: border-box; } }
+.time { white-space: nowrap; }
+.reason { min-width: 220px; }
 .bad { color: var(--bad); font-weight: 600; }
 </style>

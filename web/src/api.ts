@@ -468,9 +468,11 @@ export interface SignalLog {
   recorded: number // seconds
   phases: SignalPhase[]
 }
+// Where the weather of a road forecast comes from.
+export type RoadSource = 'public' | 'nws' | 'airport' | 'own' | 'station'
 export interface RoadSetup {
   enabled: boolean
-  weather?: 'public' | 'station'
+  weather?: RoadSource // empty for the one that did best here
   sensor?: number
   surface?: 'asphalt' | 'concrete'
   bridge?: boolean
@@ -494,13 +496,15 @@ export interface RoadHour {
   unsalted?: string // what lies there if nobody salts, where that is frozen
 }
 export interface RoadForecast {
-  source: 'public' | 'station'
+  source: RoadSource
   madeAt: string
   hours: RoadHour[]
   measured: boolean // the grip starts from a sensor's
+  run?: string // when its weather forecast was made
+  place?: string // whose it is, such as an airport
 }
 export interface RoadScore {
-  source: 'public' | 'station'
+  source: RoadSource
   lead: number // hours
   n: number
   off: number // °C
@@ -512,6 +516,7 @@ export interface RoadScore {
   coldFalse: number
   gripN: number
   gripOff?: number
+  airOff?: number // °C
 }
 export interface RoadReport {
   enabled: boolean
@@ -523,8 +528,8 @@ export interface RoadReport {
   measured: { time: string; road?: number; air?: number; grip?: number; condition?: string }[]
   scores: RoadScore[]
   scoreDays: number
-  credit: string
-  creditUrl: string
+  used?: RoadSource // the one that alarms go by
+  credits: Partial<Record<RoadSource, { text: string; url: string }>>
 }
 // Public stations that can become devices.
 export interface FeedSource {
@@ -864,7 +869,7 @@ export interface Secret {
   updatedAt: string
 }
 export interface ConverterSpec {
-  preset?: '' | 'ttn' | 'chirpstack'
+  preset?: '' | 'ttn' | 'chirpstack' | 'traccar'
   items?: string
   device?: string
   match?: string
@@ -1371,9 +1376,9 @@ export interface PlanItem {
   action: 'create' | 'update' | 'unchanged'
 }
 
-// reportPDF fetches a report's PDF for the last full period, or the present one so far.
-export async function reportPDF(id: string, current = false): Promise<Blob> {
-  const res = await fetch(`/api/v1/reports/${id}/pdf${current ? '?current=true' : ''}`, { headers: { Authorization: `Bearer ${auth.token}` } })
+// reportFile fetches a report's PDF, or the log of a delivery report, for the last full period or the present one so far.
+export async function reportFile(id: string, what: 'pdf' | 'log', current = false): Promise<Blob> {
+  const res = await fetch(`/api/v1/reports/${id}/${what}${current ? '?current=true' : ''}`, { headers: { Authorization: `Bearer ${auth.token}` } })
   if (!res.ok) {
     const body = await res.json().catch(() => ({}))
     throw new ApiError(body.error ?? `Request failed (${res.status})`, res.status)
@@ -1395,6 +1400,100 @@ export async function requestText(path: string, init?: RequestInit): Promise<str
     throw new ApiError(msg, res.status)
   }
   return text
+}
+
+// Vehicles and the roads they serve.
+export type VehicleState = 'moving' | 'stopped' | 'parked' | 'quiet' | 'none'
+export interface VehicleInput {
+  stream: string
+  scale?: number
+  offset?: number
+  invert?: boolean
+  signed?: boolean
+}
+export interface VehicleSetup {
+  kind?: string
+  plate?: string
+  inputs?: Record<string, VehicleInput>
+}
+export interface Tracker {
+  imei: string
+  seenAt?: string
+  values?: Record<string, number>
+  problem?: string
+}
+export interface Vehicle {
+  device: Device
+  setup?: VehicleSetup // only for members, like tracker
+  problem?: string
+  tracker?: Tracker
+  state: VehicleState
+  at?: string
+  lat?: number
+  lon?: number
+  speed?: number
+  heading?: number
+  ignition?: boolean
+  plow?: boolean
+  spread?: boolean
+  rate?: number
+  liquid?: number
+  material?: string
+}
+export interface WorkDone {
+  plowedKm: number
+  treatedKm: number
+  kg: number
+  litres: number
+}
+export interface Trip extends WorkDone {
+  start: string
+  end: string
+  from: [number, number]
+  to: [number, number]
+  km: number
+  topSpeed: number
+  ongoing?: boolean
+}
+export interface TrackStep {
+  t: string
+  lat: number
+  lon: number
+  speed?: number
+  plow?: boolean
+  spread?: boolean
+  gap?: boolean
+}
+export interface RoadSide {
+  plowedAt?: string
+  treatedAt?: string
+  plowedShare: number
+  treatedShare: number
+  lastPass?: string
+}
+export interface ServedRoad {
+  road: Device
+  path: [number, number][]
+  oneWay?: boolean
+  service: { length: number; along: RoadSide; against?: RoadSide }
+  plowedAt?: string // all of it, in both directions
+  treatedAt?: string
+  sums: WorkDone & { passes: number }
+  lastVehicle?: string
+  lastPass?: string
+}
+export interface RoadPass {
+  vehicleId: string
+  vehicle?: string
+  back: boolean
+  start: string
+  end: string
+  metres: number
+  plowed: [number, number][]
+  treated: [number, number][]
+  kg?: number
+  litres?: number
+  material?: string
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -1675,7 +1774,7 @@ export const api = {
   updateReport: (r: Report) => put<Report>(`/api/v1/reports/${r.id}`, { name: r.name, spec: r.spec, enabled: r.enabled }),
   deleteReport: (id: string) => del(`/api/v1/reports/${id}`),
   previewReport: (id: string, current = false) =>
-    request<{ from: string; to: string; text: string; csv: string }>(`/api/v1/reports/${id}/preview${current ? '?current=true' : ''}`),
+    request<{ from: string; to: string; text: string; csv: string; failures?: string }>(`/api/v1/reports/${id}/preview${current ? '?current=true' : ''}`),
   sendReport: (id: string) => post<void>(`/api/v1/reports/${id}/send`),
 
   // Starter packs
@@ -1944,6 +2043,14 @@ export const api = {
   // History in buckets that start at local midnight in tz.
   roadForecast: (device: string) => request<RoadReport>(`/api/v1/devices/${device}/road-forecast`),
   signals: () => items<SignalLog>('/api/v1/signals'),
+  vehicles: (ws: string) => request<{ items: Vehicle[]; trackers?: { addr?: string; tlsAddr?: string } }>(`/api/v1/vehicles?workspace=${ws}`),
+  trips: (device: string, from: Date, to: Date) =>
+    request<{ from: string; to: string; trips: Trip[]; track: TrackStep[] }>(`/api/v1/devices/${device}/trips?${new URLSearchParams({ from: from.toISOString(), to: to.toISOString() })}`),
+  setTracker: (device: string, imei: string) => put<void>(`/api/v1/devices/${device}/tracker`, { imei }),
+  deleteTracker: (device: string) => del(`/api/v1/devices/${device}/tracker`),
+  roadService: (ws: string) => request<{ items: ServedRoad[]; sums: ServedRoad['sums'] }>(`/api/v1/road-service?workspace=${ws}`),
+  roadPasses: (road: string, from: Date, to: Date) =>
+    request<{ items: RoadPass[]; more: boolean }>(`/api/v1/road-service/${road}?${new URLSearchParams({ from: from.toISOString(), to: to.toISOString() })}`),
   signalReport: (device: string, from: number, to: number, phase = 0) =>
     request<SignalReport>(
       `/api/v1/devices/${device}/signal-performance?` +

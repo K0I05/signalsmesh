@@ -11,7 +11,8 @@ The places and readings in these pictures are made up.
 
 | Figure | The question | What lowers it |
 | --- | --- | --- |
-| **Data delivery** | Of the data that should have come, how much did? | what never came |
+| **Messages delivered** | Of the messages that should have come, how many did? | what never came |
+| **Readings delivered** | Of the sensor readings that should have been in them, how many were? | the same, and a sensor that is missing from a message |
 | **Device uptime** | How much of the time did the device work? | silence that lasts longer than *Down after* |
 | **Data feed** | How much of the time did its data arrive in time? | the same, and data that arrives later than *Late after* |
 
@@ -31,17 +32,38 @@ delivery and uptime are 100 %, the feed is not.
 
    ![The form of a report on data delivery and uptime](images/delivery-form.png)
 
-The report counts **messages**, each with all that a device measured at that time. If the contract counts **data points**, one for each
-sensor, name the streams, or type `*` for every stream that a device sends. Each then gets a line of its own and must come every time.
+The report counts **messages**, each with all that a device measured at that time, and the **sensor readings** in them. The delivery
+target is for both. Every sensor that a device sends must then be in every message. If some are not in the contract, or only sent
+now and then, name those that count under **Count only these sensors**. Each then also gets a line of its own.
 
 ## Look before the month is over
 
 Press **Preview** and pick *This month so far*. There is still time to repair what is below its target then.
 
+## Every success and failure
+
+Under the devices, **What failed** lists each stretch in which data did not come as it should, the newest first, with the reason:
+
+![The list of what failed, with the time, the number of messages and the reason](images/delivery-failures.png)
+
+| Reason | Means |
+| --- | --- |
+| *The edge node could not read the device: ...* | the edge node worked, the device did not answer or answered with an error |
+| *The edge node could not read all of the device: ...* | some of its sensors are missing for that reason |
+| *Refused by the server: ...* | the data came, but broke a rule of the device type, had a wrong clock or passed the daily quota |
+| *Nothing came from the device* | nobody knows more: the device, its power or the link was down, or the edge node itself |
+| *Not in what the device sent* | the message came without that sensor |
+| *Came late* | it arrived later than *Late after* |
+
+**Full log (CSV)** has a line for every message that was due in the period, the good ones too: when it was due, measured and arrived,
+how many readings it should have and had, which are missing or marked bad, and why. All figures of the report are counted from this
+log, so they can be checked against it. A month of 8 stations that send every 10 minutes is about 35,000 lines.
+
 ## What is sent
 
-- A **PDF** to file, with the totals, a chart by day, every device and the outages.
-- Three **CSV** files: the devices, all outages with start and end, and every day.
+- A **PDF** to file, with the totals, a chart by day, every device, why messages are missing, and the outages.
+- Four **CSV** files: the devices, all outages with start and end, what failed and why, and every day. The full log can be large, so it
+  is not sent. Download it from the preview.
 
 <img src="images/delivery-report.png" width="560" alt="The first page of the report as a PDF">
 
@@ -50,7 +72,9 @@ Press **Preview** and pick *This month so far*. There is still time to repair wh
 - An outage says *No data from the device* or *Data came late*. The first can also be the edge node or its power: nothing was recorded, so
   the server cannot tell which.
 - Planned maintenance is not taken out of the figures. The CSV with the outages lets you do that by hand.
-- A reading that the [quality checks](data-quality.md) mark as bad still counts as delivered.
+- A reading that the [quality checks](data-quality.md) mark as bad still counts as delivered. The report says how many there were, and the log which.
+- Why data failed is recorded from the update that brought the log on, and by edge nodes once `smedge` is updated too. Before that, the
+  reason is *Nothing came from the device*.
 - How late data was is recorded from the update that brought this report on. The report says so when it covers a time before that.
 
 The [README](../README.md#data-delivery-and-uptime) has every detail of how it counts.

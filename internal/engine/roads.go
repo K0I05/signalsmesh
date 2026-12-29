@@ -56,7 +56,7 @@ var RoadLeads = []int{1, 3, 6, 12, 18, 24}
 // RunRoads looks after the public weather and makes the forecasts that are
 // due.
 func (e *Engine) RunRoads(ctx context.Context) error {
-	if err := e.runRoadWeather(ctx); err != nil {
+	if err := e.runWeather(ctx); err != nil {
 		return err
 	}
 	return e.runRoads(ctx, 0, 1)
@@ -125,6 +125,11 @@ func withSensors(s roadcast.Setup, station json.RawMessage) roadcast.Setup {
 		s.BelowDepth = *about.Subsurface[i].Depth / 100
 	}
 	return s
+}
+
+// runWeather gets all weather forecasts that are due.
+func (e *Engine) runWeather(ctx context.Context) error {
+	return errors.Join(e.runRoadWeather(ctx), e.runForecasts(ctx))
 }
 
 // runRoadWeather gets the public weather for the stations that need it.
@@ -281,9 +286,10 @@ func (e *Engine) runRoad(ctx context.Context, x roadSite, hour, now time.Time) e
 		return err
 	}
 	in := roadcast.Input{Road: x.setup.Road(x.place.Lat, x.place.Lon), Now: hour, Readings: readings, Before: x.Memory}
+	var weather []forecast
+	missing := map[string]string{}
 	if x.setup.Weather != roadcast.Station {
-		out.WeatherProblem, err = e.publicWeather(ctx, x, now, &in, &out.Run)
-		if err != nil {
+		if weather, missing, err = e.forecasts(ctx, x, now, hour, &out.Run); err != nil {
 			return err
 		}
 	}
@@ -293,36 +299,44 @@ func (e *Engine) runRoad(ctx context.Context, x roadSite, hour, now time.Time) e
 			return err
 		}
 	}
-	add := func(source string, in roadcast.Input) (*roadcast.Forecast, error) {
+	// All are worked out, so that they can be compared later.
+	made := map[string]*roadcast.Forecast{}
+	add := func(w forecast) error {
+		in.Weather = w.hours
 		f, err := roadcast.Make(in)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		body := store.RoadForecastBody{Hours: f.Hours, Measured: f.Measured}
-		if source == roadcast.Public {
-			body.Run = &out.Run
+		body := store.RoadForecastBody{Hours: f.Hours, Measured: f.Measured, Place: w.place}
+		if !w.run.IsZero() {
+			body.Run = &w.run
 		}
-		out.Forecasts = append(out.Forecasts, store.RoadForecast{Source: source, MadeAt: hour, RoadForecastBody: body})
+		out.Forecasts = append(out.Forecasts, store.RoadForecast{Source: w.source, MadeAt: hour, RoadForecastBody: body})
 		out.Memory = &f.Memory
-		return f, nil
+		made[w.source] = f
+		return nil
 	}
-	var best *roadcast.Forecast
-	source := roadcast.Station
-	if in.Weather != nil {
-		if best, err = add(roadcast.Public, in); err == nil {
-			source = roadcast.Public
+	var have []string
+	for _, w := range weather {
+		if err := add(w); err == nil {
+			have = append(have, w.source)
 		} else if errors.Is(err, roadcast.ErrNoWeather) {
-			out.WeatherProblem = err.Error()
+			missing[w.source] = err.Error()
 		}
 	}
-	in.Weather = nil
-	alone, err := add(roadcast.Station, in)
-	if best == nil {
-		best = alone
+	noneAlone := add(forecast{source: roadcast.Station})
+	source, problem, err := e.chooseForecast(ctx, x, now, have, missing)
+	if err != nil {
+		return err
+	}
+	best := made[source]
+	out.WeatherProblem = problem
+	if best != nil {
+		out.Source = source
 	}
 	values := map[string]any{}
 	if best == nil {
-		out.Problem, out.Soon = err.Error(), false
+		out.Problem, out.Soon = noneAlone.Error(), false
 		if new, _, err := e.db.RoadReadings(ctx, x.ID, x.setup, hour, now); err != nil {
 			return err
 		} else if len(readings) == 0 && len(new) > 0 {
@@ -414,7 +428,7 @@ func roadStreams(f *roadcast.Forecast, soon bool) (map[string]any, bool) {
 
 // scoreRoad compares what was forecast for this hour with what was measured.
 func (e *Engine) scoreRoad(ctx context.Context, id string, hour time.Time, readings []roadcast.Reading) ([]store.RoadScore, error) {
-	var road, grip *float64
+	var road, grip, air *float64
 	condition := ""
 	for _, r := range slices.Backward(readings) {
 		if hour.Sub(r.Time) > 20*time.Minute {
@@ -425,6 +439,9 @@ func (e *Engine) scoreRoad(ctx context.Context, id string, hour time.Time, readi
 		}
 		if grip == nil {
 			grip = r.Grip
+		}
+		if air == nil {
+			air = r.Air
 		}
 		if condition == "" {
 			condition = r.Condition
@@ -457,6 +474,10 @@ func (e *Engine) scoreRoad(ctx context.Context, id string, hour time.Time, readi
 		if grip != nil {
 			off := h.Grip - *grip
 			s.GripOff = &off
+		}
+		if air != nil {
+			off := h.Air - *air
+			s.AirOff = &off
 		}
 		out = append(out, s)
 	}

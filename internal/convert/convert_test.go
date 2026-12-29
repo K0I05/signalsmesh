@@ -96,3 +96,35 @@ func TestGet(t *testing.T) {
 		t.Fatal("out of range")
 	}
 }
+
+// Shaped like what Traccar forwards with forward.type json (public docs).
+const traccarPosition = `{
+  "position": {"id": 7, "deviceId": 3, "protocol": "osmand", "fixTime": "2026-12-28T10:00:00.000+00:00", "valid": true,
+    "latitude": 44.65, "longitude": -63.57, "altitude": 30.5, "speed": 10, "course": 271.5,
+    "attributes": {"ignition": true, "totalDistance": 1234567.89, "batteryLevel": 80, "motion": true}},
+  "device": {"id": 3, "name": "van-3", "uniqueId": "356307042441013", "status": "online"}
+}`
+
+func TestTraccar(t *testing.T) {
+	s, err := Spec{Preset: "traccar"}.Resolved()
+	if err != nil {
+		t.Fatal(err)
+	}
+	msgs, skipped, err := Convert(s, []byte(traccarPosition), time.Now())
+	if err != nil || skipped != 0 || len(msgs) != 1 {
+		t.Fatalf("%v %d %v", msgs, skipped, err)
+	}
+	m := msgs[0]
+	if m.Device != "van-3" || !m.TS.Equal(time.Date(2026, 12, 28, 10, 0, 0, 0, time.UTC)) {
+		t.Fatalf("%+v", m)
+	}
+	for k, v := range map[string]any{"latitude": 44.65, "longitude": -63.57, "altitude": 30.5, "speed": 18.52, "heading": 271.5, "ignition": true, "odometer": 1234.56789, "battery_level": 80.0} {
+		if m.Values[k] != v {
+			t.Errorf("%s = %v want %v", k, m.Values[k], v)
+		}
+	}
+	// An event of a vehicle has no position.
+	if _, skipped, err = Convert(s, []byte(`{"event":{"type":"deviceOnline"},"device":{"name":"van-3"}}`), time.Now()); err != nil || skipped != 1 {
+		t.Fatalf("event: %d %v", skipped, err)
+	}
+}

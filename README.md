@@ -194,7 +194,7 @@ must not buffer these answers or cut them off when they go on for long.
 An integration is a secret URL (`/api/v1/hooks/smi_...`) that another system posts JSON to, plus a
 converter that says where the device key, time and readings are. No code is run. Presets cover
 The Things Stack uplinks (`preset: ttn`) and ChirpStack's HTTP integration (`preset: chirpstack`,
-only `up` events are stored); for anything else, give paths:
+only `up` events are stored), and Traccar's position forwarding (`preset: traccar`, for [vehicles](#vehicles)); for anything else, give paths:
 
 ```json
 {"items": "readings", "device": "sensor.id", "time": "ts", "values": "data",
@@ -896,12 +896,12 @@ tab **Road forecast** of the station sets it up and shows it; the [guide](docs/r
 it did on real roads.
 
 ```json
-{"enabled": true, "weather": "public", "sensor": 1, "surface": "asphalt", "bridge": false, "skyView": 0.8, "traffic": 1, "salt": "yes"}
+{"enabled": true, "weather": "nws", "sensor": 1, "surface": "asphalt", "bridge": false, "skyView": 0.8, "traffic": 1, "salt": "yes"}
 ```
 
 | Setting | |
 | --- | --- |
-| `weather` | `public` (default): the forecast of Environment and Climate Change Canada for Canada and the north of the United States, corrected by the station. `station`: the station's own readings only, which is good for about 6 hours. If the public one is not to be had, the station's is used |
+| `weather` | Left out, the server uses the forecast that [did best at this station](docs/road-forecast.md#where-the-weather-comes-from). `public`: Environment and Climate Change Canada, for Canada and the north of the United States. `nws`: the National Weather Service, for the United States. `airport`: wind, clouds, rain and snow of an airport within 50 km, over one of those two. `own`: one that you send. `station`: the station's own readings only, which is good for about 6 hours. If the chosen one is not to be had, the best of the others is used |
 | `sensor` | which road sensor, 1 for `pavement1` |
 | `surface`, `bridge` | what the road is made of (`asphalt` or `concrete`) and whether air is below. Left out, they are what the station says |
 | `skyView` | share of the sky that the road sees, 0.1 to 1 |
@@ -911,10 +911,14 @@ it did on real roads.
 
 It writes these streams for alarms, dashboards and automations: `forecast.ice_soon` (1 when ice is likely within 6 hours and there
 is none yet), `forecast.salt_soon` (1 when the road freezes within 6 hours unless it is salted), `forecast.ice_chance_6h` and `forecast.ice_chance_12h` (%), `forecast.road_min_24h` (°C), `forecast.grip_min_24h`
-and `forecast.weather` (`public` or `station`). `GET /api/v1/devices/{id}/road-forecast` gives the hours, the last 12 hours of
+and `forecast.weather` (whose weather was used, as in `weather` above). `GET /api/v1/devices/{id}/road-forecast` gives the hours, the last 12 hours of
 readings and the scores. A share for all streams includes it. Forecasts are kept 14 days, scores 400 days.
 
-The server asks Environment Canada for a small area around the stations, four times a day, and sends no names. The forecast
+`PUT /api/v1/devices/{id}/weather-forecast` takes your own weather forecast for a station, see the
+[guide](docs/road-forecast.md#send-your-own-forecast).
+
+The server asks Environment Canada for a small area around the stations, four times a day, and `api.weather.gov` and
+`aviationweather.gov` for each place once an hour or less. It sends no names. The first forecast
 contains information licenced under the [Data Server End-use Licence](https://eccc-msc.github.io/open-data/licence/readme_en) of
 Environment and Climate Change Canada; keep that credit where you show it to others.
 
@@ -951,8 +955,8 @@ look at every second or third picture. The credit of [Road forecasts](#road-fore
 
 ### Public stations
 
-Weather, road and tide stations that others publish can be devices: **Add public stations** on the Devices page finds them on a map. The
-[guide](docs/public-stations.md) lists the sources and their limits. The server looks at each station every 10 to 12 minutes, less often
+Weather, road, air and water stations that others publish can be devices: **Add public stations** on the Devices page finds them on a map. The
+[guide](docs/public-stations.md) lists the sources and their limits. The server looks at each station every 10 to 30 minutes, less often
 while it has nothing (up to every 2 hours), and stores only what is new. A station that several workspaces have is asked for once.
 
 | Method | Path | |
@@ -964,9 +968,56 @@ while it has nothing (up to every 2 hours), and stores only what is new. A stati
 
 Streams have the names and units of our own stations: `temperature`, `dewpoint`, `humidity`, `pressure`, `pressure_sea_level`,
 `wind_speed`, `wind_gust`, `wind_direction`, `visibility`, `precipitation_1h`, `pavement1.surface_temperature` and so on. Tide gauges have
-`water_level` and `water_level_predicted`, in m. The server needs a way out to `aviationweather.gov`, `api.weather.gc.ca`,
-`dd.weather.gc.ca`, `api.weather.gov`, `mesonet.agron.iastate.edu` and `api.tidesandcurrents.noaa.gov`; it tells them nothing about you.
+`water_level` and `water_level_predicted`, in m. Buoys, rivers and the air have the names of the [packs](docs/air-water-sea.md) for them. The
+server needs a way out to `aviationweather.gov`, `api.weather.gc.ca`, `dd.weather.gc.ca`, `api.weather.gov`, `mesonet.agron.iastate.edu`,
+`api.tidesandcurrents.noaa.gov`, `www.ndbc.noaa.gov`, `api-iwls.dfo-mpo.gc.ca` and `api.waterdata.usgs.gov`; it tells them nothing about
+you.
 `SIGNALSMESH_STATION_FEEDS=false` switches all of it off.
+
+### Vehicles
+
+A device with the server attribute `vehicle` is a vehicle: the page **Vehicles** shows where it is, its trips and what it plowed and
+spread. The [guide](docs/vehicles.md) shows how to add one. The attribute can be empty (`{}`):
+
+```json
+{"kind": "plow", "plate": "AC 410",
+ "inputs": {"1": {"stream": "plow.down"}, "2": {"stream": "spreader.on", "invert": true},
+            "9": {"stream": "spreader.rate", "scale": 0.1}}}
+```
+
+`kind` is `plow`, `truck`, `van`, `car`, `bus`, `trailer`, `machine` or `other`. `inputs` is for a tracker that connects to the server
+itself: it turns the numbers the tracker gives its values (AVL IDs) into streams, with `scale`, `offset`, `invert` for contacts and
+`signed` for values that can be below zero. The ignition (239), odometer (16), voltages (66 and 67) and signal (21) need no entry.
+
+Whoever sends the readings, these streams count:
+
+| Stream | |
+| --- | --- |
+| `latitude`, `longitude` | degrees; a vehicle is where these say, even if someone set a position by hand |
+| `speed`, `heading` | km/h, degrees from north; worked out from the positions if they are missing |
+| `ignition` | true with the engine on |
+| `plow.down`, `spreader.on` | true or 1 while it works |
+| `spreader.rate`, `spreader.liquid_rate` | kg and L per km driven |
+| `spreader.material` | a word, like `salt` |
+
+A value that is not repeated holds for an hour. A position every 10 seconds or so while driving is good; with more than 5 minutes between
+two, nothing is known about the way in between.
+
+**Trackers that connect themselves.** `SIGNALSMESH_TRACKER_ADDR=:5027` takes connections of Teltonika trackers over TCP, with Codec 8 and
+Codec 8 Extended. Each vehicle needs the IMEI of its tracker; others are turned away. A record is confirmed once it is stored, so a tracker
+keeps what the server could not take. The IMEI is all a tracker says about who it is, and it is no secret: keep the port to a private APN or
+VPN. `SIGNALSMESH_TRACKER_TLS_ADDR=:5028` takes encrypted connections with the certificate of MQTT, which hides the positions on the way but
+does not prove who sends them. UDP and commands to trackers are not supported. In Helm: `tracker.enabled`.
+
+**Other makes** come in through Traccar with an integration of the preset `traccar`.
+
+**Road service.** Each drive of a vehicle along an asset with the label `kind=road-segment` and a `path` is kept as a pass, with the parts
+that were plowed and treated. From the passes the server writes `service.hours_since_plowed` and `service.hours_since_treated` on the road,
+every 5 minutes: hours since at least 80 % of it was served in both directions, or in one if the server attribute `oneway` is `true`.
+Passes of the last 7 days count; older ones stay in the record. The vehicles of a workspace serve its roads, and those of the workspaces
+inside it and around it.
+
+`smctl truck-sim --imei ... --path "lat,lon lat,lon"` plays the tracker of a plow truck.
 
 ### LoRaWAN network server
 
@@ -1035,10 +1086,12 @@ and regions other than US915 and EU868.
 | `SIGNALSMESH_LORAWAN_REGION` | `US915` (or `EU868`) |
 | `SIGNALSMESH_LORAWAN_NETID` | `000000` (private network) |
 | `SIGNALSMESH_LORAWAN_SUBBAND` | `2` (US915 sub-band set up on Basic Station gateways) |
+| `SIGNALSMESH_TRACKER_ADDR` | unset (off); like `:5027`, the TCP address for [GPS trackers of vehicles](#vehicles) |
+| `SIGNALSMESH_TRACKER_TLS_ADDR` | unset (off); like `:5028`, the same with encryption, using the certificate of MQTT |
 | `SIGNALSMESH_IMAGE_KEEP_DAYS` | `30` (days camera pictures are kept; `0` keeps them for good) |
 | `SIGNALSMESH_SIGNAL_LOG_DAYS` | `90` (days the event logs of traffic signals are kept; `0` keeps them for good) |
 | `SIGNALSMESH_WEATHER_URL` | `https://geo.weather.gc.ca/geomet`, the public weather service for [road forecasts](#road-forecasts) and the [radar](#weather-radar); `off` for none |
-| `SIGNALSMESH_STATION_FEEDS` | `true`; `false` to leave out [public stations](#public-stations) |
+| `SIGNALSMESH_STATION_FEEDS` | `true`; `false` to leave out [public stations](#public-stations), and the American and airport forecasts for [road forecasts](#road-forecasts) |
 | `SIGNALSMESH_MAP_TILES` | `https://tile.openstreetmap.org/{z}/{x}/{y}.png`; your own tile server for private or offline sites, `off` for no background |
 | `SIGNALSMESH_MAP_ATTRIBUTION` | OpenStreetMap's credit; the credit your tile server asks for, as HTML |
 | `SIGNALSMESH_ANTHROPIC_API_KEY` | unset; install-wide key for the assistant (a workspace secret `ANTHROPIC_API_KEY` wins) |
@@ -1190,7 +1243,13 @@ token or a sign-in session).
 | GET, PUT | `/api/v1/devices/{id}/images/settings` | How long this camera's pictures stay (`keepDays`), and what they take up |
 | GET | `/api/v1/signals` | Traffic signals with an event log, each phase summed up over the last day |
 | POST | `/api/v1/devices/{id}/signal-events` | Add an event log in CSV (`?timezone=`) |
+| GET | `/api/v1/vehicles` | Vehicles with their last position and work (`workspace` and those inside it) |
+| GET | `/api/v1/devices/{id}/trips` | Trips and track of a vehicle (`from`, `to`, at most two days) |
+| PUT, DELETE | `/api/v1/devices/{id}/tracker` | The tracker of a vehicle: `{"imei": "..."}` |
+| GET | `/api/v1/road-service` | When each road was last plowed and treated (`workspace`; sums `from`, `to`, the last day unless given) |
+| GET | `/api/v1/road-service/{id}` | The passes over a road (`from`, `to`, at most a month) |
 | GET | `/api/v1/devices/{id}/signal-performance` | How a signal did (`from`, `to`, at most a day; `phase` for its cycles and arrivals) |
+| POST | `/api/v1/device/failures` | For edge nodes: what could not be read, and why |
 | POST | `/api/v1/device/signal-events` | For devices: the same CSV |
 | POST | `/api/v1/auth/login`, `/auth/login/verify` | Email and password, then a two-factor or recovery code if on |
 | GET | `/api/v1/auth/providers` | Sign-in options (SSO providers, sign-up open) and branding |
@@ -1461,22 +1520,27 @@ With `"kind": "delivery"` a report compares the data that came with what a contr
 
 | Figure | Is |
 | --- | --- |
-| **Delivery** | what came, of what was expected: one for each `every`. Late data counts. More than expected does not make up for a gap (it is `extra` in the CSV), and what comes less than half an `every` apart counts as one. Expected is always received and missing together |
+| **Delivery** | what came, of what was expected: one message for each `every`, and in it one reading of each stream that the device sends itself. The target is for both. Late data counts. More than expected does not make up for a gap (it is `extra` in the CSV), and what comes less than half an `every` apart counts as one. Expected is always received and missing together |
 | **Uptime** | the share of time in which the device was not silent for longer than `downAfter` (default three times `every`). An outage begins when the first missing value was due |
 | **Feed** | the share of time in which its data also arrived in time, at most `lateAfter` (default `15m`, at least `1m`) after it was measured |
 
 - `every` comes from the label `report_every` of a device, else from the report. If neither says, it is estimated from what the
   device sent, or from the other devices for one that sent nothing, and the report says so. For a contract, set it.
-- Without `streams`, the report counts messages, each with all that a device measured at that time. To count data points, name the
-  streams, or give `["*"]` for every stream that a device sends itself. Each is then expected at every interval, on a line of its own, so
-  leave out those that are only sent on a change. Uptime and feed always go by all that a device sends. Results that the server adds to a device never count.
+- `streams` names the ones whose readings count, each on a line of its own; `["*"]` is all of them with a line for each. Each is expected at
+  every interval, so leave out those that are only sent on a change. A stream that is new in the period counts from its first value on.
+  Uptime and feed always go by all that a device sends. Results that the server adds to a device never count.
+- `GET /api/v1/reports/{id}/log` is the log behind the figures: a line for each message that was due, `received`, `incomplete` (without some
+  readings), `late` or `missing`, with the reason. `?failures=true` leaves out what was received well.
+- Reasons come from the server, which notes what it refuses, and from edge nodes, which report readings that failed, also after an outage of the
+  link. Other programs can do the same: `POST /api/v1/device/failures` takes a JSON object on each line, `{"ts": "2026-01-02T15:04:05Z", "reason": "no answer"}`.
+  The time is that of the reading that failed; there is one reason for each time. What `smedge` drops because its buffer is full is not noted.
 - A device added in the period counts from its first data on, or from when it was added if it sent none. Deleted devices are not in the report.
 - Percentages are cut off, not rounded, so 97.996 shows as 97.99 and misses a target of 98.
-- The email has the totals, the devices below a target and the longest outages. The CSV files have a line per device or stream, all
-  outages, and every day; the PDF has the totals, a chart by day, the devices and up to 200 outages.
+- The email has the totals, the devices below a target and the longest outages. The CSV files have a line per device and stream, all
+  outages, what failed (up to 2,000 stretches of a device), and every day; the PDF has the totals, a chart by day, the devices, the reasons and up to 200 outages.
 - When data arrived is kept for samples that come more than a minute late, from the update that added this on. Before that, all counts as in time.
 - Readings that the [quality checks](#quality-checks) mark as bad count as delivered. Planned maintenance is not taken out.
-- On 4 cores with the database on the same computer, a month of 20 devices with 5 values a minute each took under 2 seconds.
+- On 4 cores with the database on the same computer, a month of 20 devices with 5 values a minute each took under 2 seconds, and its log of 860,000 lines 5.
 
 ## Quotas and usage
 
@@ -1588,6 +1652,7 @@ smctl send --device-token smd_... temperature=21.5 door=false
 smctl devices import hangar-7 -f devices.csv -o tokens.csv
 smctl sync pull ./config            # one <slug>.yaml per workspace, ready for Git
 smctl sync push ./config --dry-run  # exit code 2 when there are changes
+smctl truck-sim --path "44.65,-63.57 44.70,-63.60"  # plays the GPS tracker of a plow truck
 smctl import-thingsboard --url https://tb.example.com --workspace acme --history 720h
 ```
 
@@ -2219,6 +2284,8 @@ internal/modbus      Modbus TCP client and in-memory server
 internal/plc         PLC clients: Siemens S7, EtherNet/IP tags (Rockwell, Omron), MELSEC and FINS
 internal/bacnet      BACnet/IP client (Who-Is, ReadProperty(Multiple), WriteProperty, segmentation) and test device
 internal/ntcip       NTCIP client for signs, detectors, counters, ramp meters, weather stations, lighting and roadside units, and test device
+internal/vehicle     trips of vehicles, and their passes over roads
+internal/tracker     GPS trackers that connect themselves (Teltonika Codec 8 and 8 Extended)
 internal/signalperf  event logs of traffic signals and the measures worked out from them
 internal/onvif       ONVIF client: finding cameras, their pictures and streams, pan, tilt and zoom
 internal/video       live video on its way from edge nodes to viewers

@@ -62,6 +62,7 @@ type Store struct {
 	live       *liveBuf
 	ingest     *ingester  // nil inside InTx
 	sent       *sentCache // nil inside InTx, which may be rolled back
+	refused    *refusals
 }
 
 // InTx runs fn with a Store whose every call is part of one transaction,
@@ -75,7 +76,7 @@ func (s *Store) InTx(ctx context.Context, fn func(tx *Store) error) error {
 				return err
 			}
 		}
-		return fn(&Store{db: tx, pool: s.pool, quotaCache: s.quotaCache, typeCache: s.typeCache, quality: s.quality, live: s.live})
+		return fn(&Store{db: tx, pool: s.pool, quotaCache: s.quotaCache, typeCache: s.typeCache, quality: s.quality, live: s.live, refused: s.refused})
 	})
 }
 
@@ -116,12 +117,14 @@ func Open(ctx context.Context, url string) (*Store, error) {
 	s := &Store{db: db, pool: db, quotaCache: &quotaCache{}, typeCache: &typeCache{}, quality: &qualityCache{}, sent: &sentCache{known: map[sentStream]bool{}}}
 	s.startLive()
 	s.startIngest()
+	s.startRefusals()
 	return s, nil
 }
 
 // Close releases the pool.
 func (s *Store) Close() {
 	s.stopIngest()
+	s.stopRefusals()
 	s.stopLive()
 	s.pool.Close()
 }
