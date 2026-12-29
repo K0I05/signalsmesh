@@ -35,7 +35,7 @@ type Agent struct {
 	now  func() time.Time
 
 	mu         sync.Mutex
-	queues     map[string]*queueState // by device token, and "events <token>" for the log of a signal
+	queues     map[string]*queueState // by device token, "events <token>" for the log of a signal, and "failures <token>"
 	polls      map[string]*pollState  // by source name
 	unreported *journal
 
@@ -50,7 +50,7 @@ type Agent struct {
 type queueState struct {
 	name        string
 	token       string
-	path        string // on the server, where lines of CSV go; empty for readings
+	path        string // on the server, where lines go that are not readings
 	q           *Queue
 	lastForward time.Time
 	lastError   string
@@ -91,6 +91,9 @@ func New(cfg *Config, log *slog.Logger) (*Agent, error) {
 			return nil, err
 		}
 		a.polls[src.Name()] = &pollState{src: src}
+		if err := a.openFailures(src.Token(), src.Name()); err != nil {
+			return nil, err
+		}
 	}
 	for i := range cfg.Cameras {
 		c, err := openCamera(cfg, &cfg.Cameras[i])
@@ -560,6 +563,9 @@ func (a *Agent) record(ps *pollState, ts time.Time, values map[string]any, errs 
 	if len(errs) > 0 {
 		a.log.Warn("read failed", "kind", ps.src.Kind(), "device", ps.src.Name(), "err", errors.Join(errs...))
 	}
+	if len(errs) > 0 {
+		a.addFailure(ps.src.Token(), ts, failureText(len(values) > 0, errs))
+	}
 	if len(values) == 0 {
 		return
 	}
@@ -642,6 +648,8 @@ func (a *Agent) forwardOne(ctx context.Context, key string) {
 			backoff := 0 * time.Second
 			if status == http.StatusUnauthorized || status == http.StatusTooManyRequests {
 				backoff = time.Minute
+			} else if status == http.StatusNotFound && qs.path != "" {
+				backoff = time.Hour // a server that is older than this program
 			}
 			qs.retryAt = a.now().Add(backoff)
 			a.mu.Unlock()
@@ -884,11 +892,13 @@ func (a *Agent) localIngest(w http.ResponseWriter, r *http.Request) {
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, ingest.MaxBatch))
 	if err != nil {
+		a.refused(token, "payload too large or unreadable")
 		fail(http.StatusRequestEntityTooLarge, "payload too large or unreadable")
 		return
 	}
 	samples, err := ingest.ParseMany(body, a.now())
 	if err != nil {
+		a.refused(token, err.Error())
 		fail(http.StatusBadRequest, err.Error())
 		return
 	}

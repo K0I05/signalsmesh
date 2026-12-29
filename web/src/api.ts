@@ -1268,9 +1268,9 @@ export interface PlanItem {
   action: 'create' | 'update' | 'unchanged'
 }
 
-// reportPDF fetches a report's PDF for the last full period, or the present one so far.
-export async function reportPDF(id: string, current = false): Promise<Blob> {
-  const res = await fetch(`/api/v1/reports/${id}/pdf${current ? '?current=true' : ''}`, { headers: { Authorization: `Bearer ${auth.token}` } })
+// reportFile fetches a report's PDF, or the log of a delivery report, for the last full period or the present one so far.
+export async function reportFile(id: string, what: 'pdf' | 'log', current = false): Promise<Blob> {
+  const res = await fetch(`/api/v1/reports/${id}/${what}${current ? '?current=true' : ''}`, { headers: { Authorization: `Bearer ${auth.token}` } })
   if (!res.ok) {
     const body = await res.json().catch(() => ({}))
     throw new ApiError(body.error ?? `Request failed (${res.status})`, res.status)
@@ -1572,7 +1572,7 @@ export const api = {
   updateReport: (r: Report) => put<Report>(`/api/v1/reports/${r.id}`, { name: r.name, spec: r.spec, enabled: r.enabled }),
   deleteReport: (id: string) => del(`/api/v1/reports/${id}`),
   previewReport: (id: string, current = false) =>
-    request<{ from: string; to: string; text: string; csv: string }>(`/api/v1/reports/${id}/preview${current ? '?current=true' : ''}`),
+    request<{ from: string; to: string; text: string; csv: string; failures?: string }>(`/api/v1/reports/${id}/preview${current ? '?current=true' : ''}`),
   sendReport: (id: string) => post<void>(`/api/v1/reports/${id}/send`),
 
   // Starter packs

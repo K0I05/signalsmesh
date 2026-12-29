@@ -213,56 +213,33 @@ func showPercent(p float64) string {
 	return strconv.FormatFloat(math.Floor(p*100+1e-6)/100, 'f', 2, 64)
 }
 
-// count compares the times with one value every so often in [from, to). What
-// comes more often than that does not make up for gaps, and values close
-// together, such as a message in two parts, are one.
-func count(times []time.Time, gaps []timeSpan, every time.Duration, from, to time.Time) tally {
-	if !from.Before(to) {
-		return tally{}
-	}
-	t := tally{expected: int(math.Round(float64(to.Sub(from)) / float64(every)))}
-	i, _ := slices.BinarySearchFunc(times, from, time.Time.Compare)
-	var last time.Time
-	came := 0
-	for _, at := range times[i:] {
-		if !at.Before(to) {
-			break
-		}
-		if last.IsZero() || at.Sub(last) >= every/2 {
-			came++
-			last = at
-		}
-	}
-	gaps = clamp(gaps, from, to)
-	most := t.expected - int(math.Round(float64(total(gaps))/float64(every)))
-	// A gap is seldom a whole number of values long. What rounding that makes
-	// of it, at most one value each, is no reason to doubt the count.
-	if came > most+len(gaps) {
-		t.received = max(0, most)
-	} else {
-		t.received = min(came, t.expected)
-	}
-	t.extra = came - t.received
-	return t
-}
-
 // deliveryRow is a stream of a device, or all it sent.
 type deliveryRow struct {
-	stream string // empty: anything it sent
+	stream string // or messages, or readings for all streams together
 	tally
 	days []tally
 }
 
+const (
+	rowMessages = "messages"
+	rowReadings = "readings"
+)
+
 // deviceDelivery is how one device did.
 type deviceDelivery struct {
-	name     string
-	every    time.Duration // 0: not known, because it sent next to nothing
-	source   string        // where that comes from: label, report, estimate, or others, which it is taken to be like
-	from     time.Time     // later than the period's for a new device
-	rows     []deliveryRow
+	id, name string
+	every    time.Duration  // 0: not known, because it sent next to nothing
+	source   string         // where that comes from: label, report, estimate, or others, which it is taken to be like
+	from     time.Time      // later than the period's for a new device
+	rows     []deliveryRow  // messages, readings, and streams if the report names some
+	bad      int            // of the readings that came, those marked bad
+	failures []failure      // what did not come as it should
+	cut      bool           // there are more
+	causes   map[string]int // reasons for missing messages, with how many
 	late     int
 	down     []timeSpan // the device sent nothing
 	feedDown []timeSpan // nothing came in time, for whatever reason
+	log      *deliveryLog
 }
 
 func (d deviceDelivery) counted(to time.Time) time.Duration { return max(0, to.Sub(d.from)) }
@@ -283,6 +260,7 @@ type delivery struct {
 	spec      ReportSpec
 	loc       *time.Location
 	from, to  time.Time // to is now while the period is not over
+	now       time.Time
 	devices   []deviceDelivery
 	days      []timeSpan
 	allDown   []timeSpan // nothing came from any device
@@ -296,7 +274,7 @@ func (e *Engine) delivery(ctx context.Context, r store.Report, spec ReportSpec, 
 	if err != nil {
 		return nil, err
 	}
-	d := &delivery{name: r.Name, spec: spec, loc: loc, from: from, to: earlier(to, now), lateAfter: usualLate}
+	d := &delivery{name: r.Name, spec: spec, loc: loc, from: from, to: earlier(to, now), now: now, lateAfter: usualLate}
 	if late, ok := parseSpan(spec.LateAfter); ok {
 		d.lateAfter = late
 	}
@@ -315,7 +293,7 @@ func (e *Engine) delivery(ctx context.Context, r store.Report, spec ReportSpec, 
 	devs := slices.DeleteFunc(all, func(x model.Resource) bool { return x.Kind != model.KindDevice })
 	d.devices = make([]deviceDelivery, len(devs))
 	if err := each(len(devs), func(i int) (err error) {
-		d.devices[i], err = e.deviceDelivery(ctx, d, devs[i], now, 0)
+		d.devices[i], err = e.deviceDelivery(ctx, d, devs[i], now, 0, false)
 		return err
 	}); err != nil {
 		return nil, err
@@ -325,7 +303,7 @@ func (e *Engine) delivery(ctx context.Context, r store.Report, spec ReportSpec, 
 	if every := usual(d.devices); every > 0 {
 		if err := each(len(devs), func(i int) (err error) {
 			if d.devices[i].every == 0 {
-				d.devices[i], err = e.deviceDelivery(ctx, d, devs[i], now, every)
+				d.devices[i], err = e.deviceDelivery(ctx, d, devs[i], now, every, false)
 			}
 			return err
 		}); err != nil {
@@ -386,9 +364,9 @@ func typical(times []time.Time) time.Duration {
 }
 
 // deviceDelivery works out how one device did. others is how often others send,
-// for one of which nothing tells; 0 for not known.
-func (e *Engine) deviceDelivery(ctx context.Context, d *delivery, dev model.Resource, now time.Time, others time.Duration) (deviceDelivery, error) {
-	x := deviceDelivery{name: dev.Name, from: d.from}
+// for one of which nothing tells; 0 for not known. The log is kept if asked for.
+func (e *Engine) deviceDelivery(ctx context.Context, d *delivery, dev model.Resource, now time.Time, others time.Duration, keepLog bool) (deviceDelivery, error) {
+	x := deviceDelivery{id: dev.ID, name: dev.Name, from: d.from}
 	sent, err := e.db.SentStreams(ctx, dev.ID)
 	if err != nil {
 		return x, err
@@ -456,30 +434,17 @@ func (e *Engine) deviceDelivery(ctx context.Context, d *delivery, dev model.Reso
 	slices.SortFunc(inTime, time.Time.Compare)
 	x.feedDown = union(append(clamp(silences(inTime, every, limit, x.from, until), x.from, d.to), x.down...))
 
-	add := func(stream string, times []time.Time) {
-		row := deliveryRow{stream: stream, days: make([]tally, len(d.days))}
-		if x.every > 0 {
-			gaps := silences(times, every, every*3/2, x.from, until)
-			row.tally = count(times, gaps, every, x.from, d.to)
-			for i, day := range d.days {
-				row.days[i] = count(times, gaps, every, later(day.from, x.from), day.to)
-			}
-		}
-		x.rows = append(x.rows, row)
+	if x.every == 0 {
+		x.rows = append(x.rows, deliveryRow{stream: rowMessages, days: make([]tally, len(d.days))}, deliveryRow{stream: rowReadings, days: make([]tally, len(d.days))})
+		return x, nil
 	}
-	streams := d.spec.Streams
-	if d.eachStream() {
-		streams = sent
+	l, err := e.deliveryLog(ctx, d, &x, dev, sent, times, lateAt, now)
+	if err != nil {
+		return x, err
 	}
-	if len(streams) == 0 {
-		add("", times)
-	}
-	for _, stream := range streams {
-		times, err := e.db.SampleTimes(ctx, dev.ID, []string{stream}, d.from.Add(-limit), until)
-		if err != nil {
-			return x, err
-		}
-		add(stream, times)
+	x.failures, x.cut = l.failures(mostFailures)
+	if keepLog {
+		x.log = l
 	}
 	return x, nil
 }
@@ -529,18 +494,18 @@ func (d *delivery) outages() []outage {
 }
 
 // sum adds up all devices.
-func (d *delivery) sum() (t tally, uptime, feed float64) {
+func (d *delivery) sum() (messages, readings tally, bad int, uptime, feed float64) {
 	var counted, up, fed float64
 	for _, x := range d.devices {
-		for _, r := range x.rows {
-			t.add(r.tally)
-		}
+		messages.add(x.rows[0].tally)
+		readings.add(x.rows[1].tally)
+		bad += x.bad
 		all := x.counted(d.to)
 		counted += float64(all)
 		up += float64(all - total(x.down))
 		fed += float64(all - total(x.feedDown))
 	}
-	return t, percent(up, counted), percent(fed, counted)
+	return messages, readings, bad, percent(up, counted), percent(fed, counted)
 }
 
 func (d *delivery) eachStream() bool { return slices.Contains(d.spec.Streams, everyStream) }
@@ -573,7 +538,7 @@ func (d *delivery) misses(x deviceDelivery) []string {
 
 // facts are the lines that sum up the report, as pairs of a name and a value.
 func (d *delivery) facts() [][2]string {
-	sum, uptime, feed := d.sum()
+	messages, readings, bad, uptime, feed := d.sum()
 	t := d.targets()
 	show := func(p, target float64) string {
 		if math.IsNaN(p) {
@@ -587,13 +552,18 @@ func (d *delivery) facts() [][2]string {
 		}
 		return s
 	}
-	counted := "Data points"
-	if len(d.spec.Streams) == 0 {
-		counted = "Messages" // each with all that a device measured
+	count := func(t tally) string {
+		return fmt.Sprintf("%s expected, %s received, %s missing", thousands(t.expected), thousands(t.received), thousands(t.missing()))
+	}
+	came := count(readings)
+	if bad > 0 {
+		came += fmt.Sprintf(" (%s of the received marked bad)", thousands(bad))
 	}
 	out := [][2]string{
-		{"Data delivery", show(sum.percent(), t.Delivery)},
-		{counted, fmt.Sprintf("%s expected, %s received, %s missing", thousands(sum.expected), thousands(sum.received), thousands(sum.missing()))},
+		{"Messages delivered", show(messages.percent(), t.Delivery)},
+		{"Messages", count(messages)},
+		{"Readings delivered", show(readings.percent(), t.Delivery)},
+		{"Sensor readings", came},
 		{"Data feed in time", show(feed, t.Feed)},
 		{"Device uptime", show(uptime, t.Uptime)},
 	}
@@ -664,6 +634,16 @@ func (d *delivery) text() string {
 	for _, f := range d.facts() {
 		fmt.Fprintf(&b, "%s: %s\n", f[0], f[1])
 	}
+	if causes := d.causes(); len(causes) > 0 {
+		b.WriteString("\nWhy messages are missing:\n")
+		for i, c := range causes {
+			if i == 10 {
+				fmt.Fprintf(&b, "- and %d more reasons\n", len(causes)-i)
+				break
+			}
+			fmt.Fprintf(&b, "- %s: %s\n", c.reason, thousands(c.n))
+		}
+	}
 	const most = 20
 	n := 0
 	for _, x := range d.devices {
@@ -728,7 +708,7 @@ func (d *delivery) csv() ([]byte, error) {
 			if x.every > 0 {
 				points = []string{strconv.Itoa(r.expected), strconv.Itoa(r.received), strconv.Itoa(r.missing()), showPercent(r.percent()), strconv.Itoa(r.extra)}
 			}
-			row := append([]string{csvSafe(x.name), cmp.Or(r.stream, "messages"), every, x.source}, points...)
+			row := append([]string{csvSafe(x.name), r.stream, every, x.source}, points...)
 			rows = append(rows, append(row, strconv.Itoa(x.late), showPercent(x.feed(d.to)), showPercent(x.uptime(d.to)),
 				strconv.Itoa(len(x.down)), minutes(total(x.down)), minutes(longest), d.local(x.from), strings.Join(d.misses(x), " ")))
 		}
@@ -745,13 +725,11 @@ func (d *delivery) outagesCSV() ([]byte, error) {
 	return table([]string{"device", "start", "end", "minutes", "what"}, rows)
 }
 
-// day adds up all devices for one day.
+// day adds up the messages of all devices for one day.
 func (d *delivery) day(i int) tally {
 	var t tally
 	for _, x := range d.devices {
-		for _, r := range x.rows {
-			t.add(r.days[i])
-		}
+		t.add(x.rows[0].days[i])
 	}
 	return t
 }
@@ -763,7 +741,7 @@ func (d *delivery) daysCSV() ([]byte, error) {
 		for _, x := range d.devices {
 			for _, r := range x.rows {
 				if t := r.days[i]; t.expected > 0 {
-					rows = append(rows, []string{date, csvSafe(x.name), cmp.Or(r.stream, "messages"), strconv.Itoa(t.expected), strconv.Itoa(t.received), strconv.Itoa(t.missing()), showPercent(t.percent())})
+					rows = append(rows, []string{date, csvSafe(x.name), r.stream, strconv.Itoa(t.expected), strconv.Itoa(t.received), strconv.Itoa(t.missing()), showPercent(t.percent())})
 				}
 			}
 		}
@@ -778,7 +756,7 @@ func (d *delivery) files(name string) ([]Attachment, error) {
 		for _, f := range []struct {
 			end  string
 			make func() ([]byte, error)
-		}{{"", d.csv}, {"-outages", d.outagesCSV}, {"-days", d.daysCSV}} {
+		}{{"", d.csv}, {"-outages", d.outagesCSV}, {"-failures", d.failuresCSV}, {"-days", d.daysCSV}} {
 			b, err := f.make()
 			if err != nil {
 				return nil, err

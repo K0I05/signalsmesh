@@ -469,11 +469,13 @@ func (s *Server) ingestHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, ingest.MaxBatch))
 	if err != nil {
+		s.db.Refused(d.ID, "payload too large or unreadable")
 		writeError(w, http.StatusRequestEntityTooLarge, "payload too large or unreadable")
 		return
 	}
 	samples, err := ingest.ParseMany(body, s.now())
 	if err != nil {
+		s.db.Refused(d.ID, err.Error())
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
