@@ -192,7 +192,7 @@ must not buffer these answers or cut them off when they go on for long.
 An integration is a secret URL (`/api/v1/hooks/smi_...`) that another system posts JSON to, plus a
 converter that says where the device key, time and readings are. No code is run. Presets cover
 The Things Stack uplinks (`preset: ttn`) and ChirpStack's HTTP integration (`preset: chirpstack`,
-only `up` events are stored); for anything else, give paths:
+only `up` events are stored), and Traccar's position forwarding (`preset: traccar`, for [vehicles](#vehicles)); for anything else, give paths:
 
 ```json
 {"items": "readings", "device": "sensor.id", "time": "ts", "values": "data",
@@ -889,6 +889,51 @@ All servers together make at most 80,000 requests a day to the weather service, 
 maps stop at 50,000 and warnings at 70,000, so that road forecasts go on. With places in more than about 6 areas of 5 degrees, warnings
 look at every second or third picture. The credit of [Road forecasts](#road-forecasts) applies to the radar too.
 
+### Vehicles
+
+A device with the server attribute `vehicle` is a vehicle: the page **Vehicles** shows where it is, its trips and what it plowed and
+spread. The [guide](docs/vehicles.md) shows how to add one. The attribute can be empty (`{}`):
+
+```json
+{"kind": "plow", "plate": "AC 410",
+ "inputs": {"1": {"stream": "plow.down"}, "2": {"stream": "spreader.on", "invert": true},
+            "9": {"stream": "spreader.rate", "scale": 0.1}}}
+```
+
+`kind` is `plow`, `truck`, `van`, `car`, `bus`, `trailer`, `machine` or `other`. `inputs` is for a tracker that connects to the server
+itself: it turns the numbers the tracker gives its values (AVL IDs) into streams, with `scale`, `offset`, `invert` for contacts and
+`signed` for values that can be below zero. The ignition (239), odometer (16), voltages (66 and 67) and signal (21) need no entry.
+
+Whoever sends the readings, these streams count:
+
+| Stream | |
+| --- | --- |
+| `latitude`, `longitude` | degrees; a vehicle is where these say, even if someone set a position by hand |
+| `speed`, `heading` | km/h, degrees from north; worked out from the positions if they are missing |
+| `ignition` | true with the engine on |
+| `plow.down`, `spreader.on` | true or 1 while it works |
+| `spreader.rate`, `spreader.liquid_rate` | kg and L per km driven |
+| `spreader.material` | a word, like `salt` |
+
+A value that is not repeated holds for an hour. A position every 10 seconds or so while driving is good; with more than 5 minutes between
+two, nothing is known about the way in between.
+
+**Trackers that connect themselves.** `SIGNALSMESH_TRACKER_ADDR=:5027` takes connections of Teltonika trackers over TCP, with Codec 8 and
+Codec 8 Extended. Each vehicle needs the IMEI of its tracker; others are turned away. A record is confirmed once it is stored, so a tracker
+keeps what the server could not take. The IMEI is all a tracker says about who it is, and it is no secret: keep the port to a private APN or
+VPN. `SIGNALSMESH_TRACKER_TLS_ADDR=:5028` takes encrypted connections with the certificate of MQTT, which hides the positions on the way but
+does not prove who sends them. UDP and commands to trackers are not supported. In Helm: `tracker.enabled`.
+
+**Other makes** come in through Traccar with an integration of the preset `traccar`.
+
+**Road service.** Each drive of a vehicle along an asset with the label `kind=road-segment` and a `path` is kept as a pass, with the parts
+that were plowed and treated. From the passes the server writes `service.hours_since_plowed` and `service.hours_since_treated` on the road,
+every 5 minutes: hours since at least 80 % of it was served in both directions, or in one if the server attribute `oneway` is `true`.
+Passes of the last 7 days count; older ones stay in the record. The vehicles of a workspace serve its roads, and those of the workspaces
+inside it and around it.
+
+`smctl truck-sim --imei ... --path "lat,lon lat,lon"` plays the tracker of a plow truck.
+
 ### LoRaWAN network server
 
 SignalsMesh can be the LoRaWAN network server itself, so gateways talk to it directly with no The
@@ -956,6 +1001,8 @@ and regions other than US915 and EU868.
 | `SIGNALSMESH_LORAWAN_REGION` | `US915` (or `EU868`) |
 | `SIGNALSMESH_LORAWAN_NETID` | `000000` (private network) |
 | `SIGNALSMESH_LORAWAN_SUBBAND` | `2` (US915 sub-band set up on Basic Station gateways) |
+| `SIGNALSMESH_TRACKER_ADDR` | unset (off); like `:5027`, the TCP address for [GPS trackers of vehicles](#vehicles) |
+| `SIGNALSMESH_TRACKER_TLS_ADDR` | unset (off); like `:5028`, the same with encryption, using the certificate of MQTT |
 | `SIGNALSMESH_IMAGE_KEEP_DAYS` | `30` (days camera pictures are kept; `0` keeps them for good) |
 | `SIGNALSMESH_SIGNAL_LOG_DAYS` | `90` (days the event logs of traffic signals are kept; `0` keeps them for good) |
 | `SIGNALSMESH_WEATHER_URL` | `https://geo.weather.gc.ca/geomet`, the public weather service for [road forecasts](#road-forecasts) and the [radar](#weather-radar); `off` for none |
@@ -1102,6 +1149,11 @@ token or a sign-in session).
 | GET, PUT | `/api/v1/devices/{id}/images/settings` | How long this camera's pictures stay (`keepDays`), and what they take up |
 | GET | `/api/v1/signals` | Traffic signals with an event log, each phase summed up over the last day |
 | POST | `/api/v1/devices/{id}/signal-events` | Add an event log in CSV (`?timezone=`) |
+| GET | `/api/v1/vehicles` | Vehicles with their last position and work (`workspace` and those inside it) |
+| GET | `/api/v1/devices/{id}/trips` | Trips and track of a vehicle (`from`, `to`, at most two days) |
+| PUT, DELETE | `/api/v1/devices/{id}/tracker` | The tracker of a vehicle: `{"imei": "..."}` |
+| GET | `/api/v1/road-service` | When each road was last plowed and treated (`workspace`; sums `from`, `to`, the last day unless given) |
+| GET | `/api/v1/road-service/{id}` | The passes over a road (`from`, `to`, at most a month) |
 | GET | `/api/v1/devices/{id}/signal-performance` | How a signal did (`from`, `to`, at most a day; `phase` for its cycles and arrivals) |
 | POST | `/api/v1/device/signal-events` | For devices: the same CSV |
 | POST | `/api/v1/auth/login`, `/auth/login/verify` | Email and password, then a two-factor or recovery code if on |
@@ -1499,6 +1551,7 @@ smctl send --device-token smd_... temperature=21.5 door=false
 smctl devices import hangar-7 -f devices.csv -o tokens.csv
 smctl sync pull ./config            # one <slug>.yaml per workspace, ready for Git
 smctl sync push ./config --dry-run  # exit code 2 when there are changes
+smctl truck-sim --path "44.65,-63.57 44.70,-63.60"  # plays the GPS tracker of a plow truck
 smctl import-thingsboard --url https://tb.example.com --workspace acme --history 720h
 ```
 
@@ -2074,6 +2127,8 @@ internal/images      camera picture checks and previews
 internal/modbus      Modbus TCP client and in-memory server
 internal/bacnet      BACnet/IP client (Who-Is, ReadProperty(Multiple), WriteProperty, segmentation) and test device
 internal/ntcip       NTCIP client for signs, detectors, counters, ramp meters, weather stations, lighting and roadside units, and test device
+internal/vehicle     trips of vehicles, and their passes over roads
+internal/tracker     GPS trackers that connect themselves (Teltonika Codec 8 and 8 Extended)
 internal/signalperf  event logs of traffic signals and the measures worked out from them
 internal/onvif       ONVIF client: finding cameras, their pictures and streams, pan, tilt and zoom
 internal/video       live video on its way from edge nodes to viewers
