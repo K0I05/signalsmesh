@@ -87,6 +87,11 @@ func (s *Server) checkCommand(ctx context.Context, d model.Resource, name string
 			return 0, invalid("%v", err)
 		}
 	}
+	if _, err := s.db.Feed(ctx, d.ID); err == nil {
+		return 0, invalid("this is a public station of others: it can only be read")
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return 0, err
+	}
 	ttl := engine.DefaultTTL(name)
 	if ttlText != "" {
 		t, err := time.ParseDuration(ttlText)
