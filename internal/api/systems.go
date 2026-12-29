@@ -21,6 +21,10 @@ func (s *Server) systemRoutes(auth func(string, func(http.ResponseWriter, *http.
 	auth("GET /api/v1/systems/{id}", s.getSystem)
 	auth("PUT /api/v1/systems/{id}", s.updateSystem)
 	auth("DELETE /api/v1/systems/{id}", s.deleteSystem)
+	auth("GET /api/v1/systems/{id}/warning", s.getWarning)
+	auth("PUT /api/v1/systems/{id}/warning", s.setWarning)
+	auth("PUT /api/v1/systems/{id}/warning/level", s.setWarningLevel)
+	auth("POST /api/v1/systems/{id}/warning/try", s.tryWarning)
 	auth("GET /api/v1/systems/{id}/events", s.systemEvents)
 	auth("GET /api/v1/workspaces/{id}/system-templates", s.listSystemTemplates)
 	auth("POST /api/v1/workspaces/{id}/system-templates", s.createSystemTemplate)
@@ -69,6 +73,12 @@ func (s *Server) checkSystem(ctx context.Context, in *systemInput, design *model
 	var ids []string
 	for _, list := range in.Spec.Members {
 		ids = append(ids, list...)
+	}
+	if in.Spec.Warning != nil {
+		_ = in.Spec.Warning.EachDevice(func(list []string) ([]string, error) {
+			ids = append(ids, list...)
+			return list, nil
+		})
 	}
 	if len(ids) == 0 {
 		return nil
@@ -242,6 +252,8 @@ func (s *Server) updateSystem(w http.ResponseWriter, r *http.Request, c *caller)
 		return
 	}
 	in.WorkspaceID = y.OwnerWorkspace
+	// The warning has a page of its own and stays as it is.
+	in.Spec.Warning, in.Spec.WarningMode = y.Spec.Warning, y.Spec.WarningMode
 	design, err := s.designFor(r.Context(), c, in)
 	if err == nil {
 		err = s.checkSystem(r.Context(), &in, design)
@@ -266,6 +278,11 @@ func (s *Server) updateSystem(w http.ResponseWriter, r *http.Request, c *caller)
 func (s *Server) deleteSystem(w http.ResponseWriter, r *http.Request, c *caller) {
 	y, ok := s.loadSystem(w, r, c, true)
 	if !ok {
+		return
+	}
+	// What its warning put on signs comes down first.
+	if err := s.eng.StopWarning(r.Context(), y.ID); err != nil {
+		s.fail(w, r, err)
 		return
 	}
 	if err := s.db.DeleteResource(r.Context(), y.ID); err != nil {

@@ -178,9 +178,19 @@ func (p processing) get(w http.ResponseWriter, r *http.Request, c *caller) {
 	}
 }
 
+// ofWarning refuses to change an automation that the engine keeps for the
+// warning of a system.
+func ofWarning(w http.ResponseWriter, x store.Processor) bool {
+	if x.SystemID == nil {
+		return false
+	}
+	writeError(w, http.StatusConflict, "this belongs to the warning of a system; change it there")
+	return true
+}
+
 func (p processing) update(w http.ResponseWriter, r *http.Request, c *caller) {
 	x, ok := p.load(w, r, c, "editor")
-	if !ok {
+	if !ok || ofWarning(w, x) {
 		return
 	}
 	var in ruleInput
@@ -202,7 +212,7 @@ func (p processing) update(w http.ResponseWriter, r *http.Request, c *caller) {
 
 func (p processing) delete(w http.ResponseWriter, r *http.Request, c *caller) {
 	x, ok := p.load(w, r, c, "editor")
-	if !ok {
+	if !ok || ofWarning(w, x) {
 		return
 	}
 	if err := p.s.db.DeleteProcessor(r.Context(), p.kind, x.ID); err != nil {

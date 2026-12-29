@@ -79,7 +79,7 @@ async function reject() {
     <p v-if="approval.note">{{ approval.note }}</p>
     <p class="hint">
       From
-      <RouterLink v-if="approval.resourceId" :to="{ path: '/devices', query: { device: approval.resourceId } }">{{ approval.resourceName }}</RouterLink>
+      <RouterLink v-if="approval.resourceId" :to="approval.resourceKind === 'system' ? `/systems/${approval.resourceId}` : { path: '/devices', query: { device: approval.resourceId } }">{{ approval.resourceName }}</RouterLink>
       <template v-else>{{ approval.resourceName }}</template>
       <template v-if="where">, {{ where }}</template>, proposed <span :title="when(approval.createdAt)">{{ ago(approval.createdAt) }}</span>
     </p>

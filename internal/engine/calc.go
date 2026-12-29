@@ -45,7 +45,7 @@ var reserved = []string{"ts", "device", "event", "true", "false", "null", "and",
 type Selector struct {
 	ResourceID string            `json:"resourceId,omitempty"`
 	Labels     map[string]string `json:"labels,omitempty"`
-	Kind       string            `json:"kind,omitempty"` // device (default) or asset
+	Kind       string            `json:"kind,omitempty"` // device (default), asset or system
 }
 
 func checkKind(k *string, def string) error {
@@ -62,6 +62,9 @@ func (s *Selector) validate() error {
 	if (s.ResourceID == "") == (len(s.Labels) == 0) {
 		return errors.New("source needs either resourceId or labels")
 	}
+	if s.Kind == string(model.KindSystem) {
+		return nil // the readings of its warning
+	}
 	return checkKind(&s.Kind, string(model.KindDevice))
 }
 
@@ -76,15 +79,24 @@ func (s Selector) matches(r model.Resource) bool {
 // whose value of a label equals the source's. With label "site", a device
 // labelled site=north reaches the assets labelled site=north.
 type Target struct {
-	ResourceID string            `json:"resourceId,omitempty"`
-	Label      string            `json:"label,omitempty"`
-	Kind       string            `json:"kind,omitempty"`   // asset (default) or device
-	Labels     map[string]string `json:"labels,omitempty"` // must match too
+	ResourceID string `json:"resourceId,omitempty"`
+	// ResourceIDs are the devices that a response of a system's warning goes
+	// to. The engine keeps them up to date.
+	ResourceIDs []string          `json:"resourceIds,omitempty"`
+	Label       string            `json:"label,omitempty"`
+	Kind        string            `json:"kind,omitempty"`   // asset (default) or device
+	Labels      map[string]string `json:"labels,omitempty"` // must match too
 }
 
 func (t *Target) validate() error {
 	if t == nil {
 		return nil
+	}
+	if len(t.ResourceIDs) > 0 {
+		if t.ResourceID != "" || t.Label != "" {
+			return errors.New("give resourceIds alone")
+		}
+		return checkKind(&t.Kind, string(model.KindDevice))
 	}
 	if (t.ResourceID == "") == (t.Label == "") {
 		return errors.New("a target needs either resourceId or label")

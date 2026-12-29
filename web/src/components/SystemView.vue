@@ -10,6 +10,7 @@ import { ago } from '../widgets/format'
 import AssetPanel from './AssetPanel.vue'
 import DevicePanel from './DevicePanel.vue'
 import StatusDot from './StatusDot.vue'
+import WarningPanel from './WarningPanel.vue'
 
 // One system: its state, its equipment, limits, alarms and what happened.
 // The landing page shows it beside the map, and its own page in full.
@@ -119,6 +120,8 @@ watch(() => props.id, () => ((y.value = undefined), (typed.value = {}), load()),
     </div>
     <p v-if="y.access === 'shared'" class="hint">Shared with you: its state and place, not its devices.</p>
     <p v-if="full && y.design?.about" class="hint">{{ y.design.about }}</p>
+
+    <WarningPanel v-if="y.access === 'owner'" :key="y.id" :system="y" :full="full" @changed="changed" />
 
     <section v-if="y.openAlarms.length">
       <h3>Open alarms</h3>

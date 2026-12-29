@@ -23,20 +23,39 @@ type bundleSystem struct {
 	Spec     model.SystemSpec  `json:"spec"`
 }
 
-// mapMembers replaces the equipment picked by hand with fn's result.
+// mapMembers replaces the equipment picked by hand with fn's result, also that
+// which the system's own warning names.
 func mapMembers(spec model.SystemSpec, fn func(string) (string, error)) (model.SystemSpec, error) {
+	each := func(ids []string) ([]string, error) {
+		if ids == nil {
+			return nil, nil
+		}
+		out := make([]string, len(ids))
+		for i, id := range ids {
+			v, err := fn(id)
+			if err != nil {
+				return nil, err
+			}
+			out[i] = v
+		}
+		return out, nil
+	}
+	if spec.Warning != nil {
+		w := *spec.Warning
+		w.Inputs, w.Responses = slices.Clone(w.Inputs), slices.Clone(w.Responses)
+		if err := w.EachDevice(each); err != nil {
+			return spec, err
+		}
+		spec.Warning = &w
+	}
 	if len(spec.Members) == 0 {
 		return spec, nil
 	}
 	out := map[string][]string{}
 	for key, ids := range spec.Members {
-		out[key] = make([]string, len(ids))
-		for i, id := range ids {
-			v, err := fn(id)
-			if err != nil {
-				return spec, err
-			}
-			out[key][i] = v
+		var err error
+		if out[key], err = each(ids); err != nil {
+			return spec, err
 		}
 	}
 	spec.Members = out

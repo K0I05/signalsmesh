@@ -2,7 +2,9 @@
 import { computed, watchEffect } from 'vue'
 import type { StateRule, SystemDesign, SystemPart } from '../api'
 import { LEVELS, OPENS } from '../systems'
+import { newSpec } from '../warning'
 import LabelsInput from './LabelsInput.vue'
+import WarningEditor from './WarningEditor.vue'
 
 // What a system is made of, what tells its state, and the limits people set.
 const d = defineModel<SystemDesign>({ required: true })
@@ -18,6 +20,7 @@ function named(p: SystemPart) {
   p.key = key
   if (d.value.state) d.value.state.parts = d.value.state.parts.map((k) => (k === old ? key : k))
   for (const s of d.value.settings ?? []) if (s.part === old) s.part = key
+  for (const x of [...(d.value.warning?.inputs ?? []), ...(d.value.warning?.responses ?? [])]) if (x.part === old) x.part = key
 }
 const addPart = () => d.value.parts.push({ key: `new_${d.value.parts.length + 1}_${Date.now() % 1000}`, name: '' })
 function removePart(i: number) {
@@ -31,8 +34,9 @@ const told = computed({
 })
 // A part that tells the state cannot follow it.
 watchEffect(() => {
-  for (const p of d.value.parts) if (p.follows && (!d.value.state || d.value.state.parts.includes(p.key))) p.follows = undefined
+  for (const p of d.value.parts) if (p.follows && d.value.state?.parts.includes(p.key)) p.follows = undefined
 })
+const warns = computed({ get: () => !!d.value.warning, set: (on) => (d.value.warning = on ? newSpec(d.value.parts) : undefined) })
 const OPS: Record<StateRule['op'], string> = { eq: 'is', ne: 'is not', gt: 'is above', gte: 'is at least', lt: 'is below', lte: 'is at most' }
 const setValue = (r: StateRule, text: string) => (r.value = text.trim() !== '' && Number.isFinite(Number(text)) ? Number(text) : text === 'true' ? true : text === 'false' ? false : text)
 const setStreams = (p: SystemPart, text: string) => (p.streams = text.split(/[\s,]+/).filter(Boolean))
@@ -53,7 +57,7 @@ const addSetting = () => (d.value.settings ??= []).push({ key: '', name: '', par
       <label class="grow">Labels of this equipment <LabelsInput v-model="p.labels" placeholder="kind=gust-sign" /></label>
       <label class="grow">Readings to show <input :value="p.streams?.join(', ')" placeholder="message, minutes_left" @change="setStreams(p, ($event.target as HTMLInputElement).value)" /></label>
       <label>A click opens <select v-model="p.open"><option v-for="(n, k) in OPENS" :key="k" :value="k || undefined">{{ n }}</option></select></label>
-      <label v-if="d.state && !d.state.parts.includes(p.key)" class="check"><input v-model="p.follows" type="checkbox" /> Assets of this part, such as a road, show the state of the system</label>
+      <label v-if="!d.state?.parts.includes(p.key)" class="check"><input v-model="p.follows" type="checkbox" /> Assets of this part, such as a road, show the state of the system</label>
     </div>
   </div>
   <button type="button" class="secondary small" @click="addPart">Add a part</button>
@@ -78,6 +82,13 @@ const addSetting = () => (d.value.settings ??= []).push({ key: '', name: '', par
     </div>
     <button type="button" class="secondary small" @click="d.state.rules.push({ op: 'eq', value: '', level: 'advisory', label: '' })">Add a rule</button>
     <p class="hint full">The first rule that fits counts. If none does, it is normal.</p>
+  </template>
+
+  <template v-if="template || d.warning">
+    <h3 class="full">Warning</h3>
+    <label class="check full"><input v-model="warns" type="checkbox" /> It works out a level of warning from readings, and acts on it</label>
+    <p class="hint full">{{ d.warning ? 'Its level then tells the state. Each system can use this as it is, or have its own.' : 'For example ice, fog or high water, with messages on signs, beacons and cameras.' }} It is off until someone switches it on for a system.</p>
+    <WarningEditor v-if="d.warning" v-model="d.warning" :parts="d.parts" template />
   </template>
 
   <h3 class="full">Limits people set</h3>
