@@ -160,7 +160,7 @@ func jobs() []string {
 		out = append(out, "roads/"+strconv.Itoa(i))
 	}
 	for i := range roadParts {
-		out = append(out, "stretches/"+strconv.Itoa(i))
+		out = append(out, "stretches/"+strconv.Itoa(i), "winter/"+strconv.Itoa(i))
 	}
 	for i := range fleetParts {
 		out = append(out, "vehicles/"+strconv.Itoa(i))
@@ -323,6 +323,9 @@ func (e *Engine) job(ctx context.Context, name string) error {
 	}
 	if _, err := fmt.Sscanf(name, "stretches/%d", &part); err == nil {
 		return e.runLines(ctx, part, roadParts)
+	}
+	if _, err := fmt.Sscanf(name, "winter/%d", &part); err == nil {
+		return e.runWinter(ctx, part, roadParts)
 	}
 	if _, err := fmt.Sscanf(name, "vehicles/%d", &part); err == nil {
 		return e.runVehicles(ctx, part, fleetParts)

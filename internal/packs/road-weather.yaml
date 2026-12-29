@@ -149,6 +149,13 @@ alarmRules:
     assets: true
     condition: {op: eq, value: 1}
     severity: warning
+- name: Plow or salt round advised within 2 hours
+  spec:
+    # For the routes on the page Winter maintenance. What to do and why is there.
+    source: {labels: {kind: winter-route}, stream: winter.round_soon}
+    assets: true
+    condition: {op: eq, value: 1}
+    severity: warning
 - name: Poor visibility
   spec:
     source: {labels: {kind: road-weather}, stream: visibility}
