@@ -172,7 +172,7 @@ const schedule = (s: ReportSpec) =>
     <label class="wide">Devices with labels <input v-model="form.labels" required :placeholder="form.kind === 'wind' ? 'kind=wind-warning' : form.kind ? 'kind=weather-station' : 'kind=cold-storage'" /></label>
     <label v-if="!form.kind" class="wide">Streams (blank for all) <input v-model="form.streams" placeholder="temperature, door_open" /></label>
     <template v-if="form.kind === 'delivery'">
-      <label class="wide row">Streams to count one by one (blank: whatever a device sends) <input v-model="form.streams" placeholder="air_temperature, wind_speed" /></label>
+      <label class="wide row">Count the data points of these streams (* for every stream, blank to count messages) <input v-model="form.streams" placeholder="air_temperature, wind_speed" /></label>
       <fieldset class="row">
         <legend>Timing</legend>
         <label>A device sends every <input v-model="form.every" size="12" placeholder="estimated" /></label>

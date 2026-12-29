@@ -21,35 +21,37 @@ func TestCountDelivery(t *testing.T) {
 		return out
 	}
 	tests := []struct {
-		name                          string
-		times                         []time.Time
-		received, delivered, downMins int
+		name                      string
+		times                     []time.Time
+		received, extra, downMins int
 	}{
-		{"all of it", at(every, nil), 288, 288, 0},
+		{"all of it", at(every, nil), 288, 0, 0},
 		{"nothing", nil, 0, 0, 24 * 60},
-		{"one missing is no outage", at(every, func(d time.Duration) bool { return d != 2*time.Hour }), 287, 287, 0},
-		{"three hours of silence", at(every, func(d time.Duration) bool { return d < 6*time.Hour || d >= 9*time.Hour }), 252, 252, 180},
-		{"too slow all day", at(400*time.Second, nil), 216, 216, 0},
-		{"more often does not make up for a gap", at(time.Minute, func(d time.Duration) bool { return d < 6*time.Hour || d >= 9*time.Hour }), 420, 253, 176},
+		{"one missing is no outage", at(every, func(d time.Duration) bool { return d != 2*time.Hour }), 287, 0, 0},
+		{"three hours of silence", at(every, func(d time.Duration) bool { return d < 6*time.Hour || d >= 9*time.Hour }), 252, 0, 180},
+		{"too slow all day", at(400*time.Second, nil), 216, 0, 0},
+		{"more often does not make up for a gap", at(time.Minute, func(d time.Duration) bool { return d < 6*time.Hour || d >= 9*time.Hour }), 253, 167, 176},
 		{"in two parts", func() []time.Time {
 			var out []time.Time
 			for _, x := range at(every, nil) {
 				out = append(out, x, x.Add(300*time.Millisecond))
 			}
 			return out
-		}(), 288, 288, 0},
-		{"silent from before the end", at(every, func(d time.Duration) bool { return d < 23*time.Hour+50*time.Minute }), 286, 286, 10},
+		}(), 288, 0, 0},
+		{"gaps that are no whole number of values long", func() []time.Time {
+			var out []time.Time
+			for i, x := range at(every, func(d time.Duration) bool { return d%(3*time.Hour) >= 25*time.Minute }) {
+				out = append(out, x.Add(time.Duration(i/31%3)*70*time.Second))
+			}
+			return out
+		}(), 248, 0, 201},
+		{"silent from before the end", at(every, func(d time.Duration) bool { return d < 23*time.Hour+50*time.Minute }), 286, 0, 10},
 	}
 	for _, x := range tests {
 		until := to.Add(15 * time.Minute)
 		got := count(x.times, silences(x.times, every, every*3/2, from, until), every, from, to)
 		down := total(clamp(silences(x.times, every, 3*every, from, until), from, to))
-		if x.name == "more often does not make up for a gap" {
-			// received counts at most one for each half interval
-			if got.delivered != x.delivered || got.received <= x.delivered {
-				t.Errorf("%s: %+v", x.name, got)
-			}
-		} else if got.expected != 288 || got.received != x.received || got.delivered != x.delivered {
+		if got != (tally{288, x.received, x.extra}) || got.received+got.missing() != got.expected {
 			t.Errorf("%s: %+v", x.name, got)
 		}
 		if m := int(down.Round(time.Minute) / time.Minute); m != x.downMins {
@@ -90,6 +92,7 @@ func TestDeliverySpec(t *testing.T) {
 		"too short to know":  func(s *ReportSpec) { s.LateAfter = "10s" },
 		"over 100":           func(s *ReportSpec) { s.Targets = &Targets{Uptime: 101} },
 		"not a number":       func(s *ReportSpec) { s.Targets = &Targets{Feed: math.NaN()} },
+		"names and all":      func(s *ReportSpec) { s.Streams = []string{"a", everyStream} },
 		"for another report": func(s *ReportSpec) { s.Kind = "" },
 	} {
 		s := ok

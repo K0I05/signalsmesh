@@ -11,7 +11,7 @@ The places and readings in these pictures are made up.
 
 | Figure | The question | What lowers it |
 | --- | --- | --- |
-| **Data delivery** | Of the data points that should have come, how many did? | every one that never came |
+| **Data delivery** | Of the data that should have come, how much did? | what never came |
 | **Device uptime** | How much of the time did the device work? | silence that lasts longer than *Down after* |
 | **Data feed** | How much of the time did its data arrive in time? | the same, and data that arrives later than *Late after* |
 
@@ -31,7 +31,8 @@ delivery and uptime are 100 %, the feed is not.
 
    ![The form of a report on data delivery and uptime](images/delivery-form.png)
 
-If the contract counts each kind of reading, name them under **Streams**. Then each gets a line of its own and must come every time.
+The report counts **messages**, each with all that a device measured at that time. If the contract counts **data points**, one for each
+sensor, name the streams, or type `*` for every stream that a device sends. Each then gets a line of its own and must come every time.
 
 ## Look before the month is over
 

@@ -17,9 +17,45 @@ modbus:
       - {stream: temperature, table: input, address: 0, type: float32}
       - {stream: humidity, table: input, address: 2, scale: 0.1}
       - {stream: energy_wh, table: input, address: 10, type: uint32}
-      - {stream: setpoint, table: holding, address: 100, scale: 0.1, writable: true}
+      - {stream: setpoint, table: holding, address: 100, scale: 0.1, writable: true, min: 10, max: 30}   # nothing beyond is written
       - {stream: pump, table: coil, address: 0, writable: true}
       - {stream: door_open, table: discrete, address: 0}
+
+# PLCs in their maker's own protocol. The README says what to set up in each first.
+plc:
+  - name: tank-1
+    kind: s7                      # Siemens; or logix, micro800, melsec, melsec-fx, omron-fins, omron-nj
+    address: 192.168.1.50         # port 102 unless given
+    # slot: 2                     # of the CPU: 1 unless given, 2 for an S7-300
+    token: smd_replace_me
+    every: 5s
+    points:
+      - {stream: level, address: DB5.DBD0, type: real}
+      - {stream: pressure, address: DB5.DBW4, type: int, scale: 0.01}
+      - {stream: setpoint, address: DB5.DBD12, type: real, writable: true, min: 0, max: 80}
+      - {stream: pump, address: DB5.DBX16.0, writable: true}
+  - name: mixer-2
+    kind: logix                   # Rockwell ControlLogix or CompactLogix
+    address: 192.168.1.51
+    # slot: 0
+    token: smd_replace_me
+    points:
+      - {stream: speed, address: "Program:Main.Mixer.Speed"}   # tags say their type themselves
+      - {stream: running, address: Mixer_Running}
+  - name: press-3
+    kind: melsec                  # Mitsubishi iQ-R, Q or L; melsec-fx for FX5
+    address: 192.168.1.52:5007    # the port set up in the PLC
+    token: smd_replace_me
+    points:
+      - {stream: force, address: D100, type: real}
+      - {stream: closed, address: M20}
+  - name: filler-4
+    kind: omron-fins              # Omron CS, CJ or CP; omron-nj for NJ and NX
+    address: 192.168.1.53
+    token: smd_replace_me
+    points:
+      - {stream: count, address: D200, type: dint}
+      - {stream: running, address: CIO100.00}
 
 opcua:
   - name: packaging-line
