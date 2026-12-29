@@ -7,14 +7,14 @@ import { startMap } from '../map'
 import { hasRole, nameOf, tree } from '../workspace'
 import Modal from './Modal.vue'
 
-// Finds public weather, road and tide stations on a map, and adds them as
+// Finds public weather, road, air and water stations on a map, and adds them as
 // devices that the server keeps reading.
 const props = defineProps<{ workspace: string }>()
 const emit = defineEmits<{ close: []; added: [] }>()
 
 const MOST = 200 // stations at once, as the server allows
 const WIDEST = 12 // degrees of an area, as the server allows
-const KIND: Record<string, string> = { 'weather-station': 'Weather', 'road-weather': 'Road weather', 'tide-gauge': 'Tide gauge' }
+const KIND: Record<string, string> = { 'weather-station': 'Weather', 'road-weather': 'Road weather', 'tide-gauge': 'Tide gauge', 'met-ocean': 'Buoy or coast', 'air-quality': 'Air quality', 'water-quality': 'Water quality', 'river-gauge': 'River level' }
 
 const error = ref('')
 const sources = ref<FeedSource[]>()
@@ -180,7 +180,7 @@ onUnmounted(() => {
               <select v-model="ws"><option v-for="t in editable" :key="t.ws.id" :value="t.ws.id">{{ '\u00a0\u00a0\u00a0'.repeat(t.depth) }}{{ t.ws.name }}</option></select>
             </label>
             <label class="wide">More labels <input v-model="labels" placeholder="region=north" /></label>
-            <p class="hint full">They get the label <code>kind</code>, so rules and dashboards for your own weather stations cover them too. Write <code>kind=public-weather</code> above to keep them apart.</p>
+            <p class="hint full">They get the label <code>kind</code>, so rules and dashboards for your own stations of that kind cover them too. Write <code>kind=public-weather</code> above to keep them apart.</p>
           </div>
         </template>
       </template>

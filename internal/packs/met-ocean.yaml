@@ -75,32 +75,33 @@ calculations:
       water_temperature: {stream: water_temperature, maxAge: 6h}
     outputs:
     - {stream: icing, expr: "round(icing(wind_speed, temperature, water_temperature), 1)"}
+# Buoys often report once an hour and 20 to 50 minutes late, when the windows of a flow are long closed. So wind and
+# pressure are worked out as each reading comes, however late.
+- name: Wind at sea 10 minutes
+  spec:
+    kind: expression
+    source: {labels: {kind: met-ocean}}
+    inputs:
+      wind: {stream: wind_speed, window: 10m}
+    outputs:
+    - {stream: wind_10m, expr: "round(avg(wind), 2)"}
+    - {stream: wind_10m.max, expr: max(wind)}
 - name: Pressure change in 3 hours
   spec:
     kind: expression
     source: {labels: {kind: met-ocean}}
     inputs:
-      recent: {stream: pressure_10m, window: 3h1m}
-      ago: {stream: pressure_10m, window: 2h30m}
+      recent: {stream: pressure, window: 3h1m}
+      ago: {stream: pressure, window: 2h30m}
     when: len(recent) > len(ago)
     outputs:
     - {stream: pressure_change_3h, expr: "round(last(recent) - first(recent), 1)"}
 flows:
-- name: Wind at sea 10 minutes
-  spec:
-    source: {labels: {kind: met-ocean}, stream: wind_speed, directionStream: wind_direction}
-    aggregate: {fn: wind, window: 10m, across: device, grace: 1m}
-    output: {stream: wind_10m}
 - name: Current 10 minutes
   spec:
     source: {labels: {kind: met-ocean}, stream: current_speed, directionStream: current_direction}
     aggregate: {fn: wind, window: 10m, across: device, grace: 1m}
     output: {stream: current_10m}
-- name: Pressure 10 minutes
-  spec:
-    source: {labels: {kind: met-ocean}, stream: pressure}
-    aggregate: {fn: avg, window: 10m, across: device, grace: 1m}
-    output: {stream: pressure_10m}
 - name: Highest waves per hour
   spec:
     source: {labels: {kind: met-ocean}, stream: wave_height}
@@ -161,4 +162,4 @@ dashboards:
     - {id: wind, type: chart, title: Wind (10 min), x: 0, y: 7, w: 6, h: 3, source: {variable: station}, streams: [wind_10m, wind_10m.max]}
     - {id: air, type: chart, title: Pressure and air temperature, x: 6, y: 7, w: 6, h: 3, source: {variable: station}, streams: [pressure, temperature], options: {right: [temperature]}}
     - {id: alarms, type: alarms, title: Open alarms, x: 0, y: 10, w: 4, h: 4, source: {}}
-    - {id: all, type: table, title: All stations, x: 4, y: 10, w: 8, h: 4, source: {labels: {kind: met-ocean}}, streams: [wave_height, sea_state_name, wind_10m, wind_10m.dir, current_10m, water_level, surge, icing]}
+    - {id: all, type: table, title: All stations, x: 4, y: 10, w: 8, h: 4, source: {labels: {kind: met-ocean}}, streams: [wave_height, sea_state_name, wind_10m, wind_direction, current_10m, water_level, surge, icing]}
