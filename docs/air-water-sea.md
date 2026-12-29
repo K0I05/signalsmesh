@@ -22,6 +22,14 @@ The places in these pictures are made up, and so are the readings.
 | Water quality | `water_temperature` (°C), `ph`, `oxygen` (mg/L), `specific_conductance` (µS/cm at 25 °C), `turbidity` (NTU), `chlorophyll` (µg/L), `ammonia` and `nitrate` (mg/L as nitrogen, ammonia the total), `chloride` (mg/L), `water_level` (m), `flow` (m³/s), `pressure` (hPa, at the station) |
 | Met-ocean | `wind_speed`, `wind_gust` (m/s), `wind_direction` (°), `temperature` (°C), `pressure` (hPa), `water_temperature` (°C), `wave_height` (significant, m), `wave_period` (peak, s), `wave_direction` (°), `current_speed` (m/s), `current_direction` (° it flows to), `water_level` and `water_level_predicted` (m, from the same zero) |
 
+No station of your own yet? [Public stations](public-stations.md) come with the right names and units:
+
+| Pack | Public stations |
+| --- | --- |
+| Air quality | The Air Quality Health Index of towns in Canada |
+| Water quality | Rivers and lakes in the United States |
+| Met-ocean | Buoys and coastal stations. For tide gauges, write `kind=met-ocean` under **More labels** when you add them, and you get the storm surge |
+
 Each pack also checks the readings and marks suspect and bad ones, see [Data quality](data-quality.md).
 
 ## Air quality
@@ -67,8 +75,9 @@ Each pack also checks the readings and marks suspect and bad ones, see [Data qua
 | `wave_steepness` | Height over length in deep water. Short steep waves are harder on small vessels than long ones of the same height |
 | `surge` | How far the water stands above the predicted tide. The station or a feed has to send the prediction |
 | `icing` | Ice from spray on vessels of 20 to 75 m: light above 0, moderate from 22.4, heavy from 53.3, extreme from 83 |
-| `pressure_change_3h` | A fall of 6 hPa and more warns of a storm |
-| `wind_10m`, `current_10m` | Averages of 10 minutes, with their direction (`.dir`) and highest value (`.max`) |
+| `pressure_change_3h` | A fall of 6 hPa and more warns of a storm. The pressure should come at most every 10 seconds |
+| `wind_10m` | Average wind of the last 10 minutes, and the highest value in them (`.max`) |
+| `current_10m` | Average current of 10 minutes, with its direction (`.dir`) and highest value (`.max`) |
 
 Alarms come at a gale (17.2 m/s), waves above 4 m, a surge of 0.6 m, moderate icing and falling pressure. What is dangerous differs from
 harbour to harbour, so set your own limits. Wind counts at the height of the sensor, which on buoys is often 3 to 5 m: at 10 m it is some
@@ -77,7 +86,7 @@ harbour to harbour, so set your own limits. Wind counts at the height of the sen
 ## How far to trust it
 
 - The formulas give the results of the published examples and tables of the agencies, which the tests of SignalsMesh check. The packs
-  have run with made-up readings only, not with real instruments yet.
+  have run with made-up readings and with public stations, not with instruments of our own yet.
 - The indexes are for watching the air and water now. Reports to a regulator have rules about calibration, how much data an hour or a
   day needs, and averages over years, which these packs do not follow.
 - An hour counts as soon as it has one good reading, also when the others are missing.

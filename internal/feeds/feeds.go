@@ -1,8 +1,8 @@
-// Package feeds reads weather, road and tide stations that others run and
+// Package feeds reads weather, road, air and water stations that others run and
 // publish: those of airports, of the weather services of Canada and the United
-// States, of road departments, and tide gauges. Each source has its own way to
-// say the same things; here they all end up as the same streams and units as
-// those of our own stations.
+// States, of road departments, buoys, tide and river gauges. Each source has its
+// own way to say the same things; here they all end up as the same streams and
+// units as those of our own stations.
 //
 // The sources are public and ask for no key. What is asked for is an area of
 // the map or the name of a station, and nothing about who asks.
@@ -40,6 +40,10 @@ const (
 	Weather = "weather-station"
 	Road    = "road-weather"
 	Tide    = "tide-gauge"
+	Sea     = "met-ocean"
+	Air     = "air-quality"
+	Water   = "water-quality"
+	River   = "river-gauge" // only level and flow
 )
 
 // Station is one that can become a device.
@@ -114,7 +118,7 @@ type Source struct {
 }
 
 // Sources are all there are, in the order to show them.
-var Sources = []*Source{&airports, &canada, &us, &usRoads, &tides}
+var Sources = []*Source{&airports, &canada, &us, &usRoads, &buoys, &tidesCanada, &tides, &air, &rivers}
 
 // Get returns a source by its ID, or nil.
 func Get(id string) *Source {
@@ -133,9 +137,11 @@ type Client struct {
 	HTTP *http.Client
 	Now  func() time.Time // nil for the clock
 
-	mu    sync.Mutex
-	lists map[string]list
-	quiet map[string]time.Time // station and sensor that had nothing, until when not to ask
+	mu     sync.Mutex
+	lists  map[string]list
+	quiet  map[string]time.Time // station and sensor that had nothing, until when not to ask
+	tables map[string][]level   // tide tables of the next two days
+	asked  []time.Time          // when single tide gauges were asked for
 }
 
 type list struct {
@@ -343,7 +349,8 @@ const (
 var Units = map[string]string{
 	"temperature": "°C", "dewpoint": "°C", "humidity": "%", "pressure": "hPa", "pressure_sea_level": "hPa", "visibility": "m", "cloud_ceiling": "m",
 	"wind_speed": "m/s", "wind_gust": "m/s", "wind_direction": "°", "precipitation_rate": "mm/h", "precipitation_1h": "mm", "precipitation_24h": "mm",
-	"snow_depth": "cm", "solar_radiation": "W/m²", "water_level": "m", "water_level_predicted": "m", "water_temperature": "°C", "wave_height": "m", "subsurface1.temperature": "°C",
+	"snow_depth": "cm", "solar_radiation": "W/m²", "water_level": "m", "water_level_predicted": "m", "water_temperature": "°C", "wave_height": "m", "wave_period": "s", "wave_direction": "°",
+	"flow": "m³/s", "oxygen": "mg/L", "specific_conductance": "µS/cm", "turbidity": "FNU", "subsurface1.temperature": "°C",
 	"pavement1.surface_temperature": "°C", "pavement2.surface_temperature": "°C", "pavement3.surface_temperature": "°C", "pavement4.surface_temperature": "°C",
 	"pavement1.freeze_point": "°C", "pavement2.freeze_point": "°C", "pavement1.water_depth": "mm", "pavement2.water_depth": "mm",
 }
