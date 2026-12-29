@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/K0I05/signalsmesh/internal/access"
+	"github.com/K0I05/signalsmesh/internal/feeds"
 	"github.com/K0I05/signalsmesh/internal/geomet"
 	"github.com/K0I05/signalsmesh/internal/model"
 	"github.com/K0I05/signalsmesh/internal/secrets"
@@ -29,6 +30,7 @@ type Engine struct {
 	Mail        Mailer         // sends scheduled reports
 	AI          AI             // answers the AI step of automations; nil fails those steps
 	Weather     *geomet.Client // the public weather forecast and radar; nil for none
+	Feeds       *feeds.Client  // public weather, road and tide stations; nil for none
 	HTTP        *http.Client   // sends webhooks of automations; nil uses a client with a 15s timeout
 	KeepImages  int            // days pictures of cameras without their own setting are kept; 0 is for good
 	KeepSignals int            // days the logs of traffic signals are kept; 0 is for good

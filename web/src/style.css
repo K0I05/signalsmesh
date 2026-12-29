@@ -210,6 +210,11 @@ button.w-light:hover { background: var(--soft); }
 .w-map-legend { position: absolute; right: 8px; top: 8px; margin: 0; padding: 4px 8px; list-style: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px 10px; max-width: 75%; background: var(--surface); border-radius: 6px; font-size: 12px; pointer-events: none; }
 .w-map-legend i { display: inline-block; width: 14px; height: 6px; border-radius: 3px; margin-right: 5px; vertical-align: middle; }
 .position-undo { display: flex; gap: 4px 14px; flex-wrap: wrap; justify-content: flex-end; }
+.station-map { position: relative; }
+.station-map > button { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 1; box-shadow: 0 1px 6px var(--shadow); }
+.station-dot { stroke: var(--surface); fill: var(--accent); fill-opacity: 0.75; cursor: pointer; }
+.station-dot.on { fill: var(--good-line); fill-opacity: 1; stroke: var(--text); }
+.station-list { max-height: 260px; overflow: auto; margin: 8px 0 14px; }
 .position-map { height: 380px; margin: 10px 0; border-radius: 6px; background: var(--track); z-index: 0; }
 .corner { background: #fff; border: 3px solid #257de0; border-radius: 50%; box-sizing: border-box; }
 .w-map-note { position: absolute; left: 8px; bottom: 26px; margin: 0; background: var(--surface); border-radius: 6px; padding: 4px 8px; font-size: 12px; width: auto; max-width: 70%; }

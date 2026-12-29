@@ -229,6 +229,10 @@ func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options
 	auth("GET /api/v1/devices/{id}/signal-performance", s.signalPerformance)
 	auth("GET /api/v1/devices/{id}/road-forecast", s.roadForecast)
 	auth("GET /api/v1/resources/{id}/radar", s.radarWatch)
+	auth("GET /api/v1/devices/{id}/feed", s.deviceFeed)
+	auth("GET /api/v1/feeds", s.feedSources)
+	auth("GET /api/v1/feeds/{source}/stations", s.feedStations)
+	auth("POST /api/v1/workspaces/{id}/feeds/{source}", s.addFeedStations)
 	auth("GET /api/v1/radar", s.radarFrames)
 	auth("GET /api/v1/radar/{picture}/{frame}/{z}/{x}/{y}", s.radarTile)
 

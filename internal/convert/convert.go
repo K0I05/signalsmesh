@@ -10,6 +10,7 @@ import (
 	"maps"
 	"math"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -51,7 +52,46 @@ type Spec struct {
 	// Downlink sends "downlink" commands for the integration's devices
 	// back through the other system.
 	Downlink *Downlink `json:"downlink,omitempty"`
+
+	// Fetch asks an address for the message again and again, for systems
+	// that do not post by themselves.
+	Fetch *Fetch `json:"fetch,omitempty"`
 }
+
+// FetchMin is how many seconds lie at least between two fetches.
+const FetchMin = 60
+
+// Fetch says where to read messages. The address and the headers may name
+// workspace secrets as ${secret:NAME}.
+type Fetch struct {
+	URL     string            `json:"url"`
+	Every   int               `json:"every"` // seconds
+	Headers map[string]string `json:"headers,omitempty"`
+}
+
+func (f *Fetch) check() error {
+	u, err := url.Parse(refs.ReplaceAllString(f.URL, "x"))
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+		return errors.New("fetch: url must be an http(s) address")
+	}
+	if f.Every < FetchMin || f.Every > 86400 {
+		return fmt.Errorf("fetch: every is %d to 86400 seconds", FetchMin)
+	}
+	if len(f.Headers) > 20 {
+		return errors.New("fetch: at most 20 headers")
+	}
+	for k := range f.Headers {
+		if !headerName.MatchString(k) {
+			return fmt.Errorf("fetch: %q is not the name of a header", k)
+		}
+	}
+	return nil
+}
+
+var (
+	refs       = regexp.MustCompile(`\$\{secret:[^}]*\}`)
+	headerName = regexp.MustCompile(`^[A-Za-z0-9!#$%&'*+.^_|~-]{1,100}$`)
+)
 
 // Downlink says how to send downlinks back.
 //
@@ -203,6 +243,14 @@ func (s Spec) check() error {
 	if s.Downlink != nil {
 		if err := s.Downlink.check(); err != nil {
 			return err
+		}
+	}
+	if s.Fetch != nil {
+		if err := s.Fetch.check(); err != nil {
+			return err
+		}
+		if s.Verify != nil {
+			return errors.New("verify is for posts, and this integration fetches its data")
 		}
 	}
 	for _, p := range append([]string{s.Items, s.Device, s.Time, s.Values, s.Need, s.Remote, s.App}, s.Skip...) {

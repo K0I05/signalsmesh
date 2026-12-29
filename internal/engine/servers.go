@@ -152,7 +152,7 @@ func pause(ctx context.Context, d time.Duration) {
 
 // jobs are what the install needs done besides flows, rules and the queue.
 func jobs() []string {
-	out := []string{"rollouts", "incidents", "shelves", "cleanup", "roadweather", "radar", "roadservice"}
+	out := []string{"rollouts", "incidents", "shelves", "cleanup", "roadweather", "radar", "feeds", "fetches", "roadservice"}
 	for i := range signalParts {
 		out = append(out, "signals/"+strconv.Itoa(i))
 	}
@@ -302,6 +302,10 @@ func (e *Engine) job(ctx context.Context, name string) error {
 		return e.runRoadWeather(ctx)
 	case "roadservice":
 		return e.runRoadService(ctx)
+	case "feeds":
+		return e.RunFeeds(ctx)
+	case "fetches":
+		return e.RunFetches(ctx)
 	case "radar":
 		return e.RunRadar(ctx)
 	}
