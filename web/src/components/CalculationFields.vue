@@ -131,6 +131,14 @@ function setZoneFrom(i: number, e: Event) {
       <code>a ? b : c</code>, and functions such as <code>round</code>, <code>max</code>, <code>coalesce</code>. A result
       with a missing value is left out. Add inputs for attributes, other names, recent values or other devices.
     </p>
+    <details class="hint full">
+      <summary>Functions for air, water and sea</summary>
+      Air: <code>aqhi(o3, no2, pm25)</code>, <code>aqhiSmoke(pm25)</code>, <code>nowcast(pm25)</code>, <code>aqi('pm25', value)</code>.
+      Water: <code>oxygenSaturation(temp, salinity, pressure)</code>, <code>salinity(conductivity, temp)</code>,
+      <code>freeAmmonia(total, ph, temp)</code>, <code>waterQuality(values, lowest, highest, ...)</code>.
+      Sea: <code>seaState(height)</code>, <code>waveSteepness(height, period)</code>, <code>icing(wind, air, water)</code>.
+      Their units are in the README. The starter packs Air quality, Water quality and Met-ocean show them in use.
+    </details>
     <div class="full"><div class="field">Inputs</div><InputsEditor v-model="spec.inputs" /></div>
     <label class="wide">
       {{ spec.kind === 'rollup' ? 'Only include devices where' : 'Only when' }}

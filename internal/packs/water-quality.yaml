@@ -1,0 +1,159 @@
+apiVersion: signalsmesh/v1
+# Probes in rivers and lakes. The limits are guidelines for life in fresh water (CCME, long term, cold water). Set your own
+# where your permit or river has others.
+deviceTypes:
+- name: Water quality station
+  description: Probe or buoy in a river, lake or harbour. It may measure only some of these. Conductivity is the specific one, at 25 °C.
+  spec:
+    strict: false
+    streams:
+    - {name: water_temperature, type: number, unit: "°C"}
+    - {name: ph, type: number}
+    - {name: oxygen, type: number, unit: mg/L}
+    - {name: specific_conductance, type: number, unit: µS/cm}
+    - {name: turbidity, type: number, unit: NTU}
+    - {name: chlorophyll, type: number, unit: µg/L}
+    - {name: ammonia, type: number, unit: mg/L N}
+    - {name: nitrate, type: number, unit: mg/L N}
+    - {name: chloride, type: number, unit: mg/L}
+    - {name: water_level, type: number, unit: m}
+    - {name: flow, type: number, unit: m³/s}
+    - {name: pressure, type: number, unit: hPa}
+    - {name: salinity, type: number}
+    - {name: oxygen_percent, type: number, unit: "%"}
+    - {name: ammonia_free, type: number, unit: mg/L NH3}
+    - {name: water_index, type: number}
+calculations:
+- name: Water sensor checks
+  spec:
+    kind: quality
+    source: {labels: {kind: water-quality}}
+    quality:
+      streams:
+        water_temperature: {min: -3, max: 45, jump: [{by: 5, in: 15m}, {by: 10, in: 1h}], stuck: {for: 24h, except: {min: -0.3, max: 0.3}}}
+        ph: {min: 0, max: 14, usual: [{months: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], min: 4, max: 10.5}], jump: [{by: 1, in: 15m}], stuck: {for: 72h}}
+        oxygen: {min: 0, max: 30, jump: [{by: 4, in: 15m}], stuck: {for: 24h}}
+        specific_conductance: {min: 0, max: 100000, stuck: {for: 72h}}
+        turbidity: {min: 0, max: 10000}
+        chlorophyll: {min: 0, max: 1000}
+        ammonia: {min: 0, max: 100}
+        nitrate: {min: 0, max: 200}
+        chloride: {min: 0, max: 40000}
+      agree:
+      # In clear water with many plants it can pass 200 % on a sunny day, but not by much.
+      - {name: More oxygen than water can hold, ok: "oxygen <= 2.5 * oxygenSaturation(water_temperature)"}
+- name: Salinity
+  spec:
+    kind: expression
+    source: {labels: {kind: water-quality}}
+    outputs:
+    - {stream: salinity, expr: "round(salinity(specific_conductance / 1000, 25), 2)"}
+- name: Oxygen saturation
+  spec:
+    # At the air pressure and salinity the station measures, else at sea level and as in fresh water.
+    kind: expression
+    source: {labels: {kind: water-quality}}
+    inputs:
+      conductance: {stream: specific_conductance, maxAge: 24h, default: 0}
+      pressure: {stream: pressure, maxAge: 24h, default: 1013.25}
+      water_temperature: {stream: water_temperature, maxAge: 1h}
+    outputs:
+    - {stream: oxygen_percent, expr: "round(100 * oxygen / oxygenSaturation(water_temperature, coalesce(salinity(conductance / 1000, 25), 0), pressure), 1)"}
+- name: Free ammonia
+  spec:
+    # Total ammonia as nitrogen into the free part as NH3, which the guideline of 0.019 mg/L is for.
+    kind: expression
+    source: {labels: {kind: water-quality}}
+    inputs:
+      ph: {stream: ph, maxAge: 6h}
+      water_temperature: {stream: water_temperature, maxAge: 6h}
+    outputs:
+    - {stream: ammonia_free, expr: "round(freeAmmonia(ammonia, ph, water_temperature) * 1.2159, 5)"}
+- name: Water Quality Index
+  spec:
+    # The CCME index of the last 365 days, from one value a day. It needs 4 of these 5 with at least 4 days each, and says
+    # little before all seasons are in it.
+    kind: expression
+    source: {labels: {kind: water-quality}}
+    inputs:
+      oxygen: {stream: oxygen_1d, window: 8760h}
+      ph: {stream: ph_1d, window: 8760h}
+      ammonia: {stream: ammonia_free_1d, window: 8760h}
+      nitrate: {stream: nitrate_1d, window: 8760h}
+      chloride: {stream: chloride_1d, window: 8760h}
+    outputs:
+    - {stream: water_index, expr: "round(waterQuality(oxygen, 6.5, null, ph, 6.5, 9, ammonia, null, 0.019, nitrate, null, 3, chloride, null, 120))"}
+    - {stream: water_index_rank, expr: "water_index == null ? null : water_index >= 95 ? 'excellent' : water_index >= 80 ? 'good' : water_index >= 65 ? 'fair' : water_index >= 45 ? 'marginal' : 'poor'"}
+flows:
+- name: Lowest oxygen per day
+  spec:
+    source: {labels: {kind: water-quality}, stream: oxygen}
+    aggregate: {fn: min, window: 24h, across: device, grace: 15m}
+    output: {stream: oxygen_1d}
+- name: pH per day
+  spec:
+    source: {labels: {kind: water-quality}, stream: ph}
+    aggregate: {fn: avg, window: 24h, across: device, grace: 15m}
+    output: {stream: ph_1d}
+- name: Free ammonia per day
+  spec:
+    source: {labels: {kind: water-quality}, stream: ammonia_free}
+    aggregate: {fn: max, window: 24h, across: device, grace: 15m}
+    output: {stream: ammonia_free_1d}
+- name: Nitrate per day
+  spec:
+    source: {labels: {kind: water-quality}, stream: nitrate}
+    aggregate: {fn: max, window: 24h, across: device, grace: 15m}
+    output: {stream: nitrate_1d}
+- name: Chloride per day
+  spec:
+    source: {labels: {kind: water-quality}, stream: chloride}
+    aggregate: {fn: max, window: 24h, across: device, grace: 15m}
+    output: {stream: chloride_1d}
+alarmRules:
+- name: Too little oxygen for fish
+  spec:
+    # Cold water. The guideline is 9.5 where eggs and fry are, and 5.5 for grown fish of warm water.
+    source: {labels: {kind: water-quality}, stream: oxygen}
+    condition: {op: lt, value: 6.5}
+    for: 30m
+    severity: major
+- name: Water is too acid
+  spec:
+    source: {labels: {kind: water-quality}, stream: ph}
+    condition: {op: lt, value: 6.5}
+    for: 30m
+    severity: warning
+- name: Water is too alkaline
+  spec:
+    source: {labels: {kind: water-quality}, stream: ph}
+    condition: {op: gt, value: 9}
+    for: 30m
+    severity: warning
+- name: Ammonia harms fish
+  spec:
+    source: {labels: {kind: water-quality}, stream: ammonia_free}
+    condition: {op: gt, value: 0.019}
+    for: 30m
+    severity: major
+- name: Water sensor sends impossible readings
+  spec:
+    source: {labels: {kind: water-quality}, stream: quality.bad}
+    condition: {op: gt, value: 0}
+    for: 15m
+    severity: warning
+dashboards:
+- name: Water quality
+  spec:
+    range: 7d
+    variables:
+    - {name: station, title: Station, labels: {kind: water-quality}}
+    widgets:
+    - {id: now, type: value, title: Now, x: 0, y: 0, w: 4, h: 4, source: {variable: station}, streams: [oxygen, oxygen_percent, water_temperature, ph, water_index_rank]}
+    - {id: map, type: map, title: Oxygen, x: 4, y: 0, w: 8, h: 4, source: {labels: {kind: water-quality}}, streams: [oxygen], options: {rules: '< 5.5 #d64545 "Too low for all fish", < 6.5 #f2a600 "Too low for cold-water fish", >= 6.5 #00976e "Enough"'}}
+    - {id: oxygen, type: chart, title: Oxygen and temperature, x: 0, y: 4, w: 6, h: 3, source: {variable: station}, streams: [oxygen, water_temperature], options: {right: [water_temperature]}}
+    - {id: ph, type: chart, title: pH, x: 6, y: 4, w: 6, h: 3, source: {variable: station}, streams: [ph]}
+    - {id: salt, type: chart, title: Conductivity and turbidity, x: 0, y: 7, w: 6, h: 3, source: {variable: station}, streams: [specific_conductance, turbidity], options: {right: [turbidity]}}
+    - {id: food, type: chart, title: Ammonia and nitrate, x: 6, y: 7, w: 6, h: 3, source: {variable: station}, streams: [nitrate, ammonia]}
+    - {id: alarms, type: alarms, title: Open alarms, x: 0, y: 10, w: 4, h: 4, source: {}}
+    - {id: all, type: table, title: All stations, x: 4, y: 10, w: 8, h: 4, source: {labels: {kind: water-quality}}, streams: [water_index, water_index_rank, oxygen, oxygen_percent, ph, water_temperature, ammonia_free]}
