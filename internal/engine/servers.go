@@ -293,7 +293,7 @@ func (e *Engine) job(ctx context.Context, name string) error {
 	case "cleanup":
 		return e.cleanUp(ctx)
 	case "roadweather":
-		return e.runRoadWeather(ctx)
+		return e.runWeather(ctx)
 	case "feeds":
 		return e.RunFeeds(ctx)
 	case "fetches":

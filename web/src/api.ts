@@ -468,9 +468,11 @@ export interface SignalLog {
   recorded: number // seconds
   phases: SignalPhase[]
 }
+// Where the weather of a road forecast comes from.
+export type RoadSource = 'public' | 'nws' | 'airport' | 'own' | 'station'
 export interface RoadSetup {
   enabled: boolean
-  weather?: 'public' | 'station'
+  weather?: RoadSource // empty for the one that did best here
   sensor?: number
   surface?: 'asphalt' | 'concrete'
   bridge?: boolean
@@ -494,13 +496,15 @@ export interface RoadHour {
   unsalted?: string // what lies there if nobody salts, where that is frozen
 }
 export interface RoadForecast {
-  source: 'public' | 'station'
+  source: RoadSource
   madeAt: string
   hours: RoadHour[]
   measured: boolean // the grip starts from a sensor's
+  run?: string // when its weather forecast was made
+  place?: string // whose it is, such as an airport
 }
 export interface RoadScore {
-  source: 'public' | 'station'
+  source: RoadSource
   lead: number // hours
   n: number
   off: number // °C
@@ -512,6 +516,7 @@ export interface RoadScore {
   coldFalse: number
   gripN: number
   gripOff?: number
+  airOff?: number // °C
 }
 export interface RoadReport {
   enabled: boolean
@@ -523,8 +528,8 @@ export interface RoadReport {
   measured: { time: string; road?: number; air?: number; grip?: number; condition?: string }[]
   scores: RoadScore[]
   scoreDays: number
-  credit: string
-  creditUrl: string
+  used?: RoadSource // the one that alarms go by
+  credits: Partial<Record<RoadSource, { text: string; url: string }>>
 }
 // Public stations that can become devices.
 export interface FeedSource {

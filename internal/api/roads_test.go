@@ -67,3 +67,63 @@ func TestRoadForecast(t *testing.T) {
 		t.Fatalf("a share from two hours ago shows %d readings", len(m))
 	}
 }
+
+func TestOwnWeatherForecast(t *testing.T) {
+	e := newEnv(t, "api_ownweather")
+	ws := e.workspace("Province", "province")
+	id, _ := e.device(ws, "km-12", nil, "")
+	editor, viewer := e.member(ws, "editor"), e.member(ws, "viewer")
+	path := "/api/v1/devices/" + id + "/weather-forecast"
+	now := time.Now().UTC().Truncate(time.Hour)
+	hours := func(change func(i int, h map[string]any)) map[string]any {
+		var out []map[string]any
+		for i := range 30 {
+			h := map[string]any{"time": now.Add(time.Duration(i) * time.Hour).Format(time.RFC3339), "air": -2, "humidity": 90, "wind": 3, "cloud": 100, "precip": 0.5, "snow": 100}
+			if change != nil {
+				change(i, h)
+			}
+			out = append(out, h)
+		}
+		return map[string]any{"name": "Our weather office", "hours": out}
+	}
+	viewer.must(403, "PUT", path, hours(nil))
+	for name, bad := range map[string]func(int, map[string]any){
+		"no air":       func(_ int, h map[string]any) { delete(h, "air") },
+		"in °F":        func(_ int, h map[string]any) { h["air"] = 70 },
+		"order":        func(_ int, h map[string]any) { h["time"] = now.Format(time.RFC3339) },
+		"years off":    func(i int, h map[string]any) { h["time"] = now.AddDate(3, 0, i).Format(time.RFC3339) },
+		"no dew point": func(_ int, h map[string]any) { delete(h, "humidity") },
+	} {
+		if r := editor.must(400, "PUT", path, hours(bad)); r["error"] == "" {
+			t.Error(name)
+		}
+	}
+	editor.must(400, "PUT", path, map[string]any{"hours": []any{}})
+	editor.must(200, "PUT", "/api/v1/resources/"+id+"/attributes/server", map[string]any{"latitude": 44.65, "longitude": -63.57, "road_forecast": map[string]any{"enabled": true, "weather": "own"}})
+	var values []store.ResourceValues
+	for at := now.Add(-20 * time.Hour); !at.After(now); at = at.Add(20 * time.Minute) {
+		values = append(values, store.ResourceValues{ResourceID: id, TS: at, Values: map[string]any{"temperature": -2.0, "dewpoint": -4.0, "pavement1.surface_temperature": -1.0}})
+	}
+	if err := e.db.WriteMany(t.Context(), values); err != nil {
+		t.Fatal(err)
+	}
+	run := func() map[string]any {
+		t.Helper()
+		if err := e.eng.RunRoads(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		return viewer.must(200, "GET", "/api/v1/devices/"+id+"/road-forecast", nil)
+	}
+	if r := run(); r["used"] != "station" || r["weatherProblem"] != "your own source: nobody sent one for the next 24 hours" {
+		t.Error(r["used"], r["weatherProblem"], r["problem"])
+	}
+	// It is used at once, not only from the next hour on.
+	editor.must(204, "PUT", path, hours(nil))
+	r := run()
+	if r["used"] != "own" || r["weatherProblem"] != nil || len(r["forecasts"].([]any)) != 2 {
+		t.Fatal(r["used"], r["weatherProblem"], r["problem"])
+	}
+	if f := r["forecasts"].([]any)[0].(map[string]any); f["source"] != "own" || f["place"] != "Our weather office" {
+		t.Error(f["source"], f["place"])
+	}
+}
