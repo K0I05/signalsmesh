@@ -63,6 +63,19 @@ func (a *Agent) refused(token, reason string) {
 // a report that goes to others.
 var address = regexp.MustCompile(`\[?\b(?:\d{1,3}\.){3}\d{1,3}\b(?::\d+)?|\[[0-9a-fA-F:]+(?:%\w+)?\](?::\d+)?`)
 
+// plainly says what the usual errors of a network mean.
+var plainly = [][2]string{
+	{"timeout", "no answer"},
+	{"timed out", "no answer"},
+	{"connection refused", "it refused the connection"},
+	{"actively refused", "it refused the connection"}, // Windows
+	{"no route to host", "its network can't be reached"},
+	{"unreachable", "its network can't be reached"},
+	{"connection reset", "it broke off the connection"},
+	{"forcibly closed", "it broke off the connection"}, // Windows
+	{"no such host", "its name is not known"},
+}
+
 func failureText(part bool, errs []error) string {
 	what := "The edge node could not read the device"
 	if part {
@@ -72,6 +85,12 @@ func failureText(part bool, errs []error) string {
 	var timeout net.Error
 	if errors.As(err, &timeout) && timeout.Timeout() {
 		return what + ": no answer"
+	}
+	text := strings.ToLower(err.Error())
+	for _, x := range plainly {
+		if strings.Contains(text, x[0]) {
+			return what + ": " + x[1]
+		}
 	}
 	return what + ": " + strings.Join(strings.Fields(address.ReplaceAllString(err.Error(), "its address")), " ")
 }

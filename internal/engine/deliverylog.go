@@ -181,7 +181,10 @@ func (e *Engine) deliveryLog(ctx context.Context, d *delivery, x *deviceDelivery
 	}); err != nil {
 		return nil, err
 	}
-	// A sensor that was added in the period counts from its first reading on.
+	// A sensor that was added in the period counts from its first reading on,
+	// but not one that is as old as the device's first message: then the
+	// device was silent before, and that counts.
+	began := max(0, slices.IndexFunc(l.got, func(t time.Time) bool { return !t.IsZero() }))
 	first, err := e.db.FirstReadings(ctx, dev.ID, l.streams)
 	if err != nil {
 		return nil, err
@@ -193,6 +196,9 @@ func (e *Engine) deliveryLog(ctx context.Context, d *delivery, x *deviceDelivery
 				since = i
 			} else {
 				since = max(0, l.index(t))
+			}
+			if since <= began {
+				since = 0
 			}
 		}
 		l.since = append(l.since, min(since, n))

@@ -220,3 +220,27 @@ func (s *Store) FirstReadings(ctx context.Context, id string, streams []string) 
 	_, err = pgx.ForEachRow(rows, []any{&stream, &ts}, func() error { out[stream] = ts; return nil })
 	return out, err
 }
+
+// LastTimes returns the times, oldest first, of the last n values before a
+// time of the one of the streams that has the most of them.
+func (s *Store) LastTimes(ctx context.Context, id string, streams []string, before time.Time, n int) ([]time.Time, error) {
+	rows, err := s.db.Query(ctx, `SELECT n.stream, p.ts FROM unnest($2::text[]) AS n(stream), LATERAL (
+		SELECT ts FROM stream_points WHERE resource_id = $1::uuid AND stream = n.stream AND ts < $3 ORDER BY ts DESC LIMIT $4) p
+		ORDER BY n.stream, p.ts`, uid(id), streams, before, n)
+	if err != nil {
+		return nil, err
+	}
+	all := map[string][]time.Time{}
+	var stream string
+	var ts time.Time
+	if _, err := pgx.ForEachRow(rows, []any{&stream, &ts}, func() error { all[stream] = append(all[stream], ts); return nil }); err != nil {
+		return nil, err
+	}
+	var most []time.Time
+	for _, times := range all {
+		if len(times) > len(most) {
+			most = times
+		}
+	}
+	return most, nil
+}

@@ -1,6 +1,8 @@
 package api
 
 import (
+	"fmt"
+	"math"
 	"os"
 	"strings"
 	"testing"
@@ -272,5 +274,47 @@ func TestDeliveryLog(t *testing.T) {
 	all, err := e.db.Failures(t.Context(), id, time.Now().Add(-time.Minute), time.Now().Add(time.Minute))
 	if err != nil || len(all) == 0 {
 		t.Fatal(all, err)
+	}
+}
+
+// How often a device sends is only taken from others if nothing else tells.
+func TestDeliveryEstimate(t *testing.T) {
+	e := newEnv(t, "api_delivery_estimate")
+	now := time.Now().UTC().Truncate(time.Minute)
+	e.eng.Now = func() time.Time { return now }
+	ws := e.workspace("Roads", "roads")
+	labels := map[string]string{"kind": "road-weather"}
+	send := func(name string, created time.Duration, ago ...time.Duration) {
+		id, token := e.device(ws, name, labels, "")
+		if _, err := e.dbExec(`UPDATE resources SET created_at = $1 WHERE id = $2`, now.Add(-created), id); err != nil {
+			t.Fatal(err)
+		}
+		var batch []map[string]any
+		for _, a := range ago {
+			batch = append(batch, map[string]any{"ts": now.Add(-a).UnixMilli(), "values": map[string]any{"a": 1}})
+		}
+		if len(batch) > 0 {
+			e.as("Device "+token).must(202, "POST", "/api/v1/ingest", batch)
+		}
+	}
+	const day = 24 * time.Hour
+	var often []time.Duration
+	for i := range 100 {
+		often = append(often, time.Duration(i+1)*30*time.Second)
+	}
+	send("often", 60*day, often...)
+	send("just added", 40*time.Minute, 32*time.Minute)
+	send("stopped long ago", 60*day, 40*day, 40*day+time.Hour, 40*day+2*time.Hour, 40*day+3*time.Hour)
+	send("never came", 60*day)
+	rep := e.root.must(201, "POST", "/api/v1/workspaces/"+ws+"/reports", map[string]any{"name": "Contract", "spec": map[string]any{
+		"kind": "delivery", "labels": labels, "period": "week", "recipients": []string{"ops@example.com"}}})["id"].(string)
+	p := e.root.must(200, "GET", "/api/v1/reports/"+rep+"/preview?current=true", nil)
+	for _, w := range []string{"often,messages,30s,estimate,", "often,readings,30s,estimate," + fmt.Sprint(int(math.Round(now.Sub(now.Truncate(day).Add(-6*day)).Seconds()/30))) + ",100,", "just added,messages,,,,", "stopped long ago,messages,1h,estimate,", "never came,messages,1h,others,"} {
+		if !strings.Contains("\n"+p["csv"].(string), "\n"+w) {
+			t.Errorf("lacks %q: %s", w, p["csv"])
+		}
+	}
+	if !strings.Contains(p["text"].(string), "not known for 1 device") {
+		t.Error(p["text"])
 	}
 }

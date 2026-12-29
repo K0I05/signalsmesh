@@ -230,6 +230,7 @@ type deviceDelivery struct {
 	id, name string
 	every    time.Duration  // 0: not known, because it sent next to nothing
 	source   string         // where that comes from: label, report, estimate, or others, which it is taken to be like
+	starting bool           // added within a day, with too few messages to tell how often it sends
 	from     time.Time      // later than the period's for a new device
 	rows     []deliveryRow  // messages, readings, and streams if the report names some
 	bad      int            // of the readings that came, those marked bad
@@ -299,10 +300,11 @@ func (e *Engine) delivery(ctx context.Context, r store.Report, spec ReportSpec, 
 		return nil, err
 	}
 	// One that sent next to nothing would otherwise be left out of the total,
-	// so it is taken to be like the others.
+	// so it is taken to be like the others. Not if it has only just started:
+	// it may well send less often than they do.
 	if every := usual(d.devices); every > 0 {
 		if err := each(len(devs), func(i int) (err error) {
-			if d.devices[i].every == 0 {
+			if x := d.devices[i]; x.every == 0 && !x.starting {
 				d.devices[i], err = e.deviceDelivery(ctx, d, devs[i], now, every, false)
 			}
 			return err
@@ -392,6 +394,16 @@ func (e *Engine) deviceDelivery(ctx context.Context, d *delivery, dev model.Reso
 				return x, err
 			}
 			x.every, x.source = typical(times), "estimate"
+		}
+		if x.every == 0 { // too little in the period, but maybe before
+			times, err := e.db.LastTimes(ctx, dev.ID, streams, d.to, 50)
+			if err != nil {
+				return x, err
+			}
+			if x.every, x.source = typical(times), "estimate"; x.every == 0 {
+				x.source = ""
+			}
+			x.starting = len(times) > 0 && d.to.Sub(dev.CreatedAt) < 24*time.Hour
 		}
 	}
 	every := cmp.Or(x.every, time.Hour) // only to tell when it was silent
@@ -599,7 +611,7 @@ func (d *delivery) notes() []string {
 		out = append(out, fmt.Sprintf("How often %s should send is not set, so it was estimated from the data, or from other devices for one without data. Set it in the report, or with the label %s.", devicesWord(estimated), everyLabel))
 	}
 	if unknown > 0 {
-		out = append(out, fmt.Sprintf("Expected data is not known for %s, which sent next to nothing. Set how often it should send.", devicesWord(unknown)))
+		out = append(out, fmt.Sprintf("Expected data is not known for %s, which sent next to nothing yet. Set how often it should send, in the report or with the label %s.", devicesWord(unknown), everyLabel))
 	}
 	if d.lateSince.After(d.from) {
 		out = append(out, "Late data has only been recorded since "+d.lateSince.In(d.loc).Format(windTimeLayout)+". Before that, all data counts as in time.")
