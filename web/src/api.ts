@@ -1001,6 +1001,7 @@ export interface Building {
   change?: { days: number; used: number; usual: number; clear: boolean }
   problem?: string
   pending?: boolean
+  floors?: boolean
 }
 export interface BuildingFinding {
   kind: 'always' | 'closed' | 'holidays' | 'early' | 'late'

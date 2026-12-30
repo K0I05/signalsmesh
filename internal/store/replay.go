@@ -5,7 +5,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/K0I05/signalsmesh/internal/model"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -34,10 +33,10 @@ func (s *Store) LookBack(ctx context.Context, workspaces []string, at time.Time,
 	if err != nil {
 		return nil, err
 	}
-	// A device that was added later is no silent one of that time.
+	// What was added later was not there, and is not simply well.
 	seen := g.Resources[:0]
 	for _, r := range g.Resources {
-		if _, sent := g.Seen[r.ID]; sent || !r.CreatedAt.After(at) || r.Kind != model.KindDevice {
+		if _, sent := g.Seen[r.ID]; sent || !r.CreatedAt.After(at) {
 			seen = append(seen, r)
 		}
 	}

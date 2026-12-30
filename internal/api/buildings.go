@@ -58,6 +58,7 @@ type buildingView struct {
 	Change      *building.Change `json:"change,omitempty"`
 	Problem     string           `json:"problem,omitempty"`
 	Pending     bool             `json:"pending,omitempty"` // its past is still being worked out
+	Floors      bool             `json:"floors,omitempty"`  // has some, only in the list
 }
 
 // buildingView puts one building together. days are those that it has, in
@@ -139,12 +140,18 @@ func (s *Server) listBuildings(w http.ResponseWriter, r *http.Request, c *caller
 		s.fail(w, r, err)
 		return
 	}
+	floors, err := s.db.WithFloors(ctx, ids)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	out := make([]buildingView, len(found))
 	for i, x := range found {
 		if out[i], _, _, _, err = s.buildingView(r, by[x.ID], x, days[x.ID]); err != nil {
 			s.fail(w, r, err)
 			return
 		}
+		out[i].Floors = floors[x.ID]
 	}
 	slices.SortFunc(out, func(a, b buildingView) int { return strings.Compare(a.Name, b.Name) })
 	writeJSON(w, http.StatusOK, map[string]any{"items": out, "span": buildingSpan})

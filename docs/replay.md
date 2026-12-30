@@ -49,7 +49,7 @@ Nothing can be changed or sent from here. **As it is now** opens the page of tod
 - **As it was:** readings, places that devices sent, alarms and who had acknowledged them, incidents, waiting approvals, relationships with their dates, and
   the log.
 - **As it is today:** names, labels, places that people set, how systems and rooms are set up, the title and severity of an incident. SignalsMesh keeps
-  only their present state. A device that was added later is left out, unless it brought its earlier readings with it.
+  only their present state. What was added later is left out, unless it brought its earlier readings with it.
 - **Not kept at all:** devices that were deleted since, and whether an alarm was [shelved](alarms.md#work-with-an-alarm) then. It shows as open.
 - **Not on this map:** the weather radar, official weather alerts, work zones and incidents that others share with you.
 - An incident that was closed and opened again shows as open for the whole time.

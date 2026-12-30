@@ -39,12 +39,14 @@ function frame(t: number) {
   end.value = Math.min(Date.now(), t + span.value * HOUR * 0.65)
 }
 const whole = (t: number) => Math.floor(t / 10_000) * 10_000
+// A link names the moment when something began, so it opens just after it.
+const after = (t: number) => Math.ceil(t / 10_000) * 10_000
 function seek(t: number) {
   at.value = whole(Math.max(from.value, Math.min(end.value, t)))
 }
 const asked = Date.parse(text(route.query.at))
 if (asked && asked < Date.now()) {
-  at.value = whole(asked)
+  at.value = after(asked)
   frame(asked)
 }
 function setSpan(h: number) {
@@ -84,7 +86,7 @@ const { current, error, reload } = useWorkspace(async (ws) => {
   const [l, b] = await Promise.all([api.replay(ws, from.value, end.value), api.buildings(ws).then((x) => x.items).catch(() => [])])
   if (ws !== current.value) return
   line.value = l
-  buildings.value = b
+  buildings.value = b.filter((x) => x.floors)
   if (!at.value) {
     // Nobody said when, so it starts at the last serious alarm.
     const last = l.alarms.filter((a) => ['critical', 'major'].includes(a.severity) && Date.parse(a.raisedAt) >= from.value).at(-1)
@@ -136,9 +138,9 @@ function keep() {
 watch(span, () => at.value && keep())
 watch(() => route.query.at, (q) => {
   const t = Date.parse(text(q))
-  if (!t || whole(t) === at.value || playing.value) return
+  if (!t || after(t) === at.value || playing.value) return
   if (t < from.value || t > end.value) frame(t)
-  at.value = whole(t)
+  at.value = after(t)
 })
 
 // ---- playing ----
@@ -180,11 +182,13 @@ const view = ref<'map' | 'relations' | 'floors'>('map')
 const mapEl = ref<InstanceType<typeof LandingMap>>()
 const area = ref<{ bounds?: number[] | null }>({})
 let fitted = ''
-watch(over, (o) => {
-  if (o?.totals.bounds && fitted !== current.value) {
-    fitted = current.value
-    area.value = { bounds: o.totals.bounds }
-  }
+watch(over, async (o) => {
+  const ws = current.value
+  if (!o || fitted === ws) return
+  fitted = ws
+  // Where nothing had a place yet, the map opens on where things are today.
+  const bounds = o.totals.bounds ?? (await api.overview(ws, {}).catch(() => undefined))?.totals.bounds
+  if (bounds && ws === current.value) area.value = { bounds }
 })
 const incidents = computed(() => (over.value?.needs ?? []).filter((n) => n.kind === 'incident' && n.lat !== undefined && n.lon !== undefined))
 const counts = computed(() => STATUSES.map((s) => ({ s, systems: over.value?.totals.systems[s] ?? 0, devices: over.value?.totals.devices[s] ?? 0 })).filter((x) => x.systems || x.devices))
@@ -208,6 +212,7 @@ const boxes = computed(() => new Set(shownLinks.value.flatMap((l) => [l.from, l.
 // ---- beside it ----
 const side = ref<'needs' | 'log' | 'systems'>('needs')
 watch([side, view], look)
+watch(buildings, (b) => !b.length && view.value === 'floors' && (view.value = 'map'))
 watch(current, () => ((over.value = undefined), (rel.value = undefined), (building.value = ''), (thing.value || systemId.value) && router.push({ query: { at: moment.value, span: String(span.value) } })))
 const listed = computed(() => [...systems.value].sort((a, b) => STATUSES.indexOf(a.status) - STATUSES.indexOf(b.status) || a.name.localeCompare(b.name, undefined, { numeric: true })))
 function pickNeed(n: Need) {
