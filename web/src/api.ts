@@ -754,6 +754,7 @@ export interface BuildingSettings {
   meters?: BuildingMeter[]
   tariffs?: Record<string, BuildingTariff>
   currency?: string
+  limit?: { perArea: number; price?: number } // kg CO₂e per m² in a year, and what a tonne above it costs
   alone?: boolean
 }
 export interface Setpoint extends BuildingPoint { min: number; max: number; usual?: number }
@@ -764,12 +765,15 @@ export interface Room {
   low?: number
   high?: number
   setpoint?: Setpoint
+  air?: BuildingPoint // its CO₂, if not from the device that measures its temperature
+  airMax?: number
 }
 export interface RoomNow extends Room {
   temperature?: number
   at?: string
   old?: boolean
   set?: number
+  co2?: number
   alarm?: string
   asked?: Approval
   changed?: Approval
@@ -853,6 +857,14 @@ export interface Tenants {
   whole: { days: number; used: number; rest: Record<string, number> } // of days when everything was counted; rest is without the tenants, by fuel
   names: Record<string, string>
   canEdit: boolean
+}
+export interface BuildingYear {
+  year: number
+  today: string
+  currency: string
+  months: (EnergySum & { from: string; to: string; of: number; fuels: Record<string, number> })[]
+  fuels: { id: string; name: string; unit: string; kwh: number }[]
+  limit?: { carbon: number; price: number } // kg CO₂e in a year
 }
 // A tenancy is what one tenant sees of itself.
 export interface TenancyItem { id: string; building: string; name: string; place?: string; starts: string; ends?: string }
@@ -3023,6 +3035,8 @@ export const api = {
   tenancies: (ws: string) => items<TenancyItem>(`/api/v1/tenancies?workspace=${ws}`),
   tenancy: (id: string) => request<Tenancy>(`/api/v1/tenancies/${id}`),
   tenancyCsv: (id: string, by: 'day' | 'month') => requestText(`/api/v1/tenancies/${id}/energy.csv?by=${by}`),
+  buildingYear: (id: string, year: number) => request<BuildingYear>(`/api/v1/buildings/${id}/year?year=${year}`),
+  buildingYearCsv: (id: string, year: number, fuel: string) => requestText(`/api/v1/buildings/${id}/year.csv?year=${year}&fuel=${fuel}`),
   buildingDaysCsv: (id: string) => requestText(`/api/v1/buildings/${id}/days.csv`),
   contents: (id: string) => request<{ devices: string[] }>(`/api/v1/resources/${id}/contains`).then((r) => r.devices),
   winterRoutes: (ws: string) => items<WinterRoute>(`/api/v1/winter-routes?workspace=${ws}`),

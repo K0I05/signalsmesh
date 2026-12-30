@@ -19,6 +19,7 @@ const asset = ref('') // one that is there already, instead of a new one
 const form = ref({
   enabled: s?.enabled ?? true, type: s?.type ?? 'office', area: (s?.area || '') as Num, feet: false, region: s?.region ?? '', tz: s?.tz ?? browserZone(), currency: s?.currency ?? 'CAD',
   before: s?.before ?? 60, after: s?.after ?? 30, heatTo: (s?.heatTo ?? '') as Num, coolTo: (s?.coolTo ?? '') as Num, second: !s?.alone,
+  limit: (s?.limit?.perArea ?? '') as Num, over: (s?.limit?.price ?? '') as Num,
 })
 let key = 0
 const keyed = <T extends object>(x: T) => ({ ...x, key: ++key })
@@ -111,7 +112,7 @@ async function save() {
       enabled: f.enabled, type: f.type, area: f.area === '' ? undefined : f.feet ? Math.round(f.area * FOOT) : f.area, region: f.region || undefined, tz: f.tz.trim(), currency: f.currency.trim().toUpperCase(),
       hours: hours.value.map((h) => ({ days: [...h.days].sort(), from: h.from, to: h.to })), holidays: holidays.value,
       exceptions: exceptions.value.map((x): BuildingException => ({ from: x.from, to: x.to || x.from, ...(x.closed ? {} : { open: x.open, till: x.till }), note: x.note.trim() || undefined })),
-      before: f.before, after: f.after, alone: !f.second || undefined,
+      before: f.before, after: f.after, alone: !f.second || undefined, limit: f.limit === '' ? undefined : { perArea: f.limit, price: num(f.over) },
       equipment: equipment.value.map((x) => ({ device: x.device, stream: x.stream.trim(), over: num(x.over) || undefined, kind: x.kind, fuel: x.fuel, ...(x.power ? { power: x.power, unit: x.unit } : { rating: num(x.rating) }) })),
       room: point(room.value), heatTo: room.value.device ? num(f.heatTo) : undefined, coolTo: room.value.device ? num(f.coolTo) : undefined, outside: point(outside.value),
       meters: metersOf(meters.value),
@@ -223,6 +224,12 @@ async function save() {
         </div>
         <label>Currency <input v-model="form.currency" required pattern="[A-Za-z]{3}" size="4" /></label>
         <p class="hint">Take the price for each unit from the bill, with taxes if you pay them. Leave out fees that stay the same whatever you use.</p>
+      </fieldset>
+      <fieldset class="work-part">
+        <legend>A limit on its carbon</legend>
+        <label>In a year (kg CO₂e per m²) <input v-model.number="form.limit" type="number" min="0.01" max="10000" step="any" placeholder="none" style="width: 110px" /></label>
+        <label v-if="form.limit !== ''">Each tonne above it costs <input v-model.number="form.over" type="number" min="0" step="any" placeholder="nothing" style="width: 110px" /></label>
+        <p class="hint">By the law of a city, or a goal of your own. The page then says whether this year stays below it. It needs the floor area.</p>
       </fieldset>
       <label class="check wide"><input v-model="form.second" type="checkbox" /> Whoever asks for another temperature in a room needs somebody else to approve it</label>
       <label>Time zone <input v-model="form.tz" required /></label>

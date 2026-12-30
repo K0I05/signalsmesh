@@ -28,7 +28,7 @@ func TestFloors(t *testing.T) {
 	}
 	setup(nil)
 	say := func(temperature, setpoint float64) {
-		if err := e.db.WriteMany(t.Context(), []store.ResourceValues{{ResourceID: stat, TS: now, Values: map[string]any{"temperature": temperature, "setpoint": setpoint}}}); err != nil {
+		if err := e.db.WriteMany(t.Context(), []store.ResourceValues{{ResourceID: stat, TS: now, Values: map[string]any{"temperature": temperature, "setpoint": setpoint, "co2": 1250.0}}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -44,6 +44,9 @@ func TestFloors(t *testing.T) {
 	neighbour.must(404, "POST", floors, ground())
 	editor.must(400, "POST", floors, ground(room(theirs)))
 	editor.must(400, "POST", floors, ground(room(stat), room(stat)))
+	air := room(stat)
+	air["air"] = map[string]any{"device": theirs, "stream": "co2"}
+	editor.must(400, "POST", floors, ground(air))
 	editor.must(400, "POST", floors, ground(map[string]any{"name": "x", "corners": [][]float64{{0, 0}, {2, 0}, {1, 1}}}))
 	floor := editor.must(201, "POST", floors, ground(room(stat)))["id"].(string)
 
@@ -74,7 +77,7 @@ func TestFloors(t *testing.T) {
 		}
 		return f["rooms"].([]any)[0].(map[string]any)
 	}
-	if r := look(); r["temperature"] != 18.4 || r["set"] != 20.0 || r["asked"] != nil {
+	if r := look(); r["temperature"] != 18.4 || r["set"] != 20.0 || r["co2"] != 1250.0 || r["asked"] != nil {
 		t.Fatal(r)
 	}
 

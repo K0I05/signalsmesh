@@ -113,6 +113,7 @@ func (p *towerPlay) at(t time.Time) map[string]map[string]any {
 	if p.on(t) {
 		fan = map[string]any{"running": 1, "power": 18.0}
 	}
+	fan["return_co2"] = math.Round(430 + 380*breathing(t.In(p.zone), 7.5, 17.5) + 9*math.Sin(float64(t.Unix())/800))
 	out["Tower ventilation"] = fan
 	return out
 }
@@ -126,6 +127,7 @@ func towerSetup(ids map[string]string, zone string) map[string]any {
 		"enabled": true, "type": "office", "area": 10800, "region": "CA-NS", "tz": zone, "before": 60, "after": 30, "holidays": []string{},
 		"hours":     []any{map[string]any{"days": []int{1, 2, 3, 4, 5}, "from": "07:00", "to": "19:00"}},
 		"equipment": []any{fan}, "meters": []any{power, gas}, "outside": at("Outside temperature", "temperature"),
+		"limit": map[string]any{"perArea": 45, "price": 100}, // made up, too
 		"tariffs": map[string]any{"electricity": map[string]any{"price": 0.16, "unit": "kWh"}, "gas": map[string]any{"price": 15, "unit": "GJ"}},
 	}}
 }

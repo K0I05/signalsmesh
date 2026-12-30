@@ -73,6 +73,21 @@ func TestBuildings(t *testing.T) {
 		t.Fatal(code, text)
 	}
 
+	// The year by month, for a city.
+	year := viewer.must(200, "GET", one+"/year", nil)
+	if m := year["months"].([]any); len(m) != int(now.Month()) && now.Day() > 1 || year["limit"] != nil || year["fuels"].([]any)[0].(map[string]any)["unit"] != "kWh" {
+		t.Fatal(year)
+	}
+	neighbour.must(403, "GET", one+"/year", nil)
+	viewer.must(400, "GET", one+"/year?year=1999", nil)
+	viewer.must(400, "GET", one+"/year.csv?fuel=peat", nil)
+	last30 := now.AddDate(0, 0, -now.Day()) // a day in the month before, which is whole
+	code, text = viewer.raw("GET", one+"/year.csv?fuel=electricity&year="+last30.Format("2006"), "")
+	first := last30.AddDate(0, 0, 1-last30.Day())
+	if want := first.Format(time.DateOnly) + "," + last30.Format(time.DateOnly) + ","; code != 200 || !strings.HasPrefix(text, "Start Date,End Date,Usage (kWh),Cost (CAD)\n") || !strings.Contains(text, want) {
+		t.Fatal(code, text)
+	}
+
 	// What it contains comes from the relationships, also through rooms.
 	room := editor.must(201, "POST", "/api/v1/assets", map[string]any{"workspaceId": ws, "name": "Room"})["id"].(string)
 	editor.must(201, "POST", "/api/v1/relations", map[string]any{"from": id, "kind": "contains", "to": room})

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { api, type Device, type Floor, type Room } from '../api'
-import { COOL, drawing, middle, WARM } from '../building'
+import { COOL, drawing, inBuilding, middle, STUFFY, WARM } from '../building'
 import { confirm, say } from '../dialogs'
 import { scope } from '../workspace'
 import FloorPlan from './FloorPlan.vue'
@@ -11,11 +11,12 @@ import Modal from './Modal.vue'
 const props = defineProps<{ building: string; floor?: Floor }>()
 const emit = defineEmits<{ close: []; saved: [id?: string] }>()
 type Num = number | ''
-interface Draft { key: number; name: string; corners: [number, number][]; device: string; stream: string; low: Num; high: Num; setDevice: string; setStream: string; min: Num; max: Num; usual: Num }
+interface Draft { key: number; name: string; corners: [number, number][]; device: string; stream: string; low: Num; high: Num; setDevice: string; setStream: string; min: Num; max: Num; usual: Num; airDevice: string; airStream: string; airMax: Num }
 let key = 0
 const draft = (r?: Room): Draft => ({
   key: ++key, name: r?.name ?? '', corners: (r?.corners ?? []).map((c) => [...c]), device: r?.inside?.device ?? '', stream: r?.inside?.stream ?? '', low: r?.low ?? '', high: r?.high ?? '',
   setDevice: r?.setpoint?.device ?? '', setStream: r?.setpoint?.stream ?? '', min: r?.setpoint?.min ?? 16, max: r?.setpoint?.max ?? 23, usual: r?.setpoint?.usual ?? '',
+  airDevice: r?.air?.device ?? '', airStream: r?.air?.stream ?? '', airMax: r?.airMax ?? '',
 })
 const name = ref(props.floor?.name ?? '')
 const rooms = ref((props.floor?.rooms ?? []).map(draft))
@@ -89,10 +90,7 @@ function drop(k: number) {
 const devices = ref<Device[]>([])
 const inside = ref(new Set<string>())
 const streams = ref<Record<string, string[]>>({})
-const groups = computed(() => {
-  const mine = devices.value.filter((d) => inside.value.has(d.id))
-  return mine.length ? [{ name: 'In this building', list: mine }, { name: 'Other devices', list: devices.value.filter((d) => !inside.value.has(d.id)) }] : [{ name: 'Devices', list: devices.value }]
-})
+const groups = computed(() => inBuilding(devices.value, inside.value))
 async function know(ids: string[]) {
   const missing = [...new Set(ids)].filter((id) => id && !streams.value[id])
   if (!missing.length) return
@@ -103,7 +101,7 @@ onMounted(async () => {
   try {
     inside.value = new Set(await api.contents(props.building).catch(() => []))
     devices.value = (await api.listDevices()).filter((d) => scope.value.has(d.ownerWorkspace)).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
-    await know(rooms.value.flatMap((r) => [r.device, r.setDevice]))
+    await know(rooms.value.flatMap((r) => [r.device, r.setDevice, r.airDevice]))
   } catch (e) {
     error.value = (e as Error).message
   }
@@ -116,6 +114,10 @@ async function measured(r: Draft) {
   r.stream = like(r.device, TEMPERATURE, /temp/i)
   // A thermostat has both.
   if (r.device && !r.setDevice && like(r.device, SETPOINT)) Object.assign(r, { setDevice: r.device, setStream: like(r.device, SETPOINT) })
+}
+async function breathes(r: Draft) {
+  await know([r.airDevice])
+  r.airStream = like(r.airDevice, /^co2$/i, /co2|carbon_dioxide/i)
 }
 async function settable(r: Draft) {
   await know([r.setDevice])
@@ -132,6 +134,7 @@ async function save() {
     made = (await api.saveFloor(props.building, made, { name: name.value, rooms: rooms.value.map((r): Room => ({
       name: r.name, corners: r.corners.length ? r.corners : undefined, inside: r.device ? { device: r.device, stream: r.stream.trim() } : undefined, low: num(r.low), high: num(r.high),
       setpoint: r.setDevice ? { device: r.setDevice, stream: r.setStream.trim(), min: Number(r.min), max: Number(r.max), usual: num(r.usual) } : undefined,
+      air: r.airDevice ? { device: r.airDevice, stream: r.airStream.trim() } : undefined, airMax: num(r.airMax),
     })) })).id
     if (picture.value !== undefined) await api.drawFloor(props.building, made, picture.value)
     say('Saved')
@@ -189,6 +192,9 @@ async function remove() {
             <label>Highest (°C) <input v-model.number="room.max" type="number" min="-40" max="60" step="any" required style="width: 80px" /></label>
             <label>Usually (°C) <input v-model.number="room.usual" type="number" :min="Number(room.min)" :max="Number(room.max)" step="any" placeholder="as it was" style="width: 90px" /></label>
           </template>
+          <label>Its CO₂ comes from <select v-model="room.airDevice" @change="breathes(room)"><option value="">{{ room.device ? 'the same device' : 'Not measured' }}</option><optgroup v-for="g in groups" :key="g.name" :label="g.name"><option v-for="d in g.list" :key="d.id" :value="d.id">{{ d.name }}</option></optgroup></select></label>
+          <label v-if="room.airDevice">Stream <input v-model="room.airStream" required :list="`floor-${room.airDevice}`" size="14" placeholder="co2" /></label>
+          <label v-if="room.airDevice || room.device">Needs fresh air above (ppm) <input v-model.number="room.airMax" type="number" min="500" max="10000" step="any" :placeholder="String(STUFFY)" style="width: 100px" /></label>
           <button type="button" class="link" @click="drop(room.key)">Remove room</button>
         </div>
         <p class="hint">Nobody can ask for a temperature below the lowest or above the highest. After a change for some hours it goes back to the usual one.</p>

@@ -46,6 +46,7 @@ type roomView struct {
 	At          *time.Time `json:"at,omitempty"`
 	Old         bool       `json:"old,omitempty"` // it says nothing about now
 	Set         *float64   `json:"set,omitempty"` // the setpoint now
+	CO2         *float64   `json:"co2,omitempty"` // ppm, if it is not old
 	Alarm       string     `json:"alarm,omitempty"`
 	// Asked is a change of the setpoint that waits, and Changed one that is
 	// in effect until it goes back.
@@ -87,6 +88,9 @@ func (s *Server) listFloors(w http.ResponseWriter, r *http.Request, c *caller) {
 			if q.Setpoint != nil {
 				streams = append(streams, q.Setpoint.Stream)
 			}
+			if p := q.AirFrom(); p != nil {
+				streams = append(streams, p.Stream)
+			}
 		}
 	}
 	latest, err := s.db.LatestOf(ctx, nonNil(ids), nonNil(streams))
@@ -123,6 +127,14 @@ func (s *Server) listFloors(w http.ResponseWriter, r *http.Request, c *caller) {
 				}
 				if t, ok := latest[p.Device][p.Stream]; ok && t.Num != nil && (t.Mark == nil || *t.Mark != quality.Bad) {
 					v.Temperature, v.At, v.Old = t.Num, &t.TS, now.Sub(t.TS) > roomFresh
+				}
+			}
+			if p := q.AirFrom(); p != nil {
+				if severityRank(worst[p.Device]) > severityRank(v.Alarm) {
+					v.Alarm = worst[p.Device]
+				}
+				if t, ok := latest[p.Device][p.Stream]; ok && t.Num != nil && (t.Mark == nil || *t.Mark != quality.Bad) && now.Sub(t.TS) <= roomFresh {
+					v.CO2 = t.Num
 				}
 			}
 			if p := q.Setpoint; p != nil {
@@ -185,6 +197,9 @@ func (s *Server) roomDevices(r *http.Request, d model.Resource, floors []store.F
 			if q.Setpoint != nil {
 				ids = append(ids, q.Setpoint.Device)
 			}
+			if q.Air != nil {
+				ids = append(ids, q.Air.Device)
+			}
 		}
 	}
 	all, err := s.db.Resources(r.Context(), ids)
@@ -231,7 +246,8 @@ func (s *Server) putFloor(w http.ResponseWriter, r *http.Request, c *caller) {
 		if q.Setpoint != nil {
 			_, b = mine[q.Setpoint.Device]
 		}
-		if q.Inside != nil && !a || !b {
+		_, air := mine[pointDevice(q.Air)]
+		if q.Inside != nil && !a || q.Air != nil && !air || !b {
 			writeError(w, http.StatusBadRequest, q.Name+": its device is not in the workspace of this building")
 			return
 		}

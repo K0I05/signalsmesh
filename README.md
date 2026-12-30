@@ -1199,6 +1199,7 @@ asset with the server attribute `building`:
 | `outside` | the temperature outside, to learn what is usual |
 | `meters` | counters, or with `"now": true` the power at the moment |
 | `tariffs` | for each fuel a `price` for a `unit`, and your own `carbon` in kg CO₂e per kWh |
+| `limit` | `perArea` in kg CO₂e per m² a year, and the `price` of each tonne above it |
 | `alone` | `true` lets whoever asks for another setpoint approve it too, if they may send commands |
 
 The building gets the streams `building.open`, `building.in_use`, `closed.running`, `closed.minutes`, `closed.what` and `energy.day`.
@@ -1209,6 +1210,8 @@ Alarm rules, automations and dashboards can use them.
 | `GET /api/v1/buildings?workspace=` | all buildings with what runs now and their last 30 days |
 | `GET /api/v1/buildings/{id}` | one building with its equipment, findings, days and what is usual |
 | `GET /api/v1/buildings/{id}/days.csv` | the days for a spreadsheet |
+| `GET /api/v1/buildings/{id}/year?year=` | the months of a year, with how many days have readings, and the limit |
+| `GET /api/v1/buildings/{id}/year.csv?year=&fuel=` | the complete months of one fuel: first day, last day, use and cost |
 | `GET`, `POST /api/v1/buildings/{id}/floors` | its floors with their rooms as they are now; add one |
 | `PUT`, `DELETE /api/v1/buildings/{id}/floors/{floor}` | change or remove one |
 | `GET`, `PUT`, `DELETE /api/v1/buildings/{id}/floors/{floor}/picture` | its drawing, a PNG or JPEG of at most 4 MiB as the body |
@@ -1227,6 +1230,9 @@ A floor has a `name` and `rooms`. Corners go from 0 to 1 across and down the dra
  "inside": {"device": "<device>", "stream": "temperature"}, "low": 16, "high": 25,
  "setpoint": {"device": "<device>", "stream": "setpoint", "min": 15, "max": 23, "usual": 17}}]}
 ```
+
+Its CO₂ is the stream `co2` of the device under `inside`, or `air` if that names another `{device, stream}`. Above `airMax` (1000 ppm if left out) it
+needs fresh air.
 
 To ask for another setpoint, send `{"floor": "<floor>", "room": "Council chamber", "value": 21, "until": "2026-12-30T22:00:00-04:00", "reason": "Council meeting"}`.
 Every member of the workspace may. The answer is an approval, which somebody else approves with `POST /api/v1/approvals/{id}/approve`; only then the
