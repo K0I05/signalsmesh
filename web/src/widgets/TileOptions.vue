@@ -181,10 +181,11 @@ function removeControl(i: number) {
     </div>
     <p class="hint">Automatic finds streams or attributes named latitude and longitude (or lat and lon).</p>
     <label class="check"><input type="checkbox" :checked="o.trail" @change="set({ trail: flag($event) })" /> Draw where devices have been (first 10)</label>
-    <label v-if="widget.source.labels" class="check"><input type="checkbox" :checked="o.assets" @change="set({ assets: flag($event) })" /> Also show assets with these labels, such as stretches of road</label>
     <label class="check"><input type="checkbox" :checked="o.incidents" @change="set({ incidents: flag($event) })" /> Also show open incidents</label>
     <label class="check"><input type="checkbox" :checked="o.radar" @change="set({ radar: flag($event) })" /> Weather radar on top (North America)</label>
   </template>
+
+  <label v-if="['map', 'table'].includes(widget.type) && widget.source.labels" class="check"><input type="checkbox" :checked="o.assets" @change="set({ assets: flag($event) })" /> Also show assets with these labels, such as stretches of road or fields</label>
 
   <label v-if="widget.type === 'chart' && o.style === 'category'">
     A reading counts for at most <input size="6" placeholder="automatic" :value="o.staleAfter" @input="set({ staleAfter: val($event).trim() || undefined })" />

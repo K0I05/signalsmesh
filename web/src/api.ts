@@ -630,6 +630,96 @@ export interface MapRoad extends StretchState {
   stretches: MapStretch[]
 }
 export interface StretchMap { roads: MapRoad[]; conditions: string[]; sureKm: number; credits: Credit[] }
+// Fields: crops, the frost outlook for each and its days.
+export interface CropStage { id: string; name: string; some?: number; most?: number }
+export interface Crop {
+  id: string
+  name: string
+  group: string
+  stages: CropStage[]
+  note?: string
+  source: string
+  url: string
+  method: string
+  base: number
+  cap?: number
+}
+export interface FieldSettings {
+  enabled: boolean
+  crop?: string
+  cropName?: string
+  stage?: string
+  stageOn?: string
+  some?: number // own limits, °C
+  most?: number
+  station?: string
+  stream?: string
+  low?: number
+  weather?: string
+  tz?: string
+  since?: string
+  method?: string
+  base?: number
+  cap?: number
+}
+export interface FieldHour { time: string; air: number; wet: number; dew: number; wind: number; cloud: number }
+export interface FrostOutlook {
+  made: string
+  hours?: FieldHour[]
+  level: number
+  low: number
+  lowAt: string
+  wet: number
+  from?: string
+  until?: string
+  under: number
+  sprinkle?: string
+  raw: number
+  offset: number
+  station: number
+  learned: number
+  source: 'public' | 'nws' | 'own'
+  place?: string
+}
+export interface Field {
+  id: string
+  name: string
+  workspaceId: string
+  setup?: FieldSettings
+  area?: [number, number][]
+  hectares?: number
+  limits: { some?: number; most?: number }
+  level: number // 0 to 3
+  outlook?: FrostOutlook
+  now?: { time: string; air: number; wet?: number; dew?: number; humidity?: number; wind?: number; low: number; level: number }
+  problem?: string
+  note?: string
+  degrees?: number
+}
+export interface FieldDay {
+  day: string
+  low?: number
+  high?: number
+  night?: number
+  wet?: number
+  under?: number
+  some?: number
+  said?: number
+  raw?: number
+  degrees?: number
+  total?: number
+  missing?: boolean
+}
+export interface FieldReport extends Field {
+  station?: { id: string; name: string }
+  day: string
+  days: FieldDay[]
+  missing: number
+  score?: { nights: number; off: number; raw: number }
+  canEdit: boolean
+  credits: Credit[]
+}
+
 // Winter maintenance: routes, the advice for each and the record of both.
 export type WinterMaterial = 'salt' | 'brine' | 'sand'
 export interface WinterSetup {
@@ -2052,7 +2142,7 @@ export interface Marker {
 }
 export interface MapPart {
   markers: Marker[]
-  lines: { id: string; name: string; status: Status; level?: Level; label?: string; points: [number, number][] }[]
+  lines: { id: string; name: string; status: Status; level?: Level; label?: string; points: [number, number][]; area?: boolean }[]
   more?: boolean
 }
 const filterQuery = (ws: string, f: MapFilter) => {
@@ -2485,6 +2575,10 @@ export const api = {
   radarWatch: (id: string) => request<RadarWatch>(`/api/v1/resources/${id}/radar`),
   roadStretches: (id: string) => request<StretchReport>(`/api/v1/resources/${id}/stretches`),
   stretches: (ws: string) => request<StretchMap>(`/api/v1/stretches${ws ? `?workspace=${ws}` : ''}`),
+  crops: () => items<Crop>('/api/v1/crops'),
+  fields: (ws: string) => items<Field>(`/api/v1/fields?workspace=${ws}`),
+  field: (id: string) => request<FieldReport>(`/api/v1/fields/${id}`),
+  fieldDaysCsv: (id: string) => requestText(`/api/v1/fields/${id}/days.csv`),
   winterRoutes: (ws: string) => items<WinterRoute>(`/api/v1/winter-routes?workspace=${ws}`),
   winterRoute: (id: string, wait: number) => request<WinterRouteReport>(`/api/v1/winter-routes/${id}?wait=${wait}`),
   winterLog: (id: string, from: Date, to: Date) => request<WinterLog>(`/api/v1/winter-routes/${id}/log?${new URLSearchParams({ from: from.toISOString(), to: to.toISOString() })}`),

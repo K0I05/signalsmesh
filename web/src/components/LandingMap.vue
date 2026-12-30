@@ -94,7 +94,8 @@ function draw(part: MapPart) {
   drawn = text
   layer.clearLayers()
   for (const l of part.lines) {
-    lib.polyline(l.points, { weight: 7, opacity: 0.85, className: `mk-line st-${l.status}` })
+    const shape = l.area ? lib.polygon(l.points, { weight: 3, className: `mk-line mk-area st-${l.status}` }) : lib.polyline(l.points, { weight: 7, opacity: 0.85, className: `mk-line st-${l.status}` })
+    shape
       .bindTooltip(tip(l), { sticky: true }).on('click', () => emit('pick', { ...l, kind: 'asset', lat: 0, lon: 0 })).addTo(layer)
   }
   for (const m of part.markers) {

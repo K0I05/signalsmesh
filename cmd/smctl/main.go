@@ -47,6 +47,8 @@ Usage:
                                             play a LoRaWAN gateway and device against the built-in network server
   smctl truck-sim --path "lat,lon lat,lon ..." [--server host:5027] [--imei IMEI] [--history 3h]
                                             play the GPS tracker of a plow truck that drives along a road and back
+  smctl farm-sim WORKSPACE --at lat,lon [--low-in 9h] [--low -0.5] [--days 30] [--tz ZONE]
+                                            set up a small farm with four fields and play its weather station through a frost night
   smctl version
 
 WORKSPACE is a workspace slug. SIGNALSMESH_SERVER and SIGNALSMESH_TOKEN override the saved login.
@@ -335,6 +337,9 @@ func run(args []string, stdout io.Writer) error {
 
 	case "truck-sim":
 		return cmdTruckSim(rest, stdout)
+
+	case "farm-sim":
+		return cmdFarmSim(c, rest, stdout)
 
 	case "send":
 		token := fs.String("device-token", os.Getenv("SIGNALSMESH_DEVICE_TOKEN"), "device access token (smd_...)")

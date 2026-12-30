@@ -1256,3 +1256,17 @@ td > .pill { white-space: nowrap; }
 .form .type-devices label { flex-direction: row; font-size: 14px; display: flex; align-items: center; gap: 8px; padding: 6px 0; }
 .modal .form .type-devices input { width: auto; flex: none; }
 .edge-good { color: var(--good); font-weight: 600; }
+
+/* Fields */
+.mk-area { fill: var(--st); fill-opacity: 0.45; }
+.field-head { max-width: 860px; }
+.field-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin: 14px 0; }
+.field-facts .card { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; margin: 0; }
+.field-facts small, .field-facts span { font-size: 13px; color: var(--text-3); }
+.field-facts strong { font-size: 22px; }
+.field-harm { fill: var(--bad-fill); opacity: 0.18; }
+.field-limit { stroke: var(--bad); stroke-dasharray: 5 4; }
+.field-wet { fill: none; stroke: #00a3a3; stroke-width: 1.5; stroke-dasharray: 4 3; }
+.road-legend .l.wet { border-top: 2px dashed #00a3a3; }
+.road-legend .b.harm { background: var(--bad-fill); }
+.field-legend i { height: 12px; }

@@ -137,7 +137,7 @@ func (s *Server) linkBoard(ctx context.Context, g access.Grant, d model.Dashboar
 			list = picked[w.Source.Variable]
 		case len(w.Source.Labels) > 0:
 			list, err = matching(model.KindDevice, w.Source.Labels)
-			if on, _ := w.Options["assets"].(bool); err == nil && on && w.Type == model.WidgetMap {
+			if on, _ := w.Options["assets"].(bool); err == nil && on && (w.Type == model.WidgetMap || w.Type == model.WidgetTable) {
 				var assets []model.Resource
 				assets, err = matching(model.KindAsset, w.Source.Labels)
 				list = append(list, assets...)

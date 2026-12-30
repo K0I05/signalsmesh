@@ -1,0 +1,56 @@
+apiVersion: signalsmesh/v1
+# Fields are set up on the page Fields. The server works out the outlook; see docs/fields-and-frost.md.
+deviceTypes:
+- name: Field weather station
+  description: Weather station on a farm. Air temperature is all the frost outlook needs; humidity and wind make it better.
+  spec:
+    strict: false
+    streams:
+    - {name: temperature, type: number, unit: "°C"}
+    - {name: humidity, type: number, unit: "%"}
+    - {name: dewpoint, type: number, unit: "°C"}
+    - {name: wind_speed, type: number, unit: m/s}
+    - {name: wind_gust, type: number, unit: m/s}
+    - {name: precipitation_1h, type: number, unit: mm}
+    - {name: solar_radiation, type: number, unit: W/m²}
+    - {name: battery, type: number, unit: "%"}
+alarmRules:
+# frost.level: 0 none, 1 advisory (close to what the crop stands), 2 warning (first damage),
+# 3 severe (heavy damage), in the next 24 hours or now.
+- name: Frost is possible
+  spec:
+    source: {labels: {kind: field}, stream: frost.level}
+    assets: true
+    condition: {op: eq, value: 1}
+    severity: info
+- name: Frost damage is likely
+  spec:
+    source: {labels: {kind: field}, stream: frost.level}
+    assets: true
+    condition: {op: eq, value: 2}
+    severity: major
+- name: Heavy frost damage is likely
+  spec:
+    source: {labels: {kind: field}, stream: frost.level}
+    assets: true
+    condition: {op: gte, value: 3}
+    severity: critical
+- name: Field station is silent
+  spec:
+    source: {labels: {kind: field-station}, stream: temperature}
+    condition: {op: silent}
+    for: 30m
+    severity: major
+dashboards:
+- name: Fields
+  spec:
+    range: 24h
+    variables:
+    - {name: station, title: Station, labels: {kind: field-station}}
+    widgets:
+    - {id: map, type: map, title: Frost in the next 24 hours, x: 0, y: 0, w: 7, h: 5, source: {labels: {kind: field}}, streams: [frost.level],
+      options: {assets: true, staleAfter: 1h, rules: '>= 3 #c4252b "Severe", = 2 #e8701a "Warning", = 1 #f2c200 "Advisory", = 0 #2e9e5b "No frost"'}}
+    - {id: alarms, type: alarms, title: Open alarms, x: 7, y: 0, w: 5, h: 5, source: {}}
+    - {id: fields, type: table, title: Fields, x: 0, y: 5, w: 12, h: 4, source: {labels: {kind: field}}, streams: [frost.level_name, frost.low, frost.limit, frost.hours, frost.now, gdd.total], options: {assets: true}}
+    - {id: air, type: chart, title: Air at the station, x: 0, y: 9, w: 6, h: 3, source: {variable: station}, streams: [temperature]}
+    - {id: damp, type: chart, title: Humidity, x: 6, y: 9, w: 6, h: 3, source: {variable: station}, streams: [humidity]}

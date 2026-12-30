@@ -63,7 +63,7 @@ async function create() {
 <template>
   <PageHead title="Assets">
     Things that are not devices themselves, such as a site, a building or a stretch of road. Flows and calculations can keep
-    results for a group of devices on them, and maps show them as a point or a line.
+    results for a group of devices on them, and maps show them as a point, a line or an area.
     <template v-if="editable.length" #actions><button @click="startAdding">Add asset</button></template>
   </PageHead>
   <div class="toolbar">

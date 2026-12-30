@@ -21,12 +21,12 @@ async function load() {
   const labels = props.widget.source.labels ?? {}
   if (!Object.keys(labels).length) return void (rows.value = [])
   try {
-    rows.value = await reader.latestMany({ labels, streams: props.widget.streams })
+    rows.value = await reader.latestMany({ labels, streams: props.widget.streams, assets: props.widget.options?.assets })
   } catch (e) {
     error.value = (e as Error).message
   }
 }
-watch(() => [props.tick, JSON.stringify(props.widget.source), props.widget.streams?.join()], load, { immediate: true })
+watch(() => [props.tick, JSON.stringify(props.widget.source), props.widget.streams?.join(), props.widget.options?.assets], load, { immediate: true })
 
 const streams = computed(() => props.widget.streams?.length ? props.widget.streams : [...new Set(rows.value.flatMap((r) => Object.keys(r.streams)))].sort())
 
