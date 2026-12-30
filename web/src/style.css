@@ -492,6 +492,7 @@ button.tile-csv, .tile-csv summary { background: none; color: var(--faint); padd
 .nav .foot .link, .nav .foot .version { padding: 0 8px; }
 .icon { flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .find { display: flex; align-items: center; gap: 10px; background: rgba(255, 255, 255, 0.08); color: #d9e2ec; padding: 7px 8px; font-size: 14px; text-align: left; }
+.nav .nav-help { margin: 6px 0 4px; }
 .find:hover { background: rgba(255, 255, 255, 0.14); }
 .find kbd { margin-left: auto; font: 12px system-ui, sans-serif; color: #9fb3c8; }
 .switcher { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #9fb3c8; margin-top: 12px; }
@@ -1373,3 +1374,81 @@ td > .pill { white-space: nowrap; }
 .rel-kinds small { color: var(--muted); }
 .rel-reads { margin: 0; font-weight: 600; }
 .rel-problems { max-height: 180px; overflow: auto; color: var(--bad); padding-left: 18px; }
+
+/* Help: the ? of a page, the guide beside it, and the pages with all guides */
+.help-button {
+  width: 22px; height: 22px; padding: 0; border: 1px solid var(--line-strong); border-radius: 50%; background: none; color: var(--muted);
+  font: 600 13px/20px system-ui, sans-serif; vertical-align: 3px; flex: none;
+}
+.help-button:hover { background: var(--info-bg); color: var(--info-text); }
+
+.help-panel { display: none; flex-direction: column; background: var(--surface); color: inherit; border: 0; padding: 0; box-sizing: border-box; }
+.help-panel[open] { display: flex; }
+.help-panel:not(.docked) { height: 100dvh; max-height: none; max-width: none; width: min(560px, 100vw); margin: 0 auto 0 0; box-shadow: 0 0 48px var(--shadow-deep); }
+.help-panel::backdrop { background: none; } /* the dialog below has one */
+.help-panel .modal-body { flex: 1; min-height: 0; overflow: auto; }
+.help-panel .modal-head h2 { flex: 1; }
+.help-foot { display: flex; justify-content: space-between; gap: 16px; padding: 12px 20px; border-top: 1px solid var(--line); font-size: 14px; }
+.help-foot a { color: var(--link); }
+.shell.help-open { grid-template-columns: 232px minmax(0, 1fr) minmax(340px, 28vw); }
+.shell.help-open .main { overflow-x: auto; }
+.help-panel.docked { position: sticky; top: 0; height: 100dvh; width: auto; margin: 0; border-left: 1px solid var(--line); }
+@media (max-width: 1100px) {
+  .shell.help-open { grid-template-columns: 232px minmax(0, 1fr); }
+  .help-panel.docked { position: fixed; inset: 0 0 0 auto; width: min(480px, 100vw); z-index: 1200; box-shadow: 0 0 48px var(--shadow-deep); }
+}
+
+.help-text { line-height: 1.6; overflow-wrap: break-word; }
+.help-text > :first-child { margin-top: 0; }
+.help-text :is(h2, h3, h4) { line-height: 1.3; scroll-margin-top: 16px; }
+.help-text h2 { margin: 36px 0 10px; font-size: 21px; }
+.help-text h3 { margin: 28px 0 8px; font-size: 17px; }
+.help-text h4 { margin: 24px 0 6px; font-size: 15px; }
+.help-text :is(p, ul, ol) { margin: 0 0 14px; }
+.help-text :is(ul, ol) { padding-left: 24px; }
+.help-text li { margin: 4px 0; }
+.help-text a { color: var(--link); }
+.help-text img { max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px; cursor: zoom-in; }
+.help-text code { font: 0.88em/1.5 ui-monospace, monospace; background: var(--soft); border-radius: 4px; padding: 1px 5px; }
+.help-text pre { overflow: auto; margin: 0 0 16px; padding: 12px 14px; background: var(--soft); border-radius: 8px; }
+.help-text pre code { background: none; padding: 0; font-size: 13px; }
+.help-table { overflow-x: auto; margin: 0 0 16px; }
+.help-table :is(td, th) { vertical-align: top; }
+.help-panel .help-text { font-size: 15px; }
+.help-panel .help-table :is(td, th) { padding: 7px 8px; font-size: 14px; }
+
+.help-top { margin-bottom: 20px; }
+.help-top h1 { margin: 0; font-size: 28px; line-height: 1.25; }
+.help-search { width: min(640px, 100%); box-sizing: border-box; margin-top: 16px; padding: 11px 14px; font-size: 16px; }
+.help kbd { padding: 1px 7px; border: 1px solid var(--line-strong); border-radius: 4px; font: 13px system-ui, sans-serif; }
+.help section h2 { margin: 28px 0 10px; font-size: 18px; }
+.help-cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.help-cards a:not(.button) { display: block; box-sizing: border-box; height: 100%; padding: 12px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; text-decoration: none; color: inherit; line-height: 1.45; }
+.help-cards a:hover { border-color: var(--accent); }
+.help-cards strong { display: block; color: var(--strong); }
+.help-cards span { font-size: 14px; color: var(--muted); }
+.help-reference .help-cards { display: block; columns: 260px; }
+.help-reference .help-cards a:not(.button) { padding: 4px 0; background: none; border: 0; color: var(--link); }
+.help-reference .help-cards a:hover { text-decoration: underline; }
+.help-reference .help-cards strong { font-weight: 400; color: inherit; }
+.help-hits { list-style: none; margin: 0; padding: 0; max-width: 760px; }
+.help-hits li { padding: 14px 0; border-bottom: 1px solid var(--line-soft); }
+.help-hits a { font-weight: 600; }
+.help-hits small { margin-left: 8px; color: var(--faint); }
+.help-hits p { margin: 4px 0 0; color: var(--muted); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.help-hits mark { background: var(--warn-bg); color: var(--warn-text); border-radius: 2px; }
+.help-page { display: grid; grid-template-columns: minmax(0, 800px) 220px; gap: 48px; align-items: start; }
+.help-page article { min-width: 0; }
+.help-contents { position: sticky; top: 24px; max-height: calc(100dvh - 48px); overflow: auto; font-size: 14px; }
+.help-contents p { margin: 0 0 8px; color: var(--muted); font-weight: 600; }
+.help-contents ul { list-style: none; margin: 0; padding: 0; }
+.help-contents li { margin: 6px 0; line-height: 1.4; }
+.help-contents .deeper { padding-left: 14px; }
+.help-contents a:not(.button) { color: var(--text-3); text-decoration: none; }
+.help-contents a:hover { text-decoration: underline; }
+.help-next { display: flex; gap: 16px; margin-top: 40px; padding-top: 16px; border-top: 1px solid var(--line); }
+@media (max-width: 1100px) {
+  .help-page { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .help-contents { position: static; order: -1; max-height: none; }
+}
+@media print { .help-contents, .help-next, .help-button { display: none; } }

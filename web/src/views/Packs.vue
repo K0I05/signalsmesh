@@ -43,7 +43,7 @@ const changes = (items: PlanItem[]) => items.filter((i) => i.action !== 'unchang
     </div>
   </div>
 
-  <Modal v-if="plan" :title="plan.pack.title" wide v-model:error="error" @close="plan = null">
+  <Modal help="starter-packs" v-if="plan" :title="plan.pack.title" wide v-model:error="error" @close="plan = null">
     <p v-if="plan.dry">{{ changes(plan.items) }} change(s) would be made in this workspace:</p>
     <p v-else class="ok">Installed: {{ changes(plan.items) }} change(s) made. Add the label {{ plan.pack.label }} to your devices.</p>
     <table>

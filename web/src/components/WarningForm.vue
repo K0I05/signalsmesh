@@ -83,7 +83,7 @@ async function save() {
 </script>
 
 <template>
-  <Modal :title="`Warning of ${system.name}`" v-model:error="error" wide class="warning-form" @close="emit('close')">
+  <Modal help="warnings#change-the-warning" :title="`Warning of ${system.name}`" v-model:error="error" wide class="warning-form" @close="emit('close')">
     <form class="form" @submit.prevent="save">
       <fieldset v-if="warning.template" class="choices full">
         <label><input v-model="own" type="radio" :value="false" /><span><strong>As in the template</strong><small>It changes when {{ system.templateName ? `“${system.templateName}”` : 'the template' }} does</small></span></label>

@@ -6,8 +6,10 @@ import { badge, countAlarms, countApprovals, countIncidents, openAlarms, openInc
 import { lostSince } from './connection'
 import { brand, loadBrand, logo } from './brand'
 import { MENU } from './menu'
+import { closeHelp, helpAt, openHelp, topicFor } from './help'
 import { stop } from './road'
 import { current, forgetWorkspaces, loadWorkspaces, pick, tree, workspaces } from './workspace'
+import HelpPanel from './components/HelpPanel.vue'
 import DialogHost from './components/DialogHost.vue'
 import Icon from './components/Icon.vue'
 import QuickFind from './components/QuickFind.vue'
@@ -65,6 +67,7 @@ function leave(query = {}) {
   forgetWorkspaces()
   isAdmin.value = false
   finding.value = false
+  closeHelp()
   router.push({ path: '/sign-in', query })
 }
 const expired = () => !route.meta.public && leave({ next: route.fullPath })
@@ -76,6 +79,20 @@ function shortcut(e: KeyboardEvent) {
   e.preventDefault()
   finding.value = !finding.value
 }
+// ? opens the guide about the page, except while somebody types.
+function helpKey(e: KeyboardEvent) {
+  const t = e.target as HTMLElement
+  if (e.key !== '?' || e.ctrlKey || e.metaKey || e.altKey || route.meta.public || t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return
+  e.preventDefault()
+  if (helpAt.value) closeHelp()
+  // In a dialog, its own ? knows better what it is about.
+  else openHelp([...document.querySelectorAll<HTMLElement>('dialog[open] [data-help]')].at(-1)?.dataset.help ?? topicFor(route.path))
+}
+// An open guide follows to the next page.
+watch(() => route.path, (path) => {
+  if (path.startsWith('/help')) closeHelp()
+  else if (helpAt.value?.docked && MENU.some((g) => g.pages.some((p) => p.to === path))) openHelp(topicFor(path))
+})
 const mac = /Mac|iPhone|iPad/.test(navigator.platform)
 
 // ---- open alarms, incidents and waiting approvals next to their menu entries ----
@@ -96,11 +113,13 @@ const timers = [
 
 onMounted(() => {
   window.addEventListener('keydown', shortcut)
+  window.addEventListener('keydown', helpKey)
   window.addEventListener('signed-out', expired)
 })
 onUnmounted(() => {
   timers.forEach(clearInterval)
   window.removeEventListener('keydown', shortcut)
+  window.removeEventListener('keydown', helpKey)
   window.removeEventListener('signed-out', expired)
 })
 </script>
@@ -110,10 +129,11 @@ onUnmounted(() => {
     <b>{{ stop(`No connection since ${new Date(lostSince).toLocaleTimeString()}`) }}</b> What you see may be out of date, and commands cannot be sent. Trying again…
   </p>
   <RouterView v-if="route.meta.public" />
-  <div v-else class="shell" :class="{ 'menu-open': menuOpen }">
+  <div v-else class="shell" :class="{ 'menu-open': menuOpen, 'help-open': helpAt?.docked }">
     <header class="topbar">
       <span class="brand"><img v-if="logo" :src="logo" alt="" class="logo" />{{ brand.name }}</span>
       <button class="small" aria-label="Find" @click="finding = true"><Icon name="search" /></button>
+      <button class="small" aria-label="Help with this page" @click="openHelp(topicFor(route.path))"><Icon name="help" /></button>
       <button class="small" :aria-expanded="menuOpen" @click="menuOpen = !menuOpen">{{ menuOpen ? 'Close' : 'Menu' }}</button>
     </header>
     <aside class="nav" @click="closeOnLink">
@@ -122,6 +142,7 @@ onUnmounted(() => {
         <span>{{ brand.name }}</span>
       </div>
       <button class="find" @click="finding = true"><Icon name="search" /> Find <kbd>{{ mac ? '⌘K' : 'Ctrl K' }}</kbd></button>
+      <RouterLink to="/help" class="nav-help" :class="{ here: route.path.startsWith('/help/') }"><Icon name="help" /> Help and guides</RouterLink>
       <label v-if="workspaces.length" class="switcher">
         Workspace
         <select :value="current" @change="pick(($event.target as HTMLSelectElement).value)">
@@ -141,10 +162,11 @@ onUnmounted(() => {
         <RouterLink to="/account">{{ email || 'Account' }}</RouterLink>
         <button class="link" @click="signOut">Sign out</button>
         <div class="version">Server {{ version }}</div>
-        <div v-if="brand.supportEmail" class="version">Help: {{ brand.supportEmail }}</div>
+        <div v-if="brand.supportEmail" class="version">Support: {{ brand.supportEmail }}</div>
       </div>
     </aside>
     <main class="main"><RouterView /></main>
+    <HelpPanel v-if="helpAt" :key="String(helpAt.docked)" />
     <QuickFind v-if="finding" :admin="isAdmin" @close="finding = false" />
   </div>
   <DialogHost />

@@ -138,7 +138,7 @@ async function save() {
 </script>
 
 <template>
-  <Modal :title="device || file ? `How ${device?.deviceName ?? file?.deviceName} is read` : pick ? `Read ${pick.name} through ${node.name}` : 'Add equipment'" wide v-model:error="error" @close="emit('close')">
+  <Modal help="devices#set-it-up-in-the-app" :title="device || file ? `How ${device?.deviceName ?? file?.deviceName} is read` : pick ? `Read ${pick.name} through ${node.name}` : 'Add equipment'" wide v-model:error="error" @close="emit('close')">
     <div v-if="!section" class="edge-choice">
       <p>What does it speak?</p>
       <button v-for="t in profiles" :key="t.id" type="button" @click="follow(t)"><strong>{{ t.name }}</strong><small>As the device type says: {{ PROTOCOLS[t.spec.connection!.edge!.section]!.name }}. You only add its address.</small></button>

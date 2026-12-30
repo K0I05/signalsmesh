@@ -57,7 +57,7 @@ function toggleAll() {
 </script>
 
 <template>
-  <Modal v-model:error="error" title="Add roads from a file" wide @close="emit('close')">
+  <Modal help="road-network#from-a-file" v-model:error="error" title="Add roads from a file" wide @close="emit('close')">
     <form class="form" @submit.prevent="read">
       <p class="hint full">A GeoJSON file with the lines of roads, in degrees. Lines with the same name that meet become one road, and long ones are divided every 50 km. The property <code>bridge</code> marks bridges, <code>surface</code> concrete.</p>
       <label class="full">File <input type="file" accept=".geojson,.json,application/geo+json,application/json" required @change="((file = ($event.target as HTMLInputElement).files?.[0] ?? null), (found = undefined))" /></label>

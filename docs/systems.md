@@ -96,4 +96,4 @@ levels and the words. [Warnings you set up yourself](warnings.md) shows how.
 ![The template of a high wind warning](images/system-template.png)
 
 Everything is also in the YAML that a workspace [exports](../README.md#templates-as-yaml). All fields are under
-[The map and systems](../README.md#the-map-and-systems) in the README.
+[The map and systems](../README.md#the-map-and-systems) in the reference.

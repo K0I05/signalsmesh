@@ -101,4 +101,4 @@ check: none had two others within 30 km, so that check has only been tried with 
 
 The checks find sensors that fail plainly. A sensor that slowly drifts half a degree away looks fine to them.
 
-For every setting, see the [main README](../README.md#quality-checks).
+For every setting, see the [reference](../README.md#quality-checks).

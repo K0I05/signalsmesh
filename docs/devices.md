@@ -12,7 +12,7 @@ a few that you use everywhere:
 
 | Label | Says |
 | --- | --- |
-| `kind` | what it is; the [starter packs](../README.md#starter-packs) go by this one |
+| `kind` | what it is; the [starter packs](starter-packs.md) go by this one |
 | `site`, `building` or `corridor` | where it belongs |
 | `quiet_after` | after how long without data it counts as quiet, such as `26h` |
 | `report_every` | how often it should send, such as `10m`, for reports on [data delivery](data-delivery.md) |
@@ -47,6 +47,9 @@ Click a device to open it.
 | --- | --- |
 | **Readings** | newest values; click one for its chart |
 | **Connection** | how its data gets here, and [changing that](#how-a-device-connects) |
+| **Relationships** | what it [feeds, measures or controls](relationships.md), and what is in trouble when it stops |
+| **Quality** | which of its readings [can be trusted](data-quality.md) |
+| **Calibration** | the [calibrations](measurement.md#keep-track-of-calibrations) of its instruments |
 | **Pictures** | of devices that send them, and live video of ONVIF cameras |
 | **Attributes** | facts about the device and settings for it |
 | **Commands** | sending one, and what became of earlier ones |
@@ -150,7 +153,7 @@ can be drawn on a map.
 | --- | --- |
 | PLCs (Siemens, Rockwell, Mitsubishi, Omron and others), Modbus, OPC UA or BACnet equipment, RTUs and relays with DNP3, visibility sensors, cameras, NTCIP roadside equipment | the [edge node](#the-edge-node) next to it |
 | The Things Network, ChirpStack, or a service with webhooks | an [integration](#integrations) |
-| LoRaWAN gateways without a network server | the [built-in one](../README.md#lorawan-network-server) |
+| LoRaWAN gateways without a network server | the [built-in one](lorawan.md) |
 | ThingsBoard | [`smctl import-thingsboard`](../README.md#moving-from-thingsboard) |
 
 ### The edge node
@@ -186,7 +189,7 @@ If a change goes wrong, the edge node goes back to the settings before and the p
 not part of what the app can change, so it stays reachable.
 
 If smedge runs already, choose **One that runs already** when you add it, and put `app: {}` in its file. All other rules are in the
-[README](../README.md#setting-it-up-in-the-app).
+[reference](../README.md#setting-it-up-in-the-app).
 
 #### Equipment that is already in the file
 
@@ -223,7 +226,7 @@ Then, in a second window:
 3. `./smedge run -config my-edge.yaml` keeps going.
 
 Nothing can be written to the equipment unless its point says `writable: true`. Add `min` and `max` to a number, so that nobody can
-write a value beyond them. All settings are in the [README](../README.md#edge-node-plcs-modbus-dnp3-opc-ua-and-bacnet).
+write a value beyond them. All settings are in the [reference](../README.md#edge-node-plcs-modbus-dnp3-opc-ua-and-bacnet).
 
 ### PLCs
 
@@ -240,7 +243,7 @@ plc:
       - {stream: setpoint, address: DB5.DBD12, type: real, writable: true, min: 0, max: 80}
 ```
 
-Most PLCs need a setting changed before they answer. The [README](../README.md#plcs) says which, for each make. Use
+Most PLCs need a setting changed before they answer. The [reference](../README.md#plcs) says which, for each make. Use
 `smedge check` to compare the values with the programming tool before you go on.
 
 This has been tried with simulated PLCs only. SignalsMesh watches over a PLC and gives it setpoints; it does not replace the PLC or a
@@ -270,7 +273,7 @@ dnp3:
 3. Run `smedge check`. It only reads present values, so it takes no events away from anyone.
 
 This has been tried with a simulated RTU only. DNP3 here has no password and no encryption, so use a private network. The
-[README](../README.md#dnp3-rtus-and-relays) has the rest, such as how breakers are operated.
+[reference](../README.md#dnp3-rtus-and-relays) has the rest, such as how breakers are operated.
 
 ### Visibility sensors
 
@@ -288,7 +291,7 @@ on one RS-485 line need IDs of their own.
 
 A dirty lens or another fault shows under `sensor_faults`. The starter pack [Road condition warning](warnings.md) raises an alarm for it.
 
-This has been tried with a simulated CS125 only. The [README](../README.md#visibility-sensors-on-a-serial-line) has all settings.
+This has been tried with a simulated CS125 only. The [reference](../README.md#visibility-sensors-on-a-serial-line) has all settings.
 
 ### Integrations
 

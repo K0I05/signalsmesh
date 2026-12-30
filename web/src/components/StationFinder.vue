@@ -140,7 +140,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <Modal title="Add public stations" wide v-model:error="error" @close="emit('close')">
+  <Modal help="public-stations#add-some" title="Add public stations" wide v-model:error="error" @close="emit('close')">
     <p v-if="sources && !sources.length" class="hint">Public stations are switched off on this server.</p>
     <template v-else>
       <div class="form">

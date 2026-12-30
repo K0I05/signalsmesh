@@ -19,7 +19,7 @@ What makes it different:
 ## Guides
 
 **[Step-by-step guides with pictures](docs/README.md)** show how to install SignalsMesh and use it. This page is the reference for
-every setting.
+every setting. Both are in the app as well, under **Help and guides**, and work there without the internet.
 
 [<img src="docs/images/corridor-dashboard.png" width="700" alt="The dashboard of a road with its map, camera, signs and alarms">](docs/highway-corridor.md)
 
@@ -27,32 +27,42 @@ every setting.
 | --- | --- |
 | [Getting started](docs/getting-started.md) | install it, add a device, see its readings |
 | [Finding your way](docs/finding-your-way.md) | menu, workspaces, search, your account, on a phone |
-| [The map and systems](docs/systems.md) | hundreds of devices on one map, systems, templates, saved views |
-| [Warnings you set up yourself](docs/warnings.md) | which readings, which levels, what each sign shows, tried on past readings |
-| [Devices](docs/devices.md) | labels, CSV import, attributes, commands, tags, other networks |
+| [How do I …?](docs/how-to.md) | short answers to what people want to do, with links |
+| [The ideas behind it](docs/ideas.md) | what the words mean, which tool is for which job, good habits |
+| [When something does not work](docs/troubleshooting.md) | no data, no alarm, no message on the sign: what to look at first |
+| [The map and systems](docs/systems.md) | hundreds of devices on one map, equipment that does one job as one item, templates |
 | [Dashboards](docs/dashboards.md) | tiles, pickers, drawings, public links |
 | [Alarms](docs/alarms.md) | rules, acknowledging, shelving, the operator log |
 | [Flows, automations and reports](docs/processing.md) | averages, formulas, actions, emailed summaries |
-| [Workspaces and sharing](docs/sharing.md) | roles, and sharing devices with other organizations |
-| [A highway corridor](docs/highway-corridor.md) | signs, weather, signals, cameras, approvals, incidents |
-| [Incidents and work zones across agencies](docs/across-agencies.md) | share a live incident, plan road work, read and publish work zone feeds |
-| [High wind warnings](docs/high-wind.md) | gusts on signs, beacons above a limit |
-| [Road forecast](docs/road-forecast.md) | ice and grip in the next 24 hours |
-| [Road forecast for a network](docs/road-network.md) | which kilometre freezes first, on a map by the hour |
-| [Winter maintenance](docs/winter-maintenance.md) | when to plow and salt each route, why, and what was done |
-| [Fields and frost](docs/fields-and-frost.md) | which field gets a harmful frost tonight, by crop and growth stage |
 | [Relationships](docs/relationships.md) | what feeds, measures, controls and serves what, what a failure affects, and which alarm explains others |
-| [Air, water and sea](docs/air-water-sea.md) | air quality indexes, river and lake probes, buoys and tide gauges |
+| [Warnings you set up yourself](docs/warnings.md) | which readings, which levels, what each sign shows |
 | [Data quality](docs/data-quality.md) | which readings to trust, and what happens with the others |
 | [Data delivery and uptime](docs/data-delivery.md) | monthly figures for a contract: expected and received, feed, outages |
+| [Devices](docs/devices.md) | labels, CSV import, equipment behind an edge node, attributes, commands, tags, other networks, firmware |
+| [LoRaWAN sensors](docs/lorawan.md) | gateways, sensors, payload formats, and what to do when one does not join |
+| [Public stations](docs/public-stations.md) | airports, roads, buoys, rivers, tide gauges and air quality of others as devices |
+| [Measurement and calibration](docs/measurement.md) | 4-20 mA signals, broken sensors, tanks, flow totals, when each instrument is due |
+| [Starter packs](docs/starter-packs.md) | ready-made rules and dashboards for one kind of work |
+| [Workspaces and sharing](docs/sharing.md) | who sees what, inside and outside your organization |
 | [Running a server](docs/administration.md) | users, quotas, safety, backups, updates |
+| [A highway corridor](docs/highway-corridor.md) | signs, weather, detectors, signals, cameras, approvals, incidents |
+| [Incidents and work zones across agencies](docs/across-agencies.md) | share a live incident, plan road work, read and publish work zone feeds |
+| [High wind warnings](docs/high-wind.md) | gusts on signs, beacons above a limit |
+| [Road forecast](docs/road-forecast.md) | ice and grip in the next 24 hours, and how far to trust it |
+| [Road forecast for a network](docs/road-network.md) | which kilometre freezes first, on a map by the hour |
+| [Winter maintenance](docs/winter-maintenance.md) | when to plow and salt each route, why, and what was done |
+| [Vehicles](docs/vehicles.md) | trucks on the map, their trips, and when each road was last plowed and salted |
+| [Weather radar](docs/weather-radar.md) | rain and snow on maps, warnings before they reach a road |
+| [Weather alerts](docs/weather-alerts.md) | official alerts of Canada and the US on your roads: alarms, emails, sign messages |
+| [Fields and frost](docs/fields-and-frost.md) | which field gets a harmful frost tonight, by crop and growth stage |
+| [Air, water and sea](docs/air-water-sea.md) | air quality indexes, river and lake probes, buoys and tide gauges |
 
 > Status: in development. The features on this page are built and tested, the roadside equipment with simulators only.
 > [docs/design.md](docs/design.md) has the design and the roadmap.
 
 ## Quick start
 
-Requirements: Go 1.25+, Node 22+, Docker.
+Requirements: Go 1.26+, Node 22+, Docker.
 
 ```sh
 make db        # start TimescaleDB in Docker
@@ -1342,6 +1352,8 @@ inside it and around it.
 
 ### LoRaWAN network server
 
+The [guide](docs/lorawan.md) shows it step by step.
+
 SignalsMesh can be the LoRaWAN network server itself, so gateways talk to it directly with no The
 Things Stack or ChirpStack in between. It speaks both gateway protocols in common use, the Semtech
 UDP packet forwarder and LoRa Basic Station, and handles LoRaWAN 1.0.x Class A and Class C devices:
@@ -1622,6 +1634,10 @@ token or a sign-in session).
 | WebSocket | `/lns/router-info`, `/lns/traffic/{eui}` | LoRa Basic Station gateways (registered ones only) |
 | GET | `/api/v1/devices/{id}/connection` | How a device sends (`how`: `itself`, `edge`, `node`, `lorawan`, `station`, `tracker` or `integration`), over what it last came in, the server's addresses and topics, and the last refused messages; for the workspace that owns it |
 | GET | `/api/v1/devices/{id}/edge-nodes` | The edge nodes that could read a device (admins) |
+| GET, POST | `/api/v1/workspaces/{id}/edge-nodes` | [Edge nodes](#setting-it-up-in-the-app) of a workspace; add one (admins) |
+| GET | `/api/v1/edge-nodes/{id}` | One, with what it reads and how each does |
+| POST, PUT, DELETE | `/api/v1/edge-nodes/{id}/devices`, `.../devices/{device}` | Add, change or remove equipment that it reads (admins) |
+| POST, GET | `/api/v1/edge-nodes/{id}/jobs`, `.../jobs/{job}` | Have it test a connection or search its network; the outcome (admins) |
 | GET, PUT, DELETE | `/api/v1/devices/{id}/lorawan` | A device's LoRaWAN identity, keys (write only) and payload format |
 | POST | `/api/v1/devices/{id}/lorawan/rejoin` | Forget an OTAA session so the device joins again |
 | GET, POST | `/api/v1/workspaces/{id}/gateways` | LoRaWAN gateways allowed to forward packets (admins add them) |
@@ -1982,8 +1998,8 @@ SignalsMesh mark; the logo files (app tile, mark, favicon, maskable icon) are in
 
 ## Starter packs
 
-Ready-made device types, flows, alarm rules and dashboards: **environment monitoring**
-(`kind=environment`), **weather station** (`kind=weather-station`), **air quality** (`kind=air-quality`), **water quality** (`kind=water-quality`), **met-ocean** (`kind=met-ocean`, for all three see the [guide](docs/air-water-sea.md)), **road weather** (`kind=road-weather`, with [quality checks](#quality-checks), and a warning before ice where [road forecasts](#road-forecasts) are on), **fields and frost** (`kind=field`, see its [guide](docs/fields-and-frost.md)), **highway corridor** (`corridor=...`, see below), **road condition warning** (`kind=message-sign`, `kind=road-weather` and more, see its [guide](docs/warnings.md)), **high wind warning** (`kind=wind-warning`, see [High wind warnings](#high-wind-warnings)), **energy metering** (`kind=energy-meter`), **ice arena** (`kind=brine-pump`, `kind=chiller`, `kind=ice-sensor` and `kind=switchboard`, see [Relationships](docs/relationships.md)) and **cold chain**
+Ready-made device types, flows, alarm rules and dashboards ([guide](docs/starter-packs.md)): **environment monitoring**
+(`kind=environment`), **weather station** (`kind=weather-station`), **air quality** (`kind=air-quality`), **water quality** (`kind=water-quality`), **met-ocean** (`kind=met-ocean`, for all three see the [guide](docs/air-water-sea.md)), **road weather** (`kind=road-weather`, with [quality checks](#quality-checks), and a warning before ice where [road forecasts](#road-forecasts) are on), **fields and frost** (`kind=field`, see its [guide](docs/fields-and-frost.md)), **highway corridor** (`corridor=...`, see below), **road condition warning** (`kind=message-sign`, `kind=road-weather` and more, see its [guide](docs/warnings.md)), **high wind warning** (`kind=wind-warning`, see [High wind warnings](#high-wind-warnings)), **energy metering** (`kind=energy-meter`), **weather radar** (`kind=road-segment`, see its [guide](docs/weather-radar.md)), **weather alert signs** (the same `site` for a road and its signs, see [Weather alerts](docs/weather-alerts.md#messages-on-signs)), **ice arena** (`kind=brine-pump`, `kind=chiller`, `kind=ice-sensor` and `kind=switchboard`, see [Relationships](docs/relationships.md)) and **cold chain**
 (`kind=cold-storage`). **Roadside equipment types** only has device types, for message signs, vehicle detectors, traffic counters, ramp meters, street lighting, roadside units, signals, field masters, beacons and cameras. A pack works on every device in the workspace with its label. Install from the
 web app or `smctl packs install cold-chain my-site`.
 
@@ -2750,6 +2766,8 @@ internal/api         REST handlers and web app serving
 internal/store       PostgreSQL access and embedded SQL migrations
 internal/model       core domain types
 web/                 Vue 3 + TypeScript app (Vite)
+web/help-plugin.ts   makes the help inside the app from docs/ and this page
+docs/                guides with pictures, and the design
 docs/brand/          Logo and icon sources (SVG)
 deploy/              Dockerfile, Docker Compose and Helm chart
 ```

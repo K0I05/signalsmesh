@@ -77,4 +77,4 @@ This would be the one for the stations of Synoptic Data, with an account there:
 
 It follows their documentation. We have no account, so nobody has tried it yet.
 
-All settings are under [Public stations](../README.md#public-stations) in the README.
+All settings are under [Public stations](../README.md#public-stations) in the reference.

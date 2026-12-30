@@ -94,7 +94,7 @@ async function save() {
 </script>
 
 <template>
-  <Modal :title="zone ? `Change ${zone.name}` : 'New work zone'" wide v-model:error="error" @close="emit('close')">
+  <Modal help="across-agencies#plan-road-work" :title="zone ? `Change ${zone.name}` : 'New work zone'" wide v-model:error="error" @close="emit('close')">
     <form class="form work-form" @submit.prevent="save">
       <label class="full">Name <input v-model="form.name" required maxlength="200" placeholder="Bridge deck, exit 5 to 6" /></label>
       <label class="wide">Road <input v-model="form.roads" :required="form.publish" placeholder="Highway 102" /><span class="hint">Other names of it after a comma.</span></label>

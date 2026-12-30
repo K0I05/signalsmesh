@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { topic } from '../help'
 import { api, formatLabels, parseLabels, type Command, type Device, type DeviceControl, type DeviceFeed, type DeviceType, type Point, type Widget } from '../api'
 import { confirm, copyText, say } from '../dialogs'
 import { debounce, useLive, type Change } from '../live'
@@ -43,6 +44,16 @@ const loading = ref(true)
 const OUTSIDE = ['road-weather', 'weather-station', 'message-sign', 'camera', 'beacon', 'vehicle-detector']
 const TABS = { readings: 'Readings', connection: 'Connection', relations: 'Relationships', quality: 'Quality', calibration: 'Calibration', pictures: 'Pictures', attributes: 'Attributes', commands: 'Commands', sign: 'Sign', beacon: 'Beacon', wind: 'Wind warning', ramp: 'Ramp meter', station: 'Station', forecast: 'Road forecast', radar: 'Radar', alerts: 'Weather alerts', lighting: 'Lighting', roadside: 'Roadside unit', signal: 'Signal', master: 'Signals', settings: 'Settings' }
 type Tab = keyof typeof TABS
+// The guide about each tab.
+const HELP: Record<Tab, string> = {
+  readings: topic('devices#the-page-of-a-device'), connection: topic('devices#how-a-device-connects'), relations: topic('relationships'), quality: topic('data-quality'),
+  calibration: topic('measurement#keep-track-of-calibrations'), pictures: topic('highway-corridor#look-at-the-equipment'), attributes: topic('devices#attributes'),
+  commands: topic('devices#commands'), sign: topic('highway-corridor#look-at-the-equipment'), beacon: topic('highway-corridor#look-at-the-equipment'), wind: topic('high-wind'),
+  ramp: topic('highway-corridor#look-at-the-equipment'), station: topic('highway-corridor#look-at-the-equipment'), forecast: topic('road-forecast'),
+  radar: topic('weather-radar#warnings-for-a-road'), alerts: topic('weather-alerts'), lighting: topic('ref-edge-node-plcs-modbus-dnp3-opc-ua-and-bacnet#roadside-equipment-ntcip'),
+  roadside: topic('ref-edge-node-plcs-modbus-dnp3-opc-ua-and-bacnet#roadside-equipment-ntcip'), signal: topic('highway-corridor#see-how-the-signals-do'),
+  master: topic('ref-edge-node-plcs-modbus-dnp3-opc-ua-and-bacnet#roadside-equipment-ntcip'), settings: topic('devices#the-page-of-a-device'),
+}
 const tab = ref<Tab>(props.start ?? 'readings')
 // Tabs that only some devices have.
 const has: Partial<Record<Tab, () => boolean>> = {
@@ -218,7 +229,7 @@ async function remove() {
 </script>
 
 <template>
-  <Modal :title="device.name" side v-model:error="error" @close="emit('close')">
+  <Modal :help="HELP[tab]" :title="device.name" side v-model:error="error" @close="emit('close')">
     <p class="facts">
       <template v-if="owned"><i class="dot" :class="pulseOf(device)"></i>{{ device.lastSeen ? `Last data ${ago(device.lastSeen)}` : PULSE.never }}<span aria-hidden="true">·</span></template>
       <span>{{ nameOf(device.ownerWorkspace) || 'Shared by another workspace' }}</span>

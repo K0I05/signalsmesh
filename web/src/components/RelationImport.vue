@@ -32,7 +32,7 @@ async function file(e: Event) {
 </script>
 
 <template>
-  <Modal title="Import relationships" v-model:error="error" @close="emit('close')">
+  <Modal help="relationships#say-how-things-hang-together" title="Import relationships" v-model:error="error" @close="emit('close')">
     <form class="form" @submit.prevent="run(!seen || !!seen.problems.length)">
       <p class="hint full">A CSV table with the columns <code>from, kind, to</code>, and if you like <code>medium, starts, ends, note</code>. Things are found by their name in this workspace and those inside it. Export gives such a table.</p>
       <label class="full">File <input type="file" accept=".csv,text/csv" @change="file" /></label>

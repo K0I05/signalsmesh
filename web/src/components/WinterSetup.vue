@@ -52,7 +52,7 @@ async function save() {
 </script>
 
 <template>
-  <Modal v-model:error="error" :title="route ? `${route.name}: settings` : 'Add a route'" wide @close="emit('close')">
+  <Modal help="winter-maintenance#add-a-route" v-model:error="error" :title="route ? `${route.name}: settings` : 'Add a route'" wide @close="emit('close')">
     <form class="form" @submit.prevent="save">
       <label v-if="!route" class="full">Name <input v-model="name" required maxlength="200" placeholder="Route 4, night shift" /></label>
       <label v-else class="check wide"><input v-model="form.enabled" type="checkbox" /> Work out a plan every hour</label>

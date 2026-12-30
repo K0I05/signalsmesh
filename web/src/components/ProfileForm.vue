@@ -57,7 +57,7 @@ async function save() {
 </script>
 
 <template>
-  <Modal :title="`How devices of the type ${type.name} connect`" wide v-model:error="error" @close="emit('close')">
+  <Modal help="devices#connection-profiles" :title="`How devices of the type ${type.name} connect`" wide v-model:error="error" @close="emit('close')">
     <form class="form edge-form" @submit.prevent="save">
       <p class="hint full">
         What you set here is the same for all of them. Each device keeps its own address, user name, password and keys. When you save, the devices

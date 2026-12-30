@@ -5,6 +5,7 @@ import { api, type Crop, type Field } from '../api'
 import { useWorkspace } from '../composables'
 import { grows, LEVEL_COLOR, LEVEL_NAME, levelColor, says, unit } from '../farm'
 import { hasRole } from '../workspace'
+import HelpButton from '../components/HelpButton.vue'
 import FieldMap from '../components/FieldMap.vue'
 import FieldPanel from '../components/FieldPanel.vue'
 import FieldSetup from '../components/FieldSetup.vue'
@@ -54,7 +55,7 @@ function saved(field: string) {
   </template>
   <div v-else class="landing">
     <header class="landing-bar">
-      <h1>Fields</h1>
+      <h1>Fields <HelpButton /></h1>
       <span class="landing-filters"></span>
       <button v-if="canEdit && list?.length" type="button" class="secondary" @click="adding = true">Add field</button>
     </header>

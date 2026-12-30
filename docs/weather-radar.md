@@ -73,4 +73,4 @@ To propose a message on signs, make an automation on the stream `radar.freezing_
   its pictures are old. No warning does not mean that it stays dry.
 - We tried it with the radar of 28 December 2026, but nobody has compared the warnings with what fell on a road yet.
 
-All settings are under [Weather radar](../README.md#weather-radar) in the README.
+All settings are under [Weather radar](../README.md#weather-radar) in the reference.

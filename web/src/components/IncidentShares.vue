@@ -86,7 +86,7 @@ async function end(s: IncidentShare) {
       <ul class="incident-shares"><li v-for="s in past" :key="s.id"><span class="hint">{{ s.workspaceName }}, until {{ when(s.endedAt ?? s.expiresAt) }}{{ s.endedBy ? `, ended by ${s.endedBy}` : '' }}</span></li></ul>
     </details>
 
-    <Modal v-if="adding" title="Share this incident" v-model:error="error" @close="adding = false">
+    <Modal help="across-agencies#share-an-incident" v-if="adding" title="Share this incident" v-model:error="error" @close="adding = false">
       <form class="ask" @submit.prevent="share">
         <p>They follow it live: what happened, where, how bad it is, lanes and times. Your tasks, calls, plans and staff names stay with you.</p>
         <label v-if="!other">

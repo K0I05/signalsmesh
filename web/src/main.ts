@@ -41,6 +41,7 @@ import Assistant from './views/Assistant.vue'
 import Systems from './views/Systems.vue'
 import SystemPage from './views/System.vue'
 import Vehicles from './views/Vehicles.vue'
+import Help from './views/Help.vue'
 import SharedLink from './views/SharedLink.vue'
 import AcceptInvite from './views/AcceptInvite.vue'
 import { auth } from './api'
@@ -92,6 +93,8 @@ const router = createRouter({
     { path: '/firmware', component: Firmware },
     { path: '/lorawan', component: LoRaWAN },
     { path: '/assistant', component: Assistant },
+    { path: '/help', component: Help },
+    { path: '/help/:page', component: Help },
   ],
 })
 router.beforeEach((to) => {

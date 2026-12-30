@@ -171,7 +171,7 @@ onMounted(load)
   <p v-if="error && !sharing && !passing && !adding" class="error">{{ error }}</p>
 
   <template v-if="isAdmin">
-    <Modal v-if="sharing" :title="`Share from ${wsName(owner)}`" wide v-model:error="error" @close="sharing = false">
+    <Modal help="sharing#share-with-another-organization" v-if="sharing" :title="`Share from ${wsName(owner)}`" wide v-model:error="error" @close="sharing = false">
     <form class="form" @submit.prevent="share">
       <label>
         What

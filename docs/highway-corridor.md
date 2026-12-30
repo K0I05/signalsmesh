@@ -226,5 +226,5 @@ chart.
 - Agree with those who run the road on the words, the limits and who approves.
 - Keep the roadside equipment on a network of its own that only `smedge` reaches.
 
-The [README](../README.md#roadside-equipment-ntcip) has the settings of every kind of equipment, and also covers street lights, roadside
+The [reference](../README.md#roadside-equipment-ntcip) has the settings of every kind of equipment, and also covers street lights, roadside
 units and counting stations.

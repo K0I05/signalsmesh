@@ -123,7 +123,7 @@ onMounted(load)
   </PageHead>
   <p v-if="error && !adding && !doomed && !target" class="error">{{ error }}</p>
 
-  <Modal v-if="adding" title="New workspace" v-model:error="error" @close="adding = false">
+  <Modal help="sharing#workspaces" v-if="adding" title="New workspace" v-model:error="error" @close="adding = false">
   <form class="form" @submit.prevent="create">
     <label class="full">Name <input v-model="name" required maxlength="200" placeholder="Acme Facilities" autofocus /></label>
     <label class="full">Short name, used in addresses and files <input v-model="slug" :placeholder="autoSlug || 'acme-facilities'" /></label>

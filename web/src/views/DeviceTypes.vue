@@ -216,7 +216,7 @@ async function remove(t: DeviceType) {
 
   <ProfileForm v-if="connecting" :key="connecting.id" :type="connecting" @close="connecting = null" @saved="reload" />
 
-  <Modal v-if="giving" :title="`Which devices are of the type ${giving.name}?`" v-model:error="error" @close="giving = null">
+  <Modal help="devices#device-types-and-assets" v-if="giving" :title="`Which devices are of the type ${giving.name}?`" v-model:error="error" @close="giving = null">
     <form class="form" @submit.prevent="giveNow">
       <p v-if="kindOf(giving)" class="hint full">Those with the label <code>kind={{ kindOf(giving) }}</code> and no type yet are chosen already.</p>
       <p v-if="giving.spec.strict" class="card notice full">This type is strict: readings of these devices with streams that it does not list will be refused.</p>

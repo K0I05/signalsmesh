@@ -150,7 +150,7 @@ async function dropSecret(s: Secret) {
     <div class="actions"><button class="small" @click="copyText(created.url)">Copy</button><button class="small" @click="created = null">Done</button></div>
   </div>
 
-  <Modal v-if="adding" title="New integration" wide v-model:error="error" @close="adding = false">
+  <Modal help="devices#integrations" v-if="adding" title="New integration" wide v-model:error="error" @close="adding = false">
   <form class="form" @submit.prevent="create">
     <label>Name <input v-model="form.name" required placeholder="TTN farm sensors" /></label>
     <label>

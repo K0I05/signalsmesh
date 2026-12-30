@@ -146,4 +146,4 @@ The server works all of this out. A warning that must go on without it is one th
 - Leave it on **Only watching** for some weeks and compare it with what the cameras show.
 - Set messages to automatic last, one at a time.
 
-All fields are under [Warnings of a system](../README.md#warnings-of-a-system) in the README.
+All fields are under [Warnings of a system](../README.md#warnings-of-a-system) in the reference.

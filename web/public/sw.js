@@ -30,6 +30,8 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url)
   if (req.method !== 'GET' || url.origin !== self.location.origin) return
   if (url.pathname.startsWith('/api/') || url.pathname === '/healthz' || url.pathname === '/manifest.webmanifest') return
+  // Pictures of the help are many, and would push the app itself out of the cache.
+  if (url.pathname.startsWith('/assets/help/')) return
 
   if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/icons/')) {
     // Hashed file names never change: serve from cache, fetch once.

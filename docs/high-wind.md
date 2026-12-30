@@ -102,4 +102,4 @@ every fault, as a PDF and a table.
 - Ask who runs the road to confirm the limit and the times. 70 km/h and 30 minutes are only where it starts.
 - Only the strength of the wind counts, not whether it comes from the side.
 
-All settings are under [High wind warnings](../README.md#high-wind-warnings) in the README.
+All settings are under [High wind warnings](../README.md#high-wind-warnings) in the reference.

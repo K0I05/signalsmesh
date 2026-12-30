@@ -52,7 +52,7 @@ async function save(more = false) {
 </script>
 
 <template>
-  <Modal :title="relation ? 'Change a relationship' : 'Add a relationship'" v-model:error="error" @close="emit('close')">
+  <Modal help="relationships#five-kinds" :title="relation ? 'Change a relationship' : 'Add a relationship'" v-model:error="error" @close="emit('close')">
     <form class="form" @submit.prevent="save()">
       <template v-if="!relation">
         <label class="full">This <ThingPicker v-model="form.from" :things="things" required /></label>

@@ -87,4 +87,4 @@ workspace of its own.
 - It does not read models from other programs, such as Brick, Haystack or IFC files. The kinds are close to those of Brick, so that
   this can come.
 
-The requests and rules are in the [README](../README.md#relationships).
+The requests and rules are in the [reference](../README.md#relationships).

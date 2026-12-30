@@ -85,7 +85,7 @@ async function create() {
   <Pager v-model="page" :total="found.length" :size="SIZE" />
 
   <AssetPanel v-if="selected" :key="selected.id" :asset="selected" :start="start" @close="close" @changed="reload" />
-  <Modal v-if="adding" title="Add an asset" v-model:error="error" @close="adding = false">
+  <Modal help="devices#device-types-and-assets" v-if="adding" title="Add an asset" v-model:error="error" @close="adding = false">
     <form class="form" @submit.prevent="create">
       <label class="full">Name <input v-model="form.name" required maxlength="200" placeholder="Highway 102, exit 12 to 13" autofocus /></label>
       <label class="full">
