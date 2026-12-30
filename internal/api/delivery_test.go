@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"os"
@@ -275,6 +276,37 @@ func TestDeliveryLog(t *testing.T) {
 	all, err := e.db.Failures(t.Context(), id, time.Now().Add(-time.Minute), time.Now().Add(time.Minute))
 	if err != nil || len(all) == 0 {
 		t.Fatal(all, err)
+	}
+}
+
+// A report that is made while refused data is being written waits for it.
+func TestFailuresBeingWritten(t *testing.T) {
+	e := newEnv(t, "api_failures_written")
+	id, _ := e.device(e.workspace("Roads", "roads"), "Bridge", nil, "")
+	tx, err := e.db.Pool().Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Rows can be read but not written until this ends.
+	if _, err := tx.Exec(t.Context(), `LOCK TABLE data_failures IN SHARE MODE`); err != nil {
+		t.Fatal(err)
+	}
+	e.db.Refused(id, "bad")
+	time.Sleep(1500 * time.Millisecond) // the store writes every second
+	found := make(chan int, 1)
+	go func() {
+		all, err := e.db.Failures(context.Background(), id, time.Now().Add(-time.Minute), time.Now().Add(time.Minute))
+		if err != nil {
+			t.Error(err)
+		}
+		found <- len(all)
+	}()
+	time.Sleep(300 * time.Millisecond)
+	if err := tx.Rollback(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if n := <-found; n != 1 {
+		t.Fatalf("%d failures, not the one being written", n)
 	}
 }
 
