@@ -141,7 +141,7 @@ func withSensors(s roadcast.Setup, station json.RawMessage) roadcast.Setup {
 
 // runWeather gets all weather forecasts that are due.
 func (e *Engine) runWeather(ctx context.Context) error {
-	return errors.Join(e.runRoadWeather(ctx), e.runForecasts(ctx))
+	return errors.Join(e.runRoadWeather(ctx), e.runForecasts(ctx), e.runGlobalWeather(ctx))
 }
 
 // runRoadWeather gets the public weather for the stations and roads that need

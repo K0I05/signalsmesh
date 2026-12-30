@@ -1271,6 +1271,24 @@ td > .pill { white-space: nowrap; }
 .road-legend .l.wet { border-top: 2px dashed #00a3a3; }
 .road-legend .b.harm { background: var(--bad-fill); }
 .field-legend i { height: 12px; }
+.form .water-part { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 4px 14px; }
+.form .water-part > .hint { grid-column: 1 / -1; margin: 4px 0; }
+.field-offer { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; padding: 12px 14px; max-width: 860px; }
+.needs .need.warn b { color: var(--warn-text); }
+.needs .need.bad b { color: var(--bad-text); }
+.water-seen { fill: none; stroke: #257de0; stroke-width: 2.5; }
+.water-ahead { fill: none; stroke: #257de0; stroke-width: 2; stroke-dasharray: 5 4; }
+.water-full { fill: none; stroke: var(--muted); stroke-dasharray: 1 4; }
+.water-limit { fill: none; }
+.water-rain { fill: #00a3a3; }
+.water-given { fill: #f2a600; }
+.water-rain.ahead, .water-given.ahead { opacity: 0.45; }
+.water-probe { fill: var(--surface); stroke: #ee7fac; stroke-width: 2; }
+.road-legend .l.water-ahead { border-top: 2px dashed #257de0; }
+.road-legend .l.water-limit { border-top: 2px dashed var(--bad); }
+.road-legend .b.water-rain { background: #00a3a3; opacity: 1; }
+.road-legend .b.water-given { background: #f2a600; opacity: 1; }
+.road-legend .water-dot { width: 8px; height: 8px; border: 2px solid #ee7fac; border-radius: 50%; }
 
 /* Official weather alerts */
 :root {

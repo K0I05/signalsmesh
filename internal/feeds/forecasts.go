@@ -50,9 +50,9 @@ func (c *Client) Forecast(ctx context.Context, f *Forecaster, lat, lon float64) 
 	return f.ask(ctx, c, lat, lon)
 }
 
-// outlookHours is how far ahead forecasts are kept, so that one lasts for a
-// day ahead until the next comes.
-const outlookHours = 36
+// outlookHours is how far ahead forecasts are kept: as far as they go, which
+// is about a week, for the water that fields will need.
+const outlookHours = 8 * 24
 
 // ---- National Weather Service ----
 

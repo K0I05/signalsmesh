@@ -78,6 +78,9 @@ func TestCrops(t *testing.T) {
 			}
 			stages[s.ID] = true
 		}
+		if len(c.Stages) == 0 {
+			continue // only its water is known
+		}
 		if _, err := ParseSetup(json.RawMessage(`{"enabled": true, "crop": "` + c.ID + `", "stage": "` + c.Stages[1].ID + `"}`)); err != nil {
 			t.Error(err)
 		}

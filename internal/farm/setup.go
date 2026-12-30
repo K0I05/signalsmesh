@@ -41,6 +41,7 @@ type Setup struct {
 	Method  string   `json:"method,omitempty"`
 	Base    *float64 `json:"base,omitempty"`
 	Cap     *float64 `json:"cap,omitempty"`
+	Water   *Water   `json:"water,omitempty"`
 }
 
 // ParseSetup reads and checks a setup and fills in what is usual.
@@ -111,6 +112,13 @@ func ParseSetup(raw json.RawMessage) (Setup, error) {
 		return bad("weather is public, nws or own")
 	case len(s.Name) > 100 || len(s.Station) > 100 || len(s.Stream) > 200:
 		return bad("a name is too long")
+	}
+	if s.Water != nil {
+		w := *s.Water
+		if err := w.check(crop, known); err != nil {
+			return bad(err.Error())
+		}
+		s.Water = &w
 	}
 	return s, nil
 }

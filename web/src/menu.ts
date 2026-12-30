@@ -21,7 +21,7 @@ export const MENU: { title: string; pages: Page[] }[] = [
       { to: '/roads', name: 'Road forecast', icon: 'road', help: 'road-network', also: 'ice snow winter weather temperature highway stretches salt import geojson' },
       { to: '/weather', name: 'Weather alerts', icon: 'weather', help: 'weather-alerts', also: 'warnings watches advisories official environment canada nws storm freezing rain snow wind radar settings source' },
       { to: '/winter', name: 'Winter maintenance', icon: 'winter', help: 'winter-maintenance', also: 'plow plough salt brine sand treatment routes snow ice mdss advice spreading' },
-      { to: '/fields', name: 'Fields', icon: 'fields', help: 'fields-and-frost', also: 'farm farming agriculture frost orchard vineyard blueberry crop growth stage wet bulb degree days gdd heat units night' },
+      { to: '/fields', name: 'Fields', icon: 'fields', help: 'fields-and-frost', also: 'farm farming agriculture frost orchard vineyard blueberry crop growth stage wet bulb degree days gdd irrigation watering water soil moisture evapotranspiration valve sprinkler drip potato heat units night' },
       { to: '/buildings', name: 'Buildings', icon: 'buildings', help: 'buildings', also: 'town hall arena library office facility energy electricity gas heating ventilation hvac opening hours holidays schedule cost carbon waste comparison benchmark meter bms' },
       { to: '/signals', name: 'Signals', icon: 'signals', help: 'highway-corridor#see-how-the-signals-do', also: 'traffic lights performance split phase green arrivals coordination' },
       { to: '/vehicles', name: 'Vehicles', icon: 'vehicles', help: 'vehicles', also: 'fleet trucks avl gps tracker trips plow salt spreader winter maintenance roads teltonika traccar' },

@@ -43,6 +43,16 @@ func TestLivestockBarnPack(t *testing.T) {
 	f.open(simple, "Fan does not run")
 	f.open(power, "Barn has no power")
 
+	// A pipe breaks: it is noticed within the hour, long before the use of the day shows it.
+	before := perHour
+	perHour = 550
+	f.runFor(90*time.Minute, 5*time.Minute, map[string]func(time.Time) map[string]any{water: func(time.Time) map[string]any {
+		litres += perHour / 12
+		return map[string]any{"water_total": litres}
+	}})
+	f.near(water, "water_60min_limit", 1.6*before, 5)
+	f.open(water, "Water runs much faster than usual, perhaps a leak")
+
 	// The animals drink far less.
 	perHour = 100
 	send[cows], send[pigs], send[hens] = always(warm), always(warm), always(warm)

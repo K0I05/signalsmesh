@@ -167,16 +167,32 @@ func cmdFarmSim(c *client, args []string, stdout io.Writer) error {
 	reading := func(t time.Time) map[string]any {
 		air, dew, wind, _ := w.at(t)
 		round := func(v float64) float64 { return math.Round(v*10) / 10 }
-		return map[string]any{"ts": t.UnixMilli(), "values": map[string]any{"temperature": round(air), "humidity": round(farm.Humidity(air, dew)), "wind_speed": round(wind)}}
+		return map[string]any{"ts": t.UnixMilli(), "values": map[string]any{"temperature": round(air), "humidity": round(farm.Humidity(air, dew)), "wind_speed": round(wind),
+			"precipitation_1h": round(w.lastHour(t)), "solar_radiation": math.Round(w.shines(t))}}
 	}
 	var batch []any
 	start := now.AddDate(0, 0, -*days).Truncate(10 * time.Minute)
 	if len(mine) > 0 {
 		start = now.Add(-2 * farmDay).Truncate(10 * time.Minute) // the rest is there
 	}
+	if len(mine) > 0 && mine[potatoField.name] == "" {
+		// A farm from before it had one: its station gets the rain and the sun of then.
+		for t := now.AddDate(0, 0, -*days).Truncate(10 * time.Minute); t.Before(start); t = t.Add(10 * time.Minute) {
+			x := reading(t)
+			for _, k := range []string{"temperature", "humidity", "wind_speed"} {
+				delete(x["values"].(map[string]any), k)
+			}
+			if batch = append(batch, x); len(batch) == 500 {
+				if err := send("POST", "/api/v1/ingest", auth, batch, nil); err != nil {
+					return fmt.Errorf("the weather so far: %w", err)
+				}
+				batch = nil
+			}
+		}
+	}
 	for t := start; t.Before(now); t = t.Add(10 * time.Minute) {
 		batch = append(batch, reading(t))
-		if len(batch) == 500 || !t.Add(10*time.Minute).Before(now) {
+		if len(batch) >= 500 || !t.Add(10*time.Minute).Before(now) {
 			if err := send("POST", "/api/v1/ingest", auth, batch, nil); err != nil {
 				return fmt.Errorf("the weather so far: %w", err)
 			}
@@ -186,9 +202,9 @@ func cmdFarmSim(c *client, args []string, stdout io.Writer) error {
 	// The forecast sees the night a little too warm, as forecasts often do.
 	forecast := func(now time.Time) error {
 		hours := []any{}
-		for t := now.Truncate(time.Hour).Add(-time.Hour); t.Before(now.Add(48 * time.Hour)); t = t.Add(time.Hour) {
+		for t := now.Truncate(time.Hour).Add(-farmDay); t.Before(now.Add(9 * farmDay)); t = t.Add(time.Hour) {
 			air, dew, wind, cloud := w.at(t)
-			hours = append(hours, map[string]any{"time": t.UTC(), "air": air + 0.8, "dew": dew, "wind": wind, "cloud": cloud * 100})
+			hours = append(hours, map[string]any{"time": t.UTC(), "air": air + 0.8, "dew": dew, "wind": wind, "cloud": cloud * 100, "precip": w.falls(t.Add(30 * time.Minute))})
 		}
 		return send("PUT", "/api/v1/devices/"+station.ID+"/weather-forecast", "", map[string]any{"name": "Simulated farm", "hours": hours}, nil)
 	}
@@ -210,17 +226,26 @@ func cmdFarmSim(c *client, args []string, stdout io.Writer) error {
 			return fmt.Errorf("%s: %w", f.name, err)
 		}
 	}
-	fmt.Fprintf(stdout, "The farm is set up: open Fields in %s.\nThe coldest moment comes at %s, with %.1f C at the station and less in the low spots.\n", c.cfg.Server, w.low.In(loc).Format("Mon 15:04"), *low)
+	water, err := potatoFarm(c, send, ws, station.ID, mine, w, lat, lon, now.In(loc), *zone, stdout)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "The farm is set up: open Fields in %s.\nThe coldest moment comes at %s, with %.1f C at the station and less in the low spots.\nThe potato field needs water tonight. Order it, and its valve opens.\n", c.cfg.Server, w.low.In(loc).Format("Mon 15:04"), *low)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	tick := time.NewTicker(*every)
 	defer tick.Stop()
 	last := now
+	fast := time.NewTicker(min(*every, 5*time.Second)) // so that the valve answers soon
+	defer fast.Stop()
 	for n := 1; ; n++ {
 		t := time.Now()
 		if err := send("POST", "/api/v1/ingest", auth, reading(t), nil); err != nil {
 			fmt.Fprintln(stdout, "not sent:", err) // the server may be back soon
+		}
+		if err := water(t, true); err != nil {
+			fmt.Fprintln(stdout, "the potato field:", err)
 		}
 		if t.Sub(last) >= time.Hour {
 			if err := forecast(t); err != nil {
@@ -232,10 +257,15 @@ func cmdFarmSim(c *client, args []string, stdout io.Writer) error {
 		if *count > 0 && n >= *count {
 			return nil
 		}
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-tick.C:
+		for wait := true; wait; {
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-fast.C:
+				_ = water(time.Now(), false) // it says so with the next readings
+			case <-tick.C:
+				wait = false
+			}
 		}
 	}
 }

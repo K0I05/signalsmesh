@@ -56,6 +56,7 @@ every setting. Both are in the app as well, under **Help and guides**, and work 
 | [Weather radar](docs/weather-radar.md) | rain and snow on maps, warnings before they reach a road |
 | [Weather alerts](docs/weather-alerts.md) | official alerts of Canada and the US on your roads: alarms, emails, sign messages |
 | [Fields and frost](docs/fields-and-frost.md) | which field gets a harmful frost tonight, by crop and growth stage |
+| [Irrigation](docs/irrigation.md) | when a field needs water, how much, and a valve that a person opens |
 | [Livestock barns](docs/barns.md) | heat stress, stale air, fans, power and water, with a call when a fan stops |
 | [Buildings](docs/buildings.md) | what runs although nobody is there, since when and at what cost, how buildings compare, a page for each tenant, rooms on a drawing, and other temperatures that a second person approves |
 | [Air, water and sea](docs/air-water-sea.md) | air quality indexes, river and lake probes, buoys and tide gauges |
@@ -1174,6 +1175,40 @@ The field gets the streams `frost.level` (0 none, 1 advisory, 2 warning, 3 sever
 
 Reading needs membership of the field's workspace. A share of a field shows its streams, not its setup or nights.
 
+### Irrigation
+
+The water in the soil of a field, after FAO Irrigation and Drainage Paper 56, and orders to water it. The [guide](docs/irrigation.md) says how
+to use it. The settings are in `water` of the attribute `field`:
+
+```json
+{"enabled": true, "start": "2026-05-14", "soil": "loam", "rate": 8, "use": 75, "most": 360, "valve": "<device>", "pump": "River pump",
+ "meter": "<device>", "counts": "water_total", "in": "m3", "probe": "<device>", "probeStream": "soil_moisture"}
+```
+
+| Setting | |
+| --- | --- |
+| `start` | the day it was planted or began to grow |
+| `full`, `short` | the morning on which the count begins, if not `start`, and how many mm were missing in the soil then |
+| `soil`, or `holds` and `fullAt` | from `GET /api/v1/crops`, or your own mm per m of depth and % of volume when full |
+| `kc`, `root`, `share`, `days` | your own values of the crop: its use against a lawn when young, in full growth and at the end; depth of the roots in m; share of the water it may use; lengths of the four growth stages |
+| `rate`, `use`, `most` | mm/h that the field gets, the % of it that gets to the roots (75), and the longest that the valve may stay open in minutes (720) |
+| `valve`, `order`, `param`, `unit` | the device, its command (`water`), what it calls the time (`seconds`), and `s` or `min` |
+| `pump` | fields with the same one are watered one after another |
+| `meter`, `counts`, `in` | the device and its counter, in `m3`, `L` or `gal` |
+| `probe`, `probeStream` | a device in the soil, with % of volume |
+| `rain`, `rainKind`, `sun`, `windAt`, `height` | streams of the station if they have no usual name; `amount`, `total`, `hour` or `rate`; W/m²; the height in m at which wind is measured (2); the height above the sea |
+
+The field gets the streams `water.need` (0 enough, 1 soon, 2 tonight, 3 overdue), `water.need_name`, `water.short`, `water.limit`, `water.give`,
+`water.eto`, `water.used` and `water.rain` in mm, and after each order `water.given` and `water.problem` (1 if it failed or was missed).
+
+| | |
+| --- | --- |
+| `GET /api/v1/fields/{id}` | has the days, the advice and the orders in `soil` |
+| `GET /api/v1/fields/{id}/water.csv` | the days for a spreadsheet |
+| `PUT /api/v1/fields/{id}/water-days/{day}` | `{"rain": 12, "water": 20}` measured and given by hand, in mm; left out goes back to what the server knows |
+| `POST /api/v1/fields/{id}/waterings` | `{"minutes": 90, "startsAt": "..."}`, up to 48 hours ahead; needs permission to command the valve |
+| `DELETE /api/v1/fields/{id}/waterings/{watering}` | stops it, or calls it off |
+
 ### Buildings
 
 What runs although a building is closed, and what its energy costs. The [guide](docs/buildings.md) says how to use it. A building is an
@@ -2085,7 +2120,7 @@ SignalsMesh mark; the logo files (app tile, mark, favicon, maskable icon) are in
 ## Starter packs
 
 Ready-made device types, flows, alarm rules and dashboards ([guide](docs/starter-packs.md)): **environment monitoring**
-(`kind=environment`), **weather station** (`kind=weather-station`), **air quality** (`kind=air-quality`), **water quality** (`kind=water-quality`), **met-ocean** (`kind=met-ocean`, for all three see the [guide](docs/air-water-sea.md)), **road weather** (`kind=road-weather`, with [quality checks](#quality-checks), and a warning before ice where [road forecasts](#road-forecasts) are on), **fields and frost** (`kind=field`, see its [guide](docs/fields-and-frost.md)), **livestock barns** (`kind=barn-climate`, `kind=barn-fan`, `kind=barn-power` and `kind=barn-water`, see its [guide](docs/barns.md)), **highway corridor** (`corridor=...`, see below), **road condition warning** (`kind=message-sign`, `kind=road-weather` and more, see its [guide](docs/warnings.md)), **high wind warning** (`kind=wind-warning`, see [High wind warnings](#high-wind-warnings)), **energy metering** (`kind=energy-meter`, with `grid=north-america` for 120 V), **weather radar** (`kind=road-segment`, see its [guide](docs/weather-radar.md)), **weather alert signs** (the same `site` for a road and its signs, see [Weather alerts](docs/weather-alerts.md#messages-on-signs)), **ice arena** (`kind=brine-pump`, `kind=chiller`, `kind=ice-sensor` and `kind=switchboard`, see [Relationships](docs/relationships.md)), **municipal building** (`kind=building`, see [Buildings](docs/buildings.md)), **heating and ventilation faults** (`kind=air-handler`, `kind=boiler` and `kind=thermostat`, see [Buildings](docs/buildings.md#find-what-is-broken)) and **cold chain**
+(`kind=environment`), **weather station** (`kind=weather-station`), **air quality** (`kind=air-quality`), **water quality** (`kind=water-quality`), **met-ocean** (`kind=met-ocean`, for all three see the [guide](docs/air-water-sea.md)), **road weather** (`kind=road-weather`, with [quality checks](#quality-checks), and a warning before ice where [road forecasts](#road-forecasts) are on), **fields and frost** (`kind=field`, see its [guide](docs/fields-and-frost.md)), **irrigation** (`kind=field`, `kind=irrigation-valve`, `kind=irrigation-meter` and `kind=soil-probe`, see its [guide](docs/irrigation.md)), **livestock barns** (`kind=barn-climate`, `kind=barn-fan`, `kind=barn-power` and `kind=barn-water`, see its [guide](docs/barns.md)), **highway corridor** (`corridor=...`, see below), **road condition warning** (`kind=message-sign`, `kind=road-weather` and more, see its [guide](docs/warnings.md)), **high wind warning** (`kind=wind-warning`, see [High wind warnings](#high-wind-warnings)), **energy metering** (`kind=energy-meter`, with `grid=north-america` for 120 V), **weather radar** (`kind=road-segment`, see its [guide](docs/weather-radar.md)), **weather alert signs** (the same `site` for a road and its signs, see [Weather alerts](docs/weather-alerts.md#messages-on-signs)), **ice arena** (`kind=brine-pump`, `kind=chiller`, `kind=ice-sensor` and `kind=switchboard`, see [Relationships](docs/relationships.md)), **municipal building** (`kind=building`, see [Buildings](docs/buildings.md)), **heating and ventilation faults** (`kind=air-handler`, `kind=boiler` and `kind=thermostat`, see [Buildings](docs/buildings.md#find-what-is-broken)) and **cold chain**
 (`kind=cold-storage`). **Roadside equipment types** only has device types, for message signs, vehicle detectors, traffic counters, ramp meters, street lighting, roadside units, signals, field masters, beacons and cameras. A pack works on every device in the workspace with its label. Install from the
 web app or `smctl packs install cold-chain my-site`.
 
@@ -2545,6 +2580,9 @@ Water quality and Met-ocean use them, see the [guide](docs/air-water-sea.md).
 | `vpd(air, humidity)` | Vapour pressure deficit in kPa |
 | `degreeDays(low, high, base, cap)` | Growing degree days of a day, from its lowest and highest temperature. With a cap, both are first brought within base and cap, as is usual for corn |
 | `cornHeatUnits(low, high)` | Corn heat units of a day, as in Ontario |
+
+`sameTime(list, ts, 1)` keeps the values of a window that were measured on earlier days within an hour (or as many as you say, up to 12) of the same
+time of day, so `max(sameTime(days, ts))` is the most that is usual at this hour.
 
 A `window` reaches back 366 days at most and has the newest 1,000 values, so give long ones a stream with one value an hour or a day.
 

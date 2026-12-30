@@ -130,3 +130,18 @@ func TestTemplates(t *testing.T) {
 		t.Fatal(vars, err)
 	}
 }
+
+func TestSameTime(t *testing.T) {
+	at := time.Date(2026, 7, 5, 14, 30, 0, 0, time.UTC)
+	hour := func(h float64, v any) Point { return Point{at.Add(time.Duration(h * float64(time.Hour))), v} }
+	env := map[string]any{"ts": float64(at.UnixMilli()), "none": nil, "w": Series{hour(-49.5, 9.0), hour(-49, 1.0), hour(-47.2, 2.0), hour(-46.5, 9.0), hour(-24, 3.0), hour(-1, 9.0), hour(0, 9.0)}}
+	for src, want := range map[string]any{"sum(sameTime(w, ts))": 6.0, "count(sameTime(w, ts, 2))": 5.0, "max(sameTime(none, ts))": nil} {
+		p, err := Parse(src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := p.Eval(env); err != nil || got != want {
+			t.Errorf("%s = %v %v, want %v", src, got, err, want)
+		}
+	}
+}

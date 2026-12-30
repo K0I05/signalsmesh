@@ -5,12 +5,13 @@ import { say } from '../dialogs'
 import { dayName, deg, grows, localDay, says, unit, WEATHER } from '../farm'
 import { dayTime, stop, upper } from '../road'
 import { ago, toNumber } from '../widgets/format'
+import FieldWater from './FieldWater.vue'
 import TimePlot from './TimePlot.vue'
 
 // One field: the frost to expect in the next 24 hours, its warmth, and how
 // the outlooks of the nights before did.
 const props = defineProps<{ field: string; crops: Crop[]; bump: number }>()
-const emit = defineEmits<{ changed: [] }>()
+const emit = defineEmits<{ changed: []; water: [] }>()
 const report = ref<FieldReport>()
 const seen = ref<Point[]>([])
 const error = ref('')
@@ -37,6 +38,15 @@ const crop = computed(() => props.crops.find((c) => c.id === report.value?.setup
 const o = computed(() => report.value?.outlook)
 const some = computed(() => report.value?.limits.some)
 const most = computed(() => report.value?.limits.most)
+
+// A crop without frost limits is here for its water.
+const age = computed(() => Math.max(0, Math.round((Date.parse(`${report.value!.day}T12:00`) - Date.parse(`${report.value!.setup!.water!.start}T12:00`)) / 86400_000)))
+const thirsty = computed(() => !!crop.value && !crop.value.stages.length && some.value === undefined)
+const soil = computed(() => report.value?.soil)
+async function changed() {
+  emit('changed')
+  await load()
+}
 
 const busy = ref(false)
 async function setStage(id: string) {
@@ -127,22 +137,23 @@ async function csv() {
   <p v-if="error" class="error" role="alert">{{ error }}</p>
   <p v-if="!report" class="empty">{{ error ? '' : 'Loading…' }}</p>
   <template v-else-if="head && what">
-    <div class="road-outlook field-head" :class="head.level"><strong>{{ head.title }}</strong><span v-if="head.text">{{ head.text }}</span><span v-if="sprinkle">{{ sprinkle }}</span></div>
+    <div v-if="!(thirsty && report.soil)" class="road-outlook field-head" :class="head.level"><strong>{{ head.title }}</strong><span v-if="head.text">{{ head.text }}</span><span v-if="sprinkle">{{ sprinkle }}</span></div>
     <p v-if="report.problem && o" class="hint">There is no newer outlook: {{ stop(report.problem) }}</p>
     <p v-if="report.note" class="hint">{{ report.note }}</p>
 
     <div class="field-facts">
       <div class="card"><small>{{ what.crop }}</small>
-        <select v-if="report.canEdit && crop" :value="report.setup?.stage" :disabled="busy" aria-label="Growth stage" @change="setStage(($event.target as HTMLSelectElement).value)"><option v-for="s in crop.stages" :key="s.id" :value="s.id">{{ s.name }}</option></select>
-        <strong v-else>{{ what.stage?.name ?? '' }}</strong>
-        <span v-if="some !== undefined">First damage at {{ deg(some) }}{{ most === undefined ? '' : `, heavy at ${deg(most)}` }}{{ report.setup?.some !== undefined ? ' (your own limits)' : '' }}</span><span v-else>Needs no frost watch</span></div>
+        <select v-if="report.canEdit && crop?.stages.length" :value="report.setup?.stage" :disabled="busy" aria-label="Growth stage" @change="setStage(($event.target as HTMLSelectElement).value)"><option v-for="s in crop.stages" :key="s.id" :value="s.id">{{ s.name }}</option></select>
+        <strong v-else>{{ what.stage?.name ?? (soil?.crop && soil.days.length ? `${age} days old` : '') }}</strong>
+        <span v-if="some !== undefined">First damage at {{ deg(some) }}{{ most === undefined ? '' : `, heavy at ${deg(most)}` }}{{ report.setup?.some !== undefined ? ' (your own limits)' : '' }}</span><span v-else>{{ thirsty ? 'No frost limits are set' : 'Needs no frost watch' }}</span></div>
       <div v-if="report.now" class="card"><small>Now, lowest spot</small><strong>{{ deg(report.now.low) }}</strong>
         <span>{{ report.station?.name ?? 'Station' }}: {{ deg(report.now.air) }}{{ report.now.wet === undefined ? '' : `, wet bulb ${deg(report.now.wet)}` }}{{ report.now.humidity === undefined ? '' : `, ${Math.round(report.now.humidity)} %` }}, {{ ago(report.now.time) }}</span></div>
       <div v-if="total && report.setup?.since" class="card"><small>{{ upper(unit(report.setup.method)) }} since {{ dayName(report.setup.since) }}</small><strong>{{ Math.round(total.total!) }}</strong>
         <span>{{ report.setup.method === 'chu' ? '' : `Base ${deg(report.setup.base!)}. ` }}{{ report.missing ? `${report.missing} ${report.missing === 1 ? 'day has' : 'days have'} too few readings and ${report.missing === 1 ? 'is' : 'are'} left out.` : 'Every day is in it.' }}</span></div>
     </div>
 
-    <template v-if="hours.length">
+    <FieldWater v-if="soil && thirsty" :report="report" @changed="changed" />
+    <template v-if="hours.length && (some !== undefined || !soil)">
       <h2>The next 24 hours at the lowest spot</h2>
       <TimePlot v-bind="range" :min="scale.min" :max="scale.max" unit="°C" :height="260" :at="at?.t ?? null" label="Air and wet bulb at the lowest spot, measured and expected, with the limits of the crop" @point="(t) => (hover = t)" @leave="hover = null">
         <template #default="s">
@@ -168,6 +179,9 @@ async function csv() {
       <p class="hint">{{ why }} Made {{ ago(o!.made) }}.</p>
     </template>
 
+    <FieldWater v-if="soil && !thirsty" :report="report" @changed="changed" />
+    <div v-else-if="!soil && report.canEdit && report.setup?.enabled" class="card field-offer"><strong>Know when this field needs water</strong><span>From the weather, the soil and the crop, the server can count the water that is left for the roots, and say when to water and how much.</span><span><button type="button" class="secondary" @click="emit('water')">Count the water in the soil</button></span></div>
+
     <div class="section-head"><h2>Nights and days</h2><button v-if="report.days.length" type="button" class="link" @click="csv">Download as CSV</button></div>
     <p v-if="report.score">Over {{ report.score.nights }} {{ report.score.nights === 1 ? 'night' : 'nights' }}, the low that was said in the evening was off by {{ deg(report.score.off) }} on average at the station. The weather forecast alone was off by {{ deg(report.score.raw) }}.</p>
     <table v-if="days.length" class="card">
@@ -183,7 +197,7 @@ async function csv() {
     </table>
     <p v-else class="empty">The first night is still to come.</p>
     <p v-if="report.days.length > 11"><button type="button" class="link" @click="all = !all">{{ all ? 'Show fewer' : 'Show all days' }}</button></p>
-    <p class="hint">Expected and measured lows are those at the station, a night going from noon to noon. This is advice from a forecast and a calculation; damage also depends on how the buds hardened, how long it stays cold and how wet they are. {{ crop?.note }} <template v-if="crop">Limits from <a :href="crop.url" target="_blank" rel="noopener">{{ crop.source }}</a>.</template></p>
+    <p class="hint">Expected and measured lows are those at the station, a night going from noon to noon. This is advice from a forecast and a calculation; damage also depends on how the buds hardened, how long it stays cold and how wet they are. {{ crop?.note }} <template v-if="crop">{{ crop.stages.length ? 'Limits' : 'How it uses water is' }} from <a :href="crop.url" target="_blank" rel="noopener">{{ crop.source }}</a>.</template></p>
     <details class="hint"><summary>Where the forecast comes from</summary><p v-for="c in report.credits" :key="c.text"><a :href="c.url" target="_blank" rel="noopener">{{ c.text }}</a></p></details>
   </template>
 </template>
