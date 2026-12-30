@@ -1508,3 +1508,49 @@ td > .pill { white-space: nowrap; }
 .build-form .work-part > p { margin: 8px 0; }
 .build-form .build-row select { max-width: 240px; }
 @media (max-width: 700px) { .build-form .build-row label, .build-form .work-part > label:not(.check) { flex: 1 1 100%; width: 100%; } .build-form .build-row select, .build-form .work-part > label > :is(input, select) { width: 100%; max-width: none; } }
+
+/* Floors of a building. The drawing keeps a light sheet, like other diagrams. */
+:root { --floor-cold: #4c8dff; --floor-good: #2ba545; --floor-warm: #f47230; --floor-rest: #9aa5b1; }
+.floor-head { flex-wrap: wrap; justify-content: flex-start; gap: 6px 14px; }
+.floor-edit { margin-left: auto; }
+.floor-edit button { margin-left: 10px; }
+.floor { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(280px, 1fr); gap: 14px 20px; align-items: start; }
+.floor-plan { position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.floor-plan.blank { background: #fff repeating-linear-gradient(0deg, #e4e7eb 0 1px, transparent 1px 28px); background-image: repeating-linear-gradient(0deg, #e4e7eb 0 1px, transparent 1px 28px), repeating-linear-gradient(90deg, #e4e7eb 0 1px, transparent 1px 28px); }
+.floor-plan img, .floor-plan svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.floor-plan polygon { fill: var(--floor-rest); fill-opacity: .22; stroke: none; cursor: pointer; }
+.floor-plan polygon.none { fill-opacity: .1; }
+.floor-plan polygon.cold { fill: var(--floor-cold); fill-opacity: .42; }
+.floor-plan polygon.good { fill: var(--floor-good); fill-opacity: .28; }
+.floor-plan polygon.warm { fill: var(--floor-warm); fill-opacity: .42; }
+.floor-plan polygon.on { stroke: #1f2933; stroke-width: 3; vector-effect: non-scaling-stroke; }
+.floor-room { position: absolute; transform: translate(-50%, -50%); display: grid; justify-items: center; gap: 1px; padding: 3px 6px; border: 0; background: none; color: #1f2933; text-align: center; line-height: 1.2; }
+.floor-room:hover { background: rgb(255 255 255 / .6); }
+.floor-room small { font-size: 12.5px; color: #323f4b; }
+.floor-room strong { font-size: 19px; font-variant-numeric: tabular-nums; }
+.floor-flags { display: flex; gap: 4px; }
+.floor-flags .pill, .floor-alarm { margin: 0; font-style: normal; }
+.floor-side { min-width: 0; }
+.floor-side .approval { margin-bottom: 12px; }
+.floor-side h3 { margin: 4px 0 8px; font-size: 18px; }
+.floor-side table { width: 100%; margin: 0; }
+.floor-facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin: 0 0 12px; font-size: 14px; }
+.floor-facts dt { color: var(--muted); }
+.floor-facts dd { margin: 0; }
+.floor-facts small { color: var(--muted); }
+.floor-dot { display: inline-block; width: 10px; height: 10px; margin-right: 8px; border-radius: 50%; background: var(--floor-rest); }
+.floor-dot.cold, .road-legend .floor-cold { background: var(--floor-cold); }
+.floor-dot.good, .road-legend .floor-good { background: var(--floor-good); }
+.floor-dot.warm, .road-legend .floor-warm { background: var(--floor-warm); }
+.road-legend .floor-rest { background: var(--floor-rest); }
+.floor-dot.none { background: none; border: 1px solid var(--floor-rest); }
+.floor-plan.drawing { touch-action: none; user-select: none; }
+.floor-plan.drawing svg { cursor: crosshair; }
+.floor-plan.drawing .floor-room, .floor-corner { pointer-events: none; }
+.floor-plan .making { fill: var(--floor-cold); fill-opacity: .25; stroke: #1d4ed8; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.floor-corner { position: absolute; width: 9px; height: 9px; margin: -5px 0 0 -5px; border-radius: 50%; background: #1d4ed8; }
+.floor-tabs { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
+.floor-tabs [aria-pressed=true] { background: var(--info-bg); color: var(--info-text); }
+@media (max-width: 900px) { .floor { grid-template-columns: minmax(0, 1fr); } .floor-side { order: 2; } }
+@media (max-width: 600px) { .floor-room { padding: 1px; } .floor-room small { font-size: 10px; } .floor-room strong { font-size: 13px; } .floor-flags { display: none; } }
+@media print { .floor-plan polygon { print-color-adjust: exact; } }

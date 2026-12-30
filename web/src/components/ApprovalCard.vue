@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { api, type Approval } from '../api'
-import { readings, says, signValue, timeLeft } from '../approval'
+import { asks, readings, says, signValue, timeLeft } from '../approval'
 import { when } from '../composables'
 import { ask, say } from '../dialogs'
 import { summary } from '../sign'
@@ -65,6 +65,7 @@ async function send(fn: () => Promise<unknown>, done: string) {
 }
 const approve = () => send(() => api.approve(props.approval.id, answer.value), 'Approved and sent')
 async function reject() {
+  if (props.approval.mine) return send(() => api.reject(props.approval.id, 'taken back'), 'Taken back')
   const reason = await ask('Turn this down?', { label: 'Reason', text: 'Nothing is sent. The reason is kept with the record.', action: 'Turn down', optional: true })
   if (reason !== null) await send(() => api.reject(props.approval.id, reason), 'Turned down')
 }
@@ -79,13 +80,13 @@ async function reject() {
     <p v-if="approval.note">{{ approval.note }}</p>
     <p class="hint">
       From
-      <RouterLink v-if="approval.resourceId" :to="approval.resourceKind === 'system' ? `/systems/${approval.resourceId}` : { path: '/devices', query: { device: approval.resourceId } }">{{ approval.resourceName }}</RouterLink>
+      <RouterLink v-if="approval.resourceId" :to="approval.resourceKind === 'system' ? `/systems/${approval.resourceId}` : approval.askedBy ? { path: '/buildings', query: { building: approval.resourceId } } : { path: '/devices', query: { device: approval.resourceId } }">{{ approval.resourceName }}</RouterLink>
       <template v-else>{{ approval.resourceName }}</template>
-      <template v-if="where">, {{ where }}</template>, proposed <span :title="when(approval.createdAt)">{{ ago(approval.createdAt) }}</span>
+      <template v-if="where">, {{ where }}</template>, {{ approval.askedBy ? 'asked' : 'proposed' }} <span :title="when(approval.createdAt)">{{ ago(approval.createdAt) }}</span>{{ approval.askedBy ? ` by ${approval.mine ? 'you' : approval.askedBy}` : '' }}
     </p>
     <ul v-if="readings(approval.values).length" class="readings"><li v-for="r in readings(approval.values)" :key="r">{{ r }}</li></ul>
 
-    <p v-if="!sign" class="approval-what">{{ says(approval.command, answer ?? approval.params) }}</p>
+    <p v-if="!sign" class="approval-what">{{ approval.askedBy ? asks(approval) : says(approval.command, answer ?? approval.params) }}</p>
     <form :id="`change-${approval.id}`" v-if="changing" class="form" @submit.prevent="approve">
       <template v-if="wording">
         <label class="full">Message <textarea v-model="text" rows="3" maxlength="1000" required></textarea><span class="hint">Leave an empty line to start another page.</span></label>
@@ -114,8 +115,12 @@ async function reject() {
       <button v-if="changing" type="submit" :form="`change-${approval.id}`" :disabled="busy || over">Approve with changes</button>
       <button v-else type="button" :disabled="busy || over" @click="approve">Approve</button>
       <button v-if="changing" type="button" class="secondary" :disabled="busy" @click="changing = false">Undo changes</button>
-      <button v-else type="button" class="secondary" :disabled="busy || over" @click="change">{{ wording ? 'Change wording' : 'Change it first' }}</button>
-      <button type="button" class="danger" :disabled="busy || over" @click="reject">Turn down</button>
+      <button v-else-if="!approval.askedBy" type="button" class="secondary" :disabled="busy || over" @click="change">{{ wording ? 'Change wording' : 'Change it first' }}</button>
+      <button type="button" class="danger" :disabled="busy || over" @click="reject">{{ approval.mine ? 'Take it back' : 'Turn down' }}</button>
+    </div>
+    <div v-else-if="approval.mine" class="approval-answer">
+      <button type="button" class="secondary" :disabled="busy || over" @click="reject">Take it back</button>
+      <span class="hint">{{ approval.second ? 'Somebody else has to approve it.' : 'Somebody who may send commands to this device has to approve it.' }}</span>
     </div>
     <p v-else class="hint">Only people who may send commands to {{ approval.targets.length === 1 ? 'this device' : 'these devices' }} can answer.</p>
   </article>

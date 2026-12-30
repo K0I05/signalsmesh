@@ -21,6 +21,8 @@ type approvalView struct {
 	// Showing says of each device whether what it did is still there, as far
 	// as the device's own reports tell.
 	Showing map[string]bool `json:"showing,omitempty"`
+	// Mine is set when the caller proposed it, and can take it back.
+	Mine bool `json:"mine,omitempty"`
 }
 
 // mayDecide reports whether the caller may send commands to all targets.
@@ -92,6 +94,7 @@ func (s *Server) listApprovals(w http.ResponseWriter, r *http.Request, c *caller
 			s.fail(w, r, err)
 			return
 		}
+		out[i].own(c)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": out})
 }
@@ -110,7 +113,16 @@ func (s *Server) loadApproval(w http.ResponseWriter, r *http.Request, c *caller)
 		s.fail(w, r, err)
 		return approvalView{}, false
 	}
-	return approvalView{Approval: a, CanDecide: ok}, true
+	v := approvalView{Approval: a, CanDecide: ok}
+	v.own(c)
+	return v, true
+}
+
+// own marks what the caller proposed. Where a second person has to look at
+// it, they can't approve it.
+func (v *approvalView) own(c *caller) {
+	v.Mine = v.AskedBy != nil && *v.AskedBy == c.user.ID
+	v.CanDecide = v.CanDecide && !(v.Mine && v.Second && v.Status == store.ApprovalPending)
 }
 
 func (s *Server) getApproval(w http.ResponseWriter, r *http.Request, c *caller) {
@@ -128,7 +140,11 @@ func (s *Server) decideApproval(approve bool) func(http.ResponseWriter, *http.Re
 		if !ok {
 			return
 		}
-		if !a.CanDecide {
+		if a.Mine && a.Second && approve {
+			writeError(w, http.StatusForbidden, "you asked for this, so somebody else has to approve it")
+			return
+		}
+		if !a.CanDecide && !(a.Mine && !approve) {
 			writeError(w, http.StatusForbidden, "you may not send commands to every device this goes to")
 			return
 		}
@@ -148,6 +164,10 @@ func (s *Server) decideApproval(approve bool) func(http.ResponseWriter, *http.Re
 			var obj map[string]any
 			if !approve || json.Unmarshal(in.Params, &obj) != nil || obj == nil {
 				writeError(w, http.StatusBadRequest, "params must be a JSON object, and are for approving")
+				return
+			}
+			if a.AskedByName != "" {
+				writeError(w, http.StatusBadRequest, "what a person asked for is approved as it is: turn it down, and ask for something else")
 				return
 			}
 			for _, t := range a.Targets {

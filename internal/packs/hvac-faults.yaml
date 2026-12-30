@@ -1,0 +1,146 @@
+apiVersion: signalsmesh/v1
+# Faults of heating and ventilation; see docs/buildings.md. A rule needs only the readings in its own formula, and stays quiet
+# for equipment that does not send them. The rules for air handlers follow the AHU performance assessment rules of NIST
+# (NISTIR 6994), with its 1.7 degrees of tolerance and 1.1 degrees of warming by the fan. The other limits are a start.
+deviceTypes:
+- name: Air handler with valves
+  description: Ventilation with heating and cooling coils. Valves are 0 to 100 % open, temperatures of the air in °C.
+  spec:
+    strict: false
+    streams:
+    - {name: running, type: number}
+    - {name: wanted, type: number}
+    - {name: power, type: number, unit: kW}
+    - {name: heating_valve, type: number, unit: "%"}
+    - {name: cooling_valve, type: number, unit: "%"}
+    - {name: outside_air, type: number, unit: "°C"}
+    - {name: return_air, type: number, unit: "°C"}
+    - {name: mixed_air, type: number, unit: "°C"}
+    - {name: supply_temperature, type: number, unit: "°C"}
+    - {name: supply_setpoint, type: number, unit: "°C"}
+- name: Thermostat
+  description: The temperature of a room and the setpoint that it is kept at. Write setpoint to change it.
+  spec:
+    strict: false
+    streams:
+    - {name: temperature, type: number, unit: "°C"}
+    - {name: setpoint, type: number, unit: "°C"}
+calculations:
+- name: Heats and cools at the same time
+  spec:
+    kind: expression
+    source: {labels: {kind: air-handler}}
+    inputs:
+      running: {stream: running, maxAge: 1h, default: 1}
+      heating_valve: {stream: heating_valve, maxAge: 1h}
+      cooling_valve: {stream: cooling_valve, maxAge: 1h}
+    outputs:
+    - {stream: fault_heat_and_cool, expr: "running > 0 and heating_valve > 5 and cooling_valve > 5 ? 1 : 0"}
+- name: Cools although the air outside is cold enough
+  spec:
+    kind: expression
+    source: {labels: {kind: air-handler}}
+    inputs:
+      running: {stream: running, maxAge: 1h, default: 1}
+      cooling_valve: {stream: cooling_valve, maxAge: 1h}
+      outside_air: {stream: outside_air, maxAge: 1h}
+      supply_setpoint: {stream: supply_setpoint, maxAge: 1h}
+    outputs:
+    - {stream: fault_free_cooling, expr: "running > 0 and cooling_valve > 5 and outside_air < supply_setpoint - 1.1 - 1.7 ? 1 : 0"}
+- name: Supply air is off its setpoint
+  spec:
+    kind: expression
+    source: {labels: {kind: air-handler}}
+    inputs:
+      running: {stream: running, maxAge: 1h, default: 1}
+      supply_temperature: {stream: supply_temperature, maxAge: 1h}
+      supply_setpoint: {stream: supply_setpoint, maxAge: 1h}
+    outputs:
+    - {stream: fault_supply_air, expr: "running > 0 and abs(supply_temperature - supply_setpoint) > 1.7 ? 1 : 0"}
+- name: Mixed air that cannot be
+  spec:
+    # Air mixed from outside and from the rooms is never colder or warmer than both.
+    kind: expression
+    source: {labels: {kind: air-handler}}
+    inputs:
+      running: {stream: running, maxAge: 1h, default: 1}
+      mixed_air: {stream: mixed_air, maxAge: 1h}
+      outside_air: {stream: outside_air, maxAge: 1h}
+      return_air: {stream: return_air, maxAge: 1h}
+    outputs:
+    - {stream: fault_mixed_air, expr: "running > 0 and (mixed_air < min(outside_air, return_air) - 1.7 or mixed_air > max(outside_air, return_air) + 1.7) ? 1 : 0"}
+- name: Fan does not follow
+  spec:
+    kind: expression
+    source: {labels: {kind: air-handler}}
+    inputs:
+      running: {stream: running, maxAge: 1h}
+      wanted: {stream: wanted, maxAge: 1h}
+    outputs:
+    - {stream: fault_fan, expr: "wanted > 0 and running == 0 ? 1 : 0"}
+- name: Room is far from its setpoint
+  spec:
+    kind: expression
+    source: {labels: {kind: thermostat}}
+    inputs:
+      temperature: {stream: temperature, maxAge: 1h}
+      setpoint: {stream: setpoint, maxAge: 1h}
+    outputs:
+    - {stream: below_setpoint, expr: "round(setpoint - temperature, 1)"}
+flows:
+- name: Boiler starts per hour
+  spec:
+    source: {labels: {kind: boiler}, stream: starts}
+    aggregate: {fn: delta, window: 1h, across: device, grace: 5m}
+    output: {stream: starts_1h}
+alarmRules:
+- name: Heats and cools at the same time
+  spec:
+    source: {labels: {kind: air-handler}, stream: fault_heat_and_cool}
+    condition: {op: gt, value: 0}
+    for: 30m
+    severity: minor
+- name: Cools although the air outside is cold enough
+  spec:
+    source: {labels: {kind: air-handler}, stream: fault_free_cooling}
+    condition: {op: gt, value: 0}
+    for: 1h
+    severity: minor
+- name: Supply air is off its setpoint
+  spec:
+    source: {labels: {kind: air-handler}, stream: fault_supply_air}
+    condition: {op: gt, value: 0}
+    for: 1h
+    severity: minor
+- name: Air temperatures cannot be right
+  spec:
+    source: {labels: {kind: air-handler}, stream: fault_mixed_air}
+    condition: {op: gt, value: 0}
+    for: 30m
+    severity: minor
+- name: Ventilation does not start
+  spec:
+    source: {labels: {kind: air-handler}, stream: fault_fan}
+    condition: {op: gt, value: 0}
+    for: 5m
+    severity: major
+- name: Boiler starts too often
+  spec:
+    source: {labels: {kind: boiler}, stream: starts_1h}
+    condition: {op: gt, value: 6}
+    severity: minor
+- name: Room does not get warm
+  spec:
+    source: {labels: {kind: thermostat}, stream: below_setpoint}
+    condition: {op: gt, value: 2}
+    for: 2h
+    severity: minor
+dashboards:
+- name: Heating and ventilation
+  spec:
+    range: 24h
+    widgets:
+    - {id: air, type: table, title: "Air handlers, faults are 1", x: 0, y: 0, w: 12, h: 4, source: {labels: {kind: air-handler}}, streams: [running, heating_valve, cooling_valve, supply_temperature, fault_heat_and_cool, fault_free_cooling, fault_supply_air, fault_mixed_air, fault_fan],
+      options: {names: {running: Runs, heating_valve: "Heating, %", cooling_valve: "Cooling, %", supply_temperature: "Supply, °C", fault_heat_and_cool: Heats and cools, fault_free_cooling: Needless cooling, fault_supply_air: Off setpoint, fault_mixed_air: Impossible air, fault_fan: No start}}}
+    - {id: rooms, type: chart, title: Rooms (°C), x: 0, y: 4, w: 8, h: 4, source: {labels: {kind: thermostat}}, streams: [temperature]}
+    - {id: alarms, type: alarms, title: Open alarms, x: 8, y: 4, w: 4, h: 4, source: {}}

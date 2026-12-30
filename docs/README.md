@@ -79,7 +79,7 @@ tried with [simulators](https://github.com/K0I05/its-simulators) only, not with 
 
 | Guide | What it shows |
 | --- | --- |
-| [Buildings](buildings.md)<br>What runs although nobody is there, since when and at what cost, and how buildings compare | [<img src="images/building.png" width="420" alt="A town hall whose heating runs through the weekends">](buildings.md) |
+| [Buildings](buildings.md)<br>What runs although nobody is there, since when and at what cost, how buildings compare, rooms on a drawing and other temperatures | [<img src="images/building.png" width="420" alt="A town hall whose heating runs through the weekends">](buildings.md) |
 
 ## For developers
 

@@ -12,6 +12,8 @@ var hallThings = []townThing{
 	townPlace("Town hall", "building"), townPlace("Town hall plant room", "room"), townPlace("Offices", "room"),
 	townDevice("Town hall boiler", "boiler"), townDevice("Town hall ventilation", "air-handler"),
 	townDevice("Office temperature", "environment"),
+	townDevice("Front desk thermostat", "thermostat"), townDevice("Council chamber thermostat", "thermostat"),
+	townDevice("Clerk's office thermostat", "thermostat"), townDevice("Meeting room thermostat", "thermostat"),
 	townDevice("Town hall power meter", "energy-meter", "grid", "north-america"), townDevice("Town hall gas meter", "gas-meter"),
 	townDevice("Arena power meter", "energy-meter", "grid", "north-america"), townDevice("Outside temperature", "outside"),
 }
@@ -20,6 +22,8 @@ var hallRelations = [][4]string{
 	{"Town hall", "contains", "Town hall plant room"}, {"Town hall", "contains", "Offices"},
 	{"Town hall plant room", "contains", "Town hall boiler"}, {"Town hall plant room", "contains", "Town hall ventilation"},
 	{"Town hall plant room", "contains", "Town hall power meter"}, {"Town hall plant room", "contains", "Town hall gas meter"},
+	{"Town hall", "contains", "Front desk thermostat"}, {"Town hall", "contains", "Council chamber thermostat"},
+	{"Town hall", "contains", "Clerk's office thermostat"}, {"Town hall", "contains", "Meeting room thermostat"},
 	{"Offices", "contains", "Office temperature"}, {"Plant room", "contains", "Arena power meter"},
 	{"Town hall boiler", "feeds", "Offices", "heat"}, {"Town hall ventilation", "feeds", "Offices", "air"},
 	{"Office temperature", "measures", "Offices"},
@@ -168,8 +172,11 @@ func (p *hallPlay) at(t time.Time) map[string]map[string]any {
 		fan = 5.5 + sway(29, 0.2)
 	}
 	return map[string]map[string]any{
-		"Town hall boiler":      {"running": one(burn > 0), "input": round(burn, 10)},
-		"Town hall ventilation": {"running": one(on), "power": round(fan, 10)},
+		"Town hall boiler": {"running": one(burn > 0), "input": round(burn, 10)},
+		// It heats the air and cools it again, which nobody would notice.
+		"Town hall ventilation": {"running": one(on), "wanted": one(on), "power": round(fan, 10), "heating_valve": one(on) * 46, "cooling_valve": one(on) * 18,
+			"outside_air": round(outside(t), 10), "return_air": round(p.room(t), 10), "mixed_air": round(0.25*outside(t)+0.75*p.room(t), 10),
+			"supply_temperature": round(18.3+sway(37, 0.4), 10), "supply_setpoint": 18},
 		"Office temperature":    {"temperature": round(p.room(t)+sway(41, 0.1), 10)},
 		"Town hall power meter": {"energy_kwh": round(c[0], 100), "power_w": math.Round(p.hallPower(t) * 1000), "voltage_v": round(120.4+sway(53, 0.9), 10)},
 		"Arena power meter":     {"energy_kwh": round(c[1], 100), "power_w": math.Round(p.arenaPower(t) * 1000), "voltage_v": round(121.1+sway(47, 1.1), 10)},

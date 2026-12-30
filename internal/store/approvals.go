@@ -73,6 +73,13 @@ type Approval struct {
 	EndedBy     string            `json:"endedBy,omitempty"` // empty when no person did it
 	EndReason   string            `json:"endReason,omitempty"`
 	EndCommands []ApprovalCommand `json:"endCommands,omitempty"`
+
+	// AskedBy is the person who proposed it, when no automation did. With
+	// Second set somebody else has to approve it.
+	AskedBy     *string    `json:"-"`
+	AskedByName string     `json:"askedBy,omitempty"`
+	Second      bool       `json:"second,omitempty"`
+	BackAt      *time.Time `json:"backAt,omitempty"` // when it is taken back
 }
 
 // commandsJSON lists the commands whose IDs are in a column of approvals a.
@@ -84,7 +91,7 @@ func commandsJSON(ids string) string {
 var approvalCols = `a.id::text, a.workspace_id::text, a.automation_id::text, a.automation_name, a.run_id::text, a.step,
 	a.resource_id::text, a.resource_name, COALESCE((SELECT r.kind FROM resources r WHERE r.id = a.resource_id), ''), a.note, a.vals, a.command, a.params, a.ttl_seconds, a.targets, a.status, a.created_at,
 	a.expires_at, a.decided_at, a.decided_by::text, a.decided_by_name, a.reason, a.sent_params, a.undo, a.end_when, a.lasts_until,
-	a.ended_at, a.ended_by_name, a.end_reason, ` + commandsJSON("command_ids") + `, ` + commandsJSON("end_command_ids")
+	a.ended_at, a.ended_by_name, a.end_reason, a.asked_by::text, a.asked_by_name, a.second, a.back_at, ` + commandsJSON("command_ids") + `, ` + commandsJSON("end_command_ids")
 
 func scanApproval(r pgx.Row) (Approval, error) {
 	var a Approval
@@ -92,7 +99,7 @@ func scanApproval(r pgx.Row) (Approval, error) {
 	err := r.Scan(&a.ID, &a.WorkspaceID, &a.AutomationID, &a.AutomationName, &a.RunID, &a.Step, &a.ResourceID, &a.ResourceName, &a.ResourceKind,
 		&a.Note, &a.Values, &a.Command, &a.Params, &ttl, &a.Targets, &a.Status, &a.CreatedAt, &a.ExpiresAt, &a.DecidedAt,
 		&a.DecidedBy, &a.DecidedByName, &a.Reason, &a.SentParams, &a.Undo, &a.EndWhen, &a.LastsUntil,
-		&a.EndedAt, &a.EndedBy, &a.EndReason, &a.Commands, &a.EndCommands)
+		&a.EndedAt, &a.EndedBy, &a.EndReason, &a.AskedBy, &a.AskedByName, &a.Second, &a.BackAt, &a.Commands, &a.EndCommands)
 	a.TTL = time.Duration(ttl) * time.Second
 	return a, mapErr(err)
 }
@@ -166,6 +173,72 @@ func (s *Store) Propose(ctx context.Context, a Approval, run Run, whileHeld bool
 		s.touchApproval(a)
 	}
 	return err
+}
+
+// Ask stores what a person proposes, for somebody to approve. ErrConflict
+// means that the same stream of the device already waits for an answer.
+func (s *Store) Ask(ctx context.Context, a Approval, stream string) (Approval, error) {
+	var out Approval
+	err := s.InTx(ctx, func(tx *Store) error {
+		ids := targetIDs(a.Targets)
+		if err := tx.lockTargets(ctx, ids, "FOR NO KEY UPDATE"); err != nil {
+			return err
+		}
+		var open bool
+		if err := tx.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM approvals WHERE automation_id IS NULL AND status = 'pending' AND expires_at > $1
+			AND workspace_id = $2::uuid AND targets @> $3 AND params->>'stream' = $4)`, a.CreatedAt, a.WorkspaceID, sameTarget(ids[0]), stream).Scan(&open); err != nil {
+			return err
+		}
+		if open {
+			return ErrConflict
+		}
+		var id string
+		if err := tx.db.QueryRow(ctx, `INSERT INTO approvals (workspace_id, automation_name, step, resource_id, resource_name, note, vals, command, params,
+				ttl_seconds, targets, created_at, expires_at, undo, asked_by, asked_by_name, second, back_at)
+			VALUES ($1, $2, 0, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) RETURNING id::text`,
+			a.WorkspaceID, a.AutomationName, a.ResourceID, a.ResourceName, a.Note, a.Values, a.Command, a.Params, int(a.TTL.Seconds()), a.Targets,
+			a.CreatedAt, a.ExpiresAt, a.Undo, a.AskedBy, a.AskedByName, a.Second, a.BackAt).Scan(&id); err != nil {
+			return mapErr(err)
+		}
+		var err error
+		out, err = tx.GetApproval(ctx, id)
+		return err
+	})
+	if err == nil {
+		s.touchApproval(out)
+	}
+	return out, err
+}
+
+func sameTarget(id string) json.RawMessage {
+	b, _ := json.Marshal([]map[string]string{{"id": id}})
+	return b
+}
+
+// AskedAbout returns what people proposed for some devices and what still
+// waits or is still in effect, the newest first.
+func (s *Store) AskedAbout(ctx context.Context, devices []string, now time.Time) ([]Approval, error) {
+	return s.approvals(ctx, `SELECT `+approvalCols+` FROM approvals a WHERE a.automation_id IS NULL AND a.asked_by_name <> ''
+		AND (a.status = 'pending' AND a.expires_at > $1 OR `+isLive+`)
+		AND EXISTS (SELECT 1 FROM jsonb_array_elements(a.targets) t WHERE t->>'id' = ANY($2::text[])) ORDER BY a.created_at DESC, a.id`, now, devices)
+}
+
+// CloseAsked closes what nobody answered in time, and returns what people
+// proposed that is to be taken back now.
+func (s *Store) CloseAsked(ctx context.Context, now time.Time) ([]string, error) {
+	closed, err := s.approvals(ctx, `UPDATE approvals a SET status = 'expired', decided_at = a.expires_at
+		WHERE a.status = 'pending' AND a.expires_at <= $1 AND a.automation_id IS NULL AND a.asked_by_name <> '' RETURNING `+approvalCols, now)
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range closed {
+		s.touchApproval(a)
+	}
+	rows, err := s.db.Query(ctx, `SELECT a.id::text FROM approvals a WHERE `+isLive+` AND a.back_at <= $1 ORDER BY a.back_at LIMIT 200`, now)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
 // ApprovalOf returns the newest approval that a step of a run asked for,

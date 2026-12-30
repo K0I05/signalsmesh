@@ -1,4 +1,4 @@
-import type { Building, BuildingFinding, BuildingReport, BuildingSettings } from './api'
+import type { Building, BuildingFinding, BuildingReport, BuildingSettings, RoomNow } from './api'
 import { stop, upper } from './road'
 import { instant, wall } from './widgets/timerange'
 
@@ -117,4 +117,60 @@ export function openWeek(s: BuildingSettings): boolean[][] {
     for (const d of h.days) for (let m = from; m < to; m++) out[(d - 1 + Math.floor(m / 1440)) % 7]![Math.floor((m % 1440) / 60)]!++
   }
   return out.map((d) => d.map((m) => m >= 30))
+}
+
+// A room is judged only while the building is in use: nobody minds a cold
+// office at night.
+export const COOL = 20
+export const WARM = 25
+export type Comfort = 'cold' | 'good' | 'warm' | 'rest' | 'none'
+export function comfort(r: RoomNow, inUse: boolean): Comfort {
+  if (r.temperature === undefined || r.old) return 'none'
+  if (!inUse) return 'rest'
+  return r.temperature < (r.low ?? COOL) ? 'cold' : r.temperature > (r.high ?? WARM) ? 'warm' : 'good'
+}
+export const COMFORT: Record<Comfort, string> = { cold: 'Too cold', good: 'Comfortable', warm: 'Too warm', rest: 'Not in use', none: 'No reading' }
+
+// middle is a point inside a room where its name goes: the middle of the
+// widest gap between its walls, halfway down.
+export function middle(corners: [number, number][]): [number, number] {
+  const ys = corners.map((c) => c[1])
+  const y = (Math.min(...ys) + Math.max(...ys)) / 2 + 1e-6
+  const cuts: number[] = []
+  corners.forEach(([x0, y0], i) => {
+    const [x1, y1] = corners[(i + 1) % corners.length]!
+    if (y0 > y !== y1 > y) cuts.push(x0 + ((y - y0) / (y1 - y0)) * (x1 - x0))
+  })
+  cuts.sort((a, b) => a - b)
+  let best: [number, number] = [corners.reduce((a, c) => a + c[0], 0) / corners.length, y]
+  let wide = 0
+  for (let i = 0; i + 1 < cuts.length; i += 2) if (cuts[i + 1]! - cuts[i]! > wide) (wide = cuts[i + 1]! - cuts[i]!), (best = [(cuts[i]! + cuts[i + 1]!) / 2, y])
+  return best
+}
+
+// drawing turns a picture of any kind that the browser can show into a PNG,
+// or a JPEG where that would be too large to keep.
+export async function drawing(file: Blob): Promise<Blob> {
+  const url = URL.createObjectURL(file)
+  try {
+    const img = new Image()
+    img.src = url
+    await img.decode().catch(() => {
+      throw new Error('This file is not a picture that the browser can show. Save a PDF or CAD drawing as SVG, PNG or JPEG first.')
+    })
+    const w = img.naturalWidth || 1600
+    const h = img.naturalHeight || 1000
+    // A drawing made of lines is sharp at any size.
+    const by = file.type.includes('svg') ? 2400 / Math.max(w, h) : Math.min(1, 3000 / Math.max(w, h))
+    const canvas = Object.assign(document.createElement('canvas'), { width: Math.max(1, Math.round(w * by)), height: Math.max(1, Math.round(h * by)) })
+    const c = canvas.getContext('2d')!
+    c.fillStyle = '#fff'
+    c.fillRect(0, 0, canvas.width, canvas.height)
+    c.drawImage(img, 0, 0, canvas.width, canvas.height)
+    const as = (type: string) => new Promise<Blob>((ok, no) => canvas.toBlob((b) => (b ? ok(b) : no(new Error('The picture could not be read.'))), type, 0.85))
+    const png = await as('image/png')
+    return png.size <= 4 << 20 ? png : as('image/jpeg')
+  } finally {
+    URL.revokeObjectURL(url)
+  }
 }

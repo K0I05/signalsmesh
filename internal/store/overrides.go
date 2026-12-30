@@ -96,7 +96,18 @@ func (s *Store) send(ctx context.Context, a Approval, now time.Time) error {
 		now, a.AutomationID, a.ResourceID, a.Step, a.ID, targets); err != nil {
 		return err
 	}
+	if a.AutomationID == nil && a.AskedByName != "" {
+		// A person's own changes to one setpoint follow each other.
+		if _, err := s.db.Exec(ctx, `UPDATE approvals a SET ended_at = $1, end_reason = 'changed again'
+			WHERE `+isLive+` AND a.automation_id IS NULL AND a.asked_by_name <> '' AND a.id <> $2::uuid AND a.targets @> $3
+				AND a.command = $4 AND a.sent_params->>'stream' = $5::jsonb->>'stream'`, now, a.ID, sameTarget(targets[0]), a.Command, a.SentParams); err != nil {
+			return err
+		}
+	}
 	undo, lasts := undoOf(a.Command, a.SentParams, a.Undo)
+	if a.BackAt == nil && a.AskedByName != "" {
+		undo = nil // it is meant to stay
+	}
 	var until *time.Time
 	if lasts > 0 {
 		t := now.Add(lasts)

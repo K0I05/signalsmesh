@@ -57,7 +57,7 @@ every setting. Both are in the app as well, under **Help and guides**, and work 
 | [Weather alerts](docs/weather-alerts.md) | official alerts of Canada and the US on your roads: alarms, emails, sign messages |
 | [Fields and frost](docs/fields-and-frost.md) | which field gets a harmful frost tonight, by crop and growth stage |
 | [Livestock barns](docs/barns.md) | heat stress, stale air, fans, power and water, with a call when a fan stops |
-| [Buildings](docs/buildings.md) | what runs although nobody is there, since when and at what cost, and how buildings compare |
+| [Buildings](docs/buildings.md) | what runs although nobody is there, since when and at what cost, how buildings compare, rooms on a drawing, and other temperatures that a second person approves |
 | [Air, water and sea](docs/air-water-sea.md) | air quality indexes, river and lake probes, buoys and tide gauges |
 
 > Status: in development. The features on this page are built and tested, the roadside equipment with simulators only.
@@ -1199,6 +1199,7 @@ asset with the server attribute `building`:
 | `outside` | the temperature outside, to learn what is usual |
 | `meters` | counters, or with `"now": true` the power at the moment |
 | `tariffs` | for each fuel a `price` for a `unit`, and your own `carbon` in kg CO₂e per kWh |
+| `alone` | `true` lets whoever asks for another setpoint approve it too, if they may send commands |
 
 The building gets the streams `building.open`, `building.in_use`, `closed.running`, `closed.minutes`, `closed.what` and `energy.day`.
 Alarm rules, automations and dashboards can use them.
@@ -1208,7 +1209,24 @@ Alarm rules, automations and dashboards can use them.
 | `GET /api/v1/buildings?workspace=` | all buildings with what runs now and their last 30 days |
 | `GET /api/v1/buildings/{id}` | one building with its equipment, findings, days and what is usual |
 | `GET /api/v1/buildings/{id}/days.csv` | the days for a spreadsheet |
+| `GET`, `POST /api/v1/buildings/{id}/floors` | its floors with their rooms as they are now; add one |
+| `PUT`, `DELETE /api/v1/buildings/{id}/floors/{floor}` | change or remove one |
+| `GET`, `PUT`, `DELETE /api/v1/buildings/{id}/floors/{floor}/picture` | its drawing, a PNG or JPEG of at most 4 MiB as the body |
+| `POST /api/v1/buildings/{id}/setpoints` | ask for another setpoint |
 | `GET /api/v1/resources/{id}/contains` | the devices in a place, by its [relationships](#relationships) |
+
+A floor has a `name` and `rooms`. Corners go from 0 to 1 across and down the drawing:
+
+```json
+{"name": "Ground floor", "rooms": [{"name": "Council chamber", "corners": [[0, 0], [0.5, 0], [0.5, 1], [0, 1]],
+ "inside": {"device": "<device>", "stream": "temperature"}, "low": 16, "high": 25,
+ "setpoint": {"device": "<device>", "stream": "setpoint", "min": 15, "max": 23, "usual": 17}}]}
+```
+
+To ask for another setpoint, send `{"floor": "<floor>", "room": "Council chamber", "value": 21, "until": "2026-12-30T22:00:00-04:00", "reason": "Council meeting"}`.
+Every member of the workspace may. The answer is an approval, which somebody else approves with `POST /api/v1/approvals/{id}/approve`; only then the
+device gets the command `write` with `{"stream": "setpoint", "value": 21}`. At `until` the server writes the usual setpoint again. Leave `until`
+out for a change that stays.
 
 Reading needs membership of the building's workspace. A share of a building shows its streams, not its setup or days.
 
@@ -2047,7 +2065,7 @@ SignalsMesh mark; the logo files (app tile, mark, favicon, maskable icon) are in
 ## Starter packs
 
 Ready-made device types, flows, alarm rules and dashboards ([guide](docs/starter-packs.md)): **environment monitoring**
-(`kind=environment`), **weather station** (`kind=weather-station`), **air quality** (`kind=air-quality`), **water quality** (`kind=water-quality`), **met-ocean** (`kind=met-ocean`, for all three see the [guide](docs/air-water-sea.md)), **road weather** (`kind=road-weather`, with [quality checks](#quality-checks), and a warning before ice where [road forecasts](#road-forecasts) are on), **fields and frost** (`kind=field`, see its [guide](docs/fields-and-frost.md)), **livestock barns** (`kind=barn-climate`, `kind=barn-fan`, `kind=barn-power` and `kind=barn-water`, see its [guide](docs/barns.md)), **highway corridor** (`corridor=...`, see below), **road condition warning** (`kind=message-sign`, `kind=road-weather` and more, see its [guide](docs/warnings.md)), **high wind warning** (`kind=wind-warning`, see [High wind warnings](#high-wind-warnings)), **energy metering** (`kind=energy-meter`, with `grid=north-america` for 120 V), **weather radar** (`kind=road-segment`, see its [guide](docs/weather-radar.md)), **weather alert signs** (the same `site` for a road and its signs, see [Weather alerts](docs/weather-alerts.md#messages-on-signs)), **ice arena** (`kind=brine-pump`, `kind=chiller`, `kind=ice-sensor` and `kind=switchboard`, see [Relationships](docs/relationships.md)), **municipal building** (`kind=building`, see [Buildings](docs/buildings.md)) and **cold chain**
+(`kind=environment`), **weather station** (`kind=weather-station`), **air quality** (`kind=air-quality`), **water quality** (`kind=water-quality`), **met-ocean** (`kind=met-ocean`, for all three see the [guide](docs/air-water-sea.md)), **road weather** (`kind=road-weather`, with [quality checks](#quality-checks), and a warning before ice where [road forecasts](#road-forecasts) are on), **fields and frost** (`kind=field`, see its [guide](docs/fields-and-frost.md)), **livestock barns** (`kind=barn-climate`, `kind=barn-fan`, `kind=barn-power` and `kind=barn-water`, see its [guide](docs/barns.md)), **highway corridor** (`corridor=...`, see below), **road condition warning** (`kind=message-sign`, `kind=road-weather` and more, see its [guide](docs/warnings.md)), **high wind warning** (`kind=wind-warning`, see [High wind warnings](#high-wind-warnings)), **energy metering** (`kind=energy-meter`, with `grid=north-america` for 120 V), **weather radar** (`kind=road-segment`, see its [guide](docs/weather-radar.md)), **weather alert signs** (the same `site` for a road and its signs, see [Weather alerts](docs/weather-alerts.md#messages-on-signs)), **ice arena** (`kind=brine-pump`, `kind=chiller`, `kind=ice-sensor` and `kind=switchboard`, see [Relationships](docs/relationships.md)), **municipal building** (`kind=building`, see [Buildings](docs/buildings.md)), **heating and ventilation faults** (`kind=air-handler`, `kind=boiler` and `kind=thermostat`, see [Buildings](docs/buildings.md#find-what-is-broken)) and **cold chain**
 (`kind=cold-storage`). **Roadside equipment types** only has device types, for message signs, vehicle detectors, traffic counters, ramp meters, street lighting, roadside units, signals, field masters, beacons and cameras. A pack works on every device in the workspace with its label. Install from the
 web app or `smctl packs install cold-chain my-site`.
 

@@ -72,7 +72,7 @@ const target = (a: Approval, id: string) => a.targets.find((t) => t.id === id)?.
 
 <template>
   <PageHead title="Approvals" scoped>
-    What automations would like to do, for a person to decide, and what they did. You choose which ones ask first and which go ahead, and can override either while it is in effect.
+    What automations and people would like to do, for a person to decide, and what automations did. You choose which ones ask first and which go ahead, and can override either while it is in effect.
   </PageHead>
   <p v-if="error" class="error">{{ error }}</p>
   <div class="tabs" role="tablist">
@@ -88,7 +88,7 @@ const target = (a: Approval, id: string) => a.targets.find((t) => t.id === id)?.
   <template v-else-if="view === 'live'">
     <HoldList :holds="holds" :can-edit="canEdit" @done="refresh" @error="error = $event" />
     <div class="approvals" aria-live="polite"><LiveCard v-for="a in list" :key="a.id" :approval="a" :where="place(a)" @done="refresh" /></div>
-    <p v-if="!list.length" class="card empty pad">{{ loaded ? 'Nothing that automations did is in effect.' : 'Loading…' }}</p>
+    <p v-if="!list.length" class="card empty pad">{{ loaded ? 'Nothing that was sent is in effect and can be taken back.' : 'Loading…' }}</p>
     <p class="hint">Queue, stopped vehicle and wrong-way warnings come from the edge node. They are not listed here, and are paused on their own device.</p>
   </template>
 
@@ -111,6 +111,7 @@ const target = (a: Approval, id: string) => a.targets.find((t) => t.id === id)?.
           </td>
           <td>
             <span class="pill" :class="{ approved: 'done', sent: 'done', rejected: 'failed' }[a.status as string]">{{ STATUS[a.status] }}</span>
+            <div v-if="a.askedBy" class="hint">asked by {{ a.askedBy }}</div>
             <div v-if="a.decidedBy" class="hint">by {{ a.decidedBy }}, <span :title="when(a.decidedAt)">{{ ago(a.decidedAt!) }}</span></div>
             <div v-if="a.reason" class="hint">{{ a.reason }}</div>
             <div v-if="a.endedAt" class="hint">

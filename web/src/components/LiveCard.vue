@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { api, type Approval, type ApprovalCommand } from '../api'
-import { HOLDS, clock, isBeacon, readings, says, signValue } from '../approval'
+import { HOLDS, asks, clock, isBeacon, readings, says, signValue } from '../approval'
 import { when } from '../composables'
 import { say } from '../dialogs'
+import { stop } from '../road'
 import { summary } from '../sign'
 import { ago } from '../widgets/format'
 
@@ -67,11 +68,12 @@ async function send() {
     <p v-if="approval.note">{{ approval.note }}</p>
     <p class="hint">
       From {{ approval.resourceName }}<template v-if="where">, {{ where }}</template>, sent <span :title="when(approval.decidedAt)">{{ ago(approval.decidedAt!) }}</span>
-      <template v-if="approval.decidedBy"> by {{ approval.decidedBy }}</template>
+      <template v-if="approval.askedBy">, asked by {{ approval.askedBy }} and approved by {{ approval.decidedBy }}</template>
+      <template v-else-if="approval.decidedBy"> by {{ approval.decidedBy }}</template>
     </p>
     <ul v-if="readings(approval.values).length" class="readings"><li v-for="r in readings(approval.values)" :key="r">{{ r }}</li></ul>
     <div v-if="sign" class="sign-text">{{ text }}</div>
-    <p v-else class="approval-what">{{ says(approval.command, params) }}</p>
+    <p v-else class="approval-what">{{ approval.askedBy ? asks(approval) : says(approval.command, params) }}</p>
     <ul class="live-devices">
       <li v-for="d in devices" :key="d.id">
         <RouterLink :to="{ path: '/devices', query: { device: d.id } }">{{ d.name }}</RouterLink> <span class="pill" :class="d.pill">{{ d.state }}</span>
@@ -79,7 +81,7 @@ async function send() {
       </li>
     </ul>
     <p class="hint">
-      {{ approval.lastsUntil ? `Ends at ${clock(approval.lastsUntil)}` : 'Has no end of its own' }}{{ approval.endWhen ? ', or as soon as it is no longer needed' : '' }}.
+      {{ approval.backAt ? stop(`Goes back at ${clock(approval.backAt)}`) : approval.lastsUntil ? `Ends at ${clock(approval.lastsUntil)}` : 'Has no end of its own' }}{{ approval.endWhen ? ', or as soon as it is no longer needed' : '' }}{{ approval.backAt ? '' : '.' }}
     </p>
 
     <p v-if="error" class="error" role="alert">{{ error }}</p>
@@ -88,9 +90,9 @@ async function send() {
         <label class="full">Your message <textarea v-model="own.text" rows="3" maxlength="1000" required></textarea><span class="hint">Leave an empty line to start another page.</span></label>
         <label>Minutes <input v-model.number="own.minutes" type="number" min="1" max="1440" required /></label>
       </template>
-      <label v-else>Keep it off for <select v-model="hold"><option v-for="[v, t] in HOLDS" :key="v" :value="v">{{ t }}</option></select></label>
+      <label v-else-if="!approval.askedBy">Keep it off for <select v-model="hold"><option v-for="[v, t] in HOLDS" :key="v" :value="v">{{ t }}</option></select></label>
       <label class="wide">Reason <input v-model="reason" maxlength="500" placeholder="Optional" /></label>
-      <span class="hint full">Until then nothing goes to {{ approval.targets.length === 1 ? 'this device' : 'these devices' }} automatically. If something else comes up, you are asked first.</span>
+      <span v-if="!approval.askedBy" class="hint full">Until then nothing goes to {{ approval.targets.length === 1 ? 'this device' : 'these devices' }} automatically. If something else comes up, you are asked first.</span>
       <div class="full approval-answer">
         <button type="submit" :class="{ danger: doing === 'down' }" :disabled="busy">{{ doing === 'down' ? (sign ? 'Take down' : 'Take back') : 'Send instead' }}</button>
         <button type="button" class="secondary" :disabled="busy" @click="doing = ''">Cancel</button>
