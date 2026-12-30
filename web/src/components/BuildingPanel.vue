@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
-import { api, type BuildingDayUse, type BuildingEquipment, type BuildingOptions, type BuildingReport } from '../api'
-import { against, amount, carbon, clock, DAYS, dayName, finds, KIND, kwh, moment, money, openWeek, says, signed, startOf, verdict } from '../building'
+import { api, type BuildingEquipment, type BuildingOptions, type BuildingReport } from '../api'
+import { against, amount, carbon, clock, DAYS, dayName, finds, KIND, kwh, moment, money, openWeek, saveCsv, says, signed, verdict } from '../building'
 import { say } from '../dialogs'
 import { stop } from '../road'
 import { lasted, percent } from '../widgets/format'
 import BuildingFloors from './BuildingFloors.vue'
-import TimePlot from './TimePlot.vue'
+import BuildingTenants from './BuildingTenants.vue'
+import EnergyDays from './EnergyDays.vue'
 
 // One building: what runs although it is closed, and its energy.
 const props = defineProps<{ building: string; options: BuildingOptions; bump: number }>()
@@ -49,39 +50,10 @@ function cell(e: BuildingEquipment, d: number, h: number) {
     style: share > 0.02 ? { background: `color-mix(in oklab, var(${waste ? '--build-off' : '--build-on'}) ${Math.round(25 + 75 * share)}%, var(--track))` } : {} }
 }
 
-// Energy per day.
-const spans = [{ n: 35, name: '5 weeks' }, { n: 92, name: '3 months' }, { n: 400, name: 'All' }]
-const back = ref(35)
-interface Bar { d: BuildingDayUse; t: number; end: number; used: number; off: number }
-const bars = computed<Bar[]>(() => {
-  const r = report.value!
-  return r.days.filter((d) => d.day < r.today).slice(-back.value).map((d) => {
-    const all = Object.values(d.fuels ?? {})
-    const t = startOf(d.day, tz.value)
-    return { d, t, end: t + 864e5, used: all.reduce((a, f) => a + f.used, 0), off: all.reduce((a, f) => a + f.off, 0) }
-  })
-})
-const top = computed(() => Math.max(...bars.value.map((b) => Math.max(b.used, b.d.usual ?? 0)), 1) * 1.08)
-const hover = ref<number | null>(null)
-const at = computed(() => (hover.value === null ? undefined : bars.value.find((b) => hover.value! >= b.t && hover.value! < b.end)))
-type Scale = { x: (t: number) => number; y: (v: number) => number }
-const usual = (s: Scale) => {
-  let path = ''
-  let on = false
-  for (const b of bars.value) {
-    if (b.d.usual === undefined) { on = false; continue }
-    path += `${on ? 'L' : 'M'}${s.x(b.t).toFixed(1)} ${s.y(b.d.usual).toFixed(1)}H${s.x(b.end).toFixed(1)}`
-    on = true
-  }
-  return path
-}
-const fuelName = (id: string) => props.options.fuels.find((f) => f.id === id)?.name ?? id
-
+const whole = computed(() => report.value!.days.filter((d) => d.day < report.value!.today))
 async function csv() {
   try {
-    const url = URL.createObjectURL(new Blob(['\ufeff', await api.buildingDaysCsv(props.building)], { type: 'text/csv;charset=utf-8' }))
-    Object.assign(document.createElement('a'), { href: url, download: 'building-days.csv' }).click()
-    setTimeout(() => URL.revokeObjectURL(url), 10000)
+    saveCsv(await api.buildingDaysCsv(props.building), 'building-days.csv')
   } catch (e) {
     say((e as Error).message)
   }
@@ -107,6 +79,7 @@ async function csv() {
     </div>
 
     <BuildingFloors v-if="setup" :building="building" :tz="tz" />
+    <BuildingTenants v-if="setup" :building="building" :workspace="report.workspaceId" :setup="setup" :options="options" />
 
     <template v-if="report.equipment.length">
       <h2>When its equipment runs</h2>
@@ -132,33 +105,7 @@ async function csv() {
       </section>
     </template>
 
-    <template v-if="bars.length">
-      <div class="section-head"><h2>Energy per day</h2>
-        <span class="segmented"><button v-for="s in spans" :key="s.n" type="button" :aria-pressed="back === s.n" @click="back = s.n">{{ s.name }}</button></span></div>
-      <TimePlot :from="bars[0]!.t" :to="bars.at(-1)!.end" :max="top" unit="kWh" :height="250" :at="at ? (at.t + at.end) / 2 : null" label="Energy that the building used each day, while open and while closed, with what is usual in that weather" @point="(t) => (hover = t)" @leave="hover = null">
-        <template #default="s">
-          <g v-for="b in bars" :key="b.t">
-            <rect :x="s.x(b.t) + (back > 100 ? 0.3 : 1)" :width="Math.max(0.8, s.x(b.end) - s.x(b.t) - (back > 100 ? 0.6 : 2))" :y="s.y(b.used - b.off)" :height="Math.max(0, s.h - s.y(b.used - b.off))" fill="var(--build-on)" />
-            <rect :x="s.x(b.t) + (back > 100 ? 0.3 : 1)" :width="Math.max(0.8, s.x(b.end) - s.x(b.t) - (back > 100 ? 0.6 : 2))" :y="s.y(b.used)" :height="Math.max(0, s.y(b.used - b.off) - s.y(b.used))" fill="var(--build-off)" />
-          </g>
-          <path :d="usual(s)" class="build-usual" />
-        </template>
-        <template #tip>
-          <template v-if="at">
-            <div class="tip-time">{{ dayName(at.d.day) }}, {{ at.d.open ? 'open' : 'closed all day' }}</div>
-            <div>{{ kwh(at.used) }}, {{ kwh(at.off) }} of it while closed</div>
-            <div v-for="(f, k) in at.d.fuels ?? {}" :key="k">{{ fuelName(String(k)) }} {{ kwh(f.used) }}</div>
-            <div v-if="at.d.usual !== undefined">Usual {{ kwh(at.d.usual) }}</div>
-            <div v-if="at.d.outside !== undefined">Outside {{ at.d.outside.toFixed(1) }} °C</div>
-            <div v-if="at.d.known < 20" class="tip-note">Only {{ amount(at.d.known) }} hours with readings</div>
-          </template>
-        </template>
-      </TimePlot>
-      <p class="road-legend"><span><i class="b full" style="background: var(--build-on)"></i> While open</span><span><i class="b full" style="background: var(--build-off)"></i> While closed</span><span v-if="report.baseline"><i class="l build-line"></i> Usual</span></p>
-      <p v-if="report.baseline" class="hint">Usual is learned from {{ report.baseline.days }} days before the last four weeks: {{ kwh(report.baseline.closed) }} on a mild day when it is closed, {{ report.baseline.open ? `${kwh(Math.abs(report.baseline.open))} ${report.baseline.open > 0 ? 'more' : 'less'} when it is open, ` : '' }}and {{ kwh(report.baseline.heat) }} more for each degree below 18 °C outside. It explains {{ percent(report.baseline.fit, 1) }} of the differences between days.</p>
-      <p v-else class="hint">What is usual shows once there are 40 days with readings before the last four weeks, and a temperature outside.</p>
-      <p><button type="button" class="link" @click="csv">Download all days as CSV</button></p>
-    </template>
+    <EnergyDays v-if="whole.length" :days="whole" :tz="tz" :fuels="options.fuels" :baseline="report.baseline" label="Energy that the building used each day, while open and while closed, with what is usual in that weather" @csv="csv" />
     <p v-else-if="setup?.enabled" class="empty">{{ setup.meters?.length ? report.pending ? 'The days are being worked out.' : 'No day with readings of its meters yet.' : 'Add its meters in the settings to see its energy.' }}</p>
 
     <template v-if="setup?.enabled">

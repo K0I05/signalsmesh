@@ -57,7 +57,7 @@ every setting. Both are in the app as well, under **Help and guides**, and work 
 | [Weather alerts](docs/weather-alerts.md) | official alerts of Canada and the US on your roads: alarms, emails, sign messages |
 | [Fields and frost](docs/fields-and-frost.md) | which field gets a harmful frost tonight, by crop and growth stage |
 | [Livestock barns](docs/barns.md) | heat stress, stale air, fans, power and water, with a call when a fan stops |
-| [Buildings](docs/buildings.md) | what runs although nobody is there, since when and at what cost, how buildings compare, rooms on a drawing, and other temperatures that a second person approves |
+| [Buildings](docs/buildings.md) | what runs although nobody is there, since when and at what cost, how buildings compare, a page for each tenant, rooms on a drawing, and other temperatures that a second person approves |
 | [Air, water and sea](docs/air-water-sea.md) | air quality indexes, river and lake probes, buoys and tide gauges |
 
 > Status: in development. The features on this page are built and tested, the roadside equipment with simulators only.
@@ -1213,6 +1213,11 @@ Alarm rules, automations and dashboards can use them.
 | `PUT`, `DELETE /api/v1/buildings/{id}/floors/{floor}` | change or remove one |
 | `GET`, `PUT`, `DELETE /api/v1/buildings/{id}/floors/{floor}/picture` | its drawing, a PNG or JPEG of at most 4 MiB as the body |
 | `POST /api/v1/buildings/{id}/setpoints` | ask for another setpoint |
+| `GET`, `POST /api/v1/buildings/{id}/tenants` | who rents a part of it, with their last 30 days; add one (admins) |
+| `PUT`, `DELETE /api/v1/buildings/{id}/tenants/{tenant}` | change or remove one (admins) |
+| `GET /api/v1/tenancies?workspace=` | what the people of a workspace rent in any building |
+| `GET /api/v1/tenancies/{id}` | what one tenant used: its days, months and usual day |
+| `GET /api/v1/tenancies/{id}/energy.csv?by=month` | the same for a spreadsheet, by `month` or `day` |
 | `GET /api/v1/resources/{id}/contains` | the devices in a place, by its [relationships](#relationships) |
 
 A floor has a `name` and `rooms`. Corners go from 0 to 1 across and down the drawing:
@@ -1228,7 +1233,16 @@ Every member of the workspace may. The answer is an approval, which somebody els
 device gets the command `write` with `{"stream": "setpoint", "value": 21}`. At `until` the server writes the usual setpoint again. Leave `until`
 out for a change that stays.
 
-Reading needs membership of the building's workspace. A share of a building shows its streams, not its setup or days.
+A tenant has its own `meters`, written like those of the building. `workspaceId` is the workspace whose people see the tenancy, and only that.
+A meter counts for one tenant a day, so `ends` of one comes before `starts` of the next:
+
+```json
+{"name": "Driftwood Studio", "place": "Floor 6", "area": 900, "starts": "2025-11-01", "ends": "2027-10-31",
+ "meters": [{"device": "<device>", "stream": "energy_kwh", "fuel": "electricity", "unit": "kWh"}], "workspaceId": "<workspace>"}
+```
+
+Reading needs membership of the building's workspace, or for a tenancy that of its tenant. A share of a building shows its streams, not its
+setup or days.
 
 ### Relationships
 
@@ -2160,7 +2174,7 @@ smctl sync pull ./config            # one <slug>.yaml per workspace, ready for G
 smctl sync push ./config --dry-run  # exit code 2 when there are changes
 smctl truck-sim --path "44.65,-63.57 44.70,-63.60"  # plays the GPS tracker of a plow truck
 smctl farm-sim hangar-7 --at 45.10,-64.40  # sets up a small farm and plays its weather station through a frost night
-smctl city-sim hangar-7                    # sets up an ice arena and a town hall, and plays a pump that stops and heating that runs all weekend
+smctl city-sim hangar-7                    # sets up an ice arena, a town hall and an office tower, and plays a pump that stops and heating that runs all weekend
 smctl barn-sim hangar-7                    # sets up a small dairy barn on a hot day and plays a fan that stops
 smctl import-thingsboard --url https://tb.example.com --workspace acme --history 720h
 ```

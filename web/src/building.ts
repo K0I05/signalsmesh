@@ -1,4 +1,4 @@
-import type { Building, BuildingFinding, BuildingReport, BuildingSettings, RoomNow } from './api'
+import type { Building, BuildingFinding, BuildingMeter, BuildingReport, BuildingSettings, Device, RoomNow } from './api'
 import { stop, upper } from './road'
 import { instant, wall } from './widgets/timerange'
 
@@ -173,4 +173,34 @@ export async function drawing(file: Blob): Promise<Blob> {
   } finally {
     URL.revokeObjectURL(url)
   }
+}
+
+// saveCsv hands a file to the browser that spreadsheets read as UTF-8.
+export function saveCsv(text: string, name: string) {
+  const url = URL.createObjectURL(new Blob(['\ufeff', text], { type: 'text/csv;charset=utf-8' }))
+  Object.assign(document.createElement('a'), { href: url, download: name }).click()
+  setTimeout(() => URL.revokeObjectURL(url), 10000)
+}
+
+export const FOOT = 0.09290304 // m² in ft²
+
+// A line of a form about a meter.
+export interface MeterRow extends BuildingMeter { key: number; now: boolean }
+let row = 0
+export const meterRow = (m?: BuildingMeter): MeterRow => ({ device: m?.device ?? '', stream: m?.stream ?? '', fuel: m?.fuel ?? 'electricity', unit: m?.unit ?? 'kWh', now: m?.now ?? false, key: ++row })
+export const metersOf = (rows: MeterRow[]): BuildingMeter[] => rows.map((x) => ({ device: x.device, stream: x.stream.trim(), fuel: x.fuel, unit: x.unit, now: x.now || undefined }))
+
+// inBuilding sorts devices for a list: those that a building contains first.
+export function inBuilding(devices: Device[], inside: Set<string>) {
+  const mine = devices.filter((d) => inside.has(d.id))
+  return mine.length ? [{ name: 'In this building', list: mine }, { name: 'Other devices', list: devices.filter((d) => !inside.has(d.id)) }] : [{ name: 'Devices', list: devices }]
+}
+
+// pickStream is the first stream that looks like what is meant.
+export function pickStream(all: string[], like: RegExp[]) {
+  for (const r of like) {
+    const hit = all.find((x) => r.test(x))
+    if (hit) return hit
+  }
+  return ''
 }

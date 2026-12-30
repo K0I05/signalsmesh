@@ -8,6 +8,8 @@ import (
 	"math"
 	"slices"
 	"time"
+
+	"github.com/K0I05/signalsmesh/internal/building"
 )
 
 // townThing is a device or asset of the simulated town.
@@ -92,8 +94,8 @@ func (a arenaPlay) at(t time.Time) map[string]map[string]any {
 	}
 }
 
-// cmdCitySim sets up a small town with an ice arena and a town hall, and plays
-// it.
+// cmdCitySim sets up a small town with an ice arena, a town hall and an office
+// tower, and plays it.
 func cmdCitySim(c *client, args []string, stdout io.Writer) error {
 	fs := newFlags("city-sim")
 	at := fs.String("at", "", "where the arena is: latitude,longitude (left out: not on the map)")
@@ -123,16 +125,25 @@ func cmdCitySim(c *client, args []string, stdout io.Writer) error {
 	now := time.Now()
 	hall := newHall(now, zone)
 	rooms := newRooms(now)
+	tower := newTower(now, zone)
 	play := arenaPlay{from: now.Add(*stopIn), to: now.Add(*stopIn + *stopFor)}
-	return playPlace(c, slug, stage{mark: "town", place: "Lakeside Arena", things: slices.Concat(arenaThings, hallThings), relations: slices.Concat(arenaRelations, hallRelations), history: 6 * time.Hour, step: 5 * time.Minute,
+	return playPlace(c, slug, stage{mark: "town", place: "Lakeside Arena", things: slices.Concat(arenaThings, hallThings, towerThings), relations: slices.Concat(arenaRelations, hallRelations, towerRelations()), history: 6 * time.Hour, step: 5 * time.Minute,
 		play: func(t time.Time) map[string]map[string]any {
 			all := play.at(t)
 			maps.Copy(all, hall.at(t))
 			maps.Copy(all, rooms.at(t))
+			maps.Copy(all, tower.at(t))
 			return all
 		},
-		old: hallPast, oldDays: 100, setups: func(ids map[string]string) map[string]map[string]any { return hallSetups(ids, *tz) },
+		old: slices.Concat(hallPast, towerPast), oldDays: 100, setups: func(ids map[string]string) map[string]map[string]any {
+			all := hallSetups(ids, *tz)
+			all["Harbour Tower"] = towerSetup(ids, *tz)
+			return all
+		},
+		tenants: func(ids map[string]string) map[string][]building.Tenant {
+			return map[string][]building.Tenant{"Harbour Tower": tower.tenants(ids)}
+		},
 		floors: hallFloors, takes: slices.Sorted(maps.Keys(hallRooms)), set: rooms.set,
-		say: fmt.Sprintf("The arena and the town hall are set up: open Buildings and Relationships in %s.\nTheir alarms come with the starter packs ice-arena, municipal-building and hvac-faults.\nIts rooms are on drawings: ask there for another temperature.\nThe brine pump stops at %s and runs again at %s.\n",
+		say: fmt.Sprintf("The arena, the town hall and the office tower are set up: open Buildings and Relationships in %s.\nTheir alarms come with the starter packs ice-arena, municipal-building and hvac-faults.\nIts rooms are on drawings: ask there for another temperature.\nThe tower has tenants: choose a workspace for one, and its people see their own energy.\nThe brine pump stops at %s and runs again at %s.\n",
 			c.cfg.Server, play.from.Format("15:04:05"), play.to.Format("15:04:05"))}, place, *every, *count, stdout)
 }

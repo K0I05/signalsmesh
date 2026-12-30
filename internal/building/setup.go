@@ -198,19 +198,10 @@ func ParseSetup(raw json.RawMessage) (Setup, error) {
 	clear(seen)
 	for i := range s.Meters {
 		x := &s.Meters[i]
-		f, ok := fuel(x.Fuel)
-		if !ok {
-			return bad("%q is not a kind of energy that we know", x.Fuel)
+		if err := x.check(); err != nil {
+			return bad("%w", err)
 		}
-		if x.Unit == "" {
-			if x.Unit = f.Units[0].ID; x.Now {
-				x.Unit = "kW"
-			}
-		}
-		if _, ok := f.unit(x.Unit); x.Now && x.Unit != "kW" && x.Unit != "W" || !x.Now && !ok {
-			return bad("%s is not counted in %q", f.Name, x.Unit)
-		}
-		if !x.ok() || seen[x.Point] {
+		if seen[x.Point] {
 			return bad("each meter needs its own device and stream")
 		}
 		seen[x.Point] = true
@@ -240,6 +231,26 @@ func ParseSetup(raw json.RawMessage) (Setup, error) {
 		return bad("heatTo and coolTo need a room whose temperature is measured")
 	}
 	return s, nil
+}
+
+// check looks for mistakes in a meter, and fills in the usual unit.
+func (m *Meter) check() error {
+	f, ok := fuel(m.Fuel)
+	if !ok {
+		return fmt.Errorf("%q is not a kind of energy that we know", m.Fuel)
+	}
+	if m.Unit == "" {
+		if m.Unit = f.Units[0].ID; m.Now {
+			m.Unit = "kW"
+		}
+	}
+	if _, ok := f.unit(m.Unit); m.Now && m.Unit != "kW" && m.Unit != "W" || !m.Now && !ok {
+		return fmt.Errorf("%s is not counted in %q", f.Name, m.Unit)
+	}
+	if !m.ok() {
+		return errors.New("each meter needs its own device and stream")
+	}
+	return nil
 }
 
 func (p Point) ok() bool {

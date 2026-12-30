@@ -112,7 +112,7 @@ func TestTownHall(t *testing.T) {
 	if h := off(time.Date(2026, 12, 21, 0, 0, 0, 0, zone), 2); h > 1 {
 		t.Error("on two working days", h)
 	}
-	before, after := p.counts(now), p.counts(now.Add(24*time.Hour))
+	before, after := p.counts.at(now), p.counts.at(now.Add(24*time.Hour))
 	for i := range before {
 		if v := after[i] - before[i]; v < 30 || v > 5000 {
 			t.Error("a day of meter", i, v)

@@ -843,6 +843,38 @@ export interface BuildingReport extends Building {
   canEdit: boolean
 }
 
+export type EnergySum = Building['last']
+// Tenants of a building, for its own people.
+export interface TenantSettings { name: string; place?: string; area?: number; starts: string; ends?: string; meters: BuildingMeter[]; workspaceId?: string }
+export interface Tenant extends TenantSettings { id: string; workspace?: string; there: boolean; last: EnergySum }
+export interface Tenants {
+  items: Tenant[]
+  span: number
+  whole: { days: number; used: number; rest: Record<string, number> } // of days when everything was counted; rest is without the tenants, by fuel
+  names: Record<string, string>
+  canEdit: boolean
+}
+// A tenancy is what one tenant sees of itself.
+export interface TenancyItem { id: string; building: string; name: string; place?: string; starts: string; ends?: string }
+export interface Tenancy extends TenancyItem {
+  area?: number
+  tz: string
+  currency: string
+  span: number
+  last: EnergySum
+  before: EnergySum
+  months: (EnergySum & { month: string; of: number; fuels: Record<string, { used: number; off: number }> })[]
+  days: BuildingDayUse[]
+  today: string
+  shape: { open: (number | null)[]; closed: (number | null)[] } // kW in each hour of the day
+  rates: BuildingReport['rates']
+  baseline?: BuildingReport['baseline']
+  change?: Building['change']
+  meters: number
+  pending: boolean
+  watched: boolean
+}
+
 // Winter maintenance: routes, the advice for each and the record of both.
 export type WinterMaterial = 'salt' | 'brine' | 'sand'
 export interface WinterSetup {
@@ -2984,6 +3016,13 @@ export const api = {
   drawFloor: (id: string, floor: string, picture: Blob | null) =>
     picture ? request<void>(`/api/v1/buildings/${id}/floors/${floor}/picture`, { method: 'PUT', body: picture, headers: { 'Content-Type': picture.type } }) : del(`/api/v1/buildings/${id}/floors/${floor}/picture`),
   askSetpoint: (id: string, r: { floor: string; room: string; value: number; until?: string; reason: string }) => post<Approval>(`/api/v1/buildings/${id}/setpoints`, r),
+  tenants: (id: string) => request<Tenants>(`/api/v1/buildings/${id}/tenants`),
+  saveTenant: (id: string, tenant: string, t: TenantSettings) =>
+    tenant ? put<{ id: string }>(`/api/v1/buildings/${id}/tenants/${tenant}`, t) : post<{ id: string }>(`/api/v1/buildings/${id}/tenants`, t),
+  deleteTenant: (id: string, tenant: string) => del(`/api/v1/buildings/${id}/tenants/${tenant}`),
+  tenancies: (ws: string) => items<TenancyItem>(`/api/v1/tenancies?workspace=${ws}`),
+  tenancy: (id: string) => request<Tenancy>(`/api/v1/tenancies/${id}`),
+  tenancyCsv: (id: string, by: 'day' | 'month') => requestText(`/api/v1/tenancies/${id}/energy.csv?by=${by}`),
   buildingDaysCsv: (id: string) => requestText(`/api/v1/buildings/${id}/days.csv`),
   contents: (id: string) => request<{ devices: string[] }>(`/api/v1/resources/${id}/contains`).then((r) => r.devices),
   winterRoutes: (ws: string) => items<WinterRoute>(`/api/v1/winter-routes?workspace=${ws}`),

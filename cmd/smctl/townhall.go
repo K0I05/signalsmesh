@@ -2,6 +2,7 @@ package main
 
 import (
 	"math"
+	"slices"
 	"sync"
 	"time"
 )
@@ -42,15 +43,15 @@ const (
 type hallPlay struct {
 	zone  *time.Location
 	broke time.Time // since when it runs through the weekends
-	from  time.Time // the counters begin
-
-	mu   sync.Mutex
-	sums [][3]float64 // the counters every quarter of an hour
+	// The counters of the three meters: kWh, kWh and m³.
+	counts counters
 }
 
 func newHall(now time.Time, zone *time.Location) *hallPlay {
 	y, m, d := now.In(zone).AddDate(0, 0, -21).Date()
-	return &hallPlay{zone: zone, broke: time.Date(y, m, d, 0, 0, 0, 0, zone), from: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
+	p := &hallPlay{zone: zone, broke: time.Date(y, m, d, 0, 0, 0, 0, zone)}
+	p.counts.rate = func(t time.Time) []float64 { return []float64{p.hallPower(t), p.arenaPower(t), p.boiler(t) / hallGas} }
+	return p
 }
 
 // outside is the air outside, °C, in a town on the Atlantic coast.
@@ -125,34 +126,37 @@ func (p *hallPlay) arenaPower(t time.Time) float64 {
 	return kw
 }
 
-// counts are the counters of the three meters: kWh, kWh and m³.
-func (p *hallPlay) counts(t time.Time) [3]float64 {
+// counters add up what some meters count: rate is that of each in an hour.
+type counters struct {
+	rate func(time.Time) []float64
+
+	mu   sync.Mutex
+	sums [][]float64 // the counters every quarter of an hour
+}
+
+var countersFrom = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+
+func (c *counters) at(t time.Time) []float64 {
 	const step = 15 * time.Minute
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	n := int(t.Sub(p.from) / step)
-	if n < 0 {
-		return [3]float64{}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.sums) == 0 {
+		c.sums = append(c.sums, make([]float64, len(c.rate(countersFrom))))
 	}
-	rate := func(t time.Time) [3]float64 {
-		return [3]float64{p.hallPower(t), p.arenaPower(t), p.boiler(t) / hallGas}
-	}
-	if len(p.sums) == 0 {
-		p.sums = append(p.sums, [3]float64{})
-	}
-	for len(p.sums) <= n {
-		last := p.sums[len(p.sums)-1]
-		for i, v := range rate(p.from.Add(time.Duration(len(p.sums)-1) * step)) {
-			last[i] += v * step.Hours()
+	n := max(0, int(t.Sub(countersFrom)/step))
+	add := func(to []float64, from time.Time, hours float64) []float64 {
+		to = slices.Clone(to)
+		for i, v := range c.rate(from) {
+			to[i] += v * hours
 		}
-		p.sums = append(p.sums, last)
+		return to
 	}
-	out := p.sums[n]
-	start := p.from.Add(time.Duration(n) * step)
-	for i, v := range rate(start) {
-		out[i] += v * t.Sub(start).Hours()
+	for len(c.sums) <= n {
+		last := len(c.sums) - 1
+		c.sums = append(c.sums, add(c.sums[last], countersFrom.Add(time.Duration(last)*step), step.Hours()))
 	}
-	return out
+	start := countersFrom.Add(time.Duration(n) * step)
+	return add(c.sums[n], start, max(0, t.Sub(start).Hours()))
 }
 
 func (p *hallPlay) at(t time.Time) map[string]map[string]any {
@@ -166,7 +170,7 @@ func (p *hallPlay) at(t time.Time) map[string]map[string]any {
 		}
 		return 0
 	}
-	c, on, burn := p.counts(t), p.on(t), p.boiler(t)
+	c, on, burn := p.counts.at(t), p.on(t), p.boiler(t)
 	fan := 0.0
 	if on {
 		fan = 5.5 + sway(29, 0.2)

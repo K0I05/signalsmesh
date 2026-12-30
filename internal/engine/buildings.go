@@ -81,20 +81,10 @@ func (e *Engine) endAsked(ctx context.Context, now time.Time) error {
 // a workspace that the building's people may not see. It returns the names of
 // the others, and how many are left out.
 func (e *Engine) OwnParts(ctx context.Context, workspace string, s building.Setup) (building.Setup, map[string]string, int, error) {
-	below, err := e.db.Descendants(ctx, workspace)
-	if err != nil {
-		return s, nil, 0, err
-	}
 	ids := s.Devices()
-	devs, err := e.db.Resources(ctx, ids)
+	names, err := e.db.NamesWithin(ctx, workspace, ids)
 	if err != nil {
 		return s, nil, 0, err
-	}
-	names := map[string]string{}
-	for id, d := range devs {
-		if slices.Contains(below, d.OwnerWorkspace) {
-			names[id] = d.Name
-		}
 	}
 	gone := func(p building.Point) bool { _, ok := names[p.Device]; return !ok }
 	s.Equipment = slices.DeleteFunc(slices.Clone(s.Equipment), func(x building.Item) bool { return gone(x.Point) })
@@ -113,14 +103,18 @@ func (e *Engine) runBuilding(ctx context.Context, x store.Building, now, until t
 	setup, err := building.ParseSetup(x.Setup)
 	if err != nil {
 		x.Note, x.Due = err.Error(), now.Add(time.Hour)
-		return e.db.SetBuilding(ctx, x, nil, seen)
+		return e.db.SetBuilding(ctx, x, nil, nil, seen)
 	}
 	setup, names, gone, err := e.OwnParts(ctx, x.Workspace, setup)
 	if err != nil {
 		return err
 	}
+	tenants, theirs, missing, err := e.ownTenants(ctx, x)
+	if err != nil {
+		return err
+	}
 	x.Note = ""
-	if gone > 0 {
+	if gone += missing; gone > 0 {
 		x.Note = strconv.Itoa(gone) + " of its devices no longer exist or belong to another workspace."
 	}
 	zone := setup.Zone()
@@ -139,6 +133,9 @@ func (e *Engine) runBuilding(ctx context.Context, x store.Building, now, until t
 			points = append(points, p.Point)
 		}
 		for _, p := range setup.Meters {
+			points = append(points, p.Point)
+		}
+		for _, p := range theirs {
 			points = append(points, p.Point)
 		}
 		if from, err = e.db.FirstSample(ctx, points, midnight(now, -buildingLook)); err != nil {
@@ -160,13 +157,13 @@ func (e *Engine) runBuilding(ctx context.Context, x store.Building, now, until t
 		if to.After(now) {
 			to = now
 		}
-		days, err := e.fillBuilding(ctx, x.ID, setup, from, to, fresh)
+		days, by, err := e.fillBuilding(ctx, x.ID, setup, tenants, theirs, from, to, fresh)
 		if err != nil {
 			return err
 		}
 		fresh, from, x.Filled, x.Due = false, to, to, now
 		if to.Before(now) {
-			if err := e.db.SetBuilding(ctx, x, days, seen); err != nil {
+			if err := e.db.SetBuilding(ctx, x, days, by, seen); err != nil {
 				return err
 			}
 			if seen = x.Due; time.Now().After(until) {
@@ -188,49 +185,55 @@ func (e *Engine) runBuilding(ctx context.Context, x store.Building, now, until t
 				x.Due = earlier(x.Due, t.UTC())
 			}
 		}
-		return e.db.SetBuilding(ctx, x, days, seen)
+		return e.db.SetBuilding(ctx, x, days, by, seen)
 	}
 	x.Due = now.Add(buildingCheck)
-	return e.db.SetBuilding(ctx, x, nil, seen)
+	return e.db.SetBuilding(ctx, x, nil, nil, seen)
 }
 
 // fillBuilding works out the hours from one time until another, and the days
-// that they belong to.
-func (e *Engine) fillBuilding(ctx context.Context, id string, s building.Setup, from, to time.Time, fresh bool) ([]building.DayUse, error) {
+// that they belong to, of the building and of each tenant. The meters of
+// tenants that can be read are in theirs.
+func (e *Engine) fillBuilding(ctx context.Context, id string, s building.Setup, tenants []store.Tenant, theirs []building.Meter, from, to time.Time, fresh bool) ([]building.DayUse, map[string][]building.DayUse, error) {
 	var parts []store.PartUse
 	var room []building.Sample
 	var err error
 	if s.Room != nil && (s.HeatTo != nil || s.CoolTo != nil) {
 		if room, err = e.db.Samples(ctx, *s.Room, from, to, building.Hold); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	for _, x := range s.Equipment {
 		run, err := e.db.Samples(ctx, x.Point, from, to, building.Hold)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		var power []building.Sample
 		if x.Power != "" {
 			if power, err = e.db.Samples(ctx, building.Point{Device: x.Device, Stream: x.Power}, from, to, building.Hold); err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 		}
 		parts = append(parts, store.PartUse{Point: x.Point, Hours: s.Runs(x, run, power, room, from, to)})
 	}
-	for _, m := range s.Meters {
+	counted := map[building.Point]bool{}
+	for _, m := range slices.Concat(s.Meters, theirs) {
+		if counted[m.Point] {
+			continue // of the tenant before, too
+		}
+		counted[m.Point] = true
 		back := meterBack
 		if m.Now {
 			back = building.Hold
 		}
 		list, err := e.db.Samples(ctx, m.Point, from, to, back)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		parts = append(parts, store.PartUse{Point: m.Point, Meter: true, Hours: s.Counts(m, list, from, to)})
 	}
 	if err := e.db.SetBuildingHours(ctx, id, parts, from, to, fresh); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	zone := s.Zone()
@@ -238,12 +241,12 @@ func (e *Engine) fillBuilding(ctx context.Context, id string, s building.Setup, 
 	first := time.Date(y, m, d, 0, 0, 0, 0, zone)
 	all, err := e.db.BuildingUse(ctx, id, first, to)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	outside := map[string]float64{}
 	if s.Outside != nil {
 		if outside, err = e.db.DayMeans(ctx, *s.Outside, s.TZ, first, to); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	var days []building.DayUse
@@ -301,7 +304,85 @@ func (e *Engine) fillBuilding(ctx context.Context, id string, s building.Setup, 
 			}
 		}
 	}
-	return days, nil
+	by := map[string][]building.DayUse{}
+	for _, t := range tenants {
+		by[t.ID] = tenantDays(t, days, all, zone)
+	}
+	return days, by, nil
+}
+
+// tenantDays are the days of a building on which a tenant is there, with what
+// its own meters counted.
+func tenantDays(t store.Tenant, days []building.DayUse, all []store.PartUse, zone *time.Location) []building.DayUse {
+	var out []building.DayUse
+	at := map[string]int{}
+	for _, d := range days {
+		if t.There(d.Day) {
+			at[d.Day] = len(out)
+			out = append(out, building.DayUse{Day: d.Day, Open: d.Open, Outside: d.Outside, Fuels: map[string]building.Energy{}})
+		}
+	}
+	known := make([]map[building.Point]float64, len(out))
+	for _, m := range t.Meters {
+		i := slices.IndexFunc(all, func(p store.PartUse) bool { return p.Meter && p.Point == m.Point })
+		if i < 0 {
+			continue
+		}
+		for _, u := range all[i].Hours {
+			i, ok := at[u.Hour.In(zone).Format(time.DateOnly)]
+			if !ok {
+				continue
+			}
+			v := out[i].Fuels[m.Fuel]
+			v.Used, v.Off = v.Used+u.Used, v.Off+u.UsedOff
+			out[i].Fuels[m.Fuel] = v
+			if known[i] == nil {
+				known[i] = map[building.Point]float64{}
+			}
+			known[i][m.Point] += u.Known
+		}
+	}
+	for i := range out {
+		if len(t.Meters) > 0 && len(known[i]) == len(t.Meters) {
+			out[i].Known = 25
+			for _, v := range known[i] {
+				out[i].Known = min(out[i].Known, v)
+			}
+		}
+	}
+	return out
+}
+
+// ownTenants returns the tenants of a building and those of their meters that
+// can be read. How many others are gone or belong to another workspace it
+// says, too: a day without them does not count, or it would look cheap.
+func (e *Engine) ownTenants(ctx context.Context, x store.Building) ([]store.Tenant, []building.Meter, int, error) {
+	list, err := e.db.Tenants(ctx, x.ID)
+	if err != nil || len(list) == 0 {
+		return nil, nil, 0, err
+	}
+	var ids []string
+	for _, t := range list {
+		for _, m := range t.Meters {
+			ids = append(ids, m.Device)
+		}
+	}
+	names, err := e.db.NamesWithin(ctx, x.Workspace, ids)
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	var meters []building.Meter
+	gone := map[string]bool{}
+	for _, t := range list {
+		for _, m := range t.Meters {
+			if _, ok := names[m.Device]; ok {
+				meters = append(meters, m)
+			} else if t.Ends == "" {
+				gone[m.Device] = true // those of the past may well be
+			}
+		}
+	}
+	return list, meters, len(gone), nil
 }
 
 // Running is a piece of equipment that runs now although the building is

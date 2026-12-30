@@ -15,9 +15,10 @@ const props = withDefaults(
     unit?: string
     height?: number
     rows?: string[] // names of rows instead of a scale, the first on top
+    ticks?: { t: number; label: string }[] // instead of dates and times
     at?: number | null // where the pointer's line goes
   }>(),
-  { min: 0, unit: '', height: 240, rows: undefined, at: null },
+  { min: 0, unit: '', height: 240, rows: undefined, ticks: undefined, at: null },
 )
 const emit = defineEmits<{ point: [t: number, v: number, near: number]; leave: [] }>()
 
@@ -35,7 +36,7 @@ const w = computed(() => width.value - M.value.left - M.value.right)
 const h = computed(() => props.height - M.value.top - M.value.bottom)
 const x = (t: number) => ((t - props.from) / (props.to - props.from)) * w.value
 const y = (v: number) => h.value * (1 - (v - props.min) / (props.max - props.min))
-const marks = computed(() => timeTicks({ key: '', from: props.from, to: props.to, live: false }, browserZone(), Math.max(2, Math.floor(w.value / 80))))
+const marks = computed(() => props.ticks ?? timeTicks({ key: '', from: props.from, to: props.to, live: false }, browserZone(), Math.max(2, Math.floor(w.value / 80))))
 const levels = computed(() => (props.rows ? [] : niceTicks(props.min, props.max, Math.max(2, Math.floor(h.value / 45)))))
 
 function move(e: PointerEvent) {
