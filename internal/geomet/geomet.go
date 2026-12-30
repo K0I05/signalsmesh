@@ -92,7 +92,11 @@ func Groups(points []Point) [][]Point {
 
 // Latest returns when the newest run began.
 func (c *Client) Latest(ctx context.Context) (time.Time, error) {
-	all, err := c.dimensions(ctx, layer("TT"))
+	return c.latest(ctx, layer("TT"))
+}
+
+func (c *Client) latest(ctx context.Context, layer string) (time.Time, error) {
+	all, err := c.dimensions(ctx, layer)
 	if err != nil {
 		return time.Time{}, err
 	}
@@ -145,7 +149,7 @@ func (c *Client) Fetch(ctx context.Context, points []Point, run, now time.Time) 
 			}
 			wg.Go(func() {
 				defer func() { <-free }()
-				g, err := c.grid(ctx, name, box, run, run.Add(time.Duration(h)*time.Hour))
+				g, err := c.grid(ctx, layer(name), box, stepLon, stepLat, run, run.Add(time.Duration(h)*time.Hour))
 				if err != nil {
 					cancel(err)
 					return
@@ -221,11 +225,11 @@ func around(points []Point) box {
 	return box{b.west - more*stepLon, b.south - more*stepLat, b.east + more*stepLon, b.north + more*stepLat}
 }
 
-func (c *Client) grid(ctx context.Context, name string, b box, run, at time.Time) (*grid, error) {
-	q := url.Values{"SERVICE": {"WCS"}, "VERSION": {"2.0.1"}, "REQUEST": {"GetCoverage"}, "COVERAGEID": {layer(name)},
+func (c *Client) grid(ctx context.Context, layer string, b box, lon, lat float64, run, at time.Time) (*grid, error) {
+	q := url.Values{"SERVICE": {"WCS"}, "VERSION": {"2.0.1"}, "REQUEST": {"GetCoverage"}, "COVERAGEID": {layer},
 		"SUBSETTINGCRS": {"EPSG:4326"}, "OUTPUTCRS": {"EPSG:4326"}, "FORMAT": {"image/tiff"},
 		"SUBSET":     {fmt.Sprintf("x(%.4f,%.4f)", b.west, b.east), fmt.Sprintf("y(%.4f,%.4f)", b.south, b.north)},
-		"RESOLUTION": {fmt.Sprintf("x(%g)", stepLon), fmt.Sprintf("y(%g)", stepLat)},
+		"RESOLUTION": {fmt.Sprintf("x(%g)", lon), fmt.Sprintf("y(%g)", lat)},
 		"TIME":       {at.UTC().Format(time.RFC3339)}, "DIM_REFERENCE_TIME": {run.UTC().Format(time.RFC3339)}}
 	g, err := c.gridOnce(ctx, q)
 	if errors.Is(err, errTIFF) { // now and then one of hundreds arrives broken

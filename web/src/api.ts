@@ -643,6 +643,107 @@ export interface Crop {
   method: string
   base: number
   cap?: number
+  water?: CropWater
+}
+// How a crop uses water, after FAO Irrigation and Drainage Paper 56.
+export interface CropWater { kc: [number, number, number]; root: number; share: number; days: [number, number, number, number]; lives: boolean; own: boolean }
+export interface Soil { id: string; name: string; holds: number; full: number }
+export interface WaterSettings {
+  enabled: boolean
+  start: string
+  full?: string
+  short?: number
+  soil?: string
+  holds?: number
+  fullAt?: number
+  kc?: [number, number, number]
+  root?: number
+  share?: number
+  days?: [number, number, number, number]
+  height?: number
+  windAt?: number
+  rain?: string
+  rainKind?: string
+  sun?: string
+  probe?: string
+  probeStream?: string
+  rate?: number
+  use?: number
+  most?: number
+  valve?: string
+  order?: string
+  param?: string
+  unit?: string
+  pump?: string
+  meter?: string
+  counts?: string
+  in?: string
+}
+export interface WaterAdvice {
+  need: number // -1 season over, 0 enough, 1 soon, 2 tonight, 3 overdue
+  on?: string
+  net?: number
+  give?: number
+  minutes?: number
+  capped?: boolean
+  short: number
+  limit: number
+  until?: string
+  next?: number
+  rain?: number
+  dry?: string
+}
+export interface WaterDay {
+  day: string
+  eto: number
+  kc: number
+  ks: number
+  used: number
+  rain: number
+  water: number
+  drained: number
+  short: number
+  limit: number
+  holds: number
+  root: number
+  from: 'station' | 'forecast' | 'guess'
+  soil?: number
+  probe?: boolean
+  byHand?: boolean
+  over?: boolean
+  ahead?: boolean
+  noGauge?: boolean
+}
+export interface Watering {
+  id: string
+  fieldId: string
+  valve: string
+  status: 'planned' | 'sent' | 'running' | 'done' | 'failed' | 'missed' | 'skipped' | 'cancelled'
+  startsAt: string
+  seconds: number
+  mm: number
+  got?: number
+  metered: boolean
+  beganAt?: string
+  endedAt?: string
+  note?: string
+  createdBy: string
+  stoppedBy?: string
+  createdAt: string
+}
+export interface FieldSoil {
+  days: WaterDay[]
+  missing: number
+  advice?: WaterAdvice
+  crop: CropWater
+  holds: number
+  full: number
+  valve?: { id: string; name: string }
+  meter?: { id: string; name: string }
+  probe?: { id: string; name: string }
+  canWater: boolean
+  waterings: Watering[]
+  problem?: string
 }
 export interface FieldSettings {
   enabled: boolean
@@ -661,6 +762,7 @@ export interface FieldSettings {
   method?: string
   base?: number
   cap?: number
+  water?: WaterSettings
 }
 export interface FieldHour { time: string; air: number; wet: number; dew: number; wind: number; cloud: number }
 export interface FrostOutlook {
@@ -695,6 +797,8 @@ export interface Field {
   problem?: string
   note?: string
   degrees?: number
+  water?: WaterAdvice
+  watering?: Watering
 }
 export interface FieldDay {
   day: string
@@ -717,6 +821,7 @@ export interface FieldReport extends Field {
   missing: number
   score?: { nights: number; off: number; raw: number }
   canEdit: boolean
+  soil?: FieldSoil
   credits: Credit[]
 }
 
@@ -3043,6 +3148,11 @@ export const api = {
   roadStretches: (id: string) => request<StretchReport>(`/api/v1/resources/${id}/stretches`),
   stretches: (ws: string) => request<StretchMap>(`/api/v1/stretches${ws ? `?workspace=${ws}` : ''}`),
   crops: () => items<Crop>('/api/v1/crops'),
+  soils: () => request<{ soils: Soil[] }>('/api/v1/crops').then((r) => r.soils),
+  setWaterDay: (id: string, day: string, v: { rain?: number; water?: number }) => request<void>(`/api/v1/fields/${id}/water-days/${day}`, { method: 'PUT', body: JSON.stringify(v) }),
+  orderWatering: (id: string, v: { startsAt?: string; minutes: number }) => post<Watering>(`/api/v1/fields/${id}/waterings`, v),
+  stopWatering: (id: string, watering: string) => request<Watering>(`/api/v1/fields/${id}/waterings/${watering}`, { method: 'DELETE' }),
+  waterCsv: (id: string) => requestText(`/api/v1/fields/${id}/water.csv`),
   fields: (ws: string) => items<Field>(`/api/v1/fields?workspace=${ws}`),
   field: (id: string) => request<FieldReport>(`/api/v1/fields/${id}`),
   fieldDaysCsv: (id: string) => requestText(`/api/v1/fields/${id}/days.csv`),

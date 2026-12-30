@@ -3,7 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { api, type Device, type Flood, type FloodSettings } from '../api'
 import { pickStream } from '../building'
 import { say } from '../dialogs'
-import { metres } from '../flood'
+import { height, metres, UNITS } from '../flood'
 import type { LatLon } from '../map'
 import { toNumber } from '../widgets/format'
 import { scope } from '../workspace'
@@ -22,7 +22,6 @@ const form = ref({
   road: (s?.road ?? '') as Num, watch: (s?.watch ?? '') as Num, lead: s?.lead ?? 30,
   gauge: s?.rain?.device ?? '', rain: s?.rain?.stream ?? '', counts: s?.rain?.counts ?? ('rate' as 'rate' | 'amount' | 'counter'),
 })
-const UNITS: Record<string, number> = { m: 1, cm: 0.01, mm: 0.001, ft: 0.3048, in: 0.0254 }
 
 const error = ref('')
 const devices = ref<Device[]>([])
@@ -65,8 +64,7 @@ const now = computed(() => {
   const f = form.value
   const v = toNumber(latest.value[f.device]?.[f.stream])
   if (v === null || f.reads === 'distance' && f.zero === '') return null
-  const m = v * UNITS[f.unit]!
-  return f.reads === 'distance' ? Number(f.zero) - m : Number(f.zero || 0) + m
+  return height({ ...f, zero: Number(f.zero || 0) }, v)
 })
 
 const busy = ref(false)

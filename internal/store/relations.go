@@ -176,17 +176,21 @@ func (s *Store) RefusedRelations(ctx context.Context, workspaces []string) (map[
 	return out, err
 }
 
-// FieldStations returns the station of each field in some workspaces.
-func (s *Store) FieldStations(ctx context.Context, workspaces []string) (map[string]string, error) {
-	rows, err := s.db.Query(ctx, `SELECT d.id::text, a.value->>'station' FROM device_attributes a JOIN resources d ON d.id = a.resource_id
-		WHERE a.scope = 'server' AND a.key = '`+farm.SetupKey+`' AND d.owner_workspace = ANY($1::uuid[]) AND coalesce(a.value->>'station', '') <> ''`, uids(workspaces))
+// FieldLinks are the devices that belong to a field.
+type FieldLinks struct{ Station, Valve, Probe string }
+
+// LinksOfFields returns the devices of each field in some workspaces.
+func (s *Store) LinksOfFields(ctx context.Context, workspaces []string) (map[string]FieldLinks, error) {
+	rows, err := s.db.Query(ctx, `SELECT d.id::text, coalesce(a.value->>'station', ''), coalesce(a.value#>>'{water,valve}', ''), coalesce(a.value#>>'{water,probe}', '') FROM device_attributes a JOIN resources d ON d.id = a.resource_id
+		WHERE a.scope = 'server' AND a.key = '`+farm.SetupKey+`' AND d.owner_workspace = ANY($1::uuid[])`, uids(workspaces))
 	if err != nil {
 		return nil, err
 	}
-	out := map[string]string{}
-	var id, station string
-	_, err = pgx.ForEachRow(rows, []any{&id, &station}, func() error {
-		out[id] = station
+	out := map[string]FieldLinks{}
+	var id string
+	var l FieldLinks
+	_, err = pgx.ForEachRow(rows, []any{&id, &l.Station, &l.Valve, &l.Probe}, func() error {
+		out[id] = l
 		return nil
 	})
 	return out, err

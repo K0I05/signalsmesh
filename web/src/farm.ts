@@ -1,4 +1,4 @@
-import type { Crop, CropStage, Field } from './api'
+import type { Crop, CropStage, Field, WaterAdvice, Watering, WaterSettings } from './api'
 import { dayTime, stop } from './road'
 
 // Words and colours of fields.
@@ -50,3 +50,36 @@ export function says(f: Field): FieldSays {
 // localDay is today in the way of 2026-05-14.
 export const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 export const dayName = (day: string) => new Date(`${day}T12:00`).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })
+
+// ---- water in the soil ----
+
+export const mm = (v: number) => `${v < 9.95 ? v.toFixed(1).replace('.0', '') : Math.round(v)} mm`
+export function long(minutes: number) {
+  const m = Math.round(minutes)
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`
+}
+const later = (day: string) => {
+  const d = new Date()
+  d.setDate(d.getDate() + 1)
+  return day <= localDay() ? 'tonight' : day === localDay(d) ? 'tomorrow evening' : `on ${new Date(`${day}T12:00`).toLocaleDateString(undefined, { weekday: 'long' })} evening`
+}
+
+// needs puts the advice for a field in a few words.
+export function needs(a: WaterAdvice, w: WaterSettings): FieldSays {
+  if (a.need < 0) return { level: '', title: 'The season is over', text: 'The crop needs no more water. Change its first day in the water settings when the next one starts.' }
+  const now = `${mm(a.short)} will be missing from the soil this evening. The crop suffers from about ${mm(a.limit)} on.`
+  if (!a.need) return { level: 'good', title: 'Enough water', text: `${now} ${a.until ? `That lasts until ${dayName(a.until)}, as far as the forecast goes.` : 'There is no forecast for the days ahead yet.'}${a.dry ? ` Without the ${mm(a.rain!)} of rain that are expected, it needs water ${later(a.dry)}.` : ''}` }
+  const time = a.minutes ? `, which takes ${long(a.minutes)}` : ''
+  const lost = w.use && w.use < 100 && a.net && !a.capped ? ` ${mm(a.net)} of that get to the roots.` : ''
+  const cap = a.capped ? ` That is the longest its valve may stay open; the field needs more, so water it again the day after.` : ''
+  const next = a.next && a.next >= 1 ? ` The ${mm(a.next)} of rain expected on the day after are taken off.` : ''
+  const amount = `${mm(a.give!)}${time}.${lost}${cap}${next}`
+  if (a.need >= 3) return { level: 'bad', title: `Water is overdue: give ${mm(a.give!)}`, text: `The crop uses less than it could already. ${now} Give ${amount}` }
+  if (a.need === 2) return { level: 'warn', title: `Water ${mm(a.give!)} tonight`, text: `${now} ${a.short > a.limit ? 'It gets there tonight' : 'Tomorrow it would get there'}. Give ${amount}` }
+  return { level: 'good', title: `Next water ${later(a.on!)}`, text: `${now} About ${amount}${a.dry && a.dry < a.on! ? ` Without the ${mm(a.rain!)} of rain that are expected, it is ${later(a.dry)} already.` : ''}` }
+}
+
+export const ORDER: Record<Watering['status'], string> = {
+  planned: 'Ordered', sent: 'Sent to the valve', running: 'Running', done: 'Done', failed: 'Failed', missed: 'Missed', skipped: 'Skipped, it rained', cancelled: 'Called off',
+}
+export const openOrder = (w: Watering) => ['planned', 'sent', 'running'].includes(w.status)

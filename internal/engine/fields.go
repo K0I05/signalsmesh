@@ -184,7 +184,7 @@ func (e *Engine) runField(ctx context.Context, x store.Field, now time.Time) err
 	x.Due = next
 	setup, err := farm.ParseSetup(x.Setup)
 	fail := func(why string) error {
-		x.Problem, x.Outlook, x.Now, x.Hour, x.Note = why, nil, nil, hour, ""
+		x.Problem, x.Outlook, x.Now, x.Hour, x.Note, x.Water = why, nil, nil, hour, "", nil
 		if err := e.db.SetField(ctx, x, nil, seen); err != nil || was == farm.None {
 			return err
 		}
@@ -344,6 +344,9 @@ func (e *Engine) fieldHour(ctx context.Context, x *store.Field, s farm.Setup, st
 			return nil, false, err
 		}
 	}
+	if err := e.fieldWater(ctx, x, s, st, place, now, changed, values); err != nil {
+		return nil, false, err
+	}
 	from := now.Add(-fieldLook).In(zone).Format(time.DateOnly)
 	if s.Since != "" && s.Since < from {
 		from = s.Since
@@ -465,20 +468,7 @@ func fieldForecast(have []forecast, missing map[string]string, wanted string) (u
 // readings of the last day and a half.
 func (e *Engine) fieldDays(ctx context.Context, x store.Field, s farm.Setup, st *fieldStation, now time.Time, limits farm.Limits) ([]farm.Day, []farm.Reading, error) {
 	zone := s.Zone()
-	from := now.Add(-fieldLook)
-	if x.Filled != "" {
-		// Readings that come late count for two days.
-		if t, err := time.ParseInLocation(time.DateOnly, x.Filled, zone); err == nil {
-			from = t.AddDate(0, 0, -2)
-		}
-	} else if t, err := time.ParseInLocation(time.DateOnly, s.Since, zone); err == nil && t.Before(from) {
-		from = t
-	}
-	if oldest := now.AddDate(0, 0, -store.FieldDays); from.Before(oldest) {
-		from = oldest
-	}
-	y, m, d := from.In(zone).Date()
-	from = time.Date(y, m, d, 0, 0, 0, 0, zone)
+	from := daysFrom(x, s, now)
 	days, err := e.db.StationDays(ctx, st.id, st.air, s.TZ, from, now)
 	if err != nil {
 		return nil, nil, err
@@ -577,6 +567,14 @@ func mergeDays(a, b []farm.Day) []farm.Day {
 		if d.Source != "" {
 			o.Source = d.Source
 		}
+		if d.Seen != nil {
+			o.Seen = d.Seen
+		}
+		if d.Ahead != nil {
+			o.Ahead = d.Ahead
+		}
+		over(&o.Hand, d.Hand)
+		over(&o.Water, d.Water)
 	}
 	return out
 }

@@ -88,6 +88,9 @@ func (e *Engine) RunOnce(ctx context.Context) error {
 	if err := e.RunVehicles(ctx); err != nil {
 		return err
 	}
+	if err := e.runWaterings(ctx); err != nil {
+		return err
+	}
 	if err := e.RunRadar(ctx); err != nil {
 		return err
 	}

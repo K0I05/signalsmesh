@@ -1,0 +1,70 @@
+apiVersion: signalsmesh/v1
+# The water of a field is set up on the page Fields. The server counts it by itself; see docs/irrigation.md.
+deviceTypes:
+- name: Irrigation valve
+  description: A valve, or the controller in front of it, that takes the command water with a number of seconds, opens, and closes by itself after them. 0 closes it now. The same command again starts the time anew.
+  spec:
+    strict: false
+    streams:
+    - {name: open, type: number}
+    - {name: seconds_left, type: number, unit: s}
+    - {name: battery, type: number, unit: "%"}
+- name: Irrigation water meter
+  description: A meter with a counter that goes up, in cubic metres, litres or US gallons. It shows whether the water that was ordered came.
+  spec:
+    strict: false
+    streams:
+    - {name: water_total, type: number, unit: m³}
+    - {name: flow, type: number, unit: m³/h}
+- name: Soil probe
+  description: Water content of the soil at the depth of the roots, in percent of its volume.
+  spec:
+    strict: false
+    streams:
+    - {name: soil_moisture, type: number, unit: "%"}
+    - {name: soil_temperature, type: number, unit: "°C"}
+    - {name: battery, type: number, unit: "%"}
+alarmRules:
+# water.need: 0 enough or the season is over, 1 soon, 2 water tonight, 3 the crop has too little already.
+- name: Water a field tonight
+  spec:
+    source: {labels: {kind: field}, stream: water.need}
+    assets: true
+    condition: {op: eq, value: 2}
+    severity: info
+- name: A field is too dry
+  spec:
+    source: {labels: {kind: field}, stream: water.need}
+    assets: true
+    condition: {op: gte, value: 3}
+    severity: major
+- name: Watering went wrong
+  spec:
+    source: {labels: {kind: field}, stream: water.problem}
+    assets: true
+    condition: {op: gte, value: 1}
+    severity: major
+- name: Irrigation valve is silent
+  spec:
+    source: {labels: {kind: irrigation-valve}, stream: open}
+    condition: {op: silent}
+    for: 30m
+    severity: major
+- name: Soil probe is silent
+  spec:
+    source: {labels: {kind: soil-probe}, stream: soil_moisture}
+    condition: {op: silent}
+    for: 6h
+    severity: warning
+dashboards:
+- name: Irrigation
+  spec:
+    range: 7d
+    widgets:
+    - {id: map, type: map, title: Which field needs water, x: 0, y: 0, w: 7, h: 5, source: {labels: {kind: field}}, streams: [water.need],
+      options: {assets: true, staleAfter: 3h, rules: '>= 3 #c4252b "Too dry", = 2 #e8701a "Tonight", = 1 #257de0 "Soon", = 0 #2e9e5b "Enough"'}}
+    - {id: alarms, type: alarms, title: Open alarms, x: 7, y: 0, w: 5, h: 5, source: {}}
+    - {id: fields, type: table, title: Fields, x: 0, y: 5, w: 12, h: 3, source: {labels: {kind: field}}, streams: [water.need_name, water.short, water.limit, water.give, water.used, water.rain], options: {assets: true, names: {water.need_name: Water, water.short: "Missing this evening, mm", water.limit: "The crop suffers from, mm", water.give: "Give, mm", water.used: "Used today, mm", water.rain: "Rain today, mm"}}}
+    - {id: soil, type: chart, title: "Soil probes, %", x: 0, y: 8, w: 12, h: 3, source: {labels: {kind: soil-probe}}, streams: [soil_moisture]}
+    - {id: valves, type: table, title: Valves, x: 0, y: 11, w: 6, h: 3, source: {labels: {kind: irrigation-valve}}, streams: [open, seconds_left], options: {names: {open: Open, seconds_left: "Closes in, s"}}}
+    - {id: meters, type: table, title: Water meters, x: 6, y: 11, w: 6, h: 3, source: {labels: {kind: irrigation-meter}}, streams: [water_total, flow], options: {names: {water_total: "Counted, m³", flow: "Now, m³/h"}}}

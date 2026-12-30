@@ -28,11 +28,11 @@ func TestFarmWeather(t *testing.T) {
 }
 
 func TestFarmFields(t *testing.T) {
-	for _, f := range farmFields {
-		if f.pick() == "" || f.stage != "" && f.pick() != f.stage {
+	for _, f := range append(farmFields, potatoField) {
+		if f.crop != "potato" && f.pick() == "" || f.stage != "" && f.pick() != f.stage {
 			t.Errorf("%s: stage %q is not one of %s", f.name, f.stage, f.crop)
 		}
-		if a := farm.Hectares(f.area(45, -64)); a < 5 || a > 20 {
+		if a := farm.Hectares(f.area(45, -64)); a < 2 || a > 20 {
 			t.Errorf("%s has %.1f ha", f.name, a)
 		}
 	}

@@ -32,6 +32,7 @@ type stage struct {
 	// Of devices in old that are new to the workspace, so many days before
 	// history are sent too, a reading every half hour.
 	old     []string
+	oldStep func(name string, t time.Time) time.Duration // half an hour if nil
 	oldDays int
 	// setups are server attributes for things that have none of that name.
 	setups func(ids map[string]string) map[string]map[string]any
@@ -142,13 +143,17 @@ func playPlace(c *client, slug string, s stage, place map[string]any, every time
 	sample := func(name string, t time.Time) map[string]any {
 		return map[string]any{"ts": t.UnixMilli(), "values": s.play(t)[name]}
 	}
+	step := s.oldStep
+	if step == nil {
+		step = func(string, time.Time) time.Duration { return 30 * time.Minute }
+	}
 	for _, name := range s.old {
 		if had[name] {
 			continue
 		}
 		var batch []any
 		end := now.Add(-s.history).Truncate(s.step)
-		for t := end.AddDate(0, 0, -s.oldDays).Truncate(30 * time.Minute); t.Before(end); t = t.Add(30 * time.Minute) {
+		for t := end.AddDate(0, 0, -s.oldDays).Truncate(30 * time.Minute); t.Before(end); t = t.Add(step(name, t)) {
 			batch = append(batch, sample(name, t))
 		}
 		for part := range slices.Chunk(batch, 500) {

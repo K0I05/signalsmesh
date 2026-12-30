@@ -22,7 +22,7 @@ var Types = []struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 }{
-	{"arena", "Arena"}, {"office", "Town hall or office"}, {"library", "Library"}, {"community", "Community centre"}, {"pool", "Swimming pool"},
+	{"arena", "Arena"}, {"office", "Office or town hall"}, {"library", "Library"}, {"community", "Community centre"}, {"pool", "Swimming pool"},
 	{"museum", "Museum or theatre"}, {"school", "School"}, {"fire", "Fire or police station"}, {"depot", "Garage or depot"}, {"other", "Other"},
 }
 

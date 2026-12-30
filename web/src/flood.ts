@@ -10,6 +10,9 @@ export const FLOOD_COLOR = ['#2e9e5b', '#f2c200', '#e8701a', '#c4252b']
 const UNKNOWN = '#829ab1'
 export const floodColor = (f: Flood) => (f.setup?.enabled && f.state && !(f.lost && !f.state.level) ? FLOOD_COLOR[f.state.level]! : UNKNOWN)
 
+export const UNITS: Record<string, number> = { m: 1, cm: 0.01, mm: 0.001, ft: 0.3048, in: 0.0254 }
+// height is that of the water in metres, for a reading of the sensor.
+export const height = (s: { reads?: string; unit?: string; zero?: number }, v: number) => (s.zero ?? 0) + (s.reads === 'distance' ? -v : v) * (UNITS[s.unit ?? 'm'] ?? 1)
 export const metres = (v: number) => (Math.abs(v) < 0.995 ? `${Math.round(v * 100) + 0} cm` : `${v.toFixed(2)} m`)
 export const time = (at: string | number) => new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
 export const moment = (at: string) => new Date(at).toLocaleString([], { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })

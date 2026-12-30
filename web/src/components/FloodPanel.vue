@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
-import { api, type Alarm, type FloodReport, type Incident, type Point, type WeatherAlert } from '../api'
+import { api, type Alarm, type Bucket, type FloodReport, type Incident, type Point, type WeatherAlert } from '../api'
 import { say } from '../dialogs'
-import { ahead, metres, minutes, moment, says, time } from '../flood'
+import { ahead, height, metres, minutes, moment, says, time } from '../flood'
 import { wordsOf } from '../weather'
 import { ago, toNumber } from '../widgets/format'
 import { hasRole } from '../workspace'
@@ -13,7 +13,7 @@ import TimePlot from './TimePlot.vue'
 // high it was before.
 const props = defineProps<{ place: string; bump: number }>()
 const report = ref<FloodReport>()
-const seen = ref<Point[]>([])
+const seen = ref<Bucket[]>([])
 const alarm = ref<Alarm>()
 const incident = ref<Incident>()
 const alerts = ref<WeatherAlert[]>([])
@@ -28,7 +28,8 @@ async function load() {
   try {
     const r = await api.flood(props.place)
     const [p, all, open, w, now] = await Promise.all([
-      api.points(props.place, 'flood.height', new Date(Date.now() - span.value * HOUR).toISOString(), new Date(Date.now() + 60_000).toISOString(), 10000).catch(() => []),
+      // What the sensor sent, so that a new place has its past too.
+      r.setup ? api.buckets(r.setup.device, r.setup.stream, { from: Date.now() - span.value * HOUR, to: Date.now() + 60_000, bucket: span.value > 24 ? '10m' : span.value > 6 ? '5m' : '1m', tz: 'UTC' }).then((x) => x.buckets).catch(() => []) : [],
       api.alarms(r.workspaceId, { open: true, below: false, limit: 500 }).catch(() => []),
       api.incidents(r.workspaceId, false, 500).catch(() => []),
       api.resourceAlerts(props.place).then((x) => x.items).catch(() => []),
@@ -56,7 +57,7 @@ const soon = computed(() => {
 // ---- chart ----
 const points = computed(() => seen.value.flatMap((p) => {
   const v = toNumber(p.value)
-  return v === null ? [] : [[Date.parse(p.ts), v] as [number, number]]
+  return v === null || !report.value?.setup ? [] : [[Date.parse(p.ts), height(report.value.setup, v)] as [number, number]]
 }))
 const last = computed(() => (s.value ? Date.parse(s.value.time) : Date.now()))
 // The course at the present pace, for as long as it means something.
@@ -133,7 +134,7 @@ async function csv() {
     <p v-else class="empty">No readings in this time.</p>
     <p class="road-legend"><span><i class="l"></i> Water</span><span v-if="goes.length"><i class="l goes"></i> If it goes on like this</span><span><i class="l high"></i> High water</span><span><i class="b harm"></i> On the road</span></p>
 
-    <h2>What is at risk</h2>
+    <div class="section-head"><h2>What is at risk</h2></div>
     <AffectsView :thing="place" :name="report.name" :bump="bump" />
     <p v-if="report.canEdit" class="hint">Say on <RouterLink :to="{ path: '/relationships', query: { thing: place } }">Relationships</RouterLink> what this place serves, such as the road above the culvert, and what goes along that road.</p>
 

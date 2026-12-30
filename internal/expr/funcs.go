@@ -116,6 +116,35 @@ func init() {
 			}
 			return total, nil
 		}},
+		// The values from earlier days that were measured within some hours of
+		// the same time of day: what is usual at this hour.
+		"sameTime": {2, 3, func(a []any) (any, error) {
+			s, ok := a[0].(Series)
+			if !ok {
+				if a[0] == nil {
+					return nil, nil
+				}
+				return nil, errors.New("needs the recent values of a stream")
+			}
+			ms, ok := num(a[1])
+			if !ok {
+				return nil, notNumber(a[1])
+			}
+			within := 1.0
+			if len(a) == 3 {
+				if within, ok = num(a[2]); !ok || within < 0 || within > 12 {
+					return nil, errors.New("the hours must be 0 to 12")
+				}
+			}
+			out := Series{}
+			for _, p := range s {
+				h := (ms/1000 - float64(p.TS.UnixMilli())/1000) / 3600
+				if n := math.Round(h / 24); n >= 1 && math.Abs(h-24*n) <= within+1e-9 {
+					out = append(out, p)
+				}
+			}
+			return out, nil
+		}},
 		// Change per second between the first and last value.
 		"slope": {1, 1, func(a []any) (any, error) {
 			s, ok := a[0].(Series)

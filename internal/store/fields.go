@@ -26,13 +26,14 @@ type Field struct {
 	Note      string          // what it had to do without
 	Outlook   *farm.Outlook
 	Now       *farm.Now
+	Water     *farm.Advice
 	Filled    string // up to which day its days are worked out
 }
 
 const (
 	fieldEnabled = ` AND a.value @> '{"enabled": true}'`
 	fieldCols    = `d.id::text, d.owner_workspace::text, a.value, p.value, coalesce(f.due, 'epoch'), coalesce(f.cell, ''), coalesce(f.hour, 'epoch'),
-		coalesce(f.problem, ''), coalesce(f.note, ''), f.outlook, f.now, coalesce(f.filled::text, '')
+		coalesce(f.problem, ''), coalesce(f.note, ''), f.outlook, f.now, f.water, coalesce(f.filled::text, '')
 		FROM device_attributes a JOIN resources d ON d.id = a.resource_id AND d.kind = 'asset'
 		LEFT JOIN device_attributes p ON p.resource_id = d.id AND p.scope = 'server' AND p.key = '` + farm.AreaKey + `'
 		LEFT JOIN fields f ON f.resource_id = d.id
@@ -41,7 +42,7 @@ const (
 
 func scanField(r pgx.CollectableRow) (Field, error) {
 	var x Field
-	return x, r.Scan(&x.ID, &x.Workspace, &x.Setup, &x.Area, &x.Due, &x.Cell, &x.Hour, &x.Problem, &x.Note, &x.Outlook, &x.Now, &x.Filled)
+	return x, r.Scan(&x.ID, &x.Workspace, &x.Setup, &x.Area, &x.Due, &x.Cell, &x.Hour, &x.Problem, &x.Note, &x.Outlook, &x.Now, &x.Water, &x.Filled)
 }
 
 // DueFields returns fields that are to be looked at. Of parts, it looks at
@@ -87,23 +88,31 @@ func (s *Store) SetField(ctx context.Context, x Field, days []farm.Day, seen tim
 		if x.Hour.Unix() > 0 {
 			hour = &x.Hour
 		}
-		if _, err := tx.db.Exec(ctx, `INSERT INTO fields AS f (resource_id, due, cell, hour, problem, note, outlook, now, filled)
-			VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, nullif($9, '')::date)
+		if _, err := tx.db.Exec(ctx, `INSERT INTO fields AS f (resource_id, due, cell, hour, problem, note, outlook, now, filled, water)
+			VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, nullif($9, '')::date, $11)
 			ON CONFLICT (resource_id) DO UPDATE SET due = CASE WHEN f.due = $10 THEN EXCLUDED.due ELSE f.due END, cell = EXCLUDED.cell,
 				hour = CASE WHEN f.due = $10 THEN EXCLUDED.hour END, filled = CASE WHEN f.due = $10 THEN EXCLUDED.filled END,
-				problem = EXCLUDED.problem, note = EXCLUDED.note, outlook = EXCLUDED.outlook, now = EXCLUDED.now`,
-			uid(x.ID), x.Due, x.Cell, hour, x.Problem, x.Note, x.Outlook, x.Now, x.Filled, seen); err != nil {
+				problem = EXCLUDED.problem, note = EXCLUDED.note, outlook = EXCLUDED.outlook, now = EXCLUDED.now, water = EXCLUDED.water`,
+			uid(x.ID), x.Due, x.Cell, hour, x.Problem, x.Note, x.Outlook, x.Now, x.Filled, seen, x.Water); err != nil {
 			return mapErr(err)
 		}
+		return tx.SetFieldDays(ctx, x.ID, days)
+	})
+}
+
+// SetFieldDays keeps what is known of some days; what is not, stays.
+func (s *Store) SetFieldDays(ctx context.Context, id string, days []farm.Day) error {
+	return s.InTx(ctx, func(tx *Store) error {
 		for _, d := range days {
 			// Each part of a day is written by whoever knows it.
-			if _, err := tx.db.Exec(ctx, `INSERT INTO field_days AS f (resource_id, day, low, high, hours, night, wet, under, harm, said, raw, source)
-				VALUES ($1::uuid, $2::text::date, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+			if _, err := tx.db.Exec(ctx, `INSERT INTO field_days AS f (resource_id, day, low, high, hours, night, wet, under, harm, said, raw, source, seen, ahead)
+				VALUES ($1::uuid, $2::text::date, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 				ON CONFLICT (resource_id, day) DO UPDATE SET low = coalesce(EXCLUDED.low, f.low), high = coalesce(EXCLUDED.high, f.high),
 					hours = CASE WHEN EXCLUDED.low IS NULL THEN f.hours ELSE EXCLUDED.hours END, night = coalesce(EXCLUDED.night, f.night),
 					wet = coalesce(EXCLUDED.wet, f.wet), under = coalesce(EXCLUDED.under, f.under), harm = coalesce(EXCLUDED.harm, f.harm),
-					said = coalesce(EXCLUDED.said, f.said), raw = coalesce(EXCLUDED.raw, f.raw), source = coalesce(nullif(EXCLUDED.source, ''), f.source)`,
-				uid(x.ID), d.Day, d.Low, d.High, d.Hours, d.Night, d.Wet, d.Under, d.Some, d.Said, d.Raw, d.Source); err != nil {
+					said = coalesce(EXCLUDED.said, f.said), raw = coalesce(EXCLUDED.raw, f.raw), source = coalesce(nullif(EXCLUDED.source, ''), f.source),
+					seen = coalesce(EXCLUDED.seen, f.seen), ahead = coalesce(EXCLUDED.ahead, f.ahead)`,
+				uid(id), d.Day, d.Low, d.High, d.Hours, d.Night, d.Wet, d.Under, d.Some, d.Said, d.Raw, d.Source, d.Seen, d.Ahead); err != nil {
 				return mapErr(err)
 			}
 		}
@@ -113,15 +122,21 @@ func (s *Store) SetField(ctx context.Context, x Field, days []farm.Day, seen tim
 
 // FieldHistory returns the days of a field from one on, the oldest first.
 func (s *Store) FieldHistory(ctx context.Context, id, from string) ([]farm.Day, error) {
-	rows, err := s.db.Query(ctx, `SELECT day::text, low, high, hours, night, wet, under, harm, said, raw, source
+	rows, err := s.db.Query(ctx, `SELECT day::text, low, high, hours, night, wet, under, harm, said, raw, source, seen, ahead, hand, given
 		FROM field_days WHERE resource_id = $1::uuid AND day >= $2::text::date ORDER BY day`, uid(id), from)
 	if err != nil {
 		return nil, mapErr(err)
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (farm.Day, error) {
 		var d farm.Day
-		return d, r.Scan(&d.Day, &d.Low, &d.High, &d.Hours, &d.Night, &d.Wet, &d.Under, &d.Some, &d.Said, &d.Raw, &d.Source)
+		return d, r.Scan(&d.Day, &d.Low, &d.High, &d.Hours, &d.Night, &d.Wet, &d.Under, &d.Some, &d.Said, &d.Raw, &d.Source, &d.Seen, &d.Ahead, &d.Hand, &d.Water)
 	})
+}
+
+// DeviceIn tells whether a device is in one of some workspaces.
+func (s *Store) DeviceIn(ctx context.Context, id string, workspaces []string) (ok bool, err error) {
+	err = s.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM resources WHERE id = $1::uuid AND kind = 'device' AND owner_workspace = ANY($2::uuid[]))`, uid(id), uids(workspaces)).Scan(&ok)
+	return ok, err
 }
 
 // StationDays returns the lowest and highest of a temperature on each day,

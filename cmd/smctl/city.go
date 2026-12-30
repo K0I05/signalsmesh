@@ -139,7 +139,7 @@ func cmdCitySim(c *client, args []string, stdout io.Writer) error {
 			maps.Copy(all, brook.at(t))
 			return all
 		},
-		old: slices.Concat(hallPast, towerPast, brookPast), oldDays: 100, setups: func(ids map[string]string) map[string]map[string]any {
+		old: slices.Concat(hallPast, towerPast, brookPast), oldDays: 100, oldStep: brook.step, setups: func(ids map[string]string) map[string]map[string]any {
 			all := hallSetups(ids, *tz)
 			all["Harbour Tower"] = towerSetup(ids, *tz)
 			maps.Copy(all, brookSetups(ids, place))

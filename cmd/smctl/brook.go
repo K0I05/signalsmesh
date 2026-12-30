@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"slices"
 	"strings"
 	"time"
 )
@@ -74,6 +75,18 @@ func (b *brookPlay) height(t time.Time) (h, rain float64) {
 		}
 	}
 	return h, rain
+}
+
+// step is the time between readings long ago: short in and before a storm.
+func (b *brookPlay) step(name string, t time.Time) time.Duration {
+	if slices.Contains(brookPast, name) {
+		for _, s := range b.storms {
+			if m := t.Sub(s.from); m > -12*time.Hour && m < 8*time.Hour {
+				return 5 * time.Minute
+			}
+		}
+	}
+	return 30 * time.Minute
 }
 
 func (b *brookPlay) at(t time.Time) map[string]map[string]any {

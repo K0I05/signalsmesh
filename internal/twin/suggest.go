@@ -13,6 +13,7 @@ type Thing struct {
 	Asset               bool
 	Labels              map[string]string
 	Station             string // of a field, the device that measures it
+	Valve, Probe        string // and those that water it and measure its soil
 }
 
 // Suggestion is a relation that labels or names hint at. A person decides.
@@ -56,6 +57,7 @@ func Suggest(things []Thing, placed map[string]bool, skip func(from, to, kind st
 	}
 	var out []Suggestion
 	seen := map[[3]string]bool{}
+	medium := ""
 	add := func(from, to *Thing, kind, why string) bool {
 		k := [3]string{from.ID, to.ID, kind}
 		if from == to || seen[k] {
@@ -63,7 +65,7 @@ func Suggest(things []Thing, placed map[string]bool, skip func(from, to, kind st
 		}
 		seen[k] = true
 		if !skip(from.ID, to.ID, kind) {
-			out = append(out, Suggestion{From: from.ID, To: to.ID, Kind: kind, Why: why})
+			out = append(out, Suggestion{From: from.ID, To: to.ID, Kind: kind, Medium: medium, Why: why})
 		}
 		return true
 	}
@@ -93,6 +95,14 @@ func Suggest(things []Thing, placed map[string]bool, skip func(from, to, kind st
 		}
 		if s := byID[t.Station]; s != nil {
 			add(s, t, Measures, fmt.Sprintf("it is the weather station of %s", t.Name))
+		}
+		if s := byID[t.Valve]; s != nil {
+			medium = "water"
+			add(s, t, Feeds, fmt.Sprintf("it waters %s", t.Name))
+			medium = ""
+		}
+		if s := byID[t.Probe]; s != nil {
+			add(s, t, Measures, fmt.Sprintf("it is the soil probe of %s", t.Name))
 		}
 		if !hasPlace {
 			if p, key := place(t, kinds); p != nil {

@@ -76,9 +76,10 @@ smctl packs install ice-arena my-workspace
 smctl city-sim my-workspace
 ```
 
-It also sets up a town hall whose heating runs all weekend, for the page [Buildings](buildings.md).
+It also sets up a town hall whose heating runs all weekend, for the page [Buildings](buildings.md), and a brook that gets
+onto a road in heavy rain, for the page [Floods](floods.md).
 
-Its ice warms far faster than real ice, so that you don't have to wait. The program adds 23 things labelled `town=simulated`, so use a
+Its ice warms far faster than real ice, so that you don't have to wait. Everything that the program adds is labelled `town=simulated`, so use a
 workspace of its own.
 
 ## What it does not do yet

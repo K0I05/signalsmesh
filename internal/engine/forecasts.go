@@ -22,6 +22,8 @@ const (
 	// forecastSpan is over how many days forecasts are compared to find the
 	// best one.
 	forecastSpan = 30
+	// nearHours is how much of a forecast is of use for the next day.
+	nearHours = 48
 )
 
 // bestLeads are the hours ahead that count in choosing the best forecast.
@@ -164,6 +166,9 @@ func (e *Engine) forecasts(ctx context.Context, x roadSite, now, hour time.Time,
 	}
 	for _, s := range []string{roadcast.NWS, roadcast.Own, roadcast.Airport} {
 		o, ok := others[s]
+		if s == roadcast.NWS { // it is kept for a week, for the water of fields
+			o.Weather = o.Weather[:min(len(o.Weather), nearHours)]
+		}
 		f := forecast{source: s, place: o.Place, hours: o.Weather}
 		if o.Issued != nil {
 			f.run = *o.Issued

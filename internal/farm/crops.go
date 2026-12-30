@@ -11,7 +11,8 @@ type Stage struct {
 	Most *float64 `json:"most,omitempty"` // here about nine tenths are
 }
 
-// Crop is one that frost limits are known for.
+// Crop is one that something is known about: the frost that it stands, how it
+// uses water, or both.
 type Crop struct {
 	ID     string  `json:"id"`
 	Name   string  `json:"name"`
@@ -24,6 +25,8 @@ type Crop struct {
 	Method string   `json:"method"`
 	Base   float64  `json:"base"`
 	Cap    *float64 `json:"cap,omitempty"`
+	// Water is how it uses water, if that is known.
+	Water *CropWater `json:"water,omitempty"`
 }
 
 // Stage returns one of a crop.
@@ -74,7 +77,17 @@ func tree(id, name string, stages ...Stage) Crop {
 	return Crop{ID: id, Name: name, Group: "Orchard", Stages: append(all, at("after", "Fruit set to harvest", none, none)), Note: fruit, Source: msu, URL: msuURL, Method: Average, Base: 5}
 }
 
-// Crops are those with published limits.
+// thirsty is a crop that no frost limits are known for here, only its water.
+func thirsty(id, name, group string, base float64) Crop {
+	return Crop{ID: id, Name: name, Group: group, Stages: []Stage{}, Note: "No published frost limits are known here for this crop. Set your own to watch it for frost.", Source: fao, URL: faoURL, Method: Average, Base: base}
+}
+
+const (
+	fao    = "FAO Irrigation and Drainage Paper 56"
+	faoURL = "https://www.fao.org/4/x0490e/x0490e00.htm"
+)
+
+// Crops are those with published frost limits or water needs.
 var Crops = []Crop{
 	tree("apple", "Apple", at("silver-tip", "Silver tip", 15, 2), at("green-tip", "Green tip", 18, 10), at("half-inch-green", "Half-inch green", 23, 15),
 		at("tight-cluster", "Tight cluster", 27, 21), at("first-pink", "First pink", 28, 24), at("full-pink", "Full pink", 28, 25),
@@ -126,6 +139,50 @@ var Crops = []Crop{
 	{ID: "wheat", Name: "Wheat and other small grains", Group: "Field crops", Method: Average, Base: 0,
 		Stages: []Stage{at("early", "Before late boot", none, none), at("flowering", "Late boot to milk", 32, none), at("dough", "Past mid-dough", 25, none), at("ripe", "Ripe", none, none)},
 		Source: "North Dakota State Extension", URL: "https://www.ndsu.edu/agriculture/ag-hub/ag-topics/crop-production/crops/corn/fall-frost-damage-field-crops"},
+	thirsty("alfalfa", "Alfalfa for hay", "Field crops", 5),
+	thirsty("pasture", "Pasture, grazed in rotation", "Field crops", 5),
+	thirsty("potato", "Potato", "Vegetables", 5),
+	thirsty("tomato", "Tomato", "Vegetables", 10),
+	thirsty("onion", "Onion", "Vegetables", 5),
+	thirsty("carrot", "Carrot", "Vegetables", 5),
+	thirsty("cabbage", "Cabbage, broccoli and the like", "Vegetables", 5),
+	thirsty("lettuce", "Lettuce", "Vegetables", 5),
+}
+
+// The water needs of FAO-56: tables 11, 12 and 22. Those of trees are without
+// a green cover between the rows, and after a winter with hard frost. Where
+// table 11 has no days for a crop, they are a start of our own.
+var needs = map[string]CropWater{
+	"apple": trees(0.45, 0.95, 0.70), "pear": trees(0.45, 0.95, 0.70), "sweet-cherry": trees(0.45, 0.95, 0.70), "tart-cherry": trees(0.45, 0.95, 0.70),
+	"peach": trees(0.45, 0.90, 0.65), "plum": trees(0.45, 0.90, 0.65), "apricot": trees(0.45, 0.90, 0.65),
+	"wild-blueberry":     {Kc: [3]float64{0.30, 1.05, 0.50}, Root: 0.6, Share: 0.50, Days: [4]int{20, 50, 70, 30}, Lives: true, Own: true},
+	"highbush-blueberry": {Kc: [3]float64{0.30, 1.05, 0.50}, Root: 0.6, Share: 0.50, Days: [4]int{20, 50, 70, 30}, Lives: true, Own: true},
+	"strawberry":         {Kc: [3]float64{0.40, 0.85, 0.75}, Root: 0.2, Share: 0.20, Days: [4]int{20, 30, 70, 30}, Lives: true, Own: true},
+	"grape":              {Kc: [3]float64{0.30, 0.70, 0.45}, Root: 1.0, Share: 0.45, Days: [4]int{20, 50, 90, 20}, Lives: true},
+	"corn":               {Kc: [3]float64{0.30, 1.20, 0.60}, Root: 1.0, Share: 0.55, Days: [4]int{30, 40, 50, 50}},
+	"soybean":            {Kc: [3]float64{0.40, 1.15, 0.50}, Root: 0.6, Share: 0.50, Days: [4]int{20, 30, 60, 25}},
+	"dry-bean":           {Kc: [3]float64{0.40, 1.15, 0.35}, Root: 0.6, Share: 0.45, Days: [4]int{20, 30, 40, 20}},
+	"wheat":              {Kc: [3]float64{0.30, 1.15, 0.30}, Root: 1.0, Share: 0.55, Days: [4]int{20, 25, 60, 30}},
+	"alfalfa":            {Kc: [3]float64{0.40, 0.95, 0.90}, Root: 1.0, Share: 0.55, Days: [4]int{10, 30, 100, 10}, Lives: true, Own: true},
+	"pasture":            {Kc: [3]float64{0.40, 0.95, 0.85}, Root: 0.5, Share: 0.60, Days: [4]int{10, 20, 120, 20}, Lives: true, Own: true},
+	"potato":             {Kc: [3]float64{0.50, 1.15, 0.75}, Root: 0.4, Share: 0.35, Days: [4]int{25, 30, 45, 30}},
+	"tomato":             {Kc: [3]float64{0.60, 1.15, 0.80}, Root: 0.7, Share: 0.40, Days: [4]int{35, 40, 50, 30}},
+	"onion":              {Kc: [3]float64{0.70, 1.05, 0.75}, Root: 0.3, Share: 0.30, Days: [4]int{15, 25, 70, 40}},
+	"carrot":             {Kc: [3]float64{0.70, 1.05, 0.95}, Root: 0.5, Share: 0.35, Days: [4]int{30, 40, 60, 20}},
+	"cabbage":            {Kc: [3]float64{0.70, 1.05, 0.95}, Root: 0.5, Share: 0.45, Days: [4]int{40, 60, 50, 15}},
+	"lettuce":            {Kc: [3]float64{0.70, 1.00, 0.95}, Root: 0.3, Share: 0.30, Days: [4]int{20, 30, 15, 10}},
+}
+
+func trees(young, full, end float64) CropWater {
+	return CropWater{Kc: [3]float64{young, full, end}, Root: 1.0, Share: 0.50, Days: [4]int{20, 70, 90, 30}, Lives: true}
+}
+
+func init() {
+	for i := range Crops {
+		if n, ok := needs[Crops[i].ID]; ok {
+			Crops[i].Water = &n
+		}
+	}
 }
 
 // Other is a crop without limits that we know: the grower sets them.
