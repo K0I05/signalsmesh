@@ -18,11 +18,13 @@ deviceTypes:
     - {name: mixed_air, type: number, unit: "°C"}
     - {name: supply_temperature, type: number, unit: "°C"}
     - {name: supply_setpoint, type: number, unit: "°C"}
+    - {name: return_co2, type: number, unit: ppm}
 - name: Thermostat
   description: The temperature of a room and the setpoint that it is kept at. Write setpoint to change it.
   spec:
     strict: false
     streams:
+    - {name: co2, type: number, unit: ppm}
     - {name: temperature, type: number, unit: "°C"}
     - {name: setpoint, type: number, unit: "°C"}
 calculations:
@@ -78,6 +80,17 @@ calculations:
       wanted: {stream: wanted, maxAge: 1h}
     outputs:
     - {stream: fault_fan, expr: "wanted > 0 and running == 0 ? 1 : 0"}
+- name: Fresh air by carbon dioxide
+  spec:
+    # Air outside has about 430 ppm. People add to it, so the air that comes back tells how much they need.
+    kind: expression
+    source: {labels: {kind: air-handler}}
+    inputs:
+      running: {stream: running, maxAge: 1h, default: 1}
+      return_co2: {stream: return_co2, maxAge: 1h}
+    outputs:
+    - {stream: fault_stuffy, expr: "running > 0 and return_co2 > 1000 ? 1 : 0"}
+    - {stream: fault_empty, expr: "running > 0 and return_co2 < 500 ? 1 : 0"}
 - name: Room is far from its setpoint
   spec:
     kind: expression
@@ -124,6 +137,24 @@ alarmRules:
     condition: {op: gt, value: 0}
     for: 5m
     severity: major
+- name: Too little fresh air
+  spec:
+    source: {labels: {kind: air-handler}, stream: fault_stuffy}
+    condition: {op: gt, value: 0}
+    for: 30m
+    severity: minor
+- name: Ventilates although hardly anybody is there
+  spec:
+    source: {labels: {kind: air-handler}, stream: fault_empty}
+    condition: {op: gt, value: 0}
+    for: 2h
+    severity: info
+- name: Room needs fresh air
+  spec:
+    source: {labels: {kind: thermostat}, stream: co2}
+    condition: {op: gt, value: 1000}
+    for: 30m
+    severity: minor
 - name: Boiler starts too often
   spec:
     source: {labels: {kind: boiler}, stream: starts_1h}
@@ -140,7 +171,7 @@ dashboards:
   spec:
     range: 24h
     widgets:
-    - {id: air, type: table, title: "Air handlers, faults are 1", x: 0, y: 0, w: 12, h: 4, source: {labels: {kind: air-handler}}, streams: [running, heating_valve, cooling_valve, supply_temperature, fault_heat_and_cool, fault_free_cooling, fault_supply_air, fault_mixed_air, fault_fan],
-      options: {names: {running: Runs, heating_valve: "Heating, %", cooling_valve: "Cooling, %", supply_temperature: "Supply, °C", fault_heat_and_cool: Heats and cools, fault_free_cooling: Needless cooling, fault_supply_air: Off setpoint, fault_mixed_air: Impossible air, fault_fan: No start}}}
+    - {id: air, type: table, title: "Air handlers, faults are 1", x: 0, y: 0, w: 12, h: 4, source: {labels: {kind: air-handler}}, streams: [running, heating_valve, cooling_valve, fault_heat_and_cool, fault_free_cooling, fault_supply_air, fault_mixed_air, fault_fan, fault_stuffy, fault_empty],
+      options: {names: {running: Runs, heating_valve: "Heating, %", cooling_valve: "Cooling, %", fault_heat_and_cool: Heats and cools, fault_free_cooling: Needless cooling, fault_supply_air: Off setpoint, fault_mixed_air: Impossible air, fault_fan: No start, fault_stuffy: Stuffy, fault_empty: Nobody there}}}
     - {id: rooms, type: chart, title: Rooms (°C), x: 0, y: 4, w: 8, h: 4, source: {labels: {kind: thermostat}}, streams: [temperature]}
     - {id: alarms, type: alarms, title: Open alarms, x: 8, y: 4, w: 4, h: 4, source: {}}

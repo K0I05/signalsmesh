@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { api, type Floor, type Floors, type RoomNow } from '../api'
-import { comfort, COMFORT, COOL, middle, WARM } from '../building'
+import { amount, comfort, COMFORT, COOL, middle, stuffy, STUFFY, WARM } from '../building'
 import { clock } from '../approval'
 import { say } from '../dialogs'
 import { ago } from '../widgets/format'
@@ -39,7 +39,7 @@ const placed = computed(() => (floor.value?.rooms ?? []).filter((r) => r.corners
 const path = (r: RoomNow) => r.corners!.map(([x, y]) => `${x * 1000},${y * 1000}`).join(' ')
 const deg = (v?: number) => (v === undefined ? '–' : `${v.toFixed(1)} °C`)
 const waits = (f: Floor) => f.rooms.filter((r) => r.asked).length
-const says = (r: RoomNow) => `${r.name}: ${deg(r.temperature)}, ${COMFORT[comfort(r, got.value!.inUse)].toLowerCase()}`
+const says = (r: RoomNow) => `${r.name}: ${deg(r.temperature)}, ${COMFORT[comfort(r, got.value!.inUse)].toLowerCase()}${stuffy(r) ? ', needs fresh air' : ''}`
 
 // ---- Another temperature ----
 const asking = ref(false)
@@ -99,7 +99,7 @@ async function saved(id?: string) {
           </svg>
           <button v-for="p in placed" :key="p.r.name" type="button" class="floor-room" :class="[p.is, { on: p.r.name === picked }]" :style="{ left: `${p.at[0] * 100}%`, top: `${p.at[1] * 100}%` }" :aria-label="says(p.r)" :aria-pressed="p.r.name === picked" @click="picked = p.r.name">
             <small>{{ p.r.name }}</small><strong v-if="p.r.inside">{{ deg(p.r.temperature) }}</strong>
-            <span v-if="p.r.alarm || p.r.asked" class="floor-flags"><i v-if="p.r.alarm" class="pill" :class="`sev-${p.r.alarm}`">alarm</i><i v-if="p.r.asked" class="pill waiting">asked</i></span>
+            <span v-if="p.r.alarm || p.r.asked || stuffy(p.r)" class="floor-flags"><i v-if="stuffy(p.r)" class="pill waiting">stuffy</i><i v-if="p.r.alarm" class="pill" :class="`sev-${p.r.alarm}`">alarm</i><i v-if="p.r.asked" class="pill waiting">asked</i></span>
           </button>
         </FloorPlan>
         <p class="road-legend"><template v-if="got.inUse"><span><i class="b full floor-cold"></i> Too cold</span><span><i class="b full floor-good"></i> Comfortable</span><span><i class="b full floor-warm"></i> Too warm</span></template><span v-else><i class="b full floor-rest"></i> The building is not in use now, so its rooms are not judged</span></p>
@@ -112,6 +112,7 @@ async function saved(id?: string) {
             <dt>Now</dt><dd v-if="room.inside"><RouterLink :to="`/devices/${room.inside.device}`">{{ deg(room.temperature) }}</RouterLink> <small v-if="room.at">{{ room.old ? 'old, ' : '' }}{{ ago(room.at) }}</small></dd><dd v-else>not measured</dd>
             <template v-if="room.setpoint"><dt>Set to</dt><dd><RouterLink :to="`/devices/${room.setpoint.device}`">{{ deg(room.set) }}</RouterLink> <small v-if="room.setpoint.usual !== undefined && room.setpoint.usual !== room.set">usually {{ deg(room.setpoint.usual) }}</small></dd></template>
             <template v-if="room.inside"><dt>Comfortable</dt><dd>{{ room.low ?? COOL }} to {{ room.high ?? WARM }} °C</dd></template>
+            <template v-if="room.co2 !== undefined"><dt>CO₂</dt><dd><RouterLink :to="`/devices/${(room.air ?? room.inside)!.device}`">{{ amount(room.co2) }} ppm</RouterLink> <small>{{ stuffy(room) ? 'needs fresh air, ' : '' }}up to {{ amount(room.airMax ?? STUFFY) }} is good</small></dd></template>
           </dl>
           <p v-if="room.alarm"><RouterLink :to="`/devices/${(room.inside ?? room.setpoint)!.device}`"><span class="pill floor-alarm" :class="`sev-${room.alarm}`">{{ room.alarm }}</span> It has an open alarm</RouterLink></p>
           <ApprovalCard v-if="room.asked" :approval="room.asked" @done="load" />

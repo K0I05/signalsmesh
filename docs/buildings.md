@@ -77,6 +77,9 @@ building is not in use, rooms are grey: nobody minds a cold office at night.
 4. If the thermostat takes a new setpoint, choose it under **Its setpoint is changed on**, with the lowest and the highest value that
    people can ask for, and the usual one.
 
+A room can also need **fresh air**. If the device that measures its temperature sends `co2` in ppm too, the page shows it, and calls the
+room *stuffy* above 1,000 ppm. Choose another device under **Its CO₂ comes from**, or another number, where that fits better.
+
 ![Marking the rooms of a floor on its drawing](images/building-floor-edit.png)
 
 The browser turns the drawing into a picture before it sends it, and the server keeps the picture and not your file. Only people of the
@@ -129,6 +132,23 @@ buildings ([NISTIR 6994](https://nvlpubs.nist.gov/nistpubs/Legacy/IR/nistir6994.
 fan. The 5 % for valves, the durations and the last three rules are our own start. Change them under **Alarm rules** and
 **Calculations** to fit your equipment.
 
+### Too little fresh air, or too much
+
+People breathe out carbon dioxide, so the air of a room tells whether enough fresh air comes in for those who are there. Outside it has
+about 430 ppm. The same pack has three rules for it:
+
+| Alarm | When | Look for | Needs |
+| --- | --- | --- | --- |
+| Room needs fresh air | above 1,000 ppm for 30 minutes | more people than the room is made for, a closed damper or window | `co2` of a thermostat |
+| Too little fresh air | above 1,000 ppm in the air that comes back, for 30 minutes while it runs | an outside air damper that is stuck or set too low | `return_co2` of an air handler |
+| Ventilates although hardly anybody is there | below 500 ppm for 2 hours while it runs | hours or a fan speed that could be lower | `return_co2` of an air handler |
+
+1,000 ppm is what [Health Canada](https://www.canada.ca/en/health-canada/services/publications/healthy-living/residential-indoor-air-quality-guidelines-carbon-dioxide.html)
+recommends as the mean over 24 hours in homes. It is a good point to look at the ventilation, not a limit between healthy and unhealthy: the
+engineers' society [ASHRAE](https://www.ashrae.org/file%20library/about/government%20affairs/public%20policy%20resources/briefs/indoor-carbon-dioxide--ventilation-and-indoor-air-quality.pdf)
+warns against reading it that way. The 500 ppm and the durations are our own start. SignalsMesh does not move dampers by itself: a
+controller in the building should do that.
+
 ## Compare buildings
 
 The list shows for the last 30 whole days what each building lost while closed, its energy per square metre, cost and carbon. Choose what to
@@ -180,6 +200,42 @@ The white line is that amount. So a cold month does not look like waste, and a n
 readings before the last four weeks and the temperature outside. The page only calls a difference one when it is more than 5 % and more than days
 differ by chance.
 
+## The year, for the city
+
+Some cities want the energy of each large building once a year. **The year, for the city** on the page of a building has it by month.
+
+![The office tower by month, with a file for each kind of energy and its limit of carbon](images/building-year.png)
+
+- **Montreal** wants the monthly energy of the year before by **June 30**, for buildings from 2,000 m² or 25 dwellings
+  ([by-law 21-042](https://montreal.ca/en/articles/law-concerning-ghg-emission-disclosures-and-ratings-large-buildings-20548)).
+- **New York** limits the carbon of most buildings over 25,000 ft². The report is due on **May 1**, and each tonne above the limit costs $268
+  ([Local Law 97](https://www.nyc.gov/assets/buildings/pdf/ll97_emissions.pdf)).
+
+Both use the free website ENERGY STAR Portfolio Manager. SignalsMesh sends nothing there. It gives you a CSV file for each kind of
+energy, with the first day, the last day, the use and the cost of each month. In Portfolio Manager open the meter, and enter the lines or paste them
+without the first one. Check the dates and the unit there before you save. We have **not tried this with a real account yet**.
+
+Three things to know:
+
+- **Only complete months are in the file.** Montreal wants no estimates. For a month with missing days use the bill, and if you have
+  bills for all months, use those: they are what the city can check.
+- Montreal also asks for the **billing demand** in kW for electricity. That is on the bill, and SignalsMesh does not have it.
+- The **cost** is energy times your price, without fixed fees.
+
+### A limit on its carbon
+
+Enter one in the settings, in kg of CO₂ for each square metre in a year, and the page says how much of it is used up, or what being above
+costs. For an office in New York (the [rule](https://www.nyc.gov/assets/buildings/rules/1_RCNY_103-14.pdf) has the other kinds of building):
+
+| | 2024 to 2029 | 2030 to 2034 |
+| --- | --- | --- |
+| Limit | 81.6 kg per m² (0.00758 t per ft²) | 29.0 kg per m² (0.002690852 t per ft²) |
+| Carbon of electricity, next to its price | 0.289 kg per kWh | 0.145 kg per kWh |
+| Carbon of natural gas | 0.181 kg per kWh | 0.181 kg per kWh |
+
+This is an estimate to plan with. In New York a registered design professional certifies the report, and there are
+credits that the page does not know.
+
 ## Get told
 
 Install the starter pack **Municipal building**. It raises an alarm when equipment has been running for two hours while a building is closed,
@@ -216,7 +272,7 @@ smctl city-sim my-workspace
 [`smctl city-sim`](relationships.md#try-it-without-an-arena) sets up the arena, the town hall and the office tower of these pictures with 100
 days of readings.
 The heating and the ventilation of the town hall have been running through the weekends for three weeks. Its ventilation heats and cools at the
-same time, and the heater of the clerk's office is broken. Its thermostats take setpoints: ask for 21 °C in the council chamber, have a second
+same time, and the heater of the clerk's office is broken. In the meeting room the air is stuffy on working days. Its thermostats take setpoints: ask for 21 °C in the council chamber, have a second
 user approve it, and watch the room get warm in half an hour.
 
 The tower has five tenants and one who moved out. To see the page as a tenant does, make a workspace for it, invite a second user there, and

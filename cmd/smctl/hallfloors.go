@@ -27,6 +27,7 @@ const (
 
 // roomPlay is the rooms over time.
 type roomPlay struct {
+	zone  *time.Location
 	broke time.Time
 	mu    sync.Mutex
 	now   map[string]roomSet
@@ -37,8 +38,8 @@ type roomSet struct {
 	at       time.Time
 }
 
-func newRooms(now time.Time) *roomPlay {
-	p := &roomPlay{broke: now.Add(-hallColdFor), now: map[string]roomSet{}}
+func newRooms(now time.Time, zone *time.Location) *roomPlay {
+	p := &roomPlay{zone: zone, broke: now.Add(-hallColdFor), now: map[string]roomSet{}}
 	for name, v := range hallRooms {
 		p.now[name] = roomSet{to: v, from: v}
 	}
@@ -52,6 +53,34 @@ func (p *roomPlay) warm(name string, t time.Time) float64 {
 		v -= hallColdBy * (1 - math.Exp(-max(0, t.Sub(p.broke).Minutes())/hallSlow))
 	}
 	return v
+}
+
+// hallMeeting is where people sit close together all day, with too little
+// fresh air.
+const hallMeeting = "Meeting room thermostat"
+
+// breath is the carbon dioxide in a room, ppm. Outside it is 430.
+func (p *roomPlay) breath(name string, t time.Time) float64 {
+	v := breathing(t.In(p.zone), 8.5, 16.5)
+	switch name {
+	case hallMeeting:
+		v *= 920
+	case "Council chamber thermostat":
+		v = 0
+	default:
+		v *= 290
+	}
+	return 430 + v + 12*math.Sin(float64(t.Unix())/900+float64(len(name)))
+}
+
+// breathing goes from 0 to 1 while people are there on working days, and back
+// in the hour after they leave.
+func breathing(l time.Time, from, to float64) float64 {
+	if l.Weekday() == time.Saturday || l.Weekday() == time.Sunday {
+		return 0
+	}
+	h := float64(l.Hour()) + float64(l.Minute())/60
+	return min(1, max(0, (h-from)/0.75)) * min(1, max(0, to+1-h))
 }
 
 func (p *roomPlay) set(name, stream string, value float64, t time.Time) error {
@@ -74,7 +103,7 @@ func (p *roomPlay) at(t time.Time) map[string]map[string]any {
 	out := map[string]map[string]any{}
 	for name, s := range p.now {
 		v := p.warm(name, t) + 0.15*math.Sin(2*math.Pi*float64(t.Unix())/60/39+float64(len(name)))
-		out[name] = map[string]any{"temperature": math.Round(v*10) / 10, "setpoint": s.to}
+		out[name] = map[string]any{"temperature": math.Round(v*10) / 10, "setpoint": s.to, "co2": math.Round(p.breath(name, t))}
 	}
 	return out
 }

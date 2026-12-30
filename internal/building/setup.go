@@ -87,6 +87,7 @@ type Setup struct {
 	Meters     []Meter           `json:"meters,omitempty"`
 	Tariffs    map[string]Tariff `json:"tariffs,omitempty"`
 	Currency   string            `json:"currency,omitempty"`
+	Limit      *Limit            `json:"limit,omitempty"`
 	// Alone lets whoever asks for another setpoint approve it too, if they
 	// may send commands.
 	Alone bool `json:"alone,omitempty"`
@@ -133,6 +134,8 @@ func ParseSetup(raw json.RawMessage) (Setup, error) {
 		return bad("at most %d pieces of equipment and as many meters", maxParts)
 	case !within(s.HeatTo, 0, 30) || !within(s.CoolTo, 10, 45):
 		return bad("heatTo is 0 to 30 °C and coolTo 10 to 45 °C")
+	case s.Limit != nil && !(s.Limit.PerArea > 0 && s.Limit.PerArea <= 1e4 && s.Limit.Price >= 0 && s.Limit.Price <= 1e6):
+		return bad("a limit is more than 0 and at most 10,000 kg CO₂e per m², and its price 0 or more")
 	case len(s.Currency) != 3:
 		return bad("currency has three letters, like CAD")
 	}

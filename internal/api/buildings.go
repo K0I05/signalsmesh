@@ -34,6 +34,8 @@ func (s *Server) buildingRoutes(auth func(string, func(http.ResponseWriter, *htt
 	auth("GET /api/v1/buildings", s.listBuildings)
 	auth("GET /api/v1/buildings/{id}", s.building)
 	auth("GET /api/v1/buildings/{id}/days.csv", s.buildingDaysCSV)
+	auth("GET /api/v1/buildings/{id}/year", s.buildingYear)
+	auth("GET /api/v1/buildings/{id}/year.csv", s.buildingYearCSV)
 	auth("GET /api/v1/resources/{id}/contains", s.contents)
 }
 

@@ -180,7 +180,7 @@ func (p *hallPlay) at(t time.Time) map[string]map[string]any {
 		// It heats the air and cools it again, which nobody would notice.
 		"Town hall ventilation": {"running": one(on), "wanted": one(on), "power": round(fan, 10), "heating_valve": one(on) * 46, "cooling_valve": one(on) * 18,
 			"outside_air": round(outside(t), 10), "return_air": round(p.room(t), 10), "mixed_air": round(0.25*outside(t)+0.75*p.room(t), 10),
-			"supply_temperature": round(18.3+sway(37, 0.4), 10), "supply_setpoint": 18},
+			"supply_temperature": round(18.3+sway(37, 0.4), 10), "supply_setpoint": 18, "return_co2": math.Round(430 + 330*breathing(t.In(p.zone), 8.5, 16.5) + sway(43, 9))},
 		"Office temperature":    {"temperature": round(p.room(t)+sway(41, 0.1), 10)},
 		"Town hall power meter": {"energy_kwh": round(c[0], 100), "power_w": math.Round(p.hallPower(t) * 1000), "voltage_v": round(120.4+sway(53, 0.9), 10)},
 		"Arena power meter":     {"energy_kwh": round(c[1], 100), "power_w": math.Round(p.arenaPower(t) * 1000), "voltage_v": round(121.1+sway(47, 1.1), 10)},

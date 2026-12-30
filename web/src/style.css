@@ -1561,3 +1561,4 @@ td > .pill { white-space: nowrap; }
 .tenants-former li { padding: 3px 0; }
 .tenant-who { margin-top: 10px; }
 .link.danger { background: none; color: var(--bad); margin: 0 0 0 8px; }
+.year-file { margin-right: 14px; }

@@ -124,7 +124,7 @@ func cmdCitySim(c *client, args []string, stdout io.Writer) error {
 	}
 	now := time.Now()
 	hall := newHall(now, zone)
-	rooms := newRooms(now)
+	rooms := newRooms(now, zone)
 	tower := newTower(now, zone)
 	play := arenaPlay{from: now.Add(*stopIn), to: now.Add(*stopIn + *stopFor)}
 	return playPlace(c, slug, stage{mark: "town", place: "Lakeside Arena", things: slices.Concat(arenaThings, hallThings, towerThings), relations: slices.Concat(arenaRelations, hallRelations, towerRelations()), history: 6 * time.Hour, step: 5 * time.Minute,

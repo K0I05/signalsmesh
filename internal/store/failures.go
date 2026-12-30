@@ -36,11 +36,12 @@ type failureKey struct {
 // refusals holds what the server refused until it is written, so that a
 // device that keeps sending bad data does not cost a write for each message.
 type refusals struct {
-	mu   sync.Mutex
-	next map[failureKey]string
-	full bool
-	stop chan struct{}
-	done chan struct{}
+	writing sync.Mutex // held until those taken from next are in the database
+	mu      sync.Mutex
+	next    map[failureKey]string
+	full    bool
+	stop    chan struct{}
+	done    chan struct{}
 }
 
 func (s *Store) startRefusals() {
@@ -119,6 +120,9 @@ func (s *Store) writeRefused(ctx context.Context) error {
 	if r == nil {
 		return nil
 	}
+	// Whoever reads the failures next must not miss those being written.
+	r.writing.Lock()
+	defer r.writing.Unlock()
 	r.mu.Lock()
 	next := r.next
 	r.next, r.full = map[failureKey]string{}, false

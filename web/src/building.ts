@@ -123,6 +123,9 @@ export function openWeek(s: BuildingSettings): boolean[][] {
 // office at night.
 export const COOL = 20
 export const WARM = 25
+// STUFFY is the carbon dioxide, ppm, above which a room needs fresh air.
+export const STUFFY = 1000
+export const stuffy = (r: RoomNow) => r.co2 !== undefined && r.co2 > (r.airMax ?? STUFFY)
 export type Comfort = 'cold' | 'good' | 'warm' | 'rest' | 'none'
 export function comfort(r: RoomNow, inUse: boolean): Comfort {
   if (r.temperature === undefined || r.old) return 'none'

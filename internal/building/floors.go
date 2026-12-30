@@ -25,6 +25,10 @@ type Room struct {
 	Low      *float64  `json:"low,omitempty"`
 	High     *float64  `json:"high,omitempty"`
 	Setpoint *Setpoint `json:"setpoint,omitempty"`
+	// Air is its carbon dioxide, ppm. Without it, that of the device that
+	// measures its temperature counts, if it sends co2.
+	Air    *Point   `json:"air,omitempty"`
+	AirMax *float64 `json:"airMax,omitempty"` // above it needs fresh air
 }
 
 // Setpoint is the temperature that a room is kept at, which people can ask
@@ -34,6 +38,14 @@ type Setpoint struct {
 	Min   float64  `json:"min"` // nobody can ask for less
 	Max   float64  `json:"max"`
 	Usual *float64 `json:"usual,omitempty"` // to which it goes back after a while; without it, what it was
+}
+
+// AirFrom is where its carbon dioxide comes from, or nil.
+func (r Room) AirFrom() *Point {
+	if r.Air == nil && r.Inside != nil {
+		return &Point{r.Inside.Device, "co2"}
+	}
+	return r.Air
 }
 
 // Floor is one storey with its rooms.
@@ -70,6 +82,12 @@ func (f *Floor) Check() error {
 			return bad("its temperature needs a device and a stream")
 		case !between(r.Low, -40, 60) || !between(r.High, -40, 60) || r.Low != nil && r.High != nil && *r.Low >= *r.High:
 			return bad("the comfortable range goes from a lower to a higher temperature")
+		}
+		if r.Air != nil && !r.Air.ok() {
+			return bad("its carbon dioxide needs a device and a stream")
+		}
+		if !between(r.AirMax, 500, 10000) {
+			return bad("fresh air is needed above 500 to 10,000 ppm")
 		}
 		names[r.Name] = true
 		if p := r.Setpoint; p != nil {

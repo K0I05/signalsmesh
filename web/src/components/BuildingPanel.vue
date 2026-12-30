@@ -7,6 +7,7 @@ import { stop } from '../road'
 import { lasted, percent } from '../widgets/format'
 import BuildingFloors from './BuildingFloors.vue'
 import BuildingTenants from './BuildingTenants.vue'
+import BuildingYear from './BuildingYear.vue'
 import EnergyDays from './EnergyDays.vue'
 
 // One building: what runs although it is closed, and its energy.
@@ -107,6 +108,8 @@ async function csv() {
 
     <EnergyDays v-if="whole.length" :days="whole" :tz="tz" :fuels="options.fuels" :baseline="report.baseline" label="Energy that the building used each day, while open and while closed, with what is usual in that weather" @csv="csv" />
     <p v-else-if="setup?.enabled" class="empty">{{ setup.meters?.length ? report.pending ? 'The days are being worked out.' : 'No day with readings of its meters yet.' : 'Add its meters in the settings to see its energy.' }}</p>
+
+    <BuildingYear v-if="whole.length && setup" :building="building" :setup="setup" />
 
     <template v-if="setup?.enabled">
       <h2>Special days ahead</h2>
