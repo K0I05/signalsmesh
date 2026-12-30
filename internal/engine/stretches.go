@@ -470,13 +470,21 @@ func (e *Engine) linePoints(ctx context.Context) (map[string]geomet.Point, error
 	}
 	out := map[string]geomet.Point{}
 	for _, c := range cells {
-		a, b, _ := strings.Cut(c, ",")
-		lat, err1 := strconv.ParseFloat(a, 64)
-		lon, err2 := strconv.ParseFloat(b, 64)
-		if err1 == nil && err2 == nil {
-			// The name is rounded; this is the point that it stands for.
-			out[c], _ = geomet.Snap(lat, lon)
+		if p, ok := cellPoint(c); ok {
+			out[c] = p
 		}
 	}
 	return out, nil
+}
+
+// cellPoint returns the point that a cell of the public weather is around.
+func cellPoint(cell string) (geomet.Point, bool) {
+	a, b, _ := strings.Cut(cell, ",")
+	lat, err1 := strconv.ParseFloat(a, 64)
+	lon, err2 := strconv.ParseFloat(b, 64)
+	if err1 != nil || err2 != nil {
+		return geomet.Point{}, false
+	}
+	p, _ := geomet.Snap(lat, lon) // the name is rounded; this is the point that it stands for
+	return p, true
 }

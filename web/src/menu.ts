@@ -19,6 +19,7 @@ export const MENU: { title: string; pages: Page[] }[] = [
       { to: '/roads', name: 'Road forecast', icon: 'road', also: 'ice snow winter weather temperature highway stretches salt import geojson' },
       { to: '/weather', name: 'Weather alerts', icon: 'weather', also: 'warnings watches advisories official environment canada nws storm freezing rain snow wind radar settings source' },
       { to: '/winter', name: 'Winter maintenance', icon: 'winter', also: 'plow plough salt brine sand treatment routes snow ice mdss advice spreading' },
+      { to: '/fields', name: 'Fields', icon: 'fields', also: 'farm farming agriculture frost orchard vineyard blueberry crop growth stage wet bulb degree days gdd heat units night' },
       { to: '/signals', name: 'Signals', icon: 'signals', also: 'traffic lights performance split phase green arrivals coordination' },
       { to: '/vehicles', name: 'Vehicles', icon: 'vehicles', also: 'fleet trucks avl gps tracker trips plow salt spreader winter maintenance roads teltonika traccar' },
       { to: '/alarms', name: 'Alarms', icon: 'alarms', also: 'rules alerts notifications shelve acknowledge' },

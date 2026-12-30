@@ -15,6 +15,7 @@ import Cameras from './views/Cameras.vue'
 import SignalPage from './views/Signal.vue'
 import Roads from './views/Roads.vue'
 import Winter from './views/Winter.vue'
+import Fields from './views/Fields.vue'
 import Signals from './views/Signals.vue'
 import Alarms from './views/Alarms.vue'
 import Calibrations from './views/Calibrations.vue'
@@ -60,6 +61,7 @@ const router = createRouter({
     { path: '/cameras', component: Cameras },
     { path: '/roads', component: Roads },
     { path: '/winter', component: Winter },
+    { path: '/fields', component: Fields },
     { path: '/signals', component: Signals },
     { path: '/signals/:id', component: SignalPage },
     { path: '/vehicles', component: Vehicles },

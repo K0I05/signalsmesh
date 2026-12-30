@@ -334,6 +334,10 @@ func IsPosition(key string) bool { return slices.Contains(positionStreams, AttrP
 // stretch of road: a list of [latitude, longitude] corners.
 const PathAttribute = "path"
 
+// AreaAttribute holds the corners of an area that an asset is drawn as on a
+// map, such as a field, as a list of [latitude, longitude].
+const AreaAttribute = "area"
+
 // Readings returns the streams and attributes (as attr:<key>) the tile
 // shows of its devices. all means every stream, but no attributes.
 func (w Widget) Readings() (names []string, all bool) {
@@ -355,7 +359,7 @@ func (w Widget) Readings() (names []string, all bool) {
 	case WidgetMap:
 		names = slices.Clone(w.Streams)
 		if on, _ := w.Options["assets"].(bool); on {
-			names = append(names, AttrPrefix+PathAttribute)
+			names = append(names, AttrPrefix+PathAttribute, AttrPrefix+AreaAttribute)
 		}
 		lat, _ := w.Options["lat"].(string)
 		lon, _ := w.Options["lon"].(string)

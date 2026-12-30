@@ -11,7 +11,7 @@ import { useStale } from '../stale'
 import { bucketSeconds, type TimeWindow } from './timerange'
 import AlertLayer from '../components/AlertLayer.vue'
 import RadarLayer from '../components/RadarLayer.vue'
-import { PATH, PLACE_STREAMS, onEarth, parsePath, placeOf, startMap, type LatLon } from '../map'
+import { AREA, PATH, parseArea, PLACE_STREAMS, onEarth, parsePath, placeOf, startMap, type LatLon } from '../map'
 
 const reader = useReader()
 const router = useRouter()
@@ -72,7 +72,13 @@ async function trail(id: string, by: readonly [string, string]): Promise<[number
   return lat!.filter((b) => at.has(b.ts)).map((b) => [b.value, at.get(b.ts)!])
 }
 
-const located = shallowRef<{ r: LatestRow; at: ReturnType<typeof place>; path: LatLon[] | null }[]>([])
+// Assets can be drawn as a line, or as an area.
+function drawn(r: LatestRow): { path: LatLon[] | null; area: boolean } {
+  if (r.device.kind !== 'asset') return { path: null, area: false }
+  const path = parsePath(r.streams[`attr:${PATH}`]?.value)
+  return path ? { path, area: false } : { path: parseArea(r.streams[`attr:${AREA}`]?.value), area: true }
+}
+const located = shallowRef<{ r: LatestRow; at: ReturnType<typeof place>; path: LatLon[] | null; area: boolean }[]>([])
 let run = 0
 async function load() {
   if (!map || !L.value) return
@@ -88,11 +94,11 @@ async function load() {
     const shownStreams = props.widget.streams ?? []
     const rows = await reader.latestMany({
       ...(src.labels ? { labels: src.labels } : { devices: [props.deviceId] }),
-      streams: [...new Set([...shownStreams, ...(own.value ?? PLACE_STREAMS), ...(props.widget.options?.assets ? [`attr:${PATH}`] : [])])] as string[],
+      streams: [...new Set([...shownStreams, ...(own.value ?? PLACE_STREAMS), ...(props.widget.options?.assets ? [`attr:${PATH}`, `attr:${AREA}`] : [])])] as string[],
       assets: props.widget.options?.assets && !!src.labels,
     })
     const all = rows
-      .map((r) => ({ r, at: place(r), path: r.device.kind === 'asset' ? parsePath(r.streams[`attr:${PATH}`]?.value) : null }))
+      .map((r) => ({ r, at: place(r), ...drawn(r) }))
       // Most assets have no place of their own, which is nothing to point out.
       .filter((x) => x.r.device.kind !== 'asset' || x.at || x.path)
     const lines = all.filter((x): x is typeof x & { path: LatLon[] } => !!x.path)
@@ -105,8 +111,15 @@ async function load() {
     count.value = { placed: placed.length + lines.length, total: all.length, more: rows.more }
     layer.clearLayers()
     const bounds = L.value.latLngBounds([])
-    for (const { r, path } of lines) {
+    for (const { r, path, area } of lines) {
       const look = lookOf(r)
+      if (area) {
+        const field = L.value.polygon(path, { color: '#fff', weight: 2, fillColor: look?.color ?? STALE, fillOpacity: 0.65, className: 'w-map-line' }).addTo(layer)
+        field.bindTooltip(tip(r, look), { sticky: true })
+        field.on('click', () => emit('pick', r.device))
+        bounds.extend(L.value.latLngBounds(path))
+        continue
+      }
       L.value.polyline(path, { color: '#fff', weight: 11, opacity: 0.9, interactive: false }).addTo(layer)
       const line = L.value.polyline(path, { color: look?.color ?? STALE, weight: 7, className: 'w-map-line' }).addTo(layer)
       line.bindTooltip(tip(r, look), { sticky: true })

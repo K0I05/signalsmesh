@@ -6,6 +6,8 @@ import { toNumber } from './widgets/format'
 // The attribute that holds the line an asset is drawn as, as the server
 // knows it (model.PathAttribute).
 export const PATH = 'path'
+// The attribute with the corners of an area, such as a field (model.AreaAttribute).
+export const AREA = 'area'
 export type LatLon = [number, number]
 
 export const onEarth = (lat: unknown, lon: unknown) =>
@@ -17,6 +19,10 @@ export function parsePath(v: unknown): LatLon[] | null {
   if (!Array.isArray(v) || v.length < 2) return null
   return v.every((p) => Array.isArray(p) && p.length === 2 && onEarth(p[0], p[1])) ? (v as LatLon[]) : null
 }
+
+// parseArea does the same for the corners of an area, of which there are three
+// or more.
+export const parseArea = (v: unknown) => (Array.isArray(v) && v.length >= 3 ? parsePath(v) : null)
 
 // The streams or attributes that say where something is.
 export const PAIRS = [['latitude', 'longitude'], ['lat', 'lon'], ['lat', 'lng']] as const

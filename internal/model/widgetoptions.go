@@ -126,7 +126,7 @@ type widgetOptions struct {
 	Controls   []Control        `json:"controls"`
 	GroupBy    string           `json:"groupBy"` // table: one row per value of this label
 	Fn         string           `json:"fn"`
-	Assets     bool             `json:"assets"`    // map: also show assets with the labels
+	Assets     bool             `json:"assets"`    // map, table: also show assets with the labels
 	Incidents  bool             `json:"incidents"` // map: also show open incidents
 	Radar      bool             `json:"radar"`     // map: the weather radar on top
 	Alerts     bool             `json:"alerts"`    // map: official weather alerts

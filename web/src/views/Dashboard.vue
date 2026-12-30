@@ -305,7 +305,7 @@ const followed = computed(() => {
   const ids = new Set(ws.flatMap(devicesOf))
   for (const w of ws) {
     const labels = shownTiles.value[w.id]?.source.labels
-    if (w.type === 'map' && w.options?.assets && labels && Object.keys(labels).length)
+    if (['map', 'table'].includes(w.type) && w.options?.assets && labels && Object.keys(labels).length)
       for (const a of allAssets.value) if (matches(a.labels, labels)) ids.add(a.id)
   }
   if (ws.some((w) => ['alarms', 'approvals', 'incidents'].includes(w.type))) for (const d of allDevices.value) ids.add(d.id)

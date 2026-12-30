@@ -9,6 +9,7 @@ import (
 	"slices"
 
 	"github.com/K0I05/signalsmesh/internal/access"
+	"github.com/K0I05/signalsmesh/internal/farm"
 	"github.com/K0I05/signalsmesh/internal/model"
 	"github.com/K0I05/signalsmesh/internal/store"
 	"github.com/K0I05/signalsmesh/internal/vehicle"
@@ -122,6 +123,14 @@ func (s *Server) saveAttributes(w http.ResponseWriter, r *http.Request, id, scop
 		if _, err := winter.ParseSetup(raw); err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return false
+		}
+	}
+	if scope == store.ScopeServer {
+		if raw, ok := values[farm.SetupKey]; ok {
+			if _, err := farm.ParseSetup(raw); err != nil {
+				writeError(w, http.StatusBadRequest, err.Error())
+				return false
+			}
 		}
 	}
 	err := s.db.SetAttributes(r.Context(), id, scope, values)

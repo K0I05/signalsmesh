@@ -40,6 +40,7 @@ every setting.
 | [Road forecast](docs/road-forecast.md) | ice and grip in the next 24 hours |
 | [Road forecast for a network](docs/road-network.md) | which kilometre freezes first, on a map by the hour |
 | [Winter maintenance](docs/winter-maintenance.md) | when to plow and salt each route, why, and what was done |
+| [Fields and frost](docs/fields-and-frost.md) | which field gets a harmful frost tonight, by crop and growth stage |
 | [Air, water and sea](docs/air-water-sea.md) | air quality indexes, river and lake probes, buoys and tide gauges |
 | [Data quality](docs/data-quality.md) | which readings to trust, and what happens with the others |
 | [Data delivery and uptime](docs/data-delivery.md) | monthly figures for a contract: expected and received, feed, outages |
@@ -1126,6 +1127,39 @@ Plans are made every hour at about seven minutes past, once the roads have their
 
 Reading needs membership of the route's workspace, recording and answering the role editor. A share does not include plans or records.
 
+### Fields and frost
+
+Tonight's frost for fields, by crop and growth stage, and growing degree days. The [guide](docs/fields-and-frost.md) says how to use it
+and how good it is. A field is an asset with the server attribute `field`, and its corners in `area` as `[[latitude, longitude], ...]`,
+three or more:
+
+```json
+{"enabled": true, "crop": "apple", "stage": "full-bloom", "station": "<device>", "low": 1.5, "tz": "America/Halifax", "since": "2026-04-01"}
+```
+
+| Setting | |
+| --- | --- |
+| `crop`, `stage` | from `GET /api/v1/crops`; or `other`, with a `cropName` |
+| `some`, `most` | your own limits in °C for the first and for heavy damage; they replace those of the stage |
+| `station`, `stream` | a device, and its stream with the air temperature if it is not called `temperature`, `drybulb`, `dry_bulb` or `air_temperature` |
+| `low` | how much colder the lowest spot gets on a clear, calm night, 0 to 8 °C |
+| `weather` | `public` (Environment Canada), `nws` or `own` (`PUT /api/v1/devices/{id}/weather-forecast` for the station or the field); left out, the server chooses |
+| `tz` | time zone of its days and nights |
+| `since`, `method`, `base`, `cap` | the day from which degree days count, `average`, `limited`, `sine` or `chu`, and their limits; those of the crop if left out |
+
+The field gets the streams `frost.level` (0 none, 1 advisory, 2 warning, 3 severe), `frost.level_name`, `frost.low`, `frost.wet_bulb`,
+`frost.limit`, `frost.hours` (at or below the limit), `frost.now`, `air.temperature`, `air.wet_bulb`, `air.dew_point`, `air.humidity`, `air.vpd`
+(kPa), `gdd.day` and `gdd.total`. Alarm rules, automations and dashboards can use them.
+
+| | |
+| --- | --- |
+| `GET /api/v1/crops` | the crops with their stages, limits and sources |
+| `GET /api/v1/fields?workspace=` | all fields with their outlook |
+| `GET /api/v1/fields/{id}` | one field with its hours, nights, degree days, and how far off the outlooks were |
+| `GET /api/v1/fields/{id}/days.csv` | the nights and days for a spreadsheet |
+
+Reading needs membership of the field's workspace. A share of a field shows its streams, not its setup or nights.
+
 ### Weather radar
 
 Maps can show the weather radar of North America, a picture every 6 minutes of the last hour and of about the next one: with the button
@@ -1912,7 +1946,7 @@ SignalsMesh mark; the logo files (app tile, mark, favicon, maskable icon) are in
 ## Starter packs
 
 Ready-made device types, flows, alarm rules and dashboards: **environment monitoring**
-(`kind=environment`), **weather station** (`kind=weather-station`), **air quality** (`kind=air-quality`), **water quality** (`kind=water-quality`), **met-ocean** (`kind=met-ocean`, for all three see the [guide](docs/air-water-sea.md)), **road weather** (`kind=road-weather`, with [quality checks](#quality-checks), and a warning before ice where [road forecasts](#road-forecasts) are on), **highway corridor** (`corridor=...`, see below), **road condition warning** (`kind=message-sign`, `kind=road-weather` and more, see its [guide](docs/warnings.md)), **high wind warning** (`kind=wind-warning`, see [High wind warnings](#high-wind-warnings)), **energy metering** (`kind=energy-meter`) and **cold chain**
+(`kind=environment`), **weather station** (`kind=weather-station`), **air quality** (`kind=air-quality`), **water quality** (`kind=water-quality`), **met-ocean** (`kind=met-ocean`, for all three see the [guide](docs/air-water-sea.md)), **road weather** (`kind=road-weather`, with [quality checks](#quality-checks), and a warning before ice where [road forecasts](#road-forecasts) are on), **fields and frost** (`kind=field`, see its [guide](docs/fields-and-frost.md)), **highway corridor** (`corridor=...`, see below), **road condition warning** (`kind=message-sign`, `kind=road-weather` and more, see its [guide](docs/warnings.md)), **high wind warning** (`kind=wind-warning`, see [High wind warnings](#high-wind-warnings)), **energy metering** (`kind=energy-meter`) and **cold chain**
 (`kind=cold-storage`). **Roadside equipment types** only has device types, for message signs, vehicle detectors, traffic counters, ramp meters, street lighting, roadside units, signals, field masters, beacons and cameras. A pack works on every device in the workspace with its label. Install from the
 web app or `smctl packs install cold-chain my-site`.
 
@@ -2006,6 +2040,7 @@ smctl devices import hangar-7 -f devices.csv -o tokens.csv
 smctl sync pull ./config            # one <slug>.yaml per workspace, ready for Git
 smctl sync push ./config --dry-run  # exit code 2 when there are changes
 smctl truck-sim --path "44.65,-63.57 44.70,-63.60"  # plays the GPS tracker of a plow truck
+smctl farm-sim hangar-7 --at 45.10,-64.40  # sets up a small farm and plays its weather station through a frost night
 smctl import-thingsboard --url https://tb.example.com --workspace acme --history 720h
 ```
 
@@ -2360,6 +2395,11 @@ Water quality and Met-ocean use them, see the [guide](docs/air-water-sea.md).
 | `seaState(height)` | WMO sea state, 0 to 9, from the significant wave height in m |
 | `waveSteepness(height, period)` | Height of the waves over their length in deep water |
 | `icing(wind, air, water, freezes)` | Overland's index for ice from spray on vessels: above 0 light, from 22.4 moderate, 53.3 heavy, 83 extreme. Water freezes at -1.7 °C if left out |
+| `dewPoint(air, humidity)` | Dew point in °C from °C and % |
+| `wetBulb(air, humidity, pressure)` | Wet bulb temperature in °C, as in FAO-56; 1013 hPa if left out |
+| `vpd(air, humidity)` | Vapour pressure deficit in kPa |
+| `degreeDays(low, high, base, cap)` | Growing degree days of a day, from its lowest and highest temperature. With a cap, both are first brought within base and cap, as is usual for corn |
+| `cornHeatUnits(low, high)` | Corn heat units of a day, as in Ontario |
 
 A `window` reaches back 366 days at most and has the newest 1,000 values, so give long ones a stream with one value an hour or a day.
 
@@ -2656,6 +2696,7 @@ internal/dnp3        DNP3 master over TCP (events, present values, select and op
 internal/bacnet      BACnet/IP client (Who-Is, ReadProperty(Multiple), WriteProperty, segmentation) and test device
 internal/ntcip       NTCIP client for signs, detectors, counters, ramp meters, weather stations, lighting and roadside units, and test device
 internal/vehicle     trips of vehicles, and their passes over roads
+internal/farm        crops and their limits, frost outlook, wet bulb, degree days
 internal/tracker     GPS trackers that connect themselves (Teltonika Codec 8 and 8 Extended)
 internal/signalperf  event logs of traffic signals and the measures worked out from them
 internal/onvif       ONVIF client: finding cameras, their pictures and streams, pan, tilt and zoom

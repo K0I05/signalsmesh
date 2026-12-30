@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/K0I05/signalsmesh/internal/access"
+	"github.com/K0I05/signalsmesh/internal/farm"
 	"github.com/K0I05/signalsmesh/internal/model"
 	"github.com/K0I05/signalsmesh/internal/store"
 	"github.com/K0I05/signalsmesh/internal/vehicle"
@@ -54,7 +55,7 @@ var positions = [][2]string{{"latitude", "longitude"}, {"lat", "lon"}, {"lat", "
 // PositionStreams and PositionNotes are what an Index needs to place things.
 var (
 	PositionStreams = []string{"latitude", "longitude", "lat", "lon", "lng"}
-	PositionNotes   = append(slices.Clone(PositionStreams), model.PathAttribute, vehicle.SetupKey)
+	PositionNotes   = append(slices.Clone(PositionStreams), model.PathAttribute, model.AreaAttribute, vehicle.SetupKey)
 )
 
 // setScopes are the scopes of attributes that people set, the one that counts
@@ -78,6 +79,7 @@ type Item struct {
 
 	at      *Place // where it is on the map
 	path    []Place
+	area    bool     // path goes around it
 	sent    *Place   // where it says it is, in streams
 	streams []string // those
 	sentAt  time.Time
@@ -201,6 +203,16 @@ func (it *Item) place(streams map[string]store.Point, notes map[string]store.Att
 			it.path = line(a.Value)
 		}
 	}
+	for _, scope := range setScopes {
+		if a, ok := notes[scope+"/"+model.AreaAttribute]; ok && it.path == nil {
+			if ring, err := farm.ParseArea(a.Value); err == nil {
+				it.path, it.area = line(a.Value), true
+				lat, lon := farm.Middle(ring)
+				it.at = &Place{lat, lon}
+				return
+			}
+		}
+	}
 	if it.path != nil {
 		middle := it.path[len(it.path)/2]
 		it.at = &middle
@@ -242,6 +254,9 @@ func PlaceOf(streams map[string]store.Point, notes map[string]store.Attribute) *
 func LineOf(notes map[string]store.Attribute) []Place {
 	var it Item
 	it.place(nil, notes)
+	if it.area {
+		return nil
+	}
 	return it.path
 }
 

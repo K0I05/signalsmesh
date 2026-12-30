@@ -57,6 +57,15 @@ func TestAirAndWater(t *testing.T) {
 		{"aqhi(40, none, 10)", math.NaN(), 0},
 		{"aqhi(minutes, 0, 0)", 1, 0},
 		// The table of the BC Centre for Disease Control.
+		// FAO-56, example 7: a psychrometer at 1200 m (87.9 kPa) with 25.6 and 19.5 °C, thus 1.91 kPa of vapour, which is 58.2 %.
+		{"wetBulb(25.6, 58.2, 879)", 19.5, 0.05},
+		{"wetBulb(20, 50)", 13.7, 0.2}, // Stull (2011)
+		{"wetBulb(-3, 100)", -3, 0.01}, {"wetBulb(0, 40)", -3.43, 0.01}, {"wetBulb(20, 0)", math.NaN(), 0},
+		{"dewPoint(20, 50)", 9.27, 0.02}, {"dewPoint(10, 100)", 10, 0.001}, {"dewPoint(10, 0)", math.NaN(), 0},
+		{"vpd(25, 50)", 1.584, 0.001}, {"vpd(25, 100)", 0, 0.001},
+		// The Ontario ministry's example for the European corn borer, and its formula for heat units.
+		{"degreeDays(15, 28, 10)", 11.5, 0.001}, {"degreeDays(2, 9, 10)", 0, 0}, {"degreeDays(15, 40, 10, 30)", 12.5, 0.001},
+		{"cornHeatUnits(15, 28)", 25.9, 0.02}, {"cornHeatUnits(2, 9)", 0, 0},
 		{"aqhiSmoke(0)", 1, 0}, {"aqhiSmoke(10)", 1, 0}, {"aqhiSmoke(51)", 6, 0}, {"aqhiSmoke(60.0000001)", 6, 0}, {"aqhiSmoke(61)", 7, 0}, {"aqhiSmoke(101)", 11, 0},
 
 		// The USGS tables for fresh water at sea level.

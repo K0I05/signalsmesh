@@ -2,7 +2,7 @@
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import type * as Leaflet from 'leaflet'
 import { api, type Incident } from '../api'
-import { PATH, PLACE_STREAMS, onEarth, parsePath, placeOf, startMap, type LatLon } from '../map'
+import { AREA, PATH, PLACE_STREAMS, onEarth, parseArea, parsePath, placeOf, startMap, type LatLon } from '../map'
 
 // Where an incident is, among the devices and road segments that share a
 // label with it. While placing, a click says where.
@@ -35,7 +35,7 @@ async function neighbours(fit = false) {
   const mine = ++run
   const lists = await Promise.all(
     Object.entries(props.incident.labels).map(([k, v]) =>
-      api.latestMany({ labels: { [k]: v }, streams: [...PLACE_STREAMS, `attr:${PATH}`], assets: true }).catch(() => []),
+      api.latestMany({ labels: { [k]: v }, streams: [...PLACE_STREAMS, `attr:${PATH}`, `attr:${AREA}`], assets: true }).catch(() => []),
     ),
   )
   if (mine !== run || !lib || !map || !around) return
@@ -44,7 +44,9 @@ async function neighbours(fit = false) {
   for (const { device, streams } of new Map(lists.flat().map((r) => [r.device.id, r])).values()) {
     const path = device.kind === 'asset' ? parsePath(streams[`attr:${PATH}`]?.value) : null
     const { lat, lon } = placeOf(streams) ?? {}
-    if (path) lib.polyline(path, { color: '#829ab1', weight: 6, opacity: 0.8 }).bindTooltip(textBox(device.name), { sticky: true }).addTo(around)
+    const area = !path && device.kind === 'asset' ? parseArea(streams[`attr:${AREA}`]?.value) : null
+    if (area) lib.polygon(area, { color: '#829ab1', weight: 2, fillOpacity: 0.25 }).bindTooltip(textBox(device.name), { sticky: true }).addTo(around)
+    else if (path) lib.polyline(path, { color: '#829ab1', weight: 6, opacity: 0.8 }).bindTooltip(textBox(device.name), { sticky: true }).addTo(around)
     else if (onEarth(lat, lon))
       lib.circleMarker([lat as number, lon as number], { radius: 7, color: '#fff', weight: 2, fillOpacity: 1, fillColor: props.uses.includes(device.id) ? '#f2a600' : '#829ab1' })
         .bindTooltip(textBox(device.name)).addTo(around)

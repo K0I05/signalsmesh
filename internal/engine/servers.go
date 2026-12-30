@@ -204,7 +204,7 @@ func jobs() []string {
 		out = append(out, "roads/"+strconv.Itoa(i))
 	}
 	for i := range roadParts {
-		out = append(out, "stretches/"+strconv.Itoa(i), "winter/"+strconv.Itoa(i))
+		out = append(out, "stretches/"+strconv.Itoa(i), "winter/"+strconv.Itoa(i), "fields/"+strconv.Itoa(i))
 	}
 	for i := range fleetParts {
 		out = append(out, "vehicles/"+strconv.Itoa(i))
@@ -376,6 +376,9 @@ func (e *Engine) job(ctx context.Context, name string) error {
 	if _, err := fmt.Sscanf(name, "winter/%d", &part); err == nil {
 		return e.runWinter(ctx, part, roadParts)
 	}
+	if _, err := fmt.Sscanf(name, "fields/%d", &part); err == nil {
+		return e.runFields(ctx, part, roadParts)
+	}
 	if _, err := fmt.Sscanf(name, "vehicles/%d", &part); err == nil {
 		return e.runVehicles(ctx, part, fleetParts)
 	}
@@ -405,6 +408,9 @@ func (e *Engine) cleanUp(ctx context.Context) error {
 		return err
 	}
 	if err := e.db.PruneRoadForecasts(ctx, now); err != nil {
+		return err
+	}
+	if err := e.db.PruneFields(ctx, now); err != nil {
 		return err
 	}
 	return e.db.PruneSignalEvents(ctx, now, e.KeepSignals)

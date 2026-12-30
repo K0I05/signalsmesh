@@ -137,6 +137,7 @@ function setZoneFrom(i: number, e: Event) {
       Water: <code>oxygenSaturation(temp, salinity, pressure)</code>, <code>salinity(conductivity, temp)</code>,
       <code>freeAmmonia(total, ph, temp)</code>, <code>waterQuality(values, lowest, highest, ...)</code>.
       Sea: <code>seaState(height)</code>, <code>waveSteepness(height, period)</code>, <code>icing(wind, air, water)</code>.
+      Fields: <code>wetBulb(air, humidity)</code>, <code>dewPoint(air, humidity)</code>, <code>vpd(air, humidity)</code>, <code>degreeDays(low, high, base, cap)</code>, <code>cornHeatUnits(low, high)</code>.
       Their units are in the README. The starter packs Air quality, Water quality and Met-ocean show them in use.
     </details>
     <div class="full"><div class="field">Inputs</div><InputsEditor v-model="spec.inputs" /></div>

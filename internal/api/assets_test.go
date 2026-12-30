@@ -69,6 +69,13 @@ func TestAssetsOnMaps(t *testing.T) {
 	if names(rows) != "East,station" || len(rows[0]["streams"].(map[string]any)) != 1 {
 		t.Errorf("%v", rows)
 	}
+	// So does a table.
+	d := e.root.must(201, "POST", "/api/v1/dashboards", map[string]any{"workspaceId": ws, "name": "Table", "spec": map[string]any{"widgets": []any{map[string]any{"id": "t", "type": "table",
+		"x": 0, "y": 0, "w": 6, "h": 4, "streams": []string{"hazard_level"}, "source": map[string]any{"labels": map[string]string{"corridor": "102"}}, "options": map[string]any{"assets": true}}}}})["id"].(string)
+	g := e.root.must(201, "POST", "/api/v1/grants", map[string]any{"ownerWorkspace": ws, "resourceId": d, "granteeKind": "public", "permissions": []string{"read_data"}})
+	if got := names(items(anon.must(200, "GET", "/api/v1/shared/"+g["linkToken"].(string)+lq, nil))); got != "East,station" {
+		t.Error("a table with assets tells of", got)
+	}
 	page := stringify(anon.must(200, "GET", both, nil))
 	if !strings.Contains(page, "East") || strings.Contains(page, "private") || strings.Contains(page, "Depot") || strings.Contains(page, "Foreign") {
 		t.Error(page)
