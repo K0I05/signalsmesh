@@ -62,6 +62,7 @@ them, and **?** on a page opens the guide about that page.
 | know when to plow and salt | [Winter maintenance](winter-maintenance.md) |
 | know when a brook gets onto the road, and warn drivers | [Floods](floods.md) |
 | see where there is room to park, and when a street is usually full | [Parking](parking.md) |
+| empty only the waste bins that need it | [Waste bins](waste-bins.md) |
 | know which field gets frost tonight | [Fields and frost](fields-and-frost.md) |
 | know when to water a field, and do it | [Irrigation](irrigation.md) |
 | be called when a fan in the barn stops | [Livestock barns](barns.md) |

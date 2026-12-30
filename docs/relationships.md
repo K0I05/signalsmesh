@@ -77,7 +77,8 @@ smctl city-sim my-workspace
 ```
 
 It also sets up a town hall whose heating runs all weekend, for the page [Buildings](buildings.md), a brook that gets onto a road
-in heavy rain, for the page [Floods](floods.md), and a street and a lot for the page [Parking](parking.md).
+in heavy rain, for the page [Floods](floods.md), a street and a lot
+for the page [Parking](parking.md), and bins for the page [Waste bins](waste-bins.md).
 
 Its ice warms far faster than real ice, so that you don't have to wait. Everything that the program adds is labelled `town=simulated`, so use a
 workspace of its own.

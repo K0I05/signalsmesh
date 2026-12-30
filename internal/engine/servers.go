@@ -205,7 +205,7 @@ func jobs() []string {
 		out = append(out, "roads/"+strconv.Itoa(i))
 	}
 	for i := range roadParts {
-		out = append(out, "stretches/"+strconv.Itoa(i), "winter/"+strconv.Itoa(i), "fields/"+strconv.Itoa(i), "buildings/"+strconv.Itoa(i), "floods/"+strconv.Itoa(i), "parkings/"+strconv.Itoa(i))
+		out = append(out, "stretches/"+strconv.Itoa(i), "winter/"+strconv.Itoa(i), "fields/"+strconv.Itoa(i), "buildings/"+strconv.Itoa(i), "floods/"+strconv.Itoa(i), "parkings/"+strconv.Itoa(i), "waste/"+strconv.Itoa(i))
 	}
 	for i := range fleetParts {
 		out = append(out, "vehicles/"+strconv.Itoa(i))
@@ -385,6 +385,9 @@ func (e *Engine) job(ctx context.Context, name string) error {
 	if _, err := fmt.Sscanf(name, "buildings/%d", &part); err == nil {
 		return e.runBuildings(ctx, part, roadParts)
 	}
+	if _, err := fmt.Sscanf(name, "waste/%d", &part); err == nil {
+		return e.runWaste(ctx, part, roadParts)
+	}
 	if _, err := fmt.Sscanf(name, "parkings/%d", &part); err == nil {
 		return e.runParkings(ctx, part, roadParts)
 	}
@@ -429,6 +432,9 @@ func (e *Engine) cleanUp(ctx context.Context) error {
 		return err
 	}
 	if err := e.db.PruneParkings(ctx, now); err != nil {
+		return err
+	}
+	if err := e.db.PruneWaste(ctx, now); err != nil {
 		return err
 	}
 	if err := e.db.PruneFloods(ctx, now); err != nil {

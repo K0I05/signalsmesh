@@ -57,6 +57,7 @@ every setting. Both are in the app as well, under **Help and guides**, and work 
 | [Weather alerts](docs/weather-alerts.md) | official alerts of Canada and the US on your roads: alarms, emails, sign messages |
 | [Floods](docs/floods.md) | when water gets onto a road, signs before it does |
 | [Parking](docs/parking.md) | free spaces now, how full each street and lot usually is, cars that stay too long |
+| [Waste bins](docs/waste-bins.md) | when each bin will be full, and a round of those that need it |
 | [Fields and frost](docs/fields-and-frost.md) | which field gets a harmful frost tonight, by crop and growth stage |
 | [Irrigation](docs/irrigation.md) | when a field needs water, how much, and a valve that a person opens |
 | [Livestock barns](docs/barns.md) | heat stress, stale air, fans, power and water, with a call when a fan stops |
@@ -1280,6 +1281,39 @@ The place gets the streams `parking.free`, `parking.taken`, `parking.used` (% ta
 Reading needs membership of the place's workspace. A share of a place shows its streams, not its settings or spaces. Hours are kept for
 three years.
 
+### Waste bins
+
+When each bin will be full, and a round of those that need it. The [guide](docs/waste-bins.md) says how to use it. An area is an asset with
+the server attribute `waste`:
+
+```json
+{"enabled": true, "bins": {"waste": "waterfront"}, "stream": "distance", "empty": 120, "full": 20, "limit": 80, "ahead": 1,
+ "start": [44.656, -63.603], "tz": "America/Halifax"}
+```
+
+| Setting | |
+| --- | --- |
+| `bins` | the labels of the sensors in the bins, up to 10, in the workspace of the area or one inside it; 5,000 bins at most |
+| `stream` | how full a bin is, in %, or the distance down to the waste |
+| `empty`, `full` | for a distance: what the sensor reads in an empty bin and in a full one, in its own unit |
+| `limit` | from how many % full a bin is to be emptied, 10 to 100 (80) |
+| `ahead` | a round also has the bins that reach the limit within so many days, 0 to 14 (1) |
+| `start` | where the truck sets out, latitude and longitude |
+| `tz` | the time zone of the area |
+
+The area gets the streams `waste.bins`, `waste.due` (at the limit), `waste.soon` (on the next round), `waste.full` (95 % or more),
+`waste.silent` (nothing sent for 50 hours) and `waste.average` (% full).
+
+| | |
+| --- | --- |
+| `GET /api/v1/waste-areas?workspace=` | all areas with their state |
+| `GET /api/v1/waste-areas/{id}?ahead=3` | one area with its bins, the round and when bins were emptied in the last 90 days |
+| `GET /api/v1/waste-areas/{id}/round.csv?ahead=3` | the stops of the round in order |
+| `GET /api/v1/waste-areas/{id}/emptied.csv` | when bins were emptied in the last year |
+
+Reading needs membership of the area's workspace. A share of an area shows its streams, not its settings or bins. When bins were emptied is
+kept for three years.
+
 ### Buildings
 
 What runs although a building is closed, and what its energy costs. The [guide](docs/buildings.md) says how to use it. A building is an
@@ -2191,7 +2225,7 @@ SignalsMesh mark; the logo files (app tile, mark, favicon, maskable icon) are in
 ## Starter packs
 
 Ready-made device types, flows, alarm rules and dashboards ([guide](docs/starter-packs.md)): **environment monitoring**
-(`kind=environment`), **weather station** (`kind=weather-station`), **air quality** (`kind=air-quality`), **water quality** (`kind=water-quality`), **met-ocean** (`kind=met-ocean`, for all three see the [guide](docs/air-water-sea.md)), **road weather** (`kind=road-weather`, with [quality checks](#quality-checks), and a warning before ice where [road forecasts](#road-forecasts) are on), **fields and frost** (`kind=field`, see its [guide](docs/fields-and-frost.md)), **irrigation** (`kind=field`, `kind=irrigation-valve`, `kind=irrigation-meter` and `kind=soil-probe`, see its [guide](docs/irrigation.md)), **flood warning** (`kind=flood-point` and `kind=water-level`, see its [guide](docs/floods.md)), **parking** (`kind=parking`, and the same `guide` for a place and its signs, see its [guide](docs/parking.md)), **livestock barns** (`kind=barn-climate`, `kind=barn-fan`, `kind=barn-power` and `kind=barn-water`, see its [guide](docs/barns.md)), **highway corridor** (`corridor=...`, see below), **road condition warning** (`kind=message-sign`, `kind=road-weather` and more, see its [guide](docs/warnings.md)), **high wind warning** (`kind=wind-warning`, see [High wind warnings](#high-wind-warnings)), **energy metering** (`kind=energy-meter`, with `grid=north-america` for 120 V), **weather radar** (`kind=road-segment`, see its [guide](docs/weather-radar.md)), **weather alert signs** (the same `site` for a road and its signs, see [Weather alerts](docs/weather-alerts.md#messages-on-signs)), **ice arena** (`kind=brine-pump`, `kind=chiller`, `kind=ice-sensor` and `kind=switchboard`, see [Relationships](docs/relationships.md)), **municipal building** (`kind=building`, see [Buildings](docs/buildings.md)), **heating and ventilation faults** (`kind=air-handler`, `kind=boiler` and `kind=thermostat`, see [Buildings](docs/buildings.md#find-what-is-broken)) and **cold chain**
+(`kind=environment`), **weather station** (`kind=weather-station`), **air quality** (`kind=air-quality`), **water quality** (`kind=water-quality`), **met-ocean** (`kind=met-ocean`, for all three see the [guide](docs/air-water-sea.md)), **road weather** (`kind=road-weather`, with [quality checks](#quality-checks), and a warning before ice where [road forecasts](#road-forecasts) are on), **fields and frost** (`kind=field`, see its [guide](docs/fields-and-frost.md)), **irrigation** (`kind=field`, `kind=irrigation-valve`, `kind=irrigation-meter` and `kind=soil-probe`, see its [guide](docs/irrigation.md)), **flood warning** (`kind=flood-point` and `kind=water-level`, see its [guide](docs/floods.md)), **parking** (`kind=parking`, and the same `guide` for a place and its signs, see its [guide](docs/parking.md)), **waste bins** (`kind=waste-bin` and `kind=waste-area`, see its [guide](docs/waste-bins.md)), **livestock barns** (`kind=barn-climate`, `kind=barn-fan`, `kind=barn-power` and `kind=barn-water`, see its [guide](docs/barns.md)), **highway corridor** (`corridor=...`, see below), **road condition warning** (`kind=message-sign`, `kind=road-weather` and more, see its [guide](docs/warnings.md)), **high wind warning** (`kind=wind-warning`, see [High wind warnings](#high-wind-warnings)), **energy metering** (`kind=energy-meter`, with `grid=north-america` for 120 V), **weather radar** (`kind=road-segment`, see its [guide](docs/weather-radar.md)), **weather alert signs** (the same `site` for a road and its signs, see [Weather alerts](docs/weather-alerts.md#messages-on-signs)), **ice arena** (`kind=brine-pump`, `kind=chiller`, `kind=ice-sensor` and `kind=switchboard`, see [Relationships](docs/relationships.md)), **municipal building** (`kind=building`, see [Buildings](docs/buildings.md)), **heating and ventilation faults** (`kind=air-handler`, `kind=boiler` and `kind=thermostat`, see [Buildings](docs/buildings.md#find-what-is-broken)) and **cold chain**
 (`kind=cold-storage`). **Roadside equipment types** only has device types, for message signs, vehicle detectors, traffic counters, ramp meters, street lighting, roadside units, signals, field masters, beacons and cameras. A pack works on every device in the workspace with its label. Install from the
 web app or `smctl packs install cold-chain my-site`.
 
@@ -2286,7 +2320,7 @@ smctl sync pull ./config            # one <slug>.yaml per workspace, ready for G
 smctl sync push ./config --dry-run  # exit code 2 when there are changes
 smctl truck-sim --path "44.65,-63.57 44.70,-63.60"  # plays the GPS tracker of a plow truck
 smctl farm-sim hangar-7 --at 45.10,-64.40  # sets up a small farm and plays its weather station through a frost night
-smctl city-sim hangar-7                    # sets up a small town and plays a pump that stops, heating that runs all weekend, a flood and parking that fills up
+smctl city-sim hangar-7                    # sets up a small town and plays a pump that stops, heating that runs all weekend, a flood, parking and waste bins that fill up
 smctl barn-sim hangar-7                    # sets up a small dairy barn on a hot day and plays a fan that stops
 smctl import-thingsboard --url https://tb.example.com --workspace acme --history 720h
 ```

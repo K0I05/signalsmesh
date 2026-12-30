@@ -893,6 +893,29 @@ export interface ParkingReport extends Parking {
   canEdit: boolean
 }
 
+// Waste bins: how full they are, when they will be full, and a round.
+export interface WasteSettings {
+  enabled: boolean
+  bins: Record<string, string> // labels
+  stream: string
+  empty?: number // what a sensor of distances reads
+  full?: number
+  limit?: number // % full
+  ahead?: number // days
+  start?: [number, number]
+  tz?: string
+}
+export interface WasteState { time: string; bins: number; due: number; soon: number; full: number; silent: number; average: number }
+export interface WasteArea { id: string; name: string; workspaceId: string; setup?: WasteSettings; state?: WasteState; problem?: string }
+export interface WasteBin { id: string; name: string; known: boolean; fill: number; seen?: string; pace?: number; due?: string; emptied?: string; doubt?: number; position?: [number, number] }
+export interface WasteReport extends WasteArea {
+  bins: WasteBin[]
+  round: { ahead: number; stops: string[]; nowhere: string[]; metres: number; all: number }
+  emptied: { device: string; time: string; before: number; after: number; days?: number }[]
+  pending?: boolean
+  canEdit: boolean
+}
+
 // Buildings: when they are open, what runs although they are closed, and their
 // energy.
 export interface BuildingPoint { device: string; stream: string }
@@ -3203,6 +3226,10 @@ export const api = {
   parkings: (ws: string) => items<Parking>(`/api/v1/parkings?workspace=${ws}`),
   parking: (id: string) => request<ParkingReport>(`/api/v1/parkings/${id}`),
   parkingHoursCsv: (id: string) => requestText(`/api/v1/parkings/${id}/hours.csv`),
+  wasteAreas: (ws: string) => items<WasteArea>(`/api/v1/waste-areas?workspace=${ws}`),
+  wasteArea: (id: string, ahead?: number) => request<WasteReport>(`/api/v1/waste-areas/${id}${ahead === undefined ? '' : `?ahead=${ahead}`}`),
+  wasteRoundCsv: (id: string, ahead: number) => requestText(`/api/v1/waste-areas/${id}/round.csv?ahead=${ahead}`),
+  wasteEmptiedCsv: (id: string) => requestText(`/api/v1/waste-areas/${id}/emptied.csv`),
   buildings: (ws: string) => request<{ items: Building[]; span: number }>(`/api/v1/buildings?workspace=${ws}`),
   building: (id: string) => request<BuildingReport>(`/api/v1/buildings/${id}`),
   floors: (id: string) => request<Floors>(`/api/v1/buildings/${id}/floors`),

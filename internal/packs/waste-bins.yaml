@@ -1,0 +1,41 @@
+apiVersion: signalsmesh/v1
+# Areas are set up on the page Waste bins. The server works out when each bin will be full; see docs/waste-bins.md.
+deviceTypes:
+- name: Waste bin sensor
+  description: Says how full a bin is. Give all bins that one truck empties the same label, such as waste=waterfront. A sensor that reads the distance down to the waste works too.
+  spec:
+    strict: false
+    streams:
+    - {name: fill, type: number, unit: "%"}
+    - {name: temperature, type: number, unit: "°C"}
+    - {name: battery, type: number, unit: "%"}
+alarmRules:
+- name: Bins are full to the brim
+  spec:
+    source: {labels: {kind: waste-area}, stream: waste.full}
+    assets: true
+    condition: {op: gte, value: 1}
+    severity: minor
+- name: Bins without readings
+  spec:
+    # Many sensors only send once a day, so the server waits 50 hours.
+    source: {labels: {kind: waste-area}, stream: waste.silent}
+    assets: true
+    condition: {op: gte, value: 1}
+    severity: minor
+- name: Bin is hot
+  spec:
+    # Something may be burning in it. The sun alone does not make a bin this hot.
+    source: {labels: {kind: waste-bin}, stream: temperature}
+    condition: {op: gte, value: 70}
+    severity: critical
+dashboards:
+- name: Waste bins
+  spec:
+    range: 7d
+    widgets:
+    - {id: map, type: map, title: Bins, x: 0, y: 0, w: 7, h: 5, source: {labels: {kind: waste-bin}}, streams: [fill],
+      options: {staleAfter: 50h, rules: '>= 95 #c4252b "Full to the brim", >= 80 #b86e00 "To be emptied", < 80 #2e9e5b "Room"'}}
+    - {id: alarms, type: alarms, title: Open alarms, x: 7, y: 0, w: 5, h: 5, source: {}}
+    - {id: areas, type: table, title: Areas, x: 0, y: 5, w: 12, h: 3, source: {labels: {kind: waste-area}}, streams: [waste.bins, waste.due, waste.soon, waste.full, waste.silent, waste.average], options: {assets: true, names: {waste.bins: Bins, waste.due: To be emptied, waste.soon: On the next round, waste.full: Full to the brim, waste.silent: Silent, waste.average: "Full on average, %"}}}
+    - {id: fill, type: chart, title: How full (%), x: 0, y: 8, w: 12, h: 4, source: {labels: {kind: waste-bin}}, streams: [fill]}
