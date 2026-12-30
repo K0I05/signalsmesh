@@ -4,6 +4,7 @@ import type * as Leaflet from 'leaflet'
 import { api, type MapRoad, type StretchMap } from '../api'
 import { startMap } from '../map'
 import { CONDITION, dayTime, km, mapColor } from '../road'
+import { current } from '../workspace'
 import RadarLayer from './RadarLayer.vue'
 
 // All roads, coloured by what is expected on them at an hour.
@@ -97,6 +98,6 @@ watch(() => [props.time, props.road, props.picked], paint)
 <template>
   <div class="landing-map">
     <div ref="el" class="landing-map-box"></div>
-    <RadarLayer v-if="started" :lib="started.lib" :map="started.map" />
+    <RadarLayer v-if="started" :lib="started.lib" :map="started.map" :workspace="current" />
   </div>
 </template>

@@ -184,6 +184,7 @@ function removeControl(i: number) {
     <label v-if="widget.source.labels" class="check"><input type="checkbox" :checked="o.assets" @change="set({ assets: flag($event) })" /> Also show assets with these labels, such as stretches of road</label>
     <label class="check"><input type="checkbox" :checked="o.incidents" @change="set({ incidents: flag($event) })" /> Also show open incidents</label>
     <label class="check"><input type="checkbox" :checked="o.radar" @change="set({ radar: flag($event) })" /> Weather radar on top (North America)</label>
+    <label class="check"><input type="checkbox" :checked="o.alerts" @change="set({ alerts: flag($event) })" /> Official weather alerts, as chosen under Weather</label>
   </template>
 
   <label v-if="widget.type === 'chart' && o.style === 'category'">

@@ -7,7 +7,7 @@ import { useReader } from '../reader'
 
 // The weather radar on a map: the last hour, and where it is going in the
 // next one. It starts with a button, or at once where the tile says so.
-const props = defineProps<{ lib: typeof Leaflet; map: Leaflet.Map; always?: boolean }>()
+const props = defineProps<{ lib: typeof Leaflet; map: Leaflet.Map; always?: boolean; workspace?: string }>()
 const reader = useReader()
 
 const KEY = 'signalsmesh.radar'
@@ -36,8 +36,10 @@ const words = computed(() => {
 
 async function load() {
   try {
-    const got = await reader.radar()
+    const got = await reader.radar(props.workspace)
     info.value = got
+    // Another workspace may have pictures of another service.
+    if (got.pictures?.length && !got.pictures.includes(picture.value)) picture.value = got.pictures[0]!
     if (!gone) problem.value = got.enabled ? (got.problem ?? '') : ''
   } catch (e) {
     problem.value = (e as Error).message
@@ -104,6 +106,7 @@ function toggle() {
   localStorage.setItem(KEY, on.value ? 'on' : 'off')
   playing.value = false
 }
+watch(() => props.workspace, () => on.value && load())
 let timer = 0
 watch(on, (v) => {
   clearInterval(timer)
@@ -130,18 +133,19 @@ const kinds = computed(() => [...new Set(steps.value.map((s) => s.kind!))].map((
       <button type="button" class="radar-play" :aria-label="playing ? 'Pause' : 'Play'" @click="playing = !playing">{{ playing ? '❚❚' : '▶' }}</button>
       <input :key="frames.length" type="range" min="0" :max="frames.length - 1" :value="index" aria-label="Time of the radar picture" :aria-valuetext="`${clock(shown.time)}, ${words}`" @input="((playing = false), step(Number(($event.target as HTMLInputElement).value)))" />
       <span class="radar-time" :class="{ ahead: shown.ahead }"><b>{{ clock(shown.time) }}</b> {{ words }}</span>
-      <select v-model="picture" aria-label="What the radar shows"><option v-for="(p, k) in PICTURES" :key="k" :value="k">{{ p.name }}</option></select>
+      <select v-model="picture" aria-label="What the radar shows"><option v-for="k in info.pictures ?? []" :key="k" :value="k">{{ PICTURES[k].name }}</option></select>
       <button type="button" class="link" :aria-expanded="legend" @click="legend = !legend">Colours</button>
       <div v-if="legend" class="radar-legend">
         <template v-if="picture === 'type'"><p class="radar-scale"><span v-for="k in kinds" :key="k.name"><i v-for="c in k.colors" :key="c" :style="{ background: c }"></i>{{ k.name }}</span></p><p class="hint">Darker is heavier.</p></template>
         <template v-else>
           <p class="radar-scale"><span v-for="s in steps" :key="s.from"><i :style="{ background: s.color }"></i>{{ s.from }}</span> {{ PICTURES[picture].unit }}</p>
-          <p class="hint">{{ picture === 'rain' ? 'As if all of it were rain.' : 'As if all of it were snow.' }} “Rain or snow?” tells which it is. Between the steps, the colours blend.</p>
+          <p v-if="picture === 'reflectivity'" class="hint">The stronger the echo, the more falls. This picture does not tell rain from snow.</p>
+          <p v-else class="hint">{{ picture === 'rain' ? 'As if all of it were rain.' : 'As if all of it were snow.' }} “Rain or snow?” tells which it is. Between the steps, the colours blend.</p>
         </template>
         <p class="hint"><a :href="info.creditUrl" target="_blank" rel="noopener">{{ info.credit }}</a></p>
       </div>
     </template>
-    <span v-else-if="on && info && !info.enabled" class="hint">This server does not use the weather radar.</span>
+    <span v-else-if="on && info && !info.enabled" class="hint">{{ info.source === 'off' ? 'The radar is switched off in this workspace.' : 'This server does not use the weather radar.' }}</span>
     <span v-if="on && problem" class="radar-problem" role="status">{{ problem }}</span>
   </div>
 </template>

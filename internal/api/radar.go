@@ -17,8 +17,10 @@ import (
 	"github.com/K0I05/signalsmesh/internal/engine"
 	"github.com/K0I05/signalsmesh/internal/geomet"
 	"github.com/K0I05/signalsmesh/internal/model"
+	"github.com/K0I05/signalsmesh/internal/nexrad"
 	"github.com/K0I05/signalsmesh/internal/radar"
 	"github.com/K0I05/signalsmesh/internal/store"
+	"github.com/K0I05/signalsmesh/internal/wxalert"
 )
 
 const (
@@ -43,6 +45,10 @@ type radarMaps struct {
 	listAt time.Time
 	failed error
 	asking sync.Mutex // for the list
+
+	us       time.Time // the newest picture of the United States
+	usAt     time.Time
+	usFailed error
 }
 
 type radarTile struct {
@@ -101,6 +107,34 @@ func (s *Server) radarList(ctx context.Context) (geomet.Radar, error) {
 	return l, err
 }
 
+// usRadar returns the time of the newest picture of the United States.
+func (s *Server) usRadar(ctx context.Context) (time.Time, error) {
+	m := s.radar
+	m.asking.Lock()
+	defer m.asking.Unlock()
+	if age := s.now().Sub(m.usAt); age < 0 || age >= radarFresh {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), radarWait)
+		defer cancel()
+		m.us, m.usFailed = s.eng.Nexrad.Newest(ctx)
+		if m.usAt = s.now(); m.usFailed != nil {
+			slog.Warn("no US radar for maps", "err", m.usFailed)
+		}
+	}
+	return m.us, m.usFailed
+}
+
+// radarSource is where the pictures come from that a workspace chose, or
+// that a visitor's dashboard is in.
+func (s *Server) radarSource(ctx context.Context, c *caller, ws string) (string, error) {
+	if c.board != nil {
+		ws = c.link.OwnerWorkspace
+	} else if !c.visibleWorkspace(ws) {
+		return wxalert.RadarCanada, nil
+	}
+	choices, err := s.db.WeatherChoices(ctx)
+	return choices.Of(ws).Settings.Radar.Source, err
+}
+
 func (s *Server) hasRadar() bool { return s.eng != nil && s.eng.Weather != nil }
 
 type radarStep struct {
@@ -122,8 +156,14 @@ var radarScales = func() map[geomet.Picture][]radarStep {
 			}
 		}
 	}
+	for _, x := range nexrad.Scale {
+		out[reflectivity] = append(out[reflectivity], radarStep{Color: hex(x.Color), From: x.From})
+	}
 	return out
 }()
+
+// reflectivity is the picture of the United States: how strong the echo is.
+const reflectivity geomet.Picture = "reflectivity"
 
 // radarFrames tells a map which pictures it can show.
 func (s *Server) radarFrames(w http.ResponseWriter, r *http.Request, c *caller) {
@@ -135,6 +175,8 @@ func (s *Server) radarFrames(w http.ResponseWriter, r *http.Request, c *caller) 
 	}
 	out := struct {
 		Enabled   bool                           `json:"enabled"`
+		Source    string                         `json:"source"`
+		Pictures  []geomet.Picture               `json:"pictures"` // to choose from
 		Problem   string                         `json:"problem,omitempty"`
 		Frames    []frame                        `json:"frames"`
 		Scales    map[geomet.Picture][]radarStep `json:"scales"`
@@ -146,6 +188,39 @@ func (s *Server) radarFrames(w http.ResponseWriter, r *http.Request, c *caller) 
 		writeJSON(w, http.StatusOK, out)
 		return
 	}
+	var err error
+	if out.Source, err = s.radarSource(r.Context(), c, r.URL.Query().Get("workspace")); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	switch out.Source {
+	case wxalert.RadarOff:
+		out.Enabled = false
+		writeJSON(w, http.StatusOK, out)
+		return
+	case wxalert.RadarUS:
+		out.Pictures, out.MaxZoom, out.Credit, out.CreditURL = []geomet.Picture{reflectivity}, nexrad.MaxTileZoom, nexrad.Credit, nexrad.CreditURL
+		if s.eng.Nexrad == nil {
+			out.Problem = "this server has no radar pictures of the United States"
+			writeJSON(w, http.StatusOK, out)
+			return
+		}
+		newest, err := s.usRadar(r.Context())
+		if err != nil {
+			out.Problem = err.Error()
+			writeJSON(w, http.StatusOK, out)
+			return
+		}
+		if s.now().Sub(newest) > engine.RadarLost {
+			out.Problem = "the radar service has no new pictures; these are old"
+		}
+		for at := newest.Add(-radarPast); !at.After(newest); at = at.Add(nexrad.Every) {
+			out.Frames = append(out.Frames, frame{ID: strconv.FormatInt(at.Unix(), 10), Time: at})
+		}
+		writeJSON(w, http.StatusOK, out)
+		return
+	}
+	out.Pictures = []geomet.Picture{geomet.Kind, geomet.Rain, geomet.Snow}
 	l, err := s.radarList(r.Context())
 	if err != nil {
 		out.Problem = err.Error()
@@ -168,15 +243,15 @@ func (s *Server) radarFrames(w http.ResponseWriter, r *http.Request, c *caller) 
 
 // radarAllowed reports whether a visitor's link shows a map with radar. Who
 // is signed in may always see it.
-func radarAllowed(c *caller) bool {
-	if c.link == nil {
-		return true
-	}
+func radarAllowed(c *caller) bool { return c.link == nil || boardMapHas(c, "radar") }
+
+// boardMapHas reports whether a map on a visitor's dashboard has an option on.
+func boardMapHas(c *caller, option string) bool {
 	if c.board == nil {
 		return false
 	}
 	for _, x := range c.board.spec.Widgets {
-		if on, _ := x.Options["radar"].(bool); on && x.Type == model.WidgetMap {
+		if on, _ := x.Options[option].(bool); on && x.Type == model.WidgetMap {
 			return true
 		}
 	}
@@ -201,7 +276,11 @@ func (s *Server) radarTile(w http.ResponseWriter, r *http.Request, c *caller) {
 	z, err1 := strconv.Atoi(r.PathValue("z"))
 	x, err2 := strconv.Atoi(r.PathValue("x"))
 	y, err3 := strconv.Atoi(r.PathValue("y"))
-	if !ok || geomet.Scales[p] == nil || errors.Join(err1, err2, err3) != nil || z < 0 || z >= geomet.MaxTileZoom || x < 0 || y < 0 || x >= 1<<z || y >= 1<<z {
+	most := geomet.MaxTileZoom
+	if p == reflectivity {
+		most = nexrad.MaxTileZoom
+	}
+	if !ok || radarScales[p] == nil || errors.Join(err1, err2, err3) != nil || z < 0 || z >= most || x < 0 || y < 0 || x >= 1<<z || y >= 1<<z {
 		writeError(w, http.StatusBadRequest, "there is no such radar tile")
 		return
 	}
@@ -209,9 +288,14 @@ func (s *Server) radarTile(w http.ResponseWriter, r *http.Request, c *caller) {
 		writeError(w, http.StatusNotFound, "there is no radar here")
 		return
 	}
-	l, err := s.radarList(r.Context())
-	if err == nil && !l.Has(f) {
-		err = geomet.ErrNoFrame
+	var err error
+	if p == reflectivity {
+		err = s.hasUSFrame(r.Context(), f)
+	} else {
+		var l geomet.Radar
+		if l, err = s.radarList(r.Context()); err == nil && !l.Has(f) {
+			err = geomet.ErrNoFrame
+		}
 	}
 	var b []byte
 	if err == nil {
@@ -230,6 +314,22 @@ func (s *Server) radarTile(w http.ResponseWriter, r *http.Request, c *caller) {
 	w.Header().Set("Content-Type", "image/png")
 	w.Header().Set("Cache-Control", "private, max-age=3600") // it never changes
 	_, _ = w.Write(b)
+}
+
+// hasUSFrame says what is wrong with asking for a picture, if anything.
+func (s *Server) hasUSFrame(ctx context.Context, f geomet.Frame) error {
+	if s.eng.Nexrad == nil {
+		return geomet.ErrNoFrame
+	}
+	newest, err := s.usRadar(ctx)
+	if err != nil {
+		return err
+	}
+	// Maps that opened a little earlier still show the one before the oldest.
+	if !f.Run.IsZero() || f.Time.After(newest) || newest.Sub(f.Time) > radarPast+3*nexrad.Every || !f.Time.Equal(f.Time.Truncate(nexrad.Every)) {
+		return geomet.ErrNoFrame
+	}
+	return nil
 }
 
 func (s *Server) radarTileOf(ctx context.Context, p geomet.Picture, f geomet.Frame, z, x, y int) ([]byte, error) {
@@ -254,7 +354,9 @@ func (s *Server) radarTileOf(ctx context.Context, p geomet.Picture, f geomet.Fra
 			var err error
 			select {
 			case m.free <- struct{}{}:
-				if err = s.takeRadar(ctx, 1); err == nil {
+				if p == reflectivity {
+					b, err = s.eng.Nexrad.Tile(ctx, f.Time, z, x, y)
+				} else if err = s.takeRadar(ctx, 1); err == nil {
 					b, err = s.eng.Weather.RadarTile(ctx, p, f, z, x, y)
 				}
 				<-m.free
@@ -307,7 +409,9 @@ func (s *Server) radarWatch(w http.ResponseWriter, r *http.Request, c *caller) {
 		return
 	}
 	out := struct {
-		Available bool           `json:"available"` // this server uses the radar
+		Available bool           `json:"available"`     // this server uses the radar
+		Off       bool           `json:"off,omitempty"` // the workspace does not
+		Usual     radar.Setup    `json:"usual"`         // limits of the workspace, for what the setup leaves out
 		Enabled   bool           `json:"enabled"`
 		Setup     any            `json:"setup,omitempty"`
 		At        *time.Time     `json:"at,omitempty"` // of the radar picture
@@ -318,6 +422,17 @@ func (s *Server) radarWatch(w http.ResponseWriter, r *http.Request, c *caller) {
 		Credit    string         `json:"credit"`
 		CreditURL string         `json:"creditUrl"`
 	}{Available: s.hasRadar(), Credit: geomet.Credit, CreditURL: geomet.CreditURL}
+	choices, err := s.db.WeatherChoices(r.Context())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	usual := choices.Of(d.OwnerWorkspace).Settings.Radar
+	out.Off, out.Usual = usual.Source == wxalert.RadarOff, radar.Setup{Within: usual.Within, From: usual.From}
+	if out.Off {
+		writeJSON(w, http.StatusOK, out)
+		return
+	}
 	x, err := s.db.RadarWatch(r.Context(), d.ID)
 	if errors.Is(err, store.ErrNotFound) {
 		writeJSON(w, http.StatusOK, out)

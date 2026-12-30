@@ -1,0 +1,68 @@
+apiVersion: signalsmesh/v1
+# Proposes messages for signs when an official weather alert touches the road they stand at. All of it
+# is a start to change: the levels, the words of each sign, and whether an operator approves first.
+#
+# Give the road (an asset with a line) and its signs the same label, such as site=alder-pass. The alerts
+# come from the page Weather alerts: there, assets must be among the places that alerts act for.
+#
+# Do not use it with other automatic warnings on the same signs without thinking about priorities.
+systemTemplates:
+- name: Weather alert signs
+  design:
+    type: Weather alert signs
+    about: Proposes messages for the signs of a road while an official weather alert touches it. Switch the warning on for each system on its page.
+    by: site
+    parts:
+    - {key: road, name: Road, labels: {kind: road-segment}, streams: [weather_alert.level, weather_alert.name, weather_alert.issuer], follows: true}
+    - {key: signs, name: Message signs, labels: {kind: message-sign}, streams: [message, minutes_left], open: sign}
+    warning:
+      inputs:
+      # 1 minor to 4 extreme, of the worst alert.
+      - {key: worst, name: Level of the worst alert, part: road, stream: weather_alert.level, combine: max}
+      # What the alerts from moderate on are about, such as "ice, wind".
+      - {key: hazards, name: What it is about, part: road, stream: weather_alert.warned_hazards}
+      # The most severe level that is met counts: of two alerts, the one further down goes on the signs.
+      levels:
+      - key: wind
+        name: Alert for wind
+        severity: advisory
+        raiseAfter: 1m
+        clearAfter: 5m
+        any: [{of: [{input: hazards, op: contains, value: wind}]}]
+      - key: fog
+        name: Alert for fog, dust or smoke
+        severity: advisory
+        raiseAfter: 1m
+        clearAfter: 5m
+        any: [{of: [{input: hazards, op: contains, value: fog}]}]
+      - key: flood
+        name: Alert for rain or flooding
+        severity: advisory
+        raiseAfter: 1m
+        clearAfter: 5m
+        any: [{of: [{input: hazards, op: contains, value: flood}]}]
+      - key: snow
+        name: Alert for snow
+        severity: warning
+        raiseAfter: 1m
+        clearAfter: 5m
+        any: [{of: [{input: hazards, op: contains, value: snow}]}]
+      - key: ice
+        name: Alert for freezing rain or ice
+        severity: warning
+        raiseAfter: 1m
+        clearAfter: 5m
+        any: [{of: [{input: hazards, op: contains, value: ice}]}]
+      - key: extreme
+        name: Extreme alert
+        severity: warning
+        raiseAfter: 1m
+        clearAfter: 5m
+        any: [{of: [{input: worst, op: gte, value: 4}]}]
+      responses:
+      - {key: say_wind, levels: [wind], action: message, part: signs, text: "WEATHER ALERT\nSTRONG WIND\nTAKE CARE"}
+      - {key: say_fog, levels: [fog], action: message, part: signs, text: "WEATHER ALERT\nPOOR VISIBILITY\nTAKE CARE"}
+      - {key: say_flood, levels: [flood], action: message, part: signs, text: "WEATHER ALERT\nHEAVY RAIN\nTAKE CARE"}
+      - {key: say_snow, levels: [snow], action: message, part: signs, text: "WEATHER ALERT\nSNOW\nTAKE CARE"}
+      - {key: say_ice, levels: [ice], action: message, part: signs, text: "WEATHER ALERT\nICY ROADS\nTAKE CARE"}
+      - {key: say_extreme, levels: [extreme], action: message, part: signs, text: "EXTREME\nWEATHER ALERT\nAVOID TRAVEL"}

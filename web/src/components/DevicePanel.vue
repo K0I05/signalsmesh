@@ -17,6 +17,7 @@ import CalibrationPanel from './CalibrationPanel.vue'
 import ConnectionPanel from './ConnectionPanel.vue'
 import CameraPanel from './CameraPanel.vue'
 import ForecastPanel from './ForecastPanel.vue'
+import AlertPanel from './AlertPanel.vue'
 import RadarPanel from './RadarPanel.vue'
 import LightingPanel from './LightingPanel.vue'
 import PicturesPanel from './PicturesPanel.vue'
@@ -39,7 +40,7 @@ const error = ref('')
 const loading = ref(true)
 // Kinds of devices that stand outside, where rain matters.
 const OUTSIDE = ['road-weather', 'weather-station', 'message-sign', 'camera', 'beacon', 'vehicle-detector']
-const TABS = { readings: 'Readings', connection: 'Connection', quality: 'Quality', calibration: 'Calibration', pictures: 'Pictures', attributes: 'Attributes', commands: 'Commands', sign: 'Sign', beacon: 'Beacon', wind: 'Wind warning', ramp: 'Ramp meter', station: 'Station', forecast: 'Road forecast', radar: 'Radar', lighting: 'Lighting', roadside: 'Roadside unit', signal: 'Signal', master: 'Signals', settings: 'Settings' }
+const TABS = { readings: 'Readings', connection: 'Connection', quality: 'Quality', calibration: 'Calibration', pictures: 'Pictures', attributes: 'Attributes', commands: 'Commands', sign: 'Sign', beacon: 'Beacon', wind: 'Wind warning', ramp: 'Ramp meter', station: 'Station', forecast: 'Road forecast', radar: 'Radar', alerts: 'Weather alerts', lighting: 'Lighting', roadside: 'Roadside unit', signal: 'Signal', master: 'Signals', settings: 'Settings' }
 type Tab = keyof typeof TABS
 const tab = ref<Tab>(props.start ?? 'readings')
 // Tabs that only some devices have.
@@ -56,6 +57,7 @@ const has: Partial<Record<Tab, () => boolean>> = {
   station: () => isStation.value,
   forecast: () => !!latest.value['pavement1.surface_temperature'] || !!latest.value['forecast.ice_soon'] || props.device.labels?.kind === 'road-weather',
   radar: () => latest.value['radar.soon'] !== undefined || latest.value.latitude !== undefined || OUTSIDE.includes(props.device.labels?.kind ?? ''),
+  alerts: () => latest.value['weather_alert.level'] !== undefined || latest.value.latitude !== undefined || OUTSIDE.includes(props.device.labels?.kind ?? ''),
   lighting: () => !!latest.value.luminaires,
   roadside: () => !!latest.value.stored_messages,
   signal: () => !!latest.value.phases_green,
@@ -276,6 +278,7 @@ async function remove() {
     </template>
     <ForecastPanel v-else-if="tab === 'forecast'" :device="device.id" :can-edit="canEdit" :bump="attrBump + tick" />
     <RadarPanel v-else-if="tab === 'radar'" :resource="device.id" :can-edit="canEdit" :bump="attrBump + tick" />
+    <AlertPanel v-else-if="tab === 'alerts'" :resource="device.id" :bump="tick" />
     <LightingPanel v-else-if="tab === 'lighting'" :device="device.id" :latest="latest" :commands="commands" :bump="attrBump" @sent="refreshCommands" />
     <RoadsidePanel v-else-if="tab === 'roadside'" :device="device.id" :latest="latest" :commands="commands" :bump="attrBump" @sent="refreshCommands" />
     <SignalPanel v-else-if="tab === 'signal'" :device="device.id" :latest="latest" :commands="commands" :bump="attrBump" @sent="refreshCommands" />
