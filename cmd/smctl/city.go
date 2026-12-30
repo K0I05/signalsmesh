@@ -122,14 +122,17 @@ func cmdCitySim(c *client, args []string, stdout io.Writer) error {
 	}
 	now := time.Now()
 	hall := newHall(now, zone)
+	rooms := newRooms(now)
 	play := arenaPlay{from: now.Add(*stopIn), to: now.Add(*stopIn + *stopFor)}
 	return playPlace(c, slug, stage{mark: "town", place: "Lakeside Arena", things: slices.Concat(arenaThings, hallThings), relations: slices.Concat(arenaRelations, hallRelations), history: 6 * time.Hour, step: 5 * time.Minute,
 		play: func(t time.Time) map[string]map[string]any {
 			all := play.at(t)
 			maps.Copy(all, hall.at(t))
+			maps.Copy(all, rooms.at(t))
 			return all
 		},
 		old: hallPast, oldDays: 100, setups: func(ids map[string]string) map[string]map[string]any { return hallSetups(ids, *tz) },
-		say: fmt.Sprintf("The arena and the town hall are set up: open Buildings and Relationships in %s.\nTheir alarms come with the starter packs ice-arena and municipal-building.\nThe brine pump stops at %s and runs again at %s.\n",
+		floors: hallFloors, takes: slices.Sorted(maps.Keys(hallRooms)), set: rooms.set,
+		say: fmt.Sprintf("The arena and the town hall are set up: open Buildings and Relationships in %s.\nTheir alarms come with the starter packs ice-arena, municipal-building and hvac-faults.\nIts rooms are on drawings: ask there for another temperature.\nThe brine pump stops at %s and runs again at %s.\n",
 			c.cfg.Server, play.from.Format("15:04:05"), play.to.Format("15:04:05"))}, place, *every, *count, stdout)
 }

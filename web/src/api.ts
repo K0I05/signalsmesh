@@ -754,7 +754,28 @@ export interface BuildingSettings {
   meters?: BuildingMeter[]
   tariffs?: Record<string, BuildingTariff>
   currency?: string
+  alone?: boolean
 }
+export interface Setpoint extends BuildingPoint { min: number; max: number; usual?: number }
+export interface Room {
+  name: string
+  corners?: [number, number][] // from 0 to 1 across and down the drawing
+  inside?: BuildingPoint
+  low?: number
+  high?: number
+  setpoint?: Setpoint
+}
+export interface RoomNow extends Room {
+  temperature?: number
+  at?: string
+  old?: boolean
+  set?: number
+  alarm?: string
+  asked?: Approval
+  changed?: Approval
+}
+export interface Floor<R extends Room = RoomNow> { id: string; name: string; rooms: R[]; width: number; height: number; drawnAt?: string }
+export interface Floors { items: Floor[]; inUse: boolean; canEdit: boolean }
 export interface BuildingFuel { id: string; name: string; units: { id: string; kwh: number }[]; carbon?: number }
 export interface BuildingRegion { id: string; name: string; carbon: number; holidays: string[] | null }
 export interface BuildingOptions {
@@ -1692,6 +1713,12 @@ export interface Approval {
   endReason?: string
   endCommands?: ApprovalCommand[]
   showing?: Record<string, boolean> // by device, once it has reported
+  // Missing when an automation proposed it, and not a person.
+  askedBy?: string
+  second?: boolean // somebody else has to approve it
+  mine?: boolean
+  backAt?: string // when it goes back, to what undo says
+  undo?: Record<string, unknown> | null
 }
 // Automatic commands are kept off a device until then.
 export interface Hold {
@@ -2094,6 +2121,13 @@ export async function reportFile(id: string, what: 'pdf' | 'log', current = fals
     const body = await res.json().catch(() => ({}))
     throw new ApiError(body.error ?? `Request failed (${res.status})`, res.status)
   }
+  return res.blob()
+}
+
+// floorPicture fetches the drawing of a floor.
+export async function floorPicture(building: string, f: Pick<Floor, 'id' | 'drawnAt'>): Promise<Blob> {
+  const res = await fetch(`/api/v1/buildings/${building}/floors/${f.id}/picture?at=${encodeURIComponent(f.drawnAt ?? '')}`, { headers: { Authorization: `Bearer ${auth.token}` } })
+  if (!res.ok) throw new ApiError('The drawing could not be read.', res.status)
   return res.blob()
 }
 
@@ -2943,6 +2977,13 @@ export const api = {
   buildingOptions: () => request<BuildingOptions>('/api/v1/building-options'),
   buildings: (ws: string) => request<{ items: Building[]; span: number }>(`/api/v1/buildings?workspace=${ws}`),
   building: (id: string) => request<BuildingReport>(`/api/v1/buildings/${id}`),
+  floors: (id: string) => request<Floors>(`/api/v1/buildings/${id}/floors`),
+  saveFloor: (id: string, floor: string, f: { name: string; rooms: Room[] }) =>
+    floor ? put<{ id: string }>(`/api/v1/buildings/${id}/floors/${floor}`, f) : post<{ id: string }>(`/api/v1/buildings/${id}/floors`, f),
+  deleteFloor: (id: string, floor: string) => del(`/api/v1/buildings/${id}/floors/${floor}`),
+  drawFloor: (id: string, floor: string, picture: Blob | null) =>
+    picture ? request<void>(`/api/v1/buildings/${id}/floors/${floor}/picture`, { method: 'PUT', body: picture, headers: { 'Content-Type': picture.type } }) : del(`/api/v1/buildings/${id}/floors/${floor}/picture`),
+  askSetpoint: (id: string, r: { floor: string; room: string; value: number; until?: string; reason: string }) => post<Approval>(`/api/v1/buildings/${id}/setpoints`, r),
   buildingDaysCsv: (id: string) => requestText(`/api/v1/buildings/${id}/days.csv`),
   contents: (id: string) => request<{ devices: string[] }>(`/api/v1/resources/${id}/contains`).then((r) => r.devices),
   winterRoutes: (ws: string) => items<WinterRoute>(`/api/v1/winter-routes?workspace=${ws}`),

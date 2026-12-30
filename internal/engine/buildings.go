@@ -36,6 +36,11 @@ const (
 func (e *Engine) runBuildings(ctx context.Context, part, parts int) error {
 	now := e.Now().UTC().Truncate(time.Microsecond) // as the database keeps it
 	began := time.Now()
+	if part == 0 {
+		if err := e.endAsked(ctx, now); err != nil {
+			return err
+		}
+	}
 	list, err := e.db.DueBuildings(ctx, now, part, parts, buildingBatch)
 	if err != nil {
 		return err
@@ -48,6 +53,25 @@ func (e *Engine) runBuildings(ctx context.Context, part, parts int) error {
 			return err
 		} else if err != nil && !errors.Is(err, store.ErrNotFound) {
 			slog.Warn("building failed", "asset", x.ID, "err", err)
+		}
+	}
+	return nil
+}
+
+// endAsked closes requests that nobody answered, and takes back changes that
+// were meant to last until now, like a setpoint for one evening.
+func (e *Engine) endAsked(ctx context.Context, now time.Time) error {
+	ids, err := e.db.CloseAsked(ctx, now)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		// A tagged device takes no commands: it is tried again until it does.
+		_, err := e.db.End(ctx, id, store.Override{Reason: "its time was up"}, now)
+		if taken(err) || ctx.Err() != nil {
+			return err
+		} else if err != nil && !errors.Is(err, store.ErrNotFound) && !store.IsBlocked(err) {
+			slog.Warn("setpoint not set back", "approval", id, "err", err)
 		}
 	}
 	return nil

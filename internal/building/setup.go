@@ -87,6 +87,9 @@ type Setup struct {
 	Meters     []Meter           `json:"meters,omitempty"`
 	Tariffs    map[string]Tariff `json:"tariffs,omitempty"`
 	Currency   string            `json:"currency,omitempty"`
+	// Alone lets whoever asks for another setpoint approve it too, if they
+	// may send commands.
+	Alone bool `json:"alone,omitempty"`
 }
 
 // ParseSetup reads and checks a setup and fills in what is usual.

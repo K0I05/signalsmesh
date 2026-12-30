@@ -21,6 +21,7 @@ A pack brings the device types, calculations, alarm rules and dashboard for one 
 | Cold chain: fridges and freezers | `kind=cold-storage`, freezers also `storage=freezer` | [Getting started](getting-started.md) |
 | Energy metering: meters, power and voltage | `kind=energy-meter`, for 120 V also `grid=north-america` | [Voltage](buildings.md#voltage-in-north-america) |
 | Municipal building: equipment that runs while closed | `kind=building` | [Buildings](buildings.md) |
+| Heating and ventilation faults | `kind=air-handler`, `kind=boiler`, `kind=thermostat` | [Buildings](buildings.md#find-what-is-broken) |
 | Ice arena: brine pumps, chillers and the ice | `kind=brine-pump`, `kind=chiller`, `kind=ice-sensor`, `kind=switchboard` | [Relationships](relationships.md) |
 | Weather station | `kind=weather-station` | |
 | Fields and frost | `kind=field` | [Fields and frost](fields-and-frost.md) |

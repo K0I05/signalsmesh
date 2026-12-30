@@ -5,6 +5,7 @@ import { against, amount, carbon, clock, DAYS, dayName, finds, KIND, kwh, moment
 import { say } from '../dialogs'
 import { stop } from '../road'
 import { lasted, percent } from '../widgets/format'
+import BuildingFloors from './BuildingFloors.vue'
 import TimePlot from './TimePlot.vue'
 
 // One building: what runs although it is closed, and its energy.
@@ -104,6 +105,8 @@ async function csv() {
         <div v-if="last.carbon !== undefined" class="card"><small>Carbon, {{ last.days }} days</small><strong>{{ carbon(last.carbon) }}</strong><span>CO₂ equivalent</span></div>
       </template>
     </div>
+
+    <BuildingFloors v-if="setup" :building="building" :tz="tz" />
 
     <template v-if="report.equipment.length">
       <h2>When its equipment runs</h2>

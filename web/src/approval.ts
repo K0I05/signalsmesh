@@ -36,8 +36,16 @@ export function says(command: string, params: Params): string {
   }
   if (written(command, params, 'pattern')) return patternCommand(params!.value)
   if (isBeacon(command, params)) return beaconWords(params!.value)
+  if (command === 'write' && typeof params?.stream === 'string' && typeof params.value === 'number') return `Set ${params.stream.replace(/_/g, ' ')} to ${params.value}`
   if (command === 'ptz' && typeof params?.preset === 'string') return `Turn to ${params.preset}`
   return params && Object.keys(params).length ? `${command} ${JSON.stringify(params)}` : command
+}
+
+// asks is what a person proposed for a setpoint.
+export function asks(a: Pick<Approval, 'command' | 'params' | 'backAt' | 'undo'>) {
+  const to = says(a.command, a.params)
+  if (!a.backAt) return `${to} °C`
+  return `${to} °C until ${clock(a.backAt)}${typeof a.undo?.value === 'number' ? `, then back to ${a.undo.value} °C` : ''}`
 }
 
 export const STATUS: Record<Approval['status'], string> = {
@@ -47,7 +55,7 @@ export const STATUS: Record<Approval['status'], string> = {
 // timeLeft says how long there is to answer.
 export function timeLeft(a: Pick<Approval, 'expiresAt'>, now: number) {
   const s = Math.max(0, Math.round((new Date(a.expiresAt).getTime() - now) / 1000))
-  return s >= 90 ? `${Math.round(s / 60)} min left` : s ? `${s} s left` : 'time is up'
+  return s >= 5400 ? `${Math.round(s / 3600)} h left` : s >= 90 ? `${Math.round(s / 60)} min left` : s ? `${s} s left` : 'time is up'
 }
 
 // How long an operator can keep automatic commands off a device.

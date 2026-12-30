@@ -7,8 +7,8 @@ other, and each one with its own past.
 
 ![Two buildings: the town hall lost more than the arena while it was closed](images/buildings.png)
 
-The town and its readings in these pictures are made up. The page **has not been tried in a real building yet**. It only watches: it switches
-nothing on or off.
+The town and its readings in these pictures are made up. The page **has not been tried in a real building yet**. By itself it switches nothing
+on or off. The only thing it changes is a [setpoint](#ask-for-another-temperature) that one person asked for and another one approved.
 
 ## What it needs
 
@@ -62,6 +62,73 @@ What happened only once does not count as a wrong schedule. It is under **When t
 **Heating that is needed does not count.** If you name a room and a temperature, heating may keep the room at it while the building is closed,
 give or take one degree, and cooling the same. If the room has no reading, the page gives the equipment the benefit of the doubt.
 
+## Put rooms on a drawing
+
+![The ground floor of the town hall: somebody asked for 21 °C in the council chamber until ten in the evening](images/building-rooms.png)
+
+Under **Rooms** you see each floor with its rooms and their temperature. Blue is too cold, green comfortable and orange too warm. While the
+building is not in use, rooms are grey: nobody minds a cold office at night.
+
+1. Open a building and press **Add a floor**. Give it a name and choose a **drawing**: SVG, PNG or JPEG. Save a PDF or a CAD drawing as one of
+   these first. Without a drawing you get squared paper.
+2. Drag across a room to mark it. For a room with more corners, click them one after the other, and the first one again to finish.
+3. Give the room a **name** and choose the device that measures its **temperature**. Comfortable is 20 to 25 °C unless you say otherwise: a gym or
+   an archive has its own limits.
+4. If the thermostat takes a new setpoint, choose it under **Its setpoint is changed on**, with the lowest and the highest value that
+   people can ask for, and the usual one.
+
+![Marking the rooms of a floor on its drawing](images/building-floor-edit.png)
+
+The browser turns the drawing into a picture before it sends it, and the server keeps the picture and not your file. Only people of the
+workspace of the building see it, also when the building is shared. Floors are not part of the YAML that `smctl` exports: a backup of the
+database has them.
+
+## Ask for another temperature
+
+The council meets at seven and its chamber is kept at 17 °C. Click the room and press **Ask for another temperature**. Say how warm, until
+when, and why.
+
+- **Anybody in the workspace can ask**, also a viewer. Nothing is sent by asking.
+- **Somebody who may send commands to the thermostat approves**, in the room or under [Approvals](highway-corridor.md#decide-what-goes-up). It has to be somebody else than the one
+  who asked. For a building that one person looks after, switch that off in its settings.
+- **It goes back by itself** at the time you gave, to the usual setpoint of the room. Without a usual one it goes back to what it was when you asked.
+  *For good* leaves it as it is.
+- Whoever asked can take it back. A request that nobody answers ends after a day, or when its time is up.
+
+There is one open request for each setpoint. When a new one is approved, it takes the place of the one before. The [log](alarms.md#the-operator-log) and the
+history under Approvals keep who asked, who approved and why.
+
+The rule of two people is about this page. Somebody who may send commands can still write to the thermostat on its own page, and
+that is in the log too. A thermostat that is tagged *Do not operate* takes no change, and one that has to go back does so once the tag is gone.
+A thermostat that is offline at that time gets the command when it comes back within a day.
+
+For the thermostat the change is a normal command, `write` with `{"stream": "setpoint", "value": 21}`: over MQTT, HTTP, or through an edge
+node to BACnet and Modbus. See [Commands](devices.md#commands).
+
+## Find what is broken
+
+Heating that is wrong for months often feels fine: a stuck cooling valve just makes the boiler work harder. Install the starter pack
+**Heating and ventilation faults** (`hvac-faults`). It looks for these:
+
+| Alarm | When | Look for | Needs |
+| --- | --- | --- | --- |
+| Heats and cools at the same time | both valves more than 5 % open for 30 minutes | a leaking or stuck valve, two controllers that work against each other | `heating_valve`, `cooling_valve` |
+| Cools although the air outside is cold enough | cooling valve open for an hour, and outside more than 2.8 °C colder than the supply setpoint | an outside air damper that does not open | `cooling_valve`, `outside_air`, `supply_setpoint` |
+| Supply air is off its setpoint | by more than 1.7 °C for an hour | a valve, a coil or a filter | `supply_temperature`, `supply_setpoint` |
+| Air temperatures cannot be right | mixed air is more than 1.7 °C colder or warmer than both outside and return air for 30 minutes | a sensor that is wrong or in the wrong place | `mixed_air`, `outside_air`, `return_air` |
+| Ventilation does not start | asked to run but stands still for 5 minutes | a belt, a breaker, a switch on *Off* | `running`, `wanted` |
+| Boiler starts too often | more than 6 starts in an hour | a boiler that is too large, a setpoint with too little slack | `starts`, a counter |
+| Room does not get warm | more than 2 °C below its setpoint for 2 hours | a radiator valve, a heater, an open window | `temperature`, `setpoint` |
+
+The rules go by labels: `kind=air-handler`, `kind=boiler` and `kind=thermostat`. A rule stays quiet for equipment that does not send what it
+needs. All rules for air handlers but the one about the fan do not count while `running` is 0. If a building lets its rooms get cold at night, have
+the thermostat report the setpoint of that moment, or the last rule alarms every night.
+
+The first four follow the rules for air handlers that the US National Institute of Standards and Technology published and tried in real
+buildings ([NISTIR 6994](https://nvlpubs.nist.gov/nistpubs/Legacy/IR/nistir6994.pdf)), with its 1.7 °C of tolerance and 1.1 °C for the warmth of the
+fan. The 5 % for valves, the durations and the last three rules are our own start. Change them under **Alarm rules** and
+**Calculations** to fit your equipment.
+
 ## Compare buildings
 
 The list shows for the last 30 whole days what each building lost while closed, its energy per square metre, cost and carbon. Choose what to
@@ -105,11 +172,14 @@ measures between two phases (208, 240, 480 or 600 V), copy the rules and set you
 ```sh
 smctl packs install municipal-building my-workspace
 smctl packs install energy-metering my-workspace
+smctl packs install hvac-faults my-workspace
 smctl city-sim my-workspace
 ```
 
 [`smctl city-sim`](relationships.md#try-it-without-an-arena) sets up the arena and the town hall of these pictures with 100 days of readings.
-The heating and the ventilation of the town hall have been running through the weekends for three weeks.
+The heating and the ventilation of the town hall have been running through the weekends for three weeks. Its ventilation heats and cools at the
+same time, and the heater of the clerk's office is broken. Its thermostats take setpoints: ask for 21 °C in the council chamber, have a second
+user approve it, and watch the room get warm in half an hour.
 
 ## Where the figures come from
 
@@ -125,7 +195,8 @@ The heating and the ventilation of the town hall have been running through the w
 
 ## What it does not do yet
 
-- It does not change setpoints or schedules.
+- It does not change schedules, and changes a setpoint only when people ask for it.
+- It draws no heat map between sensors, and one drawing shows one floor.
 - A meter reading that arrives more than two days late is only counted after you save the settings again.
 - In a time zone with a half hour, like Newfoundland, hours are sorted into open and closed exactly, but the picture of the week is half an
   hour off.

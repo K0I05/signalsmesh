@@ -219,6 +219,9 @@ func (s *Server) overrideApproval(w http.ResponseWriter, r *http.Request, c *cal
 	}
 	now, uid := s.now(), c.user.ID
 	o := store.Override{UserID: &uid, User: c.user.Email, Reason: in.Reason, Until: now.Add(d)}
+	if a.AskedByName != "" {
+		o.Until = time.Time{} // it went out by a person: automations have nothing to do with it
+	}
 	action := "approval.takedown"
 	if len(in.Params) > 0 && string(in.Params) != "null" {
 		action = "approval.replace"

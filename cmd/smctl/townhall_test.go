@@ -6,17 +6,18 @@ import (
 	"time"
 
 	"github.com/K0I05/signalsmesh/internal/building"
+	"github.com/K0I05/signalsmesh/internal/images"
 )
 
 func TestTownHall(t *testing.T) {
 	zone, _ := time.LoadLocation("America/Halifax")
 	now := time.Date(2026, 12, 30, 10, 0, 0, 0, zone) // a Wednesday
 	p := newHall(now, zone)
-	a := arenaPlay{from: now, to: now}
+	a, rooms := arenaPlay{from: now, to: now}, newRooms(now)
 	known := map[string]bool{}
 	for _, x := range append(append([]townThing{}, arenaThings...), hallThings...) {
 		known[x.name] = true
-		if x.device != (a.at(now)[x.name] != nil || p.at(now)[x.name] != nil) {
+		if x.device != (a.at(now)[x.name] != nil || p.at(now)[x.name] != nil || rooms.at(now)[x.name] != nil) {
 			t.Error("no readings for", x.name)
 		}
 	}
@@ -32,6 +33,32 @@ func TestTownHall(t *testing.T) {
 	streams := p.at(now)
 	for k, v := range a.at(now) {
 		streams[k] = v
+	}
+	for k, v := range rooms.at(now) {
+		streams[k] = v
+	}
+	for _, f := range hallFloors(ids)["Town hall"] {
+		if err := f.floor.Check(); err != nil {
+			t.Error(err)
+		}
+		if p, err := images.Parse(f.drawing); err != nil || p.Width != planW {
+			t.Error(p.Width, err)
+		}
+		for _, r := range f.floor.Rooms {
+			if r.Inside != nil && streams[r.Inside.Device][r.Inside.Stream] == nil || r.Setpoint != nil && streams[r.Setpoint.Device][r.Setpoint.Stream] == nil {
+				t.Error("no readings for", r.Name)
+			}
+		}
+	}
+	const chamber = "Council chamber thermostat"
+	if rooms.set(chamber, "setpoint", 40, now) == nil {
+		t.Error("set to 40")
+	}
+	if err := rooms.set(chamber, "setpoint", 21, now); err != nil {
+		t.Error(err)
+	}
+	if v := rooms.at(now.Add(2 * time.Hour))[chamber]["temperature"].(float64); v < 20.5 || rooms.at(now)[chamber]["temperature"].(float64) > 18 {
+		t.Error("two hours later it is", v)
 	}
 	var hall building.Setup
 	for name, x := range hallSetups(ids, "America/Halifax") {

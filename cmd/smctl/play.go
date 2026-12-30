@@ -4,13 +4,17 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
+	"net/http"
 	"os"
 	"os/signal"
 	"slices"
 	"time"
+
+	"github.com/K0I05/signalsmesh/internal/building"
 )
 
 // stage is a made-up place with its things, and what they send over time.
@@ -31,7 +35,28 @@ type stage struct {
 	oldDays int
 	// setups are server attributes for things that have none of that name.
 	setups func(ids map[string]string) map[string]map[string]any
+	// floors are those of buildings that have none.
+	floors func(ids map[string]string) map[string][]playFloor
+	// Devices in takes get write commands for a number, which set carries out.
+	takes []string
+	set   func(name, stream string, value float64, t time.Time) error
 }
+
+func with(m map[string]string, k, v string) map[string]string {
+	m = maps.Clone(m)
+	m[k] = v
+	return m
+}
+
+// playFloor is a floor of a made-up building with its drawing, a PNG.
+type playFloor struct {
+	floor   building.Floor
+	drawing []byte
+}
+
+// unfinished is a label of new things until everything about them is sent, so
+// that a run after one that was stopped halfway does the rest.
+const unfinished = "setup"
 
 // playPlace sets up a stage in a workspace and plays it until Ctrl-C.
 func playPlace(c *client, slug string, s stage, place map[string]any, every time.Duration, count int, stdout io.Writer) error {
@@ -51,10 +76,13 @@ func playPlace(c *client, slug string, s stage, place map[string]any, every time
 		return json.Unmarshal(b, out)
 	}
 	// What an earlier run made is used again.
-	ids := map[string]string{}
+	ids, had := map[string]string{}, map[string]bool{}
 	for _, list := range []string{"/api/v1/devices?label=" + s.mark + "%3Dsimulated", "/api/v1/assets?label=" + s.mark + "%3Dsimulated"} {
 		var have struct {
-			Items []struct{ ID, Name, OwnerWorkspace string }
+			Items []struct {
+				ID, Name, OwnerWorkspace string
+				Labels                   map[string]string
+			}
 		}
 		if err := c.getJSON(list, &have); err != nil {
 			return err
@@ -62,14 +90,14 @@ func playPlace(c *client, slug string, s stage, place map[string]any, every time
 		for _, x := range have.Items {
 			if x.OwnerWorkspace == ws {
 				ids[x.Name] = x.ID
+				had[x.Name] = x.Labels[unfinished] == ""
 			}
 		}
 	}
-	had := maps.Clone(ids)
 	tokens := map[string]string{}
 	for _, t := range s.things {
 		t.labels[s.mark] = "simulated"
-		in := map[string]any{"workspaceId": ws, "name": t.name, "labels": t.labels}
+		in := map[string]any{"workspaceId": ws, "name": t.name, "labels": with(t.labels, unfinished, "unfinished")}
 		switch id := ids[t.name]; {
 		case t.device && id != "":
 			var got struct{ Token string }
@@ -99,8 +127,10 @@ func playPlace(c *client, slug string, s stage, place map[string]any, every time
 	}
 	for _, r := range s.relations {
 		// Later runs leave them as they were set up since.
-		if had[r[0]] == "" || had[r[2]] == "" {
-			if err := send("POST", "/api/v1/relations", "", map[string]any{"from": ids[r[0]], "kind": r[1], "to": ids[r[2]], "medium": r[3]}, nil); err != nil {
+		if !had[r[0]] || !had[r[2]] {
+			err := send("POST", "/api/v1/relations", "", map[string]any{"from": ids[r[0]], "kind": r[1], "to": ids[r[2]], "medium": r[3]}, nil)
+			var there *apiError
+			if err != nil && !(errors.As(err, &there) && there.Status == http.StatusConflict) {
 				return fmt.Errorf("%s %s %s: %w", r[0], r[1], r[2], err)
 			}
 		}
@@ -111,7 +141,7 @@ func playPlace(c *client, slug string, s stage, place map[string]any, every time
 		return map[string]any{"ts": t.UnixMilli(), "values": s.play(t)[name]}
 	}
 	for _, name := range s.old {
-		if had[name] != "" {
+		if had[name] {
 			continue
 		}
 		var batch []any
@@ -155,14 +185,82 @@ func playPlace(c *client, slug string, s stage, place map[string]any, every time
 			}
 		}
 	}
+	if s.floors != nil {
+		for name, floors := range s.floors(ids) {
+			var have struct{ Items []any }
+			path := "/api/v1/buildings/" + ids[name] + "/floors"
+			if err := c.getJSON(path, &have); err != nil {
+				return err
+			}
+			if len(have.Items) > 0 {
+				continue
+			}
+			for _, f := range floors {
+				var made struct{ ID string }
+				if err := send("POST", path, "", f.floor, &made); err != nil {
+					return fmt.Errorf("%s: %w", name, err)
+				}
+				if _, err := c.call("PUT", path+"/"+made.ID+"/picture", "", bytes.NewReader(f.drawing), "image/png"); err != nil {
+					return fmt.Errorf("%s: %w", name, err)
+				}
+			}
+		}
+	}
+	for _, t := range s.things {
+		if !had[t.name] {
+			if err := send("PATCH", "/api/v1/devices/"+ids[t.name], "", map[string]any{"labels": t.labels}, nil); err != nil {
+				return fmt.Errorf("%s: %w", t.name, err)
+			}
+		}
+	}
 	fmt.Fprint(stdout, s.say)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	tick := time.NewTicker(every)
 	defer tick.Stop()
+	obey := func(name string, t time.Time) error {
+		auth := "Device " + tokens[name]
+		b, err := c.call("GET", "/api/v1/device/commands", auth, nil, "")
+		var got struct {
+			Items []struct {
+				ID     string
+				Name   string
+				Params struct {
+					Stream string
+					Value  *float64
+				}
+			}
+		}
+		if err == nil {
+			err = json.Unmarshal(b, &got)
+		}
+		if err != nil {
+			return err
+		}
+		for _, x := range got.Items {
+			answer := map[string]any{"ok": true}
+			if x.Name != "write" || x.Params.Value == nil {
+				answer = map[string]any{"ok": false, "error": "it only takes numbers to write"}
+			} else if err := s.set(name, x.Params.Stream, *x.Params.Value, t); err != nil {
+				answer = map[string]any{"ok": false, "error": err.Error()}
+			} else {
+				fmt.Fprintf(stdout, "%s: %s is set to %g\n", name, x.Params.Stream, *x.Params.Value)
+			}
+			if err := send("POST", "/api/v1/device/commands/"+x.ID, auth, answer, nil); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
 	for n := 1; ; n++ {
 		t := time.Now()
+		for _, name := range s.takes {
+			if err := obey(name, t); err != nil {
+				fmt.Fprintln(stdout, "no commands:", err)
+				break
+			}
+		}
 		for name, token := range tokens {
 			if err := send("POST", "/api/v1/ingest", "Device "+token, sample(name, t), nil); err != nil {
 				fmt.Fprintln(stdout, "not sent:", err) // the server may be back soon
