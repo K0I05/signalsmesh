@@ -6,9 +6,11 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -61,5 +63,68 @@ func TestNexrad(t *testing.T) {
 	}
 	if len(Scale) != 15 {
 		t.Error(len(Scale))
+	}
+}
+
+// Many connections to the service run out. The next one is mostly answered.
+func TestTriesAgain(t *testing.T) {
+	connectWait = 200 * time.Millisecond
+	newest := time.Date(2026, 12, 30, 1, 35, 0, 0, time.UTC)
+	var asked, status atomic.Int32
+	status.Store(200)
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		asked.Add(1)
+		w.WriteHeader(int(status.Load()))
+		_, _ = fmt.Fprintf(w, `{"meta": {"valid": %q}}`, newest.Format(time.RFC3339))
+	}))
+	// The first connections are taken, but nothing ever comes back.
+	l := &deaf{Listener: srv.Listener}
+	l.left.Store(3)
+	srv.Listener = l
+	srv.StartTLS()
+	defer srv.Close()
+	fresh := func() *Client {
+		c := New(srv.URL)
+		c.HTTP.Transport.(*http.Transport).TLSClientConfig = srv.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
+		return c
+	}
+	c := fresh()
+	for range 3 {
+		if at, err := c.Newest(t.Context()); err != nil || !at.Equal(newest) {
+			t.Fatal(at, err)
+		}
+	}
+	if n := l.taken.Load(); n != 4 {
+		t.Error("it took", n, "connections, and should have kept the one that worked")
+	}
+	l.left.Store(100)
+	if _, err := fresh().Newest(t.Context()); err == nil || !strings.Contains(err.Error(), "does not answer in time") {
+		t.Error(err)
+	}
+	l.left.Store(0)
+	for _, x := range []struct{ status, asks int32 }{{503, triesBusy}, {404, 1}} {
+		status.Store(x.status)
+		asked.Store(0)
+		if _, err := c.Newest(t.Context()); err == nil || asked.Load() != x.asks {
+			t.Error(x.status, err, asked.Load())
+		}
+	}
+}
+
+type deaf struct {
+	net.Listener
+	left, taken atomic.Int32
+}
+
+func (l *deaf) Accept() (net.Conn, error) {
+	for {
+		c, err := l.Listener.Accept()
+		if err != nil {
+			return c, err
+		}
+		l.taken.Add(1)
+		if l.left.Add(-1) < 0 {
+			return c, nil
+		}
 	}
 }

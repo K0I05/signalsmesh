@@ -15,6 +15,7 @@ import (
 	"image/color"
 	"image/png"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -40,6 +41,27 @@ const (
 	tileSize = 512
 	agent    = "road-weather-client/1.0"
 )
+
+const (
+	tries      = 5 // for connections that fail
+	triesBusy  = 2 // for answers that say that the service has trouble
+	headerWait = 15 * time.Second
+)
+
+// connectWait is how long a try to connect may take. The service lets many of
+// them run out, while the next one is answered at once.
+var connectWait = 3 * time.Second
+
+// New returns a client that keeps its connections, so that it needs few.
+func New(address string) *Client {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.DialContext = (&net.Dialer{Timeout: connectWait, KeepAlive: 30 * time.Second}).DialContext
+	t.TLSHandshakeTimeout = connectWait
+	t.ResponseHeaderTimeout = headerWait
+	t.MaxIdleConnsPerHost = 6
+	t.IdleConnTimeout = 5 * time.Minute
+	return &Client{HTTP: &http.Client{Timeout: 30 * time.Second, Transport: t}, URL: address}
+}
 
 // Client asks the service.
 type Client struct {
@@ -84,14 +106,30 @@ var hidden = func() map[color.NRGBA]bool {
 	return out
 }()
 
+// get asks again when the service cannot be reached or has trouble.
 func (c *Client) get(ctx context.Context, address string, most int64) ([]byte, string, error) {
+	for n := 1; ; n++ {
+		b, kind, again, err := c.once(ctx, address, most)
+		if err == nil || n >= again {
+			return b, kind, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, "", err
+		case <-time.After(time.Duration(n) * 200 * time.Millisecond):
+		}
+	}
+}
+
+// once asks once, and says how many tries are worth it if that fails.
+func (c *Client) once(ctx context.Context, address string, most int64) (_ []byte, kind string, again int, _ error) {
 	base := c.URL
 	if base == "" {
 		base = DefaultURL
 	}
 	r, err := http.NewRequestWithContext(ctx, http.MethodGet, base+address, nil)
 	if err != nil {
-		return nil, "", err
+		return nil, "", 0, err
 	}
 	r.Header.Set("User-Agent", agent)
 	resp, err := c.HTTP.Do(r)
@@ -100,17 +138,24 @@ func (c *Client) get(ctx context.Context, address string, most int64) ([]byte, s
 		if errors.As(err, &u) {
 			err = u.Err
 		}
-		return nil, "", fmt.Errorf("the US radar service cannot be reached: %w", err)
+		var late net.Error
+		if errors.As(err, &late) && late.Timeout() {
+			return nil, "", tries, errors.New("the US radar service does not answer in time")
+		}
+		return nil, "", tries, fmt.Errorf("the US radar service cannot be reached: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return nil, "", fmt.Errorf("the US radar service answers with status %d", resp.StatusCode)
+		if resp.StatusCode >= 500 {
+			again = triesBusy
+		}
+		return nil, "", again, fmt.Errorf("the US radar service answers with status %d", resp.StatusCode)
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, most+1))
 	if err != nil || int64(len(b)) > most {
-		return nil, "", errors.New("the US radar service broke off")
+		return nil, "", triesBusy, errors.New("the US radar service broke off")
 	}
-	return b, resp.Header.Get("Content-Type"), nil
+	return b, resp.Header.Get("Content-Type"), 0, nil
 }
 
 // Newest returns the time of the newest picture.

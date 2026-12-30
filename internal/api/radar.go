@@ -30,6 +30,7 @@ const (
 	radarBytes  = 64 << 20      // of tiles kept
 	radarAtOnce = 6             // tiles asked for at the same time
 	radarWait   = 20 * time.Second
+	radarLate   = 20 * time.Minute // without new pictures of the United States, maps say so
 )
 
 // radarMaps passes radar tiles on to maps. Everybody sees the same ones, so
@@ -46,9 +47,9 @@ type radarMaps struct {
 	failed error
 	asking sync.Mutex // for the list
 
-	us       time.Time // the newest picture of the United States
-	usAt     time.Time
-	usFailed error
+	us       time.Time // the newest picture of the United States that is known
+	usAt     time.Time // when it was asked for
+	usFailed error     // the last time
 }
 
 type radarTile struct {
@@ -107,20 +108,42 @@ func (s *Server) radarList(ctx context.Context) (geomet.Radar, error) {
 	return l, err
 }
 
-// usRadar returns the time of the newest picture of the United States.
+// usRadar returns the time of the newest picture of the United States. If the
+// service does not answer, the last one known still counts for a while.
 func (s *Server) usRadar(ctx context.Context) (time.Time, error) {
 	m := s.radar
 	m.asking.Lock()
 	defer m.asking.Unlock()
-	if age := s.now().Sub(m.usAt); age < 0 || age >= radarFresh {
+	m.mu.Lock()
+	age := s.now().Sub(m.usAt)
+	m.mu.Unlock()
+	if age < 0 || age >= radarFresh {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), radarWait)
 		defer cancel()
-		m.us, m.usFailed = s.eng.Nexrad.Newest(ctx)
-		if m.usAt = s.now(); m.usFailed != nil {
-			slog.Warn("no US radar for maps", "err", m.usFailed)
+		newest, err := s.eng.Nexrad.Newest(ctx)
+		if err != nil {
+			slog.Warn("no US radar for maps", "err", err)
 		}
+		m.mu.Lock()
+		if m.usAt, m.usFailed = s.now(), err; err == nil {
+			m.us = newest
+		}
+		m.mu.Unlock()
 	}
-	return m.us, m.usFailed
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.usFailed != nil && s.now().Sub(m.us) > engine.RadarLost {
+		return time.Time{}, m.usFailed
+	}
+	return m.us, nil
+}
+
+// usKnown is the newest picture of the United States as far as known, without
+// asking.
+func (m *radarMaps) usKnown() time.Time {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.us
 }
 
 // radarSource is where the pictures come from that a workspace chose, or
@@ -213,6 +236,8 @@ func (s *Server) radarFrames(w http.ResponseWriter, r *http.Request, c *caller) 
 		}
 		if s.now().Sub(newest) > engine.RadarLost {
 			out.Problem = "the radar service has no new pictures; these are old"
+		} else if s.now().Sub(newest) > radarLate {
+			out.Problem = "newer pictures of the US radars have not come yet"
 		}
 		for at := newest.Add(-radarPast); !at.After(newest); at = at.Add(nexrad.Every) {
 			out.Frames = append(out.Frames, frame{ID: strconv.FormatInt(at.Unix(), 10), Time: at})
@@ -321,9 +346,12 @@ func (s *Server) hasUSFrame(ctx context.Context, f geomet.Frame) error {
 	if s.eng.Nexrad == nil {
 		return geomet.ErrNoFrame
 	}
-	newest, err := s.usRadar(ctx)
-	if err != nil {
-		return err
+	newest := s.radar.usKnown()
+	if f.Time.After(newest) || newest.Sub(f.Time) > radarPast {
+		var err error
+		if newest, err = s.usRadar(ctx); err != nil {
+			return err
+		}
 	}
 	// Maps that opened a little earlier still show the one before the oldest.
 	if !f.Run.IsZero() || f.Time.After(newest) || newest.Sub(f.Time) > radarPast+3*nexrad.Every || !f.Time.Equal(f.Time.Truncate(nexrad.Every)) {

@@ -169,7 +169,7 @@ func run() error {
 	if cfg.WeatherURL != "off" {
 		eng.Weather = &geomet.Client{HTTP: &http.Client{Timeout: 30 * time.Second}, URL: cfg.WeatherURL}
 		if cfg.NexradURL != "off" {
-			eng.Nexrad = &nexrad.Client{HTTP: &http.Client{Timeout: 30 * time.Second}, URL: cfg.NexradURL}
+			eng.Nexrad = nexrad.New(cfg.NexradURL)
 		}
 	}
 	if cfg.WeatherAlerts {
