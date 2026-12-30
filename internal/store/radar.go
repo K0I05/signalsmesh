@@ -15,6 +15,7 @@ import (
 type RadarWatch struct {
 	ID       string
 	Asset    bool
+	Owner    string // its workspace
 	Setup    json.RawMessage
 	At       time.Time // of the last radar picture
 	Problem  string
@@ -24,14 +25,14 @@ type RadarWatch struct {
 	Outlook  *radar.Outlook
 }
 
-const radarWatchCols = `d.id::text, d.kind = 'asset', coalesce(a.value, '{}'), coalesce(r.at, 'epoch'), coalesce(r.problem, ''), coalesce(r.soon, false), coalesce(r.misses, 0),
+const radarWatchCols = `d.id::text, d.kind = 'asset', d.owner_workspace::text, coalesce(a.value, '{}'), coalesce(r.at, 'epoch'), coalesce(r.problem, ''), coalesce(r.soon, false), coalesce(r.misses, 0),
 	coalesce(r.freezing, false), r.outlook
 	FROM resources d LEFT JOIN device_attributes a ON a.resource_id = d.id AND a.scope = 'server' AND a.key = '` + radar.SetupKey + `'
 	LEFT JOIN radar_watches r ON r.resource_id = d.id`
 
 func scanRadarWatch(r pgx.CollectableRow) (RadarWatch, error) {
 	var x RadarWatch
-	return x, r.Scan(&x.ID, &x.Asset, &x.Setup, &x.At, &x.Problem, &x.Soon, &x.Misses, &x.Freezing, &x.Outlook)
+	return x, r.Scan(&x.ID, &x.Asset, &x.Owner, &x.Setup, &x.At, &x.Problem, &x.Soon, &x.Misses, &x.Freezing, &x.Outlook)
 }
 
 // RadarWatches returns what is watched, and what no longer is but still says
@@ -109,7 +110,7 @@ func (s *Store) TakeWeatherRequests(ctx context.Context, now time.Time, n, most 
 // out what the server worked out from the weather.
 func (s *Store) LastSent(ctx context.Context, ids []string) (map[string]time.Time, error) {
 	rows, err := s.db.Query(ctx, `SELECT resource_id::text, max(ts) FROM stream_latest
-		WHERE resource_id = ANY($1::uuid[]) AND stream NOT LIKE 'radar.%' AND stream NOT LIKE 'forecast.%' GROUP BY 1`, uids(ids))
+		WHERE resource_id = ANY($1::uuid[]) AND stream NOT LIKE 'radar.%' AND stream NOT LIKE 'forecast.%' AND stream NOT LIKE 'weather_alert.%' GROUP BY 1`, uids(ids))
 	if err != nil {
 		return nil, err
 	}

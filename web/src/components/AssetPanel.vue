@@ -8,6 +8,7 @@ import { when } from '../composables'
 import { ago, fmt, toNumber } from '../widgets/format'
 import { browserZone, resolveRange } from '../widgets/timerange'
 import ChartWidget from '../widgets/ChartWidget.vue'
+import AlertPanel from './AlertPanel.vue'
 import AttributesPanel from './AttributesPanel.vue'
 import Modal from './Modal.vue'
 import PositionEditor from './PositionEditor.vue'
@@ -17,7 +18,7 @@ import StretchPanel from './StretchPanel.vue'
 // Everything about one asset: a site, a building, a stretch of road.
 const props = defineProps<{ asset: Device; start?: Tab }>()
 const emit = defineEmits<{ close: []; changed: [] }>()
-const TABS = { readings: 'Readings', position: 'Position', road: 'Road forecast', radar: 'Radar', attributes: 'Attributes', settings: 'Settings' }
+const TABS = { readings: 'Readings', position: 'Position', road: 'Road forecast', radar: 'Radar', alerts: 'Weather alerts', attributes: 'Attributes', settings: 'Settings' }
 type Tab = keyof typeof TABS
 const tab = ref<Tab>(props.start ?? 'readings')
 const canEdit = computed(() => hasRole(props.asset.ownerWorkspace, 'editor'))
@@ -118,6 +119,7 @@ async function remove() {
     <PositionEditor v-else-if="tab === 'position'" :key="String(canEdit)" :resource-id="asset.id" :labels="asset.labels" :can-edit="canEdit" @saved="emit('changed')" />
     <StretchPanel v-else-if="tab === 'road'" :resource="asset.id" :can-edit="canEdit" :bump="bump + tick" />
     <RadarPanel v-else-if="tab === 'radar'" :resource="asset.id" :can-edit="canEdit" :bump="bump + tick" />
+    <AlertPanel v-else-if="tab === 'alerts'" :resource="asset.id" :bump="tick" />
     <AttributesPanel v-else-if="tab === 'attributes'" :bump="bump" :resource-id="asset.id" :is-device="false" :can-server="canEdit" :can-shared="false" />
     <template v-else>
       <form class="form" @submit.prevent="save">

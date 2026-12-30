@@ -43,7 +43,7 @@ func (s *Store) CreateAlarmRule(ctx context.Context, a AlarmRule) (AlarmRule, er
 // UpdateAlarmRule replaces a rule's name, spec and enabled flag, and forgets
 // pending conditions so the new spec starts fresh.
 func (s *Store) UpdateAlarmRule(ctx context.Context, a AlarmRule) (AlarmRule, error) {
-	out, err := scanRule(s.db.QueryRow(ctx, `UPDATE alarm_rules SET name = $2, spec = $3, enabled = $4 WHERE id::text = $1
+	out, err := scanRule(s.db.QueryRow(ctx, `UPDATE alarm_rules SET name = $2, spec = $3, enabled = $4 WHERE id::text = $1 AND managed = ''
 		RETURNING `+ruleCols, a.ID, a.Name, a.Spec, a.Enabled))
 	if err == nil {
 		_, err = s.db.Exec(ctx, `DELETE FROM alarm_pending WHERE rule_id::text = $1`, a.ID)
@@ -58,16 +58,17 @@ func (s *Store) GetAlarmRule(ctx context.Context, id string) (AlarmRule, error) 
 
 // DeleteAlarmRule removes a rule and its alarms.
 func (s *Store) DeleteAlarmRule(ctx context.Context, id string) error {
-	tag, err := s.db.Exec(ctx, `DELETE FROM alarm_rules WHERE id::text = $1`, id)
+	tag, err := s.db.Exec(ctx, `DELETE FROM alarm_rules WHERE id::text = $1 AND managed = ''`, id)
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
 	return err
 }
 
-// AlarmRules lists a workspace's rules.
+// AlarmRules lists a workspace's rules, without those that the engine keeps
+// for official weather alerts.
 func (s *Store) AlarmRules(ctx context.Context, workspaceID string) ([]AlarmRule, error) {
-	return collectRules(s.db.Query(ctx, `SELECT `+ruleCols+` FROM alarm_rules WHERE workspace_id::text = $1 ORDER BY name`, workspaceID))
+	return collectRules(s.db.Query(ctx, `SELECT `+ruleCols+` FROM alarm_rules WHERE workspace_id::text = $1 AND managed = '' ORDER BY name`, workspaceID))
 }
 
 // EnabledAlarmRules lists every enabled rule on the install.
@@ -130,6 +131,20 @@ type Alarm struct {
 	// Unsure is set while the newest reading of an open alarm is bad, so that
 	// nobody can tell whether it is over.
 	Unsure bool `json:"unsure,omitempty"`
+	// About is set for alarms of official weather alerts.
+	About *AlarmAbout `json:"about,omitempty"`
+}
+
+// AlarmAbout is what the official alert behind an alarm says.
+type AlarmAbout struct {
+	Source   string    `json:"source"`
+	AlertID  string    `json:"alertId"`
+	Issuer   string    `json:"issuer"`
+	Headline string    `json:"headline,omitempty"`
+	Text     string    `json:"text"`
+	Area     string    `json:"area"`
+	Until    time.Time `json:"until,omitzero"`
+	URL      string    `json:"url,omitempty"`
 }
 
 // AlarmShelf is for how long an alarm is set aside, and why.
@@ -143,7 +158,7 @@ type AlarmShelf struct {
 const alarmSelect = `SELECT a.id::text, a.rule_id::text, r.name, a.workspace_id::text, w.name, a.resource_id::text, res.name,
 	a.severity, a.raised_at, a.raise_value, a.suspect, a.cleared_at, a.acked_at, a.acked_by::text, COALESCE(au.email, ''), a.ack_note,
 	sh.id::text, sh.until, sh.reason, sh.set_by_name,
-	a.cleared_at IS NULL AND r.spec->'condition'->>'op' <> 'silent' AND COALESCE(l.mark = 2, false)
+	a.cleared_at IS NULL AND r.spec->'condition'->>'op' <> 'silent' AND COALESCE(l.mark = 2, false), a.about
 	FROM alarms a JOIN alarm_rules r ON r.id = a.rule_id JOIN resources res ON res.id = a.resource_id JOIN workspaces w ON w.id = a.workspace_id
 	LEFT JOIN users au ON au.id = a.acked_by
 	LEFT JOIN alarm_shelves sh ON sh.rule_id = a.rule_id AND sh.resource_id = a.resource_id AND sh.until > now() AND a.cleared_at IS NULL
@@ -155,7 +170,7 @@ func scanAlarm(r pgx.Row) (Alarm, error) {
 	var until *time.Time
 	err := r.Scan(&a.ID, &a.RuleID, &a.RuleName, &a.WorkspaceID, &a.WorkspaceName, &a.ResourceID, &a.ResourceName,
 		&a.Severity, &a.RaisedAt, &a.RaiseValue, &a.Suspect, &a.ClearedAt, &a.AckedAt, &a.AckedBy, &a.AckedByName, &a.AckNote,
-		&id, &until, &reason, &by, &a.Unsure)
+		&id, &until, &reason, &by, &a.Unsure, &a.About)
 	if err == nil && id != nil {
 		a.Shelved = &AlarmShelf{ID: *id, Until: *until, Reason: *reason, SetBy: *by}
 	}

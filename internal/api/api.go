@@ -38,6 +38,7 @@ type Server struct {
 	video   *video.Hub
 	lookout lookout
 	radar   *radarMaps
+	alerts  alertCache
 }
 
 // Options are optional server settings.
@@ -133,6 +134,7 @@ func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options
 	mux.HandleFunc("GET /api/v1/shared/{token}/devices/{id}/images/{image}/thumb", s.withLink(s.imageThumb))
 	mux.HandleFunc("GET /api/v1/shared/{token}/latest", s.withLink(s.boardLatest))
 	mux.HandleFunc("GET /api/v1/shared/{token}/alarms", s.withLink(s.boardAlarms))
+	mux.HandleFunc("GET /api/v1/shared/{token}/weather-alerts/map", s.withLink(s.sharedWeatherMap))
 	mux.HandleFunc("GET /api/v1/shared/{token}/radar", s.withLink(s.radarFrames))
 	mux.HandleFunc("GET /api/v1/shared/{token}/radar/{picture}/{frame}/{z}/{x}/{y}", s.withLink(s.radarTile))
 	auth := func(pattern string, h func(http.ResponseWriter, *http.Request, *caller)) {
@@ -318,6 +320,7 @@ func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options
 	s.winterRoutes(auth)
 	s.systemRoutes(auth)
 	s.workZoneRoutes(auth)
+	s.weatherRoutes(auth)
 	mux.HandleFunc("GET /api/v1/wzdx/{token}", s.publishedWorkZones)
 
 	auth("GET /api/v1/workspaces/{id}/alarm-rules", s.listAlarmRules)

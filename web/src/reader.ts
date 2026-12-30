@@ -15,7 +15,8 @@ export interface Reader {
   cameras(ids: string[]): Promise<Camera[]>
   images(device: string, q: ImageQuery): Promise<{ items: CameraImage[]; next: string }>
   picture(device: string, image: string, full: boolean): Promise<Blob>
-  radar(): Promise<RadarInfo>
+  radar(workspace?: string): Promise<RadarInfo>
+  weatherMap(workspace: string, bbox: number[], zoom: number): ReturnType<typeof api.weatherMap>
   radarTile(picture: RadarPicture, frame: string, z: number, x: number, y: number, signal: AbortSignal): Promise<Blob>
   visitor: boolean
 }
@@ -33,7 +34,8 @@ const signedIn: Reader = {
   cameras: (ids) => api.cameras(ids),
   images: (d, q) => api.images(d, q),
   picture: (d, i, full) => api.picture(d, i, full),
-  radar: () => api.radar(),
+  radar: (ws) => api.radar(ws),
+  weatherMap: (ws, bbox, zoom) => api.weatherMap(ws, bbox, zoom),
   radarTile: (p, f, z, x, y, signal) => api.radarTile(p, f, z, x, y, signal),
   visitor: false,
 }
@@ -55,7 +57,8 @@ export function visitorReader(token: string, page: () => SharedLink): Reader {
     cameras: (ids) => api.cameras(ids, base),
     images: (d, q) => api.images(d, q, base),
     picture: (d, i, full) => api.picture(d, i, full, base),
-    radar: () => api.radar(base),
+    radar: () => api.radar('', base),
+    weatherMap: (_, bbox, zoom) => api.weatherMap('', bbox, zoom, base),
     radarTile: (p, f, z, x, y, signal) => api.radarTile(p, f, z, x, y, signal, base),
     visitor: true,
   }

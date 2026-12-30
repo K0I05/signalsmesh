@@ -41,13 +41,27 @@ func ParseSetup(b []byte) (Setup, error) {
 	if err := d.Decode(&s); err != nil {
 		return Setup{}, fmt.Errorf(`%s must be like {"enabled": true, "within": 5, "from": "light"}`, SetupKey)
 	}
-	if s.Within != 0 && !(s.Within >= 1 && s.Within <= 50) {
-		return s, fmt.Errorf("%s: within must be from 1 to 50 km", SetupKey)
-	}
-	if s.From != "" && slices.Index(Strengths, s.From) < 1 {
-		return s, fmt.Errorf("%s: from must be very light, light, moderate or heavy", SetupKey)
+	if err := s.Check(); err != nil {
+		return s, fmt.Errorf("%s: %w", SetupKey, err)
 	}
 	return s, nil
+}
+
+// Check says what is wrong with the limits, if anything.
+func (s Setup) Check() error {
+	if s.Within != 0 && !(s.Within >= 1 && s.Within <= 50) {
+		return errors.New("within must be from 1 to 50 km")
+	}
+	if s.From != "" && slices.Index(Strengths, s.From) < 1 {
+		return errors.New("from must be very light, light, moderate or heavy")
+	}
+	return nil
+}
+
+// Or fills in what a place leaves open with the limits of its workspace.
+func (s Setup) Or(within float64, from string) Setup {
+	s.Within, s.From = cmp.Or(s.Within, within), cmp.Or(s.From, from)
+	return s
 }
 
 func (s Setup) within() float64 { return cmp.Or(s.Within, usualWithin) }

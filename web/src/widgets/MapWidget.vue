@@ -9,6 +9,7 @@ import { reading, timeCells, timeHead, type Csv } from './csv'
 import { useReader } from '../reader'
 import { useStale } from '../stale'
 import { bucketSeconds, type TimeWindow } from './timerange'
+import AlertLayer from '../components/AlertLayer.vue'
 import RadarLayer from '../components/RadarLayer.vue'
 import { PATH, PLACE_STREAMS, onEarth, parsePath, placeOf, startMap, type LatLon } from '../map'
 
@@ -216,7 +217,8 @@ defineExpose({
 <template>
   <div class="w-map">
     <div ref="el" class="w-map-box"></div>
-    <RadarLayer v-if="widget.options?.radar && L && shownOn" :lib="L" :map="shownOn" always />
+    <RadarLayer v-if="widget.options?.radar && L && shownOn" :lib="L" :map="shownOn" :workspace="workspace" always />
+    <AlertLayer v-if="widget.options?.alerts && L && shownOn" :lib="L" :map="shownOn" :workspace="workspace ?? ''" always />
     <ul v-if="legend.length" class="w-map-legend">
       <li v-for="l in legend" :key="l.label"><i :style="{ background: l.color }"></i>{{ l.label }}</li>
     </ul>

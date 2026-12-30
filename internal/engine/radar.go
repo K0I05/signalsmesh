@@ -11,6 +11,7 @@ import (
 	"github.com/K0I05/signalsmesh/internal/overview"
 	"github.com/K0I05/signalsmesh/internal/radar"
 	"github.com/K0I05/signalsmesh/internal/store"
+	"github.com/K0I05/signalsmesh/internal/wxalert"
 )
 
 const (
@@ -157,12 +158,18 @@ func (e *Engine) radarSites(ctx context.Context, list []store.RadarWatch) ([]rad
 	if err != nil {
 		return nil, err
 	}
+	choices, err := e.db.WeatherChoices(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var out []radarSite
 	for _, x := range list {
 		setup, err := radar.ParseSetup(x.Setup)
-		if err == nil && !setup.Enabled {
+		usual := choices.Of(x.Owner).Settings.Radar
+		if err == nil && !setup.Enabled || usual.Source == wxalert.RadarOff {
 			continue
 		}
+		setup = setup.Or(usual.Within, usual.From)
 		p := radar.Place{Setup: setup}
 		if err == nil {
 			for _, q := range overview.LineOf(notes[x.ID]) {

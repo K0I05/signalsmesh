@@ -17,6 +17,7 @@ export const MENU: { title: string; pages: Page[] }[] = [
       { to: '/assets', name: 'Assets', icon: 'assets', also: 'sites roads segments buildings map position' },
       { to: '/cameras', name: 'Cameras', icon: 'cameras', also: 'pictures images photos snapshots' },
       { to: '/roads', name: 'Road forecast', icon: 'road', also: 'ice snow winter weather temperature highway stretches salt import geojson' },
+      { to: '/weather', name: 'Weather alerts', icon: 'weather', also: 'warnings watches advisories official environment canada nws storm freezing rain snow wind radar settings source' },
       { to: '/winter', name: 'Winter maintenance', icon: 'winter', also: 'plow plough salt brine sand treatment routes snow ice mdss advice spreading' },
       { to: '/signals', name: 'Signals', icon: 'signals', also: 'traffic lights performance split phase green arrivals coordination' },
       { to: '/vehicles', name: 'Vehicles', icon: 'vehicles', also: 'fleet trucks avl gps tracker trips plow salt spreader winter maintenance roads teltonika traccar' },
