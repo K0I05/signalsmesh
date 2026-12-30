@@ -113,6 +113,7 @@ func (e *Engine) Run(ctx context.Context, every time.Duration) {
 	wg.Go(func() { e.processLoop(ctx) })
 	wg.Go(func() { e.runLoop(ctx) })
 	wg.Go(func() { e.noticeLoop(ctx) })
+	wg.Go(func() { e.callLoop(ctx) })
 	e.takePart(ctx)
 	wg.Wait()
 }
@@ -408,6 +409,9 @@ func (e *Engine) cleanUp(ctx context.Context) error {
 		return err
 	}
 	if err := e.db.PruneRoadForecasts(ctx, now); err != nil {
+		return err
+	}
+	if err := e.db.PruneCallRuns(ctx, now.Add(-callsKept)); err != nil {
 		return err
 	}
 	if err := e.db.PruneFields(ctx, now); err != nil {

@@ -37,6 +37,7 @@ type Engine struct {
 	Alerts      *wxalert.Client // official weather alerts; nil for none
 	Nexrad      *nexrad.Client  // radar pictures of the United States for maps; nil for none
 	Terrain     *terrain.Client // how high places are, for road forecasts; nil for none
+	PublicURL   string          // where the phone service reaches this server; empty if it cannot
 	HTTP        *http.Client    // sends webhooks of automations and reads feeds of work zones; nil uses a client with a 15s timeout
 	KeepImages  int             // days pictures of cameras without their own setting are kept; 0 is for good
 	KeepSignals int             // days the logs of traffic signals are kept; 0 is for good

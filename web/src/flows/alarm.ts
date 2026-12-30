@@ -27,6 +27,7 @@ export const blankAlarm = () => ({
   severity: 'warning',
   webhook: '',
   emails: '',
+  callList: '',
 })
 export type AlarmForm = ReturnType<typeof blankAlarm>
 
@@ -41,6 +42,7 @@ export const toAlarmSpec = (f: AlarmForm, was?: AlarmSpec): AlarmSpec => ({
     webhook: f.webhook.trim() || undefined,
     headers: f.webhook.trim() ? was?.notify.headers : undefined, // not shown here, so kept
     emails: f.emails ? f.emails.split(',').map((e) => e.trim()).filter(Boolean) : undefined,
+    callList: f.callList || undefined,
   },
 })
 export const toAlarmForm = (name: string, s: AlarmSpec): AlarmForm => ({
@@ -57,7 +59,10 @@ export const toAlarmForm = (name: string, s: AlarmSpec): AlarmForm => ({
   severity: s.severity,
   webhook: s.notify.webhook ?? '',
   emails: (s.notify.emails ?? []).join(', '),
+  callList: s.notify.callList ?? '',
 })
+// Whom a rule tells, in a few words.
+export const tells = (n: AlarmSpec['notify']) => [n.callList ? `call list ${n.callList}` : '', ...(n.emails ?? []), n.webhook ? 'a webhook' : ''].filter(Boolean)
 export const describeAlarm = (s: AlarmSpec) =>
   s.condition.op === SILENT ? `${s.source.stream} silent for ${shortDuration(s.for ?? '')}` :
   `${s.source.stream} ${OPS.find(([v]) => v === s.condition.op)?.[1] ?? s.condition.op} ${s.condition.value}` + (s.for && s.for !== '0s' ? ` for ${shortDuration(s.for)}` : '')

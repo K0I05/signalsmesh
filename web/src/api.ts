@@ -1188,7 +1188,72 @@ export interface AlarmSpec {
   condition: { op: string; value: number }
   for?: string
   severity: string
-  notify: { webhook?: string; headers?: Record<string, string>; emails?: string[] }
+  notify: { webhook?: string; headers?: Record<string, string>; emails?: string[]; callList?: string }
+}
+
+// People to text and call about alarms, one after the other.
+export interface CallPerson {
+  name: string
+  phone: string
+  text: boolean
+  call: boolean
+}
+export interface CallListSpec {
+  people: CallPerson[]
+  wait?: string
+  rounds: number
+  perHour: number
+}
+export interface CallList {
+  id: string
+  workspaceId: string
+  workspaceName?: string
+  name: string
+  spec: CallListSpec
+  canEdit: boolean
+  rules: string[]
+}
+export interface PhoneService {
+  account: string
+  key?: string
+  from: string
+  url?: string
+  reachable?: boolean
+}
+export interface CallLists {
+  items: CallList[]
+  canEdit: boolean
+  canSetUp: boolean
+  secrets: boolean
+  publicUrl: string
+  service?: { own: boolean; from: string; reachable: boolean; workspaceName?: string; settings?: PhoneService }
+}
+export interface CallMessage {
+  person: string
+  phone: string
+  way: 'text' | 'call'
+  kind: 'alarm' | 'more' | 'taken' | 'over' | 'test'
+  body: string
+  status: string
+  failed?: boolean
+  error?: string
+  sentAt?: string
+  answered?: string
+}
+export interface CallRun {
+  id: string
+  listId: string
+  listName: string
+  test?: boolean
+  startedAt: string
+  state: 'calling' | 'taken' | 'nobody' | 'over'
+  nextAt?: string
+  next?: string
+  takenBy?: string
+  takenAt?: string
+  note?: string
+  alarms: string[]
+  messages: CallMessage[]
 }
 export interface AlarmRule {
   id: string
@@ -2560,6 +2625,14 @@ export const api = {
   ackAlarm: (id: string, note = '') => post<Alarm>(`/api/v1/alarms/${id}/ack`, note ? { note } : undefined),
   shelveAlarm: (id: string, s: { for: string; reason: string }) => post<Alarm>(`/api/v1/alarms/${id}/shelve`, s),
   shelves: (ws: string) => items<Shelf>(`/api/v1/workspaces/${ws}/shelves?below=true`),
+  callLists: (ws: string) => request<CallLists>(`/api/v1/workspaces/${ws}/call-lists`),
+  saveCallList: (ws: string, id: string, l: { name: string; spec: CallListSpec }) => (id ? put<CallList>(`/api/v1/call-lists/${id}`, l) : post<CallList>(`/api/v1/workspaces/${ws}/call-lists`, l)),
+  deleteCallList: (id: string) => del(`/api/v1/call-lists/${id}`),
+  testCallList: (id: string, phone: string) => post<{ id: string }>(`/api/v1/call-lists/${id}/test`, { phone }),
+  callListRuns: (id: string) => items<CallRun>(`/api/v1/call-lists/${id}/runs`),
+  callRuns: (ws: string) => items<CallRun>(`/api/v1/workspaces/${ws}/call-runs?below=true`),
+  setPhoneService: (ws: string, s: PhoneService & { token?: string }) => put<CallLists>(`/api/v1/workspaces/${ws}/phone-service`, s),
+  deletePhoneService: (ws: string) => del(`/api/v1/workspaces/${ws}/phone-service`),
   unshelve: (id: string) => del(`/api/v1/shelves/${id}`),
   calibrations: (device: string) => request<{ items: Calibration[]; canEdit: boolean }>(`/api/v1/devices/${device}/calibrations`),
   addCalibration: (device: string, c: Partial<Calibration>) => post<Calibration>(`/api/v1/devices/${device}/calibrations`, c),
