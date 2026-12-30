@@ -1,0 +1,42 @@
+apiVersion: signalsmesh/v1
+# Buildings are set up on the page Buildings. The server works out the rest; see docs/buildings.md.
+# Meters and their voltage come with the pack energy-metering.
+deviceTypes:
+- name: Air handler
+  description: Ventilation of a building or a part of it.
+  spec:
+    strict: false
+    streams:
+    - {name: running, type: number}
+    - {name: power, type: number, unit: kW}
+    - {name: supply_temperature, type: number, unit: "°C"}
+- name: Boiler
+  description: Boiler or furnace. The input is what it burns now.
+  spec:
+    strict: false
+    streams:
+    - {name: running, type: number}
+    - {name: input, type: number, unit: kW}
+    - {name: supply_temperature, type: number, unit: "°C"}
+- name: Gas meter
+  description: Gas meter with a counter that goes up.
+  spec:
+    strict: false
+    streams:
+    - {name: volume, type: number, unit: m³}
+alarmRules:
+# How long the equipment that runs has been running although the building is closed.
+- name: Equipment runs while the building is closed
+  spec:
+    source: {labels: {kind: building}, stream: closed.minutes}
+    assets: true
+    condition: {op: gt, value: 120}
+    severity: minor
+dashboards:
+- name: Buildings
+  spec:
+    range: 30d
+    widgets:
+    - {id: now, type: table, title: Buildings, x: 0, y: 0, w: 12, h: 4, source: {labels: {kind: building}}, streams: [building.open, closed.running, closed.minutes, closed.what, energy.day],
+      options: {assets: true, decimals: 0, names: {building.open: "Open (1) or closed (0)", closed.running: Running while closed, closed.minutes: For minutes, closed.what: Which, energy.day: "Energy yesterday, kWh"}}}
+    - {id: alarms, type: alarms, title: Open alarms, x: 0, y: 4, w: 12, h: 4, source: {}}

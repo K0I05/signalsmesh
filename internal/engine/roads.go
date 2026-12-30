@@ -54,7 +54,7 @@ var errUsedUp = errors.New("today's share of requests to the weather service is 
 var RoadLeads = []int{1, 3, 6, 12, 18, 24}
 
 // RunRoads looks after the public weather and makes the forecasts, winter
-// maintenance plans and frost outlooks that are due.
+// maintenance plans and frost outlooks that are due, and works out buildings.
 func (e *Engine) RunRoads(ctx context.Context) error {
 	if err := e.runWeather(ctx); err != nil {
 		return err
@@ -68,7 +68,10 @@ func (e *Engine) RunRoads(ctx context.Context) error {
 	if err := e.runWinter(ctx, 0, 1); err != nil {
 		return err
 	}
-	return e.runFields(ctx, 0, 1)
+	if err := e.runFields(ctx, 0, 1); err != nil {
+		return err
+	}
+	return e.runBuildings(ctx, 0, 1)
 }
 
 // roadNotes are the attributes that a forecast looks at.

@@ -25,16 +25,32 @@ flows:
     aggregate: {fn: max, window: 1h, across: device, grace: 10m}
     output: {stream: power_w_max_1h}
 alarmRules:
+# 230 V within 10 %. In North America, label meters that measure 120 V grid=north-america: they get
+# range A of ANSI C84.1 for the service entrance, 114 to 126 V.
 - name: Voltage low
   spec:
     source: {labels: {kind: energy-meter}, stream: voltage_v}
+    except: {grid: north-america}
     condition: {op: lt, value: 207}
     for: 5m
     severity: major
 - name: Voltage high
   spec:
     source: {labels: {kind: energy-meter}, stream: voltage_v}
+    except: {grid: north-america}
     condition: {op: gt, value: 253}
+    for: 5m
+    severity: major
+- name: Voltage low (120 V)
+  spec:
+    source: {labels: {kind: energy-meter, grid: north-america}, stream: voltage_v}
+    condition: {op: lt, value: 114}
+    for: 5m
+    severity: major
+- name: Voltage high (120 V)
+  spec:
+    source: {labels: {kind: energy-meter, grid: north-america}, stream: voltage_v}
+    condition: {op: gt, value: 126}
     for: 5m
     severity: major
 dashboards:

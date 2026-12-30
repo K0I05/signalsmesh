@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
+	"slices"
 	"time"
 )
 
@@ -90,12 +92,14 @@ func (a arenaPlay) at(t time.Time) map[string]map[string]any {
 	}
 }
 
-// cmdCitySim sets up a small town, which is an ice arena so far, and plays it.
+// cmdCitySim sets up a small town with an ice arena and a town hall, and plays
+// it.
 func cmdCitySim(c *client, args []string, stdout io.Writer) error {
 	fs := newFlags("city-sim")
 	at := fs.String("at", "", "where the arena is: latitude,longitude (left out: not on the map)")
 	stopIn := fs.Duration("stop-in", 3*time.Minute, "time until the brine pump stops")
 	stopFor := fs.Duration("stop-for", 20*time.Minute, "how long it stands still")
+	tz := fs.String("tz", "America/Halifax", "time zone of the town, for its opening hours")
 	every := fs.Duration("every", 10*time.Second, "time between readings")
 	count := fs.Int("count", 0, "stop after this many readings (0: run until Ctrl-C)")
 	slug, rest := firstArg(args)
@@ -112,9 +116,20 @@ func cmdCitySim(c *client, args []string, stdout io.Writer) error {
 	if *stopIn < 0 || *stopFor < 0 || *every < time.Second {
 		return errors.New("--stop-in and --stop-for cannot be negative, and --every is 1s or more")
 	}
+	zone, err := time.LoadLocation(*tz)
+	if err != nil {
+		return errors.New("--tz is a time zone, like America/Halifax")
+	}
 	now := time.Now()
+	hall := newHall(now, zone)
 	play := arenaPlay{from: now.Add(*stopIn), to: now.Add(*stopIn + *stopFor)}
-	return playPlace(c, slug, stage{mark: "town", place: "Lakeside Arena", things: arenaThings, relations: arenaRelations, play: play.at, history: 6 * time.Hour, step: 5 * time.Minute,
-		say: fmt.Sprintf("The arena is set up: open Relationships in %s.\nIts alarms come with the starter pack ice-arena.\nThe brine pump stops at %s and runs again at %s.\n",
+	return playPlace(c, slug, stage{mark: "town", place: "Lakeside Arena", things: slices.Concat(arenaThings, hallThings), relations: slices.Concat(arenaRelations, hallRelations), history: 6 * time.Hour, step: 5 * time.Minute,
+		play: func(t time.Time) map[string]map[string]any {
+			all := play.at(t)
+			maps.Copy(all, hall.at(t))
+			return all
+		},
+		old: hallPast, oldDays: 100, setups: func(ids map[string]string) map[string]map[string]any { return hallSetups(ids, *tz) },
+		say: fmt.Sprintf("The arena and the town hall are set up: open Buildings and Relationships in %s.\nTheir alarms come with the starter packs ice-arena and municipal-building.\nThe brine pump stops at %s and runs again at %s.\n",
 			c.cfg.Server, play.from.Format("15:04:05"), play.to.Format("15:04:05"))}, place, *every, *count, stdout)
 }
