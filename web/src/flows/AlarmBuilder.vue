@@ -4,7 +4,8 @@ import { api, type AlarmPreview, type AlarmRule, type Device } from '../api'
 import AlarmChart from './AlarmChart.vue'
 import BlockRow from './BlockRow.vue'
 import DeviceFields from './DeviceFields.vue'
-import { OPS, SEVERITIES, SILENT, toAlarmSpec, type AlarmForm } from './alarm'
+import CallListChoice from '../components/CallListChoice.vue'
+import { OPS, SEVERITIES, SILENT, tells, toAlarmSpec, type AlarmForm } from './alarm'
 import { hasDevices, show, useStreams } from './streams'
 
 // Builds an alarm rule and shows when it would have raised alarms.
@@ -28,7 +29,7 @@ const missing = computed(() => {
 })
 const blocks = computed(() => {
   const f = form.value
-  const to = [f.webhook ? 'webhook' : '', ...f.emails.split(',').map((e) => e.trim())].filter(Boolean)
+  const to = tells(toAlarmSpec(f).notify)
   return [
     { id: 'devices' as Block, title: 'Devices', main: f.pick === 'one' ? (props.names.get(f.deviceId) ?? f.deviceId.slice(0, 8)) : f.labels + (f.except.trim() ? `, except ${f.except}` : ''), sub: found.value },
     { id: 'reading' as Block, title: 'Reading', main: f.stream, sub: sends(f.stream) },
@@ -144,6 +145,7 @@ async function save() {
       </template>
       <template v-else>
         <label>Severity <select v-model="form.severity"><option v-for="s in SEVERITIES" :key="s">{{ s }}</option></select></label>
+        <CallListChoice v-model="form.callList" :workspace="workspace" />
         <label class="wide">Email to <input v-model="form.emails" placeholder="ops@example.com, oncall@example.com" /></label>
         <label class="wide">Webhook URL <input v-model="form.webhook" placeholder="https://hooks.example.com/alarms" /></label>
         <p class="hint full">Alarms always show on the Alarms page. To do more, such as send a command, start an automation from the alarm on the map.</p>

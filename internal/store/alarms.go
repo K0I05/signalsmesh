@@ -158,7 +158,7 @@ type AlarmShelf struct {
 }
 
 const alarmSelect = `SELECT a.id::text, a.rule_id::text, r.name, a.workspace_id::text, w.name, a.resource_id::text, res.name,
-	a.severity, a.raised_at, a.raise_value, a.suspect, a.cleared_at, a.acked_at, a.acked_by::text, COALESCE(au.email, ''), a.ack_note,
+	a.severity, a.raised_at, a.raise_value, a.suspect, a.cleared_at, a.acked_at, a.acked_by::text, COALESCE(au.email, a.acked_name), a.ack_note,
 	sh.id::text, sh.until, sh.reason, sh.set_by_name,
 	a.cleared_at IS NULL AND r.spec->'condition'->>'op' <> 'silent' AND COALESCE(l.mark = 2, false), COALESCE(r.spec->'condition'->>'op' = 'silent', false), a.about
 	FROM alarms a JOIN alarm_rules r ON r.id = a.rule_id JOIN resources res ON res.id = a.resource_id JOIN workspaces w ON w.id = a.workspace_id

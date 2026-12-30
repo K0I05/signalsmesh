@@ -84,7 +84,7 @@ docker compose -f deploy/docker-compose.yml up -d --build
 Then sign in and look at a dashboard. The steps follow the
 [TimescaleDB instructions](https://www.tigerdata.com/docs/deploy/self-hosted/backup-and-restore/logical-backup).
 
-A backup that you test sends real emails and webhooks when alarms come up in it. Leave `SIGNALSMESH_SMTP_URL` out, and keep the computer off
+A backup that you test sends real emails and webhooks, and texts and calls people, when alarms come up in it. Leave `SIGNALSMESH_SMTP_URL` out, and keep the computer off
 the network that its webhooks and devices are on.
 
 ## Update it

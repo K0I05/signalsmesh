@@ -80,7 +80,7 @@ var logSources = []struct{ kind, sql string }{
 	{LogAlarm, `SELECT 'cl' || a.id AS id, a.cleared_at AS at, 'alarm' AS kind, a.workspace_id AS ws, a.resource_id AS dev, res.name AS dev_name, '' AS by_name,
 		r.name AS text, a.severity AS severity, 'cleared' AS status, NULL::float8 AS num, NULL::jsonb AS params, '' AS extra
 		FROM alarms a JOIN alarm_rules r ON r.id = a.rule_id JOIN resources res ON res.id = a.resource_id WHERE a.cleared_at IS NOT NULL`},
-	{LogAlarm, `SELECT 'ac' || a.id AS id, a.acked_at AS at, 'alarm' AS kind, a.workspace_id AS ws, a.resource_id AS dev, res.name AS dev_name, COALESCE(u.email, 'someone') AS by_name,
+	{LogAlarm, `SELECT 'ac' || a.id AS id, a.acked_at AS at, 'alarm' AS kind, a.workspace_id AS ws, a.resource_id AS dev, res.name AS dev_name, COALESCE(u.email, NULLIF(a.acked_name, ''), 'someone') AS by_name,
 		r.name AS text, a.severity AS severity, 'acknowledged' AS status, NULL::float8 AS num, NULL::jsonb AS params, a.ack_note AS extra
 		FROM alarms a JOIN alarm_rules r ON r.id = a.rule_id JOIN resources res ON res.id = a.resource_id LEFT JOIN users u ON u.id = a.acked_by WHERE a.acked_at IS NOT NULL`},
 	{LogCommand, `SELECT 'co' || c.id AS id, c.created_at AS at, 'command' AS kind, res.owner_workspace AS ws, c.resource_id AS dev, res.name AS dev_name, COALESCE(u.email, '') AS by_name,

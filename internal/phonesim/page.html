@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Simulated phones</title>
+<style>
+:root { color-scheme: dark; }
+body { margin: 0; padding: 24px; font: 15px/1.45 system-ui, sans-serif; background: #0e151b; color: #e6edf3; }
+h1 { font-size: 20px; margin: 0 0 4px; } p { color: #9fb1c1; margin: 0 0 20px; }
+#phones { display: flex; flex-wrap: wrap; gap: 20px; }
+.phone { width: 290px; height: 520px; border: 1px solid #33485a; border-radius: 28px; background: #16212b; display: flex; flex-direction: column; overflow: hidden; }
+.phone h2 { font-size: 15px; margin: 0; padding: 14px; text-align: center; border-bottom: 1px solid #26394a; }
+.log { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.msg { max-width: 85%; padding: 8px 11px; border-radius: 14px; background: #26394a; white-space: pre-line; overflow-wrap: anywhere; }
+.msg.in { align-self: flex-end; background: #1f6fbf; }
+.msg.call { align-self: center; background: none; color: #9fb1c1; font-size: 13px; text-align: center; }
+.msg time { display: block; font-size: 11px; opacity: .7; }
+.ring { padding: 14px; background: #12402a; text-align: center; } .ring.ringing { animation: r 1s infinite alternate; }
+@keyframes r { to { background: #1b6a43; } }
+.ring p { color: #e6edf3; margin: 0 0 10px; max-height: 150px; overflow-y: auto; }
+button { font: inherit; border: 0; border-radius: 999px; padding: 8px 16px; margin: 0 4px; background: #2e9e5b; color: #fff; cursor: pointer; } button.no { background: #c4383e; } button.key { background: #33485a; }
+form { display: flex; gap: 6px; padding: 10px; border-top: 1px solid #26394a; } input { flex: 1; min-width: 0; font: inherit; border: 1px solid #33485a; border-radius: 999px; padding: 6px 12px; background: #0e151b; color: inherit; }
+</style>
+<h1>Simulated phones</h1>
+<p>No real message is sent and no real phone rings. A phone appears here once somebody texts or calls it.</p>
+<div id="phones"></div>
+<script>
+const at = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+const act = (x) => fetch('act', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(x) }).then(load)
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e }
+const ENDS = { 'no-answer': 'Missed call', busy: 'Call declined', completed: 'Call ended' }
+let last = ''
+async function load() {
+  const items = await fetch('items').then((r) => r.json()).catch(() => null)
+  if (!items || JSON.stringify(items) === last) return
+  last = JSON.stringify(items)
+  const typed = Object.fromEntries([...document.querySelectorAll('input')].map((i) => [i.name, i.value]))
+  const focus = document.activeElement?.name
+  const phones = new Map()
+  for (const x of items) { const n = x.in ? x.from : x.to; phones.set(n, [...(phones.get(n) ?? []), x]) }
+  document.getElementById('phones').replaceChildren(...[...phones].map(([n, list]) => {
+    const box = el('section', 'phone'); box.append(el('h2', '', n))
+    const log = el('div', 'log'); let live = null
+    for (const x of list) {
+      if (x.way === 'call') {
+        if (x.status === 'ringing' || x.status === 'in-progress') { live = x; continue }
+        const m = el('div', 'msg call', ENDS[x.status] ?? x.status); m.append(el('time', '', at(x.at))); log.append(m); continue
+      }
+      const m = el('div', 'msg' + (x.in ? ' in' : ''), x.body); m.append(el('time', '', at(x.at))); log.append(m)
+    }
+    box.append(log)
+    if (live) {
+      const r = el('div', 'ring ' + live.status)
+      const b = (t, what, cls) => { const e = el('button', cls, t); e.onclick = () => act({ sid: live.sid, what }); return e }
+      if (live.status === 'ringing') r.append(el('p', '', 'Call from ' + live.from), b('Answer', 'answer'), b('Decline', 'decline', 'no'))
+      else { r.append(el('p', '', (live.lines ?? []).join(' '))); if (live.keys) r.append(b('Press 1', '1', 'key')); r.append(b('Hang up', 'hangup', 'no')) }
+      box.append(r)
+    }
+    const f = el('form'), i = el('input'); i.name = n; i.placeholder = 'Answer by text'; i.value = typed[n] ?? ''; i.autocomplete = 'off'
+    f.append(i, el('button', '', 'Send')); f.onsubmit = (e) => { e.preventDefault(); if (i.value) { act({ what: 'text', from: n, to: list.findLast((x) => !x.in)?.from ?? '', body: i.value }); i.value = '' } }
+    box.append(f); setTimeout(() => (log.scrollTop = log.scrollHeight)); return box
+  }))
+  if (focus) document.getElementsByName(focus)[0]?.focus()
+}
+load(); setInterval(load, 1000)
+</script>
+</html>

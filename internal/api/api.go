@@ -323,6 +323,7 @@ func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options
 	s.systemRoutes(auth)
 	s.workZoneRoutes(auth)
 	s.weatherRoutes(auth)
+	s.callRoutes(mux, auth)
 	mux.HandleFunc("GET /api/v1/wzdx/{token}", s.publishedWorkZones)
 
 	auth("GET /api/v1/workspaces/{id}/alarm-rules", s.listAlarmRules)

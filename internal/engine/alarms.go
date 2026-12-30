@@ -9,6 +9,7 @@ import (
 	"net/mail"
 	"net/url"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -51,6 +52,9 @@ type AlarmNotify struct {
 	Webhook string            `json:"webhook,omitempty"` // may use ${secret:NAME}
 	Headers map[string]string `json:"headers,omitempty"` // sent with the webhook; values may use ${secret:NAME}
 	Emails  []string          `json:"emails,omitempty"`
+	// CallList names the list of people to text and call one after the
+	// other: one of the workspace, or of the nearest above it.
+	CallList string `json:"callList,omitempty"`
 }
 
 // AlarmSpec is an alarm rule. The stream may be a raw stream or the output of
@@ -112,6 +116,9 @@ func (s *AlarmSpec) Validate() error {
 		if a, err := mail.ParseAddress(m); err != nil || a.Address != m {
 			return fmt.Errorf("notify email %q is not a plain address", m)
 		}
+	}
+	if s.Notify.CallList = strings.TrimSpace(s.Notify.CallList); len([]rune(s.Notify.CallList)) > MaxCallListName {
+		return fmt.Errorf("the name of a call list is at most %d characters", MaxCallListName)
 	}
 	if s.Notify.Webhook != "" {
 		u, err := url.Parse(s.Notify.Webhook)
@@ -375,6 +382,11 @@ func (e *Engine) EndShelves(ctx context.Context) error {
 // tellPeople queues an alarm event for the people and systems that the rule
 // notifies.
 func (e *Engine) tellPeople(ctx context.Context, tx *store.Store, spec AlarmSpec, ev Event) error {
+	if spec.Notify.CallList != "" && ev.Kind == "raised" {
+		if err := e.callPeople(ctx, tx, spec.Notify.CallList, ev.Alarm); err != nil {
+			return err
+		}
+	}
 	now := e.Now().UTC()
 	if spec.Notify.Webhook == "" && len(spec.Notify.Emails) == 0 {
 		return nil

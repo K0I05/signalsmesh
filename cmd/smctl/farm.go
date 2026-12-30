@@ -210,7 +210,7 @@ func cmdFarmSim(c *client, args []string, stdout io.Writer) error {
 			return fmt.Errorf("%s: %w", f.name, err)
 		}
 	}
-	fmt.Fprintf(stdout, "The farm is set up: open Fields in %s.\nThe coldest moment comes at %s, with %.1f °C at the station and less in the low spots.\n", c.cfg.Server, w.low.In(loc).Format("Mon 15:04"), *low)
+	fmt.Fprintf(stdout, "The farm is set up: open Fields in %s.\nThe coldest moment comes at %s, with %.1f C at the station and less in the low spots.\n", c.cfg.Server, w.low.In(loc).Format("Mon 15:04"), *low)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()

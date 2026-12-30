@@ -11,7 +11,7 @@ import FlowMapView from '../flows/FlowMapView.vue'
 import InsideHint from '../components/InsideHint.vue'
 import MakeMenu from '../flows/MakeMenu.vue'
 import ProcessorBuilder from '../flows/ProcessorBuilder.vue'
-import { blankAlarm, describeAlarm, toAlarmForm, type AlarmForm } from '../flows/alarm'
+import { blankAlarm, describeAlarm, toAlarmForm, type AlarmForm, tells } from '../flows/alarm'
 import { ALARM, buildMap, ofSelector, overlap, streamName, type Draft, type Made, type MapNode, type Use } from '../flows/graph'
 import { WIND_EXTRA, blankForm, describe, toForm, type FlowForm } from '../flows/spec'
 import { blankAutomation, blankCalculation } from '../processing'
@@ -292,7 +292,7 @@ const listed = computed(() => {
       </template>
       <template v-else-if="rule">
         <p>Raises a {{ rule.spec.severity }} alarm when {{ describeAlarm(rule.spec) }}.</p>
-        <p class="hint">Tells {{ [rule.spec.notify.webhook ? 'a webhook' : '', ...(rule.spec.notify.emails ?? [])].filter(Boolean).join(', ') || 'nobody by email or webhook' }}.</p>
+        <p class="hint">Tells {{ tells(rule.spec.notify).join(', ') || 'nobody' }}.</p>
       </template>
       <template v-else-if="processor">
         <p v-if="node.outs.length">Writes {{ node.outs.map((o) => streamName(o.stream)).join(', ') }}.</p>
