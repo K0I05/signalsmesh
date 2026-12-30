@@ -33,6 +33,7 @@ every setting. Both are in the app as well, under **Help and guides**, and work 
 | [The map and systems](docs/systems.md) | hundreds of devices on one map, equipment that does one job as one item, templates |
 | [Dashboards](docs/dashboards.md) | tiles, pickers, drawings, public links |
 | [Alarms](docs/alarms.md) | rules, acknowledging, shelving, the operator log |
+| [Alarms by text and phone call](docs/alarm-calls.md) | call people one after the other until somebody answers |
 | [Flows, automations and reports](docs/processing.md) | averages, formulas, actions, emailed summaries |
 | [Relationships](docs/relationships.md) | what feeds, measures, controls and serves what, what a failure affects, and which alarm explains others |
 | [Warnings you set up yourself](docs/warnings.md) | which readings, which levels, what each sign shows |
@@ -1544,6 +1545,11 @@ token or a sign-in session).
 | GET | `/api/v1/workspaces/{id}/alarms` | Alarms, newest first (`?open=true` for open ones, `&below=true` to include the workspaces inside) |
 | POST | `/api/v1/alarms/{id}/ack` | Acknowledge an alarm, with an optional `{"note"}` |
 | POST | `/api/v1/alarms/{id}/shelve` | Set an open alarm aside: `{"for": "8h", "reason": "..."}`, up to 168h |
+| GET, POST | `/api/v1/workspaces/{id}/call-lists` | People to text and call about alarms, those of the workspaces above included, and the phone service; see the [guide](docs/alarm-calls.md) |
+| PUT, DELETE | `/api/v1/call-lists/{id}` | Change or delete a call list |
+| POST | `/api/v1/call-lists/{id}/test` | Text and call one person of the list (`{"phone": "+19025550123"}`) |
+| GET | `/api/v1/call-lists/{id}/runs` | What the list sent, and who answered; `GET /api/v1/workspaces/{id}/call-runs` (`?below=true`) has it for the alarms of a workspace |
+| PUT, DELETE | `/api/v1/workspaces/{id}/phone-service` | The Twilio account to text and call with (admin); the `token` is never returned |
 | GET | `/api/v1/workspaces/{id}/shelves` | What is shelved now (`?below=true`); `DELETE /api/v1/shelves/{id}` ends one early |
 | GET | `/api/v1/devices/{id}/quality` | What the [quality checks](#quality-checks) make of a device's streams: marks, reasons, limits, shares of good readings |
 | PUT | `/api/v1/devices/{id}/quality/limits` | Its own limits: `{"limits": {"temperature": {"min": -40}}}`; `{}` goes back to the usual ones |

@@ -36,6 +36,7 @@ them, and **?** on a page opens the guide about that page.
 | --- | --- |
 | hear when a limit is crossed | an [alarm rule](alarms.md#make-a-rule) |
 | hear when a device stops sending | an alarm rule that waits for a reading that stops coming (**silent**) |
+| be texted or called, until somebody answers | a [call list](alarm-calls.md#make-a-call-list) |
 | have fewer false alarms | a longer time in **For**. The preview shows what would have been raised. [Alarms](alarms.md#make-a-rule) |
 | silence a known fault | **Shelve…**, with a reason. [Work with an alarm](alarms.md#work-with-an-alarm) |
 | know which of ten alarms is the cause | [relationships](relationships.md#alarms) |

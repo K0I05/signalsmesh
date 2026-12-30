@@ -161,6 +161,7 @@ func run() error {
 	eng := engine.New(db)
 	eng.Secrets = &secrets.Vault{DB: db, Sealer: sealer}
 	eng.AI = &ai.Client{Secrets: eng.Secrets, Key: cfg.AIKey, Model: cfg.AIModel, BaseURL: cfg.AIBaseURL}
+	eng.PublicURL = cfg.PublicURL
 	eng.KeepImages = cfg.KeepImages
 	eng.KeepSignals = cfg.KeepSignals
 	eng.MailPerHour = cfg.MailPerHour

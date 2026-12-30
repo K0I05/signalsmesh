@@ -16,7 +16,8 @@ Press **New rule**, or build it with a preview: open **Flows**, press **New…**
 3. **Raise when:** the limit, and how long it has to last. The chart shows when it would have been raised over the last 24
    hours, 7 or 30 days. Drag the line to try another limit.
 4. **Tell:** the email addresses and the webhook to call. Emails need a mail server; see
-   [Running a server](administration.md#email).
+   [Running a server](administration.md#email). To text and call people one after the other until somebody answers, choose a
+   [call list](alarm-calls.md).
 
 The time in **For** saves a lot of false alarms: a freezer door that opens for a minute is not a fault. Look at the preview before
 you save, and raise the time or the limit until it shows only what you would have wanted to hear about.

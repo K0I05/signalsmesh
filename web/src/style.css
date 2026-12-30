@@ -1452,3 +1452,13 @@ td > .pill { white-space: nowrap; }
   .help-contents { position: static; order: -1; max-height: none; }
 }
 @media print { .help-contents, .help-next, .help-button { display: none; } }
+
+/* Call lists */
+.phone-service { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.8rem 1rem; margin: 1rem 0; }
+.call-people { margin: 0; padding-left: 1.3rem; }
+.call-edit td { padding: 0.2rem 0.4rem 0.2rem 0; }
+.call-edit input:not([type='checkbox']) { width: 100%; }
+.call-edit .actions { white-space: nowrap; }
+.call-state.calling, .call-state.nobody { color: var(--warn-text); }
+.call-run { margin: 0.6rem 0; }
+.call-run summary { cursor: pointer; }

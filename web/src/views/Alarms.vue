@@ -1,17 +1,20 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import { api, parseLabels, formatLabels, type Alarm, type AlarmRule, type AlarmSpec, type Incident, type Shelf } from '../api'
+import { computed, onUnmounted, ref, watch } from 'vue'
+import { api, parseLabels, formatLabels, type Alarm, type AlarmRule, type AlarmSpec, type CallRun, type Incident, type Shelf } from '../api'
 import { SHELF_TIMES, byCause, byUrgency } from '../alarm'
 import { countAlarms } from '../attention'
 import { useWorkspace, when } from '../composables'
 import { ask, confirm, say } from '../dialogs'
-import { OPS, SEVERITIES, SILENT, describeAlarm } from '../flows/alarm'
+import { OPS, SEVERITIES, SILENT, describeAlarm, tells } from '../flows/alarm'
 import { debounce, useLive } from '../live'
 import { affected } from '../relations'
 import { ago } from '../widgets/format'
 import { hasChildren, hasRole, scope } from '../workspace'
 import AlertDialog from '../components/AlertDialog.vue'
 import AlarmDoubt from '../components/AlarmDoubt.vue'
+import CallLists from '../components/CallLists.vue'
+import CallListChoice from '../components/CallListChoice.vue'
+import CallState from '../components/CallState.vue'
 import InsideHint from '../components/InsideHint.vue'
 import Modal from '../components/Modal.vue'
 import PageHead from '../components/PageHead.vue'
@@ -20,14 +23,16 @@ import Pager from '../components/Pager.vue'
 const LIMIT = 1000
 const rules = ref<AlarmRule[]>([])
 const alarms = ref<Alarm[]>([])
-const view = ref<'open' | 'shelved' | 'all' | 'rules'>('open')
+const view = ref<'open' | 'shelved' | 'all' | 'rules' | 'calls'>('open')
 const shelves = ref<Shelf[]>([])
 const devices = ref<string[]>([])
 const incidents = ref<Record<string, Incident>>({}) // the open ones, by their alarm
+const runs = ref<CallRun[]>([]) // whom the call lists told
 const list = (ws: string) => api.alarms(ws, { open: view.value !== 'all', below: true, limit: LIMIT })
 const { current, error, ready, canEdit, attempt, reload } = useWorkspace(async (ws) => {
   ;[rules.value, alarms.value, shelves.value] = await Promise.all([api.alarmRules(ws), list(ws), api.shelves(ws)])
   incidents.value = Object.fromEntries((await api.incidents(ws, false, 1000).catch(() => [])).filter((i) => i.alarmId).map((i) => [i.alarmId, i]))
+  runs.value = await api.callRuns(ws).catch(() => [])
   devices.value = (await api.listDevices().catch(() => [])).filter((d) => scope.value.has(d.ownerWorkspace)).map((d) => d.id)
 })
 watch(view, reload)
@@ -38,6 +43,14 @@ const reloadAlarms = debounce(async () => {
   countAlarms()
 }, 500)
 useLive(computed(() => devices.value), (c) => c.k === 'alarm' && reloadAlarms(), reloadAlarms)
+
+// Who was called changes without an alarm changing.
+const runOf = computed(() => new Map([...runs.value].reverse().flatMap((r) => r.alarms.map((a) => [a, r] as const))))
+const telling = computed(() => runs.value.some((r) => r.state === 'calling'))
+const timer = window.setInterval(async () => {
+  if (current.value && view.value === 'open' && !document.hidden && (telling.value || alarms.value.some((a) => !a.ackedAt))) runs.value = await api.callRuns(current.value).catch(() => runs.value)
+}, 5000)
+onUnmounted(() => clearInterval(timer))
 
 // ---- The list ----
 const search = ref('')
@@ -100,7 +113,7 @@ async function ackAll() {
 }
 
 // ---- Rules ----
-const blank = () => ({ name: '', labels: '', stream: '', op: 'gt', value: 0, for: '5m', severity: 'warning', webhook: '', emails: '' })
+const blank = () => ({ name: '', labels: '', stream: '', op: 'gt', value: 0, for: '5m', severity: 'warning', webhook: '', emails: '', callList: '' })
 const form = ref(blank())
 const adding = ref(false)
 
@@ -114,6 +127,7 @@ async function create() {
     notify: {
       webhook: f.webhook || undefined,
       emails: f.emails ? f.emails.split(',').map((e) => e.trim()).filter(Boolean) : undefined,
+      callList: f.callList || undefined,
     },
   }
   if (await attempt(() => api.createAlarmRule(current.value, { name: f.name, spec }), `Created ${f.name}`)) {
@@ -139,9 +153,12 @@ async function remove(r: AlarmRule) {
     <button type="button" role="tab" :aria-selected="view === 'shelved'" @click="view = 'shelved'">Shelved <small>{{ shelves.length }}</small></button>
     <button type="button" role="tab" :aria-selected="view === 'all'" @click="view = 'all'">History</button>
     <button type="button" role="tab" :aria-selected="view === 'rules'" @click="view = 'rules'">Rules <small>{{ rules.length }}</small></button>
+    <button type="button" role="tab" :aria-selected="view === 'calls'" @click="view = 'calls'">Call lists</button>
   </div>
 
-  <template v-if="view === 'shelved'">
+  <CallLists v-if="view === 'calls' && current" :key="current" :workspace="current" />
+
+  <template v-else-if="view === 'shelved'">
     <p class="hint">
       These alarms are set aside: they are not counted and nobody is told about them. When the time is up, those that are still on come back
       and people are told. Automations run all the same.
@@ -179,6 +196,7 @@ async function remove(r: AlarmRule) {
             {{ a.ruleName }}<AlarmDoubt :alarm="a" />
             <div v-if="a.cause" class="hint">Likely because of {{ a.cause.ruleName }} on {{ a.cause.resourceName }}</div>
             <div v-if="affected(a.affects)" class="hint">Affects <RouterLink :to="{ path: '/relationships', query: { thing: a.resourceId } }" title="Show how they hang together">{{ affected(a.affects) }}</RouterLink></div>
+            <CallState v-if="runOf.get(a.id)" :run="runOf.get(a.id)!" />
             <div v-if="a.about" class="hint">{{ a.about.issuer }} · <button type="button" class="link" @click="reading = a.about">Official text</button></div>
           </td>
           <td v-if="hasChildren" class="opt">{{ a.workspaceName }}</td>
@@ -217,7 +235,7 @@ async function remove(r: AlarmRule) {
           <td>{{ r.name }} <span v-if="!r.enabled" class="pill">paused</span><div class="hint">{{ describeAlarm(r.spec) }}</div></td>
           <td>{{ r.spec.source.deviceId ? 'one device' : formatLabels(r.spec.source.labels) + (r.spec.except ? `, except ${formatLabels(r.spec.except)}` : '') }}</td>
           <td><span class="pill" :class="'sev-' + r.spec.severity">{{ r.spec.severity }}</span></td>
-          <td>{{ [r.spec.notify.webhook ? 'webhook' : '', ...(r.spec.notify.emails ?? [])].filter(Boolean).join(', ') || 'nobody' }}</td>
+          <td>{{ tells(r.spec.notify).join(', ') || 'nobody' }}</td>
           <td class="actions" v-if="canEdit">
             <RouterLink class="button small" :to="{ path: '/flows', query: { workspace: current, edit: `alarm:${r.id}` } }">Edit</RouterLink>
             <button class="small" @click="toggle(r)">{{ r.enabled ? 'Pause' : 'Resume' }}</button>
@@ -252,6 +270,7 @@ async function remove(r: AlarmRule) {
       <label v-if="form.op !== SILENT">Value <input v-model.number="form.value" type="number" step="any" required /></label>
       <label>For <input v-model="form.for" size="6" placeholder="5m" :required="form.op === SILENT" /></label>
       <label>Severity <select v-model="form.severity"><option v-for="s in SEVERITIES" :key="s">{{ s }}</option></select></label>
+      <CallListChoice v-model="form.callList" :workspace="current" />
       <label class="wide">Webhook URL <input v-model="form.webhook" type="url" placeholder="https://hooks.example.com/alarms" /></label>
       <label class="wide">Email to <input v-model="form.emails" placeholder="ops@example.com, oncall@example.com" /></label>
       <div class="modal-foot"><button type="button" class="secondary" @click="adding = false">Cancel</button><button type="submit">Create rule</button></div>

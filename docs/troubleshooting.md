@@ -68,6 +68,7 @@ If it is not sent at all, look for a tag **do not operate** at the top of the pa
 - **It did not come:** open the rule and look at the preview. Do the labels fit the device? Is the time in **For** over? Is the alarm shelved?
 - **It came, but no email:** check the addresses in the rule. If nobody gets any email, the server has no
   [mail server](administration.md#email).
+- **It came, but nobody was called:** see [Alarms by text and phone call](alarm-calls.md#if-it-does-not-work).
 - **It comes and goes:** give the rule a longer time in **For**.
 - **It does not clear:** if it says **sensor is bad**, SignalsMesh does not know whether it is over. See
   [Data quality](data-quality.md#what-the-marks-do).

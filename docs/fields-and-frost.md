@@ -52,7 +52,7 @@ Once a night gets close, the server looks at the station every minute. What it m
 ## Be warned
 
 Install the starter pack **Fields and frost**. It brings an alarm for each level, one for a station that went silent, and a dashboard. Then
-add a notification for these alarms under **Alarms**, by email or webhook.
+add a notification for these alarms under **Alarms**, by email, webhook, or [text and call](alarm-calls.md).
 
 ![The dashboard of the starter pack](images/fields-dash.png)
 
