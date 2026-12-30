@@ -18,7 +18,7 @@ onMounted(() => {
 onUnmounted(() => watcher?.disconnect())
 
 const x = (t: number) => ((Math.max(props.from, Math.min(props.to, t)) - props.from) / (props.to - props.from)) * width.value
-const LANES = 5
+const LANES = 10
 const RANK = ['critical', 'major', 'minor', 'warning', 'info']
 interface Bar { id: string; kind: string; left: number; width: number; lane: number; title: string }
 // The worst come first, so what finds no room is the least severe.
@@ -38,6 +38,7 @@ const bars = computed(() => {
   for (const a of [...(props.line?.alarms ?? [])].sort((a, b) => RANK.indexOf(a.severity) - RANK.indexOf(b.severity))) put(a.id, a.severity, a.raisedAt, a.clearedAt, `${a.rule}, ${a.name}`)
   return { out, left, lanes: Math.max(1, free.filter((l) => l.length).length) }
 })
+const pitch = computed(() => (bars.value.lanes > 5 ? 7 : 9))
 const zone = browserZone()
 const marks = computed(() => timeTicks({ key: '', from: props.from, to: props.to, live: false }, zone, Math.max(2, Math.floor(width.value / 85))))
 const spoken = computed(() => fmtTime(props.at, zone, { weekday: 'long', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' }))
@@ -72,11 +73,11 @@ function key(e: KeyboardEvent) {
   <div class="replay-line">
     <div
       ref="box" class="replay-track" role="slider" tabindex="0" aria-label="Moment shown" :aria-valuemin="from" :aria-valuemax="to" :aria-valuenow="Math.round(at)" :aria-valuetext="spoken"
-      :style="{ height: `${bars.lanes * 9 + 15}px` }" @pointerdown="down" @pointermove="move" @pointerup="held = false" @pointercancel="held = false" @pointerleave="hover = null" @keydown="key"
+      :style="{ height: `${bars.lanes * pitch + 15}px` }" @pointerdown="down" @pointermove="move" @pointerup="held = false" @pointercancel="held = false" @pointerleave="hover = null" @keydown="key"
     >
       <span class="replay-past" :style="{ width: `${x(at)}px` }"></span>
       <i v-for="m in marks" :key="m.t" class="replay-tick" :style="{ left: `${x(m.t)}px` }"></i>
-      <span v-for="b in bars.out" :key="b.kind + b.id" class="replay-bar" :class="b.kind" :title="b.title" :style="{ left: `${b.left}px`, width: `${b.width}px`, top: `${b.lane * 9 + 7}px` }"></span>
+      <span v-for="b in bars.out" :key="b.kind + b.id" class="replay-bar" :class="b.kind" :title="b.title" :style="{ left: `${b.left}px`, width: `${b.width}px`, top: `${b.lane * pitch + 7}px` }"></span>
       <span v-if="hover !== null" class="replay-hover" :style="{ left: `${x(hover)}px` }"><small :class="{ left: x(hover) > width / 2 }">{{ fmtTime(hover, zone, { hour: '2-digit', minute: '2-digit' }) }}</small></span>
       <span class="replay-head" :style="{ left: `${x(at)}px` }"></span>
     </div>

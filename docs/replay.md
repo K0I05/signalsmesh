@@ -10,13 +10,13 @@ The places in these pictures are made up.
 ## Go back
 
 1. Open **Replay** in the menu, or press **Replay** on the Overview.
-2. It starts at the last serious alarm of the last 24 hours. The list at the top right chooses how much time is on the line, from 2 hours to 30 days.
+2. It starts at the last serious alarm of the last 24 hours. The list at the top right chooses how much time is on the line, from 1 hour to 30 days.
    **Go to** takes any date and time, and **Earlier** and **Later** move the line.
 3. Click or drag on the line. The map, the counts and the list beside it change to that moment.
 4. Press **Play** to watch it go on, from 1 minute to 1 hour in each second. **⏮** and **⏭** go to the alarm or incident before and after.
 
-On the line, each bar is an alarm from when it was raised until it was cleared: red ones are major or critical, orange ones less severe. Incidents are white, or
-black in the light theme. With the keyboard, the arrow keys move by one step of the speed, Page up and Page down by ten.
+On the line, each bar is an alarm from when it was raised until it was cleared: red ones are major or critical, orange ones less severe, grey ones information. Incidents are white, or
+black in the light theme. Where many were open at once, the most severe are drawn. With the keyboard, the arrow keys move by one step of the speed, Page up and Page down by ten.
 
 There are shorter ways in:
 

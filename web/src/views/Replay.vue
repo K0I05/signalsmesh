@@ -24,7 +24,7 @@ const route = useRoute()
 const router = useRouter()
 const zone = browserZone()
 const HOUR = 3600_000
-const SPANS: [number, string][] = [[2, '2 hours'], [6, '6 hours'], [24, '24 hours'], [72, '3 days'], [168, '7 days'], [720, '30 days']]
+const SPANS: [number, string][] = [[1, '1 hour'], [2, '2 hours'], [6, '6 hours'], [24, '24 hours'], [72, '3 days'], [168, '7 days'], [720, '30 days']]
 const iso = (t: number) => new Date(t).toISOString().replace(/\.\d+Z$/, 'Z')
 const text = (q: unknown) => (typeof q === 'string' ? q : '')
 
