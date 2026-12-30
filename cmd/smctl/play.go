@@ -32,6 +32,7 @@ type stage struct {
 	// Of devices in old that are new to the workspace, so many days before
 	// history are sent too, a reading every half hour.
 	old     []string
+	oldStep func(name string, t time.Time) time.Duration // half an hour if nil
 	oldDays int
 	// setups are server attributes for things that have none of that name.
 	setups func(ids map[string]string) map[string]map[string]any
@@ -39,9 +40,9 @@ type stage struct {
 	floors func(ids map[string]string) map[string][]playFloor
 	// tenants are those of buildings that have none.
 	tenants func(ids map[string]string) map[string][]building.Tenant
-	// Devices in takes get write commands for a number, which set carries out.
+	// Devices in takes get write commands, which set carries out.
 	takes []string
-	set   func(name, stream string, value float64, t time.Time) error
+	set   func(name, stream string, value json.RawMessage, t time.Time) error
 }
 
 func with(m map[string]string, k, v string) map[string]string {
@@ -142,13 +143,17 @@ func playPlace(c *client, slug string, s stage, place map[string]any, every time
 	sample := func(name string, t time.Time) map[string]any {
 		return map[string]any{"ts": t.UnixMilli(), "values": s.play(t)[name]}
 	}
+	step := s.oldStep
+	if step == nil {
+		step = func(string, time.Time) time.Duration { return 30 * time.Minute }
+	}
 	for _, name := range s.old {
 		if had[name] {
 			continue
 		}
 		var batch []any
 		end := now.Add(-s.history).Truncate(s.step)
-		for t := end.AddDate(0, 0, -s.oldDays).Truncate(30 * time.Minute); t.Before(end); t = t.Add(30 * time.Minute) {
+		for t := end.AddDate(0, 0, -s.oldDays).Truncate(30 * time.Minute); t.Before(end); t = t.Add(step(name, t)) {
 			batch = append(batch, sample(name, t))
 		}
 		for part := range slices.Chunk(batch, 500) {
@@ -254,7 +259,7 @@ func playPlace(c *client, slug string, s stage, place map[string]any, every time
 				Name   string
 				Params struct {
 					Stream string
-					Value  *float64
+					Value  json.RawMessage
 				}
 			}
 		}
@@ -267,11 +272,11 @@ func playPlace(c *client, slug string, s stage, place map[string]any, every time
 		for _, x := range got.Items {
 			answer := map[string]any{"ok": true}
 			if x.Name != "write" || x.Params.Value == nil {
-				answer = map[string]any{"ok": false, "error": "it only takes numbers to write"}
-			} else if err := s.set(name, x.Params.Stream, *x.Params.Value, t); err != nil {
+				answer = map[string]any{"ok": false, "error": "it only takes values to write"}
+			} else if err := s.set(name, x.Params.Stream, x.Params.Value, t); err != nil {
 				answer = map[string]any{"ok": false, "error": err.Error()}
 			} else {
-				fmt.Fprintf(stdout, "%s: %s is set to %g\n", name, x.Params.Stream, *x.Params.Value)
+				fmt.Fprintf(stdout, "%s: %s is set to %s\n", name, x.Params.Stream, x.Params.Value)
 			}
 			if err := send("POST", "/api/v1/device/commands/"+x.ID, auth, answer, nil); err != nil {
 				return err

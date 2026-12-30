@@ -60,7 +60,7 @@ func TestTownHall(t *testing.T) {
 	if v := rooms.at(now.Add(2 * time.Hour))[chamber]["temperature"].(float64); v < 20.5 || rooms.at(now)[chamber]["temperature"].(float64) > 18 {
 		t.Error("two hours later it is", v)
 	}
-	if v := rooms.at(now)[hallMeeting]["co2"].(float64); v < 1200 || rooms.at(now.Add(12*time.Hour))[hallMeeting]["co2"].(float64) > 500 {
+	if v := rooms.at(now)[hallMeeting]["co2"].(float64); v < 1200 || rooms.at(now.Add(12 * time.Hour))[hallMeeting]["co2"].(float64) > 500 {
 		t.Error("the air in the meeting room is", v)
 	}
 	var hall building.Setup

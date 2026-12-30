@@ -94,7 +94,7 @@ func StartTLS(addr, tlsAddr string, cfg *tls.Config, db Store) (*Broker, error) 
 		return nil, err
 	}
 	if addr != "" {
-		if err := srv.AddListener(listeners.NewTCP(listeners.Config{Type: "tcp", ID: "tcp", Address: addr})); err != nil {
+		if err := srv.AddListener(listener{listeners.NewTCP(listeners.Config{Type: "tcp", ID: "tcp", Address: addr}), srv}); err != nil {
 			return nil, err
 		}
 	}
@@ -102,7 +102,7 @@ func StartTLS(addr, tlsAddr string, cfg *tls.Config, db Store) (*Broker, error) 
 		if cfg == nil {
 			return nil, errors.New("mqtt: encryption needs a certificate")
 		}
-		if err := srv.AddListener(listeners.NewTCP(listeners.Config{Type: "tcp", ID: "tls", Address: tlsAddr, TLSConfig: cfg})); err != nil {
+		if err := srv.AddListener(listener{listeners.NewTCP(listeners.Config{Type: "tcp", ID: "tls", Address: tlsAddr, TLSConfig: cfg}), srv}); err != nil {
 			_ = srv.Close() // frees the other address
 			return nil, err
 		}
@@ -116,6 +116,23 @@ func StartTLS(addr, tlsAddr string, cfg *tls.Config, db Store) (*Broker, error) 
 	go b.deliver(h, time.NewTicker(PollEvery))
 	go b.recheck(h, time.NewTicker(RecheckEvery))
 	return b, nil
+}
+
+// listener closes its clients by itself. The way of the library asks twice for
+// the same lock, and waits forever if a client leaves in between.
+type listener struct {
+	*listeners.TCP
+	srv *mochi.Server
+}
+
+func (l listener) Close(listeners.CloseFn) {
+	l.TCP.Close(func(id string) {
+		for _, c := range l.srv.Clients.GetAll() {
+			if c.Net.Listener == id && !c.Closed() {
+				_ = l.srv.DisconnectClient(c, packets.ErrServerShuttingDown)
+			}
+		}
+	})
 }
 
 // Close stops the broker.

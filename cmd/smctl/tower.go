@@ -127,7 +127,7 @@ func towerSetup(ids map[string]string, zone string) map[string]any {
 		"enabled": true, "type": "office", "area": 10800, "region": "CA-NS", "tz": zone, "before": 60, "after": 30, "holidays": []string{},
 		"hours":     []any{map[string]any{"days": []int{1, 2, 3, 4, 5}, "from": "07:00", "to": "19:00"}},
 		"equipment": []any{fan}, "meters": []any{power, gas}, "outside": at("Outside temperature", "temperature"),
-		"limit": map[string]any{"perArea": 45, "price": 100}, // made up, too
+		"limit":   map[string]any{"perArea": 45, "price": 100}, // made up, too
 		"tariffs": map[string]any{"electricity": map[string]any{"price": 0.16, "unit": "kWh"}, "gas": map[string]any{"price": 15, "unit": "GJ"}},
 	}}
 }

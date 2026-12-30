@@ -1,0 +1,94 @@
+apiVersion: signalsmesh/v1
+# Places are set up on the page Floods. The server works out when the water reaches the road; see docs/floods.md.
+deviceTypes:
+- name: Water level sensor
+  description: Reads the height of a stream, a culvert or an underpass, or hangs above it and reads the distance down to the water. Label it kind=water-level.
+  spec:
+    strict: false
+    streams:
+    - {name: level, type: number, unit: m}
+    - {name: distance, type: number, unit: cm}
+    - {name: battery, type: number, unit: "%"}
+- name: Rain gauge
+  description: Label it kind=rain-gauge.
+  spec:
+    strict: false
+    streams:
+    - {name: rain_rate, type: number, unit: mm/h}
+    - {name: rain_total, type: number, unit: mm}
+    - {name: battery, type: number, unit: "%"}
+alarmRules:
+# flood.level: 0 normal, 1 high water, 2 the water reaches the road soon, 3 it is on the road.
+- name: High water
+  spec:
+    source: {labels: {kind: flood-point}, stream: flood.level}
+    assets: true
+    condition: {op: eq, value: 1}
+    severity: minor
+- name: Road at risk of flooding
+  spec:
+    source: {labels: {kind: flood-point}, stream: flood.level}
+    assets: true
+    condition: {op: eq, value: 2}
+    severity: major
+- name: Water on the road
+  spec:
+    source: {labels: {kind: flood-point}, stream: flood.level}
+    assets: true
+    condition: {op: gte, value: 3}
+    severity: critical
+- name: Water level sensor is silent
+  spec:
+    # The place then stays at the level it had, and signs keep their message only for their time.
+    source: {labels: {kind: flood-point}, stream: flood.height}
+    assets: true
+    condition: {op: silent}
+    for: 30m
+    severity: major
+systemTemplates:
+- name: Flood warning
+  design:
+    type: Flood warning
+    about: Warns drivers with signs and beacons before water reaches a road, and while it is on it. Switch the warning on for each system on its page. Set up the place on the page Floods first.
+    by: site
+    parts:
+    - {key: water, name: Water, labels: {kind: flood-point}, streams: [flood.level_name, flood.height, flood.below_road, flood.rise, flood.rain_1h]}
+    - {key: sensors, name: Sensors, labels: {kind: water-level}, streams: [level, distance, battery]}
+    - {key: signs, name: Message signs, labels: {kind: message-sign}, streams: [message, minutes_left], open: sign}
+    - {key: beacons, name: Beacons, labels: {kind: beacon}, streams: [flashing]}
+    - {key: camera, name: Camera, labels: {kind: camera}, open: pictures}
+    - {key: road, name: Road, labels: {kind: road-segment}, follows: true}
+    warning:
+      # Water does not go down because a sensor fell silent.
+      keep: 6h
+      inputs:
+      - {key: water, name: Water at the road, part: water, stream: flood.level, combine: max, maxAge: 20m}
+      - {key: depth, name: Water on the road, unit: m, part: water, stream: flood.depth, combine: max, maxAge: 20m}
+      levels:
+      - key: at_risk
+        name: Water may reach the road
+        severity: advisory
+        clearAfter: 10m
+        any:
+        - of: [{input: water, op: eq, value: 2}]
+      - key: on_road
+        name: Water on the road
+        severity: warning
+        clearAfter: 10m
+        any:
+        - of: [{input: water, op: gte, value: 3}]
+      responses:
+      - {key: risk_signs, levels: [at_risk], action: message, part: signs, text: "HIGH WATER\nAHEAD\nTAKE CARE"}
+      - {key: road_signs, levels: [on_road], action: message, part: signs, text: "WATER\nON ROAD\nTURN AROUND"}
+      - {key: road_beacons, levels: [on_road], action: beacon, part: beacons}
+      - {key: see, levels: [at_risk, on_road], action: snapshot, part: camera, repeat: 10m}
+dashboards:
+- name: Floods
+  spec:
+    range: 24h
+    widgets:
+    - {id: map, type: map, title: Water and roads, x: 0, y: 0, w: 7, h: 5, source: {labels: {kind: flood-point}}, streams: [flood.level],
+      options: {assets: true, staleAfter: 1h, rules: '>= 3 #c4252b "Water on the road", = 2 #e8701a "Road at risk", = 1 #f2c200 "High water", = 0 #2e9e5b "Normal"'}}
+    - {id: alarms, type: alarms, title: Open alarms, x: 7, y: 0, w: 5, h: 5, source: {}}
+    - {id: places, type: table, title: Places, x: 0, y: 5, w: 12, h: 3, source: {labels: {kind: flood-point}}, streams: [flood.level_name, flood.height, flood.below_road, flood.rise, flood.rain_1h, flood.rain_24h], options: {assets: true, names: {flood.level_name: Now, flood.height: "Water, m", flood.below_road: "Below the road, m", flood.rise: "Rises, m/h", flood.rain_1h: "Rain in 1 h, mm", flood.rain_24h: "Rain in 24 h, mm"}}}
+    - {id: height, type: chart, title: Water below the road, x: 0, y: 8, w: 12, h: 3, source: {labels: {kind: flood-point}}, streams: [flood.below_road], options: {assets: true}}

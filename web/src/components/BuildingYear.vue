@@ -43,7 +43,7 @@ const verdict = computed(() => {
   // Winter and summer differ, so the pace of a few months is only a hint.
   const days = months.value.reduce((a, m) => a + m.days, 0)
   const pace = (used.value / days) * 365
-  if (!ended && days >= 30 && pace > l.carbon) return { level: 'warn', text: `${carbon(used.value)} in ${days} days with readings. At this pace a whole year comes to about ${carbon(pace)}, above its limit of ${carbon(l.carbon)}.` }
+  if (!ended && days >= 30 && pace > l.carbon) return { level: 'warn', text: `${carbon(used.value)} in ${days} days with readings. At this pace a whole year comes to about ${carbon(pace)}, above its limit of ${carbon(l.carbon)}.${l.price ? ` That would cost about ${cash(((pace - l.carbon) / 1000) * l.price)}.` : ''}` }
   return { level: 'good', text: `${carbon(used.value)} of the ${carbon(l.carbon)} that it may give off in a year${ended ? '.' : ', from the days that have readings.'}` }
 })
 async function csv(fuel: string) {
