@@ -319,6 +319,7 @@ func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options
 	s.vehicleRoutes(auth)
 	s.winterRoutes(auth)
 	s.fieldRoutes(auth)
+	s.buildingRoutes(auth)
 	s.relationRoutes(auth)
 	s.systemRoutes(auth)
 	s.workZoneRoutes(auth)

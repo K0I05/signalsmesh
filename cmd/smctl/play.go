@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/signal"
+	"slices"
 	"time"
 )
 
@@ -22,6 +24,13 @@ type stage struct {
 	step      time.Duration           // between the readings of history
 	past      map[string]func() []any // more readings of a device to send first
 	say       string                  // once it is set up
+
+	// Of devices in old that are new to the workspace, so many days before
+	// history are sent too, a reading every half hour.
+	old     []string
+	oldDays int
+	// setups are server attributes for things that have none of that name.
+	setups func(ids map[string]string) map[string]map[string]any
 }
 
 // playPlace sets up a stage in a workspace and plays it until Ctrl-C.
@@ -56,7 +65,7 @@ func playPlace(c *client, slug string, s stage, place map[string]any, every time
 			}
 		}
 	}
-	fresh := len(ids) == 0
+	had := maps.Clone(ids)
 	tokens := map[string]string{}
 	for _, t := range s.things {
 		t.labels[s.mark] = "simulated"
@@ -88,8 +97,9 @@ func playPlace(c *client, slug string, s stage, place map[string]any, every time
 			return err
 		}
 	}
-	if fresh { // later runs leave them as they were set up since
-		for _, r := range s.relations {
+	for _, r := range s.relations {
+		// Later runs leave them as they were set up since.
+		if had[r[0]] == "" || had[r[2]] == "" {
 			if err := send("POST", "/api/v1/relations", "", map[string]any{"from": ids[r[0]], "kind": r[1], "to": ids[r[2]], "medium": r[3]}, nil); err != nil {
 				return fmt.Errorf("%s %s %s: %w", r[0], r[1], r[2], err)
 			}
@@ -99,6 +109,21 @@ func playPlace(c *client, slug string, s stage, place map[string]any, every time
 	now := time.Now()
 	sample := func(name string, t time.Time) map[string]any {
 		return map[string]any{"ts": t.UnixMilli(), "values": s.play(t)[name]}
+	}
+	for _, name := range s.old {
+		if had[name] != "" {
+			continue
+		}
+		var batch []any
+		end := now.Add(-s.history).Truncate(s.step)
+		for t := end.AddDate(0, 0, -s.oldDays).Truncate(30 * time.Minute); t.Before(end); t = t.Add(30 * time.Minute) {
+			batch = append(batch, sample(name, t))
+		}
+		for part := range slices.Chunk(batch, 500) {
+			if err := send("POST", "/api/v1/ingest", "Device "+tokens[name], part, nil); err != nil {
+				return fmt.Errorf("%s: %w", name, err)
+			}
+		}
 	}
 	for name, token := range tokens {
 		var batch []any
@@ -110,6 +135,24 @@ func playPlace(c *client, slug string, s stage, place map[string]any, every time
 		}
 		if err := send("POST", "/api/v1/ingest", "Device "+token, batch, nil); err != nil {
 			return fmt.Errorf("%s: %w", name, err)
+		}
+	}
+	// Last, as the server works out the past of a building once.
+	if s.setups != nil {
+		for name, values := range s.setups(ids) {
+			var have struct{ Items []struct{ Key string } }
+			path := "/api/v1/resources/" + ids[name] + "/attributes"
+			if err := c.getJSON(path+"?scope=server", &have); err != nil {
+				return err
+			}
+			for _, a := range have.Items {
+				delete(values, a.Key)
+			}
+			if len(values) > 0 {
+				if err := send("PUT", path+"/server", "", values, nil); err != nil {
+					return fmt.Errorf("%s: %w", name, err)
+				}
+			}
 		}
 	}
 	fmt.Fprint(stdout, s.say)

@@ -57,6 +57,7 @@ every setting. Both are in the app as well, under **Help and guides**, and work 
 | [Weather alerts](docs/weather-alerts.md) | official alerts of Canada and the US on your roads: alarms, emails, sign messages |
 | [Fields and frost](docs/fields-and-frost.md) | which field gets a harmful frost tonight, by crop and growth stage |
 | [Livestock barns](docs/barns.md) | heat stress, stale air, fans, power and water, with a call when a fan stops |
+| [Buildings](docs/buildings.md) | what runs although nobody is there, since when and at what cost, and how buildings compare |
 | [Air, water and sea](docs/air-water-sea.md) | air quality indexes, river and lake probes, buoys and tide gauges |
 
 > Status: in development. The features on this page are built and tested, the roadside equipment with simulators only.
@@ -1173,6 +1174,44 @@ The field gets the streams `frost.level` (0 none, 1 advisory, 2 warning, 3 sever
 
 Reading needs membership of the field's workspace. A share of a field shows its streams, not its setup or nights.
 
+### Buildings
+
+What runs although a building is closed, and what its energy costs. The [guide](docs/buildings.md) says how to use it. A building is an
+asset with the server attribute `building`:
+
+```json
+{"enabled": true, "type": "office", "area": 2400, "region": "CA-NS", "tz": "America/Halifax",
+ "hours": [{"days": [1, 2, 3, 4, 5], "from": "08:30", "to": "16:30"}], "holidays": ["christmas"], "before": 60, "after": 30,
+ "exceptions": [{"from": "2026-12-28", "to": "2026-12-31", "note": "Closed week"}],
+ "equipment": [{"device": "<device>", "stream": "running", "kind": "heating", "fuel": "gas", "power": "input", "unit": "kW"}],
+ "meters": [{"device": "<device>", "stream": "energy_kwh", "fuel": "electricity", "unit": "kWh"}],
+ "tariffs": {"electricity": {"price": 0.16, "unit": "kWh"}}, "currency": "CAD"}
+```
+
+| Setting | |
+| --- | --- |
+| `type`, `region`, `holidays`, `fuel`, units | from `GET /api/v1/building-options` |
+| `hours` | days from 1 (Monday) to 7; `to` may be `24:00`, or before `from` for the next morning |
+| `exceptions` | days with their own hours (`open`, `till`) or without any; the last that fits counts |
+| `before`, `after` | minutes that equipment may run before opening and after closing |
+| `equipment` | it runs while `stream` is more than `over` (0 if left out); `power` is a stream with what it uses, or `rating` a fixed kW |
+| `room`, `heatTo`, `coolTo` | heating and cooling that keep this `{device, stream}` at these °C while closed do not count as lost |
+| `outside` | the temperature outside, to learn what is usual |
+| `meters` | counters, or with `"now": true` the power at the moment |
+| `tariffs` | for each fuel a `price` for a `unit`, and your own `carbon` in kg CO₂e per kWh |
+
+The building gets the streams `building.open`, `building.in_use`, `closed.running`, `closed.minutes`, `closed.what` and `energy.day`.
+Alarm rules, automations and dashboards can use them.
+
+| | |
+| --- | --- |
+| `GET /api/v1/buildings?workspace=` | all buildings with what runs now and their last 30 days |
+| `GET /api/v1/buildings/{id}` | one building with its equipment, findings, days and what is usual |
+| `GET /api/v1/buildings/{id}/days.csv` | the days for a spreadsheet |
+| `GET /api/v1/resources/{id}/contains` | the devices in a place, by its [relationships](#relationships) |
+
+Reading needs membership of the building's workspace. A share of a building shows its streams, not its setup or days.
+
 ### Relationships
 
 What contains, feeds, measures, controls or serves what. The [guide](docs/relationships.md) says how to use it. A relationship leads from
@@ -2008,7 +2047,7 @@ SignalsMesh mark; the logo files (app tile, mark, favicon, maskable icon) are in
 ## Starter packs
 
 Ready-made device types, flows, alarm rules and dashboards ([guide](docs/starter-packs.md)): **environment monitoring**
-(`kind=environment`), **weather station** (`kind=weather-station`), **air quality** (`kind=air-quality`), **water quality** (`kind=water-quality`), **met-ocean** (`kind=met-ocean`, for all three see the [guide](docs/air-water-sea.md)), **road weather** (`kind=road-weather`, with [quality checks](#quality-checks), and a warning before ice where [road forecasts](#road-forecasts) are on), **fields and frost** (`kind=field`, see its [guide](docs/fields-and-frost.md)), **livestock barns** (`kind=barn-climate`, `kind=barn-fan`, `kind=barn-power` and `kind=barn-water`, see its [guide](docs/barns.md)), **highway corridor** (`corridor=...`, see below), **road condition warning** (`kind=message-sign`, `kind=road-weather` and more, see its [guide](docs/warnings.md)), **high wind warning** (`kind=wind-warning`, see [High wind warnings](#high-wind-warnings)), **energy metering** (`kind=energy-meter`), **weather radar** (`kind=road-segment`, see its [guide](docs/weather-radar.md)), **weather alert signs** (the same `site` for a road and its signs, see [Weather alerts](docs/weather-alerts.md#messages-on-signs)), **ice arena** (`kind=brine-pump`, `kind=chiller`, `kind=ice-sensor` and `kind=switchboard`, see [Relationships](docs/relationships.md)) and **cold chain**
+(`kind=environment`), **weather station** (`kind=weather-station`), **air quality** (`kind=air-quality`), **water quality** (`kind=water-quality`), **met-ocean** (`kind=met-ocean`, for all three see the [guide](docs/air-water-sea.md)), **road weather** (`kind=road-weather`, with [quality checks](#quality-checks), and a warning before ice where [road forecasts](#road-forecasts) are on), **fields and frost** (`kind=field`, see its [guide](docs/fields-and-frost.md)), **livestock barns** (`kind=barn-climate`, `kind=barn-fan`, `kind=barn-power` and `kind=barn-water`, see its [guide](docs/barns.md)), **highway corridor** (`corridor=...`, see below), **road condition warning** (`kind=message-sign`, `kind=road-weather` and more, see its [guide](docs/warnings.md)), **high wind warning** (`kind=wind-warning`, see [High wind warnings](#high-wind-warnings)), **energy metering** (`kind=energy-meter`, with `grid=north-america` for 120 V), **weather radar** (`kind=road-segment`, see its [guide](docs/weather-radar.md)), **weather alert signs** (the same `site` for a road and its signs, see [Weather alerts](docs/weather-alerts.md#messages-on-signs)), **ice arena** (`kind=brine-pump`, `kind=chiller`, `kind=ice-sensor` and `kind=switchboard`, see [Relationships](docs/relationships.md)), **municipal building** (`kind=building`, see [Buildings](docs/buildings.md)) and **cold chain**
 (`kind=cold-storage`). **Roadside equipment types** only has device types, for message signs, vehicle detectors, traffic counters, ramp meters, street lighting, roadside units, signals, field masters, beacons and cameras. A pack works on every device in the workspace with its label. Install from the
 web app or `smctl packs install cold-chain my-site`.
 
@@ -2103,7 +2142,7 @@ smctl sync pull ./config            # one <slug>.yaml per workspace, ready for G
 smctl sync push ./config --dry-run  # exit code 2 when there are changes
 smctl truck-sim --path "44.65,-63.57 44.70,-63.60"  # plays the GPS tracker of a plow truck
 smctl farm-sim hangar-7 --at 45.10,-64.40  # sets up a small farm and plays its weather station through a frost night
-smctl city-sim hangar-7                    # sets up a small ice arena with its relationships and plays a pump that stops
+smctl city-sim hangar-7                    # sets up an ice arena and a town hall, and plays a pump that stops and heating that runs all weekend
 smctl barn-sim hangar-7                    # sets up a small dairy barn on a hot day and plays a fan that stops
 smctl import-thingsboard --url https://tb.example.com --workspace acme --history 720h
 ```

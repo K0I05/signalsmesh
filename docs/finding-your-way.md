@@ -6,7 +6,7 @@
 
 | Part | Pages |
 | --- | --- |
-| **Monitor** | Overview, Systems, Dashboards, Devices, Assets, Relationships, Cameras, Road forecast, Weather alerts, Winter maintenance, Fields, Signals, Vehicles, Alarms, Operator log, Calibrations, Incidents, Work zones, Approvals, Ask |
+| **Monitor** | Overview, Systems, Dashboards, Devices, Assets, Relationships, Cameras, Road forecast, Weather alerts, Winter maintenance, Fields, Buildings, Signals, Vehicles, Alarms, Operator log, Calibrations, Incidents, Work zones, Approvals, Ask |
 | **Process** | Flows, Calculations, Automations, Reports |
 | **Connect** | Edge nodes, Device types, Integrations, LoRaWAN, Firmware |
 | **Manage** | Workspaces, Sharing, Starter packs, Admin |

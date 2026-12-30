@@ -720,6 +720,108 @@ export interface FieldReport extends Field {
   credits: Credit[]
 }
 
+// Buildings: when they are open, what runs although they are closed, and their
+// energy.
+export interface BuildingPoint { device: string; stream: string }
+export interface BuildingItem extends BuildingPoint {
+  over?: number
+  kind: string
+  fuel?: string
+  power?: string
+  unit?: string
+  rating?: number
+}
+export interface BuildingMeter extends BuildingPoint { fuel: string; now?: boolean; unit: string }
+export interface BuildingTariff { price?: number; unit?: string; carbon?: number }
+export interface BuildingHours { days: number[]; from: string; to: string }
+export interface BuildingException { from: string; to: string; open?: string; till?: string; note?: string }
+export interface BuildingSettings {
+  enabled: boolean
+  type: string
+  area?: number
+  region?: string
+  tz: string
+  hours: BuildingHours[] | null
+  holidays?: string[]
+  exceptions?: BuildingException[]
+  before: number
+  after: number
+  equipment?: BuildingItem[]
+  room?: BuildingPoint
+  heatTo?: number
+  coolTo?: number
+  outside?: BuildingPoint
+  meters?: BuildingMeter[]
+  tariffs?: Record<string, BuildingTariff>
+  currency?: string
+}
+export interface BuildingFuel { id: string; name: string; units: { id: string; kwh: number }[]; carbon?: number }
+export interface BuildingRegion { id: string; name: string; carbon: number; holidays: string[] | null }
+export interface BuildingOptions {
+  types: { id: string; name: string }[]
+  kinds: string[]
+  fuels: BuildingFuel[]
+  regions: BuildingRegion[]
+  holidays: { id: string; name: string }[]
+}
+export interface BuildingEpisode { start: string; end: string; hours: number; kwh: number }
+export interface BuildingRunning extends BuildingPoint, BuildingEpisode { name: string; longer?: boolean }
+export interface Building {
+  id: string
+  name: string
+  workspaceId: string
+  setup?: BuildingSettings
+  open: boolean
+  inUse: boolean
+  next?: string
+  running: BuildingRunning[]
+  runningCost: (number | null)[]
+  last: { days: number; used: number; off: number; lost: number; cost?: number; offCost?: number; lostCost?: number; carbon?: number; perArea?: number }
+  change?: { days: number; used: number; usual: number; clear: boolean }
+  problem?: string
+  pending?: boolean
+}
+export interface BuildingFinding {
+  kind: 'always' | 'closed' | 'holidays' | 'early' | 'late'
+  days?: number[]
+  from?: string
+  to?: string
+  times: number
+  of: number
+  hours: number
+  kwh: number
+}
+export interface BuildingEquipment extends BuildingItem {
+  name: string
+  week: ({ ran: number; off: number } | null)[][]
+  findings: BuildingFinding[]
+  episodes: BuildingEpisode[]
+  used: number
+  lost: number
+  lostCost?: number
+  hours: number
+  since?: string
+  sinceFirst?: boolean
+}
+export interface BuildingDayUse {
+  day: string
+  open: boolean
+  known: number
+  fuels: Record<string, { used: number; off: number }> | null
+  outside?: number
+  usual?: number
+}
+export interface BuildingReport extends Building {
+  names: Record<string, string> | null
+  equipment: BuildingEquipment[]
+  baseline?: { closed: number; open: number; heat: number; cool: number; fit: number; days: number; spread: number }
+  days: BuildingDayUse[]
+  rates: Record<string, { cost?: number; carbon?: number }>
+  coming: { day: string; open?: { start: string; end: string }[]; why?: string }[]
+  today: string
+  canEdit: boolean
+}
+
 // Winter maintenance: routes, the advice for each and the record of both.
 export type WinterMaterial = 'salt' | 'brine' | 'sand'
 export interface WinterSetup {
@@ -2838,6 +2940,11 @@ export const api = {
   fields: (ws: string) => items<Field>(`/api/v1/fields?workspace=${ws}`),
   field: (id: string) => request<FieldReport>(`/api/v1/fields/${id}`),
   fieldDaysCsv: (id: string) => requestText(`/api/v1/fields/${id}/days.csv`),
+  buildingOptions: () => request<BuildingOptions>('/api/v1/building-options'),
+  buildings: (ws: string) => request<{ items: Building[]; span: number }>(`/api/v1/buildings?workspace=${ws}`),
+  building: (id: string) => request<BuildingReport>(`/api/v1/buildings/${id}`),
+  buildingDaysCsv: (id: string) => requestText(`/api/v1/buildings/${id}/days.csv`),
+  contents: (id: string) => request<{ devices: string[] }>(`/api/v1/resources/${id}/contains`).then((r) => r.devices),
   winterRoutes: (ws: string) => items<WinterRoute>(`/api/v1/winter-routes?workspace=${ws}`),
   winterRoute: (id: string, wait: number) => request<WinterRouteReport>(`/api/v1/winter-routes/${id}?wait=${wait}`),
   winterLog: (id: string, from: Date, to: Date) => request<WinterLog>(`/api/v1/winter-routes/${id}/log?${new URLSearchParams({ from: from.toISOString(), to: to.toISOString() })}`),

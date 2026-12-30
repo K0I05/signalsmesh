@@ -65,6 +65,14 @@ them, and **?** on a page opens the guide about that page.
 | see rain and snow coming | the [weather radar](weather-radar.md) |
 | act on official warnings | [Weather alerts](weather-alerts.md) |
 
+## Buildings
+
+| I want to | Do this |
+| --- | --- |
+| find heating or ventilation that runs while nobody is there | [Buildings](buildings.md) |
+| know what a building's energy costs, and whether that is more than usual | [Is it more than usual?](buildings.md#is-it-more-than-usual) |
+| see what an alarm in a building affects | [Relationships](relationships.md) |
+
 ## People and the server
 
 | I want to | Do this |

@@ -19,7 +19,8 @@ A pack brings the device types, calculations, alarm rules and dashboard for one 
 | --- | --- | --- |
 | Environment monitoring: rooms and buildings | `kind=environment` | |
 | Cold chain: fridges and freezers | `kind=cold-storage`, freezers also `storage=freezer` | [Getting started](getting-started.md) |
-| Energy metering: meters, power and voltage | `kind=energy-meter` | |
+| Energy metering: meters, power and voltage | `kind=energy-meter`, for 120 V also `grid=north-america` | [Voltage](buildings.md#voltage-in-north-america) |
+| Municipal building: equipment that runs while closed | `kind=building` | [Buildings](buildings.md) |
 | Ice arena: brine pumps, chillers and the ice | `kind=brine-pump`, `kind=chiller`, `kind=ice-sensor`, `kind=switchboard` | [Relationships](relationships.md) |
 | Weather station | `kind=weather-station` | |
 | Fields and frost | `kind=field` | [Fields and frost](fields-and-frost.md) |

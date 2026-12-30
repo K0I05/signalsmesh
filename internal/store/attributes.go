@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/K0I05/signalsmesh/internal/building"
 	"github.com/K0I05/signalsmesh/internal/farm"
 	"github.com/K0I05/signalsmesh/internal/model"
 	"github.com/K0I05/signalsmesh/internal/quality"
@@ -152,6 +153,11 @@ func (s *Store) SetAttributes(ctx context.Context, deviceID, scope string, value
 		_, outlined := values[farm.AreaKey]
 		if _, ok := values[farm.SetupKey]; (ok || outlined) && scope == ScopeServer {
 			if _, err := tx.Exec(ctx, `UPDATE fields SET due = 'epoch', hour = NULL, filled = NULL WHERE resource_id = $1::uuid`, uid(deviceID)); err != nil {
+				return mapErr(err)
+			}
+		}
+		if _, ok := values[building.SetupKey]; ok && scope == ScopeServer {
+			if _, err := tx.Exec(ctx, `UPDATE buildings SET due = 'epoch', filled = NULL WHERE resource_id = $1::uuid`, uid(deviceID)); err != nil {
 				return mapErr(err)
 			}
 		}

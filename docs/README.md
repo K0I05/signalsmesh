@@ -75,6 +75,12 @@ tried with [simulators](https://github.com/K0I05/its-simulators) only, not with 
 | [Livestock barns](barns.md)<br>Heat stress, stale air, fans, power and water, with a call when a fan stops | [<img src="images/barn-dashboard.png" width="420" alt="The dashboard of a dairy barn in which a fan stands still">](barns.md) |
 | [Air, water and sea](air-water-sea.md)<br>Air quality indexes, river and lake probes, buoys and tide gauges | [<img src="images/air-dashboard.png" width="420" alt="The air quality of a town while smoke arrives">](air-water-sea.md) |
 
+## Buildings
+
+| Guide | What it shows |
+| --- | --- |
+| [Buildings](buildings.md)<br>What runs although nobody is there, since when and at what cost, and how buildings compare | [<img src="images/building.png" width="420" alt="A town hall whose heating runs through the weekends">](buildings.md) |
+
 ## For developers
 
 | Guide | What it shows |
