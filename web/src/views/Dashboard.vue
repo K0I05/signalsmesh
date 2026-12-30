@@ -479,6 +479,13 @@ const setStale = (v: string) => {
 const unitText = opt('unit')
 const fnText = opt('fn')
 const noteText = opt('text')
+function nameReading(stream: string, name: string) {
+  const w = selected.value!
+  const names = { ...w.options?.names, [stream]: name.trim() }
+  if (!names[stream]) delete names[stream]
+  w.options = { ...w.options, names: Object.keys(names).length ? names : undefined }
+  dirty.value = true
+}
 const decimals = text(
   () => String(selected.value?.options?.decimals ?? ''),
   (v) => (selected.value!.options = { ...selected.value!.options, decimals: v === '' ? undefined : Number(v) }),
@@ -819,6 +826,10 @@ async function cancel() {
         Streams <input v-model="streamsText" placeholder="speed, fuel" />
         <span v-if="selected.type !== 'chart'" class="hint">Write attr:name to show an attribute.</span>
       </label>
+      <fieldset v-if="(selected.type === 'table' || selected.type === 'value') && selected.streams?.length" class="stack">
+        <legend>Names to show</legend>
+        <label v-for="s in selected.streams" :key="s">{{ readingName(s) }} <input :value="selected.options?.names?.[s]" :placeholder="readingName(s)" maxlength="60" @change="nameReading(s, ($event.target as HTMLInputElement).value)" /></label>
+      </fieldset>
       <label v-if="selected.type === 'chart' && selected.options?.style !== 'category'">
         Points show
         <select v-model="fnText">

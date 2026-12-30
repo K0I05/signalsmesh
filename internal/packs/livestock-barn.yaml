@@ -1,0 +1,202 @@
+apiVersion: signalsmesh/v1
+# Barns for dairy cattle, pigs and poultry; see docs/barns.md, which also says where each limit comes from.
+# Give climate sensors the label animals=dairy, animals=pigs or animals=poultry.
+# The rules that wake people name the call list Barn. Make one under Alarms, Call lists.
+deviceTypes:
+- name: Barn climate sensor
+  description: Air at the height of the animals. Temperature and humidity give the heat stress index; ammonia and carbon dioxide show whether enough air is changed.
+  spec:
+    strict: false
+    streams:
+    - {name: temperature, type: number, unit: "°C"}
+    - {name: humidity, type: number, unit: "%"}
+    - {name: ammonia, type: number, unit: ppm}
+    - {name: co2, type: number, unit: ppm}
+    - {name: thi, type: number}
+- name: Barn fan
+  description: A ventilation fan. running is 1 while it turns. wanted is 1 while the barn controller asks for it; without it, the fan should always run.
+  spec:
+    strict: false
+    streams:
+    - {name: running, type: number}
+    - {name: wanted, type: number}
+    - {name: power, type: number, unit: kW}
+- name: Barn power
+  description: The electrical panel of a barn, with the voltage between a phase and neutral.
+  spec:
+    strict: false
+    streams:
+    - {name: voltage, type: number, unit: V}
+    - {name: power, type: number, unit: kW}
+    - {name: energy, type: number, unit: kWh}
+- name: Barn water meter
+  description: Water meter with a counter in litres.
+  spec:
+    strict: false
+    streams:
+    - {name: water_total, type: number, unit: L}
+    - {name: water_1h, type: number, unit: L}
+    - {name: water_24h, type: number, unit: L}
+    - {name: water_change, type: number, unit: "%"}
+calculations:
+- name: Heat stress index
+  spec:
+    kind: expression
+    source: {labels: {kind: barn-climate}}
+    inputs:
+      humidity: {stream: humidity, maxAge: 1h}
+    outputs:
+    - {stream: thi, expr: "round(thi(temperature, humidity), 1)"}
+- name: Heat stress of dairy cattle
+  spec:
+    kind: levels
+    source: {labels: {kind: barn-climate, animals: dairy}}
+    levels:
+      value: thi
+      stream: heat_level
+      clearAfter: 5m
+      steps: [{name: mild, at: 68, clear: 67}, {name: moderate, at: 72, clear: 71}, {name: high, at: 80, clear: 79}, {name: severe, at: 90, clear: 89}]
+- name: Heat stress of pigs
+  spec:
+    kind: levels
+    source: {labels: {kind: barn-climate, animals: pigs}}
+    levels:
+      value: thi
+      stream: heat_level
+      clearAfter: 5m
+      steps: [{name: alert, at: 74, clear: 73}, {name: danger, at: 79, clear: 78}, {name: emergency, at: 84, clear: 83}]
+- name: Fan that should run
+  spec:
+    kind: expression
+    source: {labels: {kind: barn-fan}}
+    inputs:
+      wanted: {stream: wanted, maxAge: 1h, default: 1}
+    outputs:
+    - {stream: fault, expr: "wanted > 0 and running == 0 ? 1 : 0"}
+- name: Water use against the days before
+  spec:
+    # The last 24 hours against the 3 days before them. It needs most of the last day and 2 of the days before.
+    kind: expression
+    source: {labels: {kind: barn-water}}
+    inputs:
+      day: {stream: water_1h, window: 24h}
+      all: {stream: water_1h, window: 96h}
+    when: count(day) >= 20 and count(all) - count(day) >= 44 and sum(all) > sum(day)
+    outputs:
+    - {stream: water_24h, expr: "round(24 * sum(day) / count(day))"}
+    - {stream: water_usual, expr: "round(24 * (sum(all) - sum(day)) / (count(all) - count(day)))"}
+    - {stream: water_change, expr: "round(100 * (water_24h / water_usual - 1))"}
+flows:
+- name: Barn water per hour
+  spec:
+    source: {labels: {kind: barn-water}, stream: water_total}
+    aggregate: {fn: delta, window: 1h, across: device, grace: 5m}
+    output: {stream: water_1h}
+- name: Barn energy per day
+  spec:
+    source: {labels: {kind: barn-power}, stream: energy}
+    aggregate: {fn: delta, window: 24h, across: device, grace: 15m}
+    output: {stream: energy_1d}
+alarmRules:
+- name: Fan does not run
+  spec:
+    source: {labels: {kind: barn-fan}, stream: fault}
+    condition: {op: gt, value: 0}
+    for: 1m
+    severity: critical
+    notify: {callList: Barn}
+- name: Barn has no power
+  spec:
+    source: {labels: {kind: barn-power}, stream: voltage}
+    condition: {op: lt, value: 90}
+    severity: critical
+    notify: {callList: Barn}
+- name: Barn sends nothing
+  spec:
+    source: {labels: {kind: barn-climate}, stream: temperature}
+    condition: {op: silent}
+    for: 10m
+    severity: critical
+    notify: {callList: Barn}
+- name: High heat stress of dairy cattle
+  spec:
+    source: {labels: {kind: barn-climate, animals: dairy}, stream: heat_level}
+    condition: {op: eq, value: 3}
+    severity: major
+    notify: {callList: Barn}
+- name: Severe heat stress of dairy cattle
+  spec:
+    source: {labels: {kind: barn-climate, animals: dairy}, stream: heat_level}
+    condition: {op: gte, value: 4}
+    severity: critical
+    notify: {callList: Barn}
+- name: Danger from heat for pigs
+  spec:
+    source: {labels: {kind: barn-climate, animals: pigs}, stream: heat_level}
+    condition: {op: eq, value: 2}
+    severity: major
+    notify: {callList: Barn}
+- name: Emergency from heat for pigs
+  spec:
+    source: {labels: {kind: barn-climate, animals: pigs}, stream: heat_level}
+    condition: {op: gte, value: 3}
+    severity: critical
+    notify: {callList: Barn}
+# Our own start for poultry: set it to a few degrees above what your flock needs at its age.
+- name: Too hot for poultry
+  spec:
+    source: {labels: {kind: barn-climate, animals: poultry}, stream: temperature}
+    condition: {op: gte, value: 34}
+    severity: critical
+    notify: {callList: Barn}
+- name: Too little fresh air (carbon dioxide)
+  spec:
+    source: {labels: {kind: barn-climate}, stream: co2}
+    condition: {op: gt, value: 3000}
+    for: 15m
+    severity: major
+    notify: {callList: Barn}
+- name: Ammonia is high
+  spec:
+    source: {labels: {kind: barn-climate}, stream: ammonia}
+    condition: {op: gt, value: 25}
+    for: 15m
+    severity: major
+- name: Ammonia above the target for dairy cattle
+  spec:
+    source: {labels: {kind: barn-climate, animals: dairy}, stream: ammonia}
+    condition: {op: gt, value: 10}
+    for: 1h
+    severity: warning
+- name: Ammonia above the target for poultry
+  spec:
+    source: {labels: {kind: barn-climate, animals: poultry}, stream: ammonia}
+    condition: {op: gt, value: 20}
+    for: 1h
+    severity: warning
+- name: Water use fell by a third
+  spec:
+    source: {labels: {kind: barn-water}, stream: water_change}
+    condition: {op: lte, value: -30}
+    severity: major
+- name: Water use is far higher, perhaps a leak
+  spec:
+    source: {labels: {kind: barn-water}, stream: water_change}
+    condition: {op: gte, value: 60}
+    severity: warning
+dashboards:
+- name: Barns
+  spec:
+    range: 6h
+    variables:
+    - {name: sensor, title: Climate sensor, labels: {kind: barn-climate}}
+    widgets:
+    - {id: air, type: table, title: Air in the barns, x: 0, y: 0, w: 12, h: 2, source: {labels: {kind: barn-climate}}, streams: [heat_level.name, thi, temperature, humidity, ammonia, co2], options: {names: {heat_level.name: Heat stress, thi: Heat stress index, temperature: "Temperature, °C", humidity: "Humidity, %", ammonia: "Ammonia, ppm", co2: "Carbon dioxide, ppm"}}}
+    - {id: fans, type: table, title: Fans, x: 0, y: 2, w: 6, h: 3, source: {labels: {kind: barn-fan}}, streams: [running, wanted, power], options: {names: {running: Runs, wanted: Should run, power: "Power, kW"}}}
+    - {id: alarms, type: alarms, title: Open alarms, x: 6, y: 2, w: 6, h: 3, source: {}}
+    - {id: heat, type: chart, title: Heat stress index, x: 0, y: 5, w: 6, h: 3, source: {variable: sensor}, streams: [thi]}
+    - {id: co2, type: chart, title: "Carbon dioxide, ppm", x: 6, y: 5, w: 6, h: 3, source: {variable: sensor}, streams: [co2]}
+    - {id: ammonia, type: chart, title: "Ammonia, ppm", x: 0, y: 8, w: 6, h: 3, source: {variable: sensor}, streams: [ammonia]}
+    - {id: power, type: chart, title: "Power, kW", x: 6, y: 8, w: 6, h: 3, source: {labels: {kind: barn-power}}, streams: [power]}
+    - {id: water, type: chart, title: "Water per hour, L", x: 0, y: 11, w: 6, h: 3, source: {labels: {kind: barn-water}}, streams: [water_1h]}
+    - {id: waterday, type: table, title: Water in 24 hours, x: 6, y: 11, w: 6, h: 3, source: {labels: {kind: barn-water}}, streams: [water_24h, water_usual, water_change], options: {names: {water_24h: "Litres", water_usual: "Usual, L", water_change: "Change, %"}}}

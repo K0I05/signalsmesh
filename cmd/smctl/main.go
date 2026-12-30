@@ -51,6 +51,8 @@ Usage:
                                             set up a small farm with four fields and play its weather station through a frost night
   smctl city-sim WORKSPACE [--at lat,lon] [--stop-in 3m] [--stop-for 20m]
                                             set up a small ice arena with its relationships and play a brine pump that stops
+  smctl barn-sim WORKSPACE [--at lat,lon] [--stop-in 3m] [--stop-for 25m]
+                                            set up a small dairy barn and play a hot day on which a fan stops
   smctl phone-sim [--listen 127.0.0.1:8290] [--absent +19025550101,...]
                                             play a phone service and people's phones, to try call lists without an account
   smctl version
@@ -344,6 +346,9 @@ func run(args []string, stdout io.Writer) error {
 
 	case "farm-sim":
 		return cmdFarmSim(c, rest, stdout)
+
+	case "barn-sim":
+		return cmdBarnSim(c, rest, stdout)
 
 	case "phone-sim":
 		return cmdPhoneSim(rest, stdout)

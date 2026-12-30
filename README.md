@@ -56,6 +56,7 @@ every setting. Both are in the app as well, under **Help and guides**, and work 
 | [Weather radar](docs/weather-radar.md) | rain and snow on maps, warnings before they reach a road |
 | [Weather alerts](docs/weather-alerts.md) | official alerts of Canada and the US on your roads: alarms, emails, sign messages |
 | [Fields and frost](docs/fields-and-frost.md) | which field gets a harmful frost tonight, by crop and growth stage |
+| [Livestock barns](docs/barns.md) | heat stress, stale air, fans, power and water, with a call when a fan stops |
 | [Air, water and sea](docs/air-water-sea.md) | air quality indexes, river and lake probes, buoys and tide gauges |
 
 > Status: in development. The features on this page are built and tested, the roadside equipment with simulators only.
@@ -1790,6 +1791,8 @@ Changes go out as the `write` command of an [edge node](#edge-node-plcs-modbus-d
 check afterwards work as for controls. The output can be set only while the loop is known to be in manual. SignalsMesh does not run the loop: tuning, limits and the change between automatic and
 manual without a jump are the controller's work. On a public link the tile shows the loop and changes nothing.
 
+**Names of readings.** `names: {frost.low: "Expected low, °C"}` in the options of a table or value tile says what to call its streams.
+
 **Old readings.** Set `staleAfter: 15m` on a dashboard, or on one of its tiles, and readings older than that are
 shown as old: muted, with their age, and in a diagram nothing spins or flows on them. Attributes never grow old, except on a
 map with an age of its own. On a public link it takes at least 90 seconds,
@@ -2005,7 +2008,7 @@ SignalsMesh mark; the logo files (app tile, mark, favicon, maskable icon) are in
 ## Starter packs
 
 Ready-made device types, flows, alarm rules and dashboards ([guide](docs/starter-packs.md)): **environment monitoring**
-(`kind=environment`), **weather station** (`kind=weather-station`), **air quality** (`kind=air-quality`), **water quality** (`kind=water-quality`), **met-ocean** (`kind=met-ocean`, for all three see the [guide](docs/air-water-sea.md)), **road weather** (`kind=road-weather`, with [quality checks](#quality-checks), and a warning before ice where [road forecasts](#road-forecasts) are on), **fields and frost** (`kind=field`, see its [guide](docs/fields-and-frost.md)), **highway corridor** (`corridor=...`, see below), **road condition warning** (`kind=message-sign`, `kind=road-weather` and more, see its [guide](docs/warnings.md)), **high wind warning** (`kind=wind-warning`, see [High wind warnings](#high-wind-warnings)), **energy metering** (`kind=energy-meter`), **weather radar** (`kind=road-segment`, see its [guide](docs/weather-radar.md)), **weather alert signs** (the same `site` for a road and its signs, see [Weather alerts](docs/weather-alerts.md#messages-on-signs)), **ice arena** (`kind=brine-pump`, `kind=chiller`, `kind=ice-sensor` and `kind=switchboard`, see [Relationships](docs/relationships.md)) and **cold chain**
+(`kind=environment`), **weather station** (`kind=weather-station`), **air quality** (`kind=air-quality`), **water quality** (`kind=water-quality`), **met-ocean** (`kind=met-ocean`, for all three see the [guide](docs/air-water-sea.md)), **road weather** (`kind=road-weather`, with [quality checks](#quality-checks), and a warning before ice where [road forecasts](#road-forecasts) are on), **fields and frost** (`kind=field`, see its [guide](docs/fields-and-frost.md)), **livestock barns** (`kind=barn-climate`, `kind=barn-fan`, `kind=barn-power` and `kind=barn-water`, see its [guide](docs/barns.md)), **highway corridor** (`corridor=...`, see below), **road condition warning** (`kind=message-sign`, `kind=road-weather` and more, see its [guide](docs/warnings.md)), **high wind warning** (`kind=wind-warning`, see [High wind warnings](#high-wind-warnings)), **energy metering** (`kind=energy-meter`), **weather radar** (`kind=road-segment`, see its [guide](docs/weather-radar.md)), **weather alert signs** (the same `site` for a road and its signs, see [Weather alerts](docs/weather-alerts.md#messages-on-signs)), **ice arena** (`kind=brine-pump`, `kind=chiller`, `kind=ice-sensor` and `kind=switchboard`, see [Relationships](docs/relationships.md)) and **cold chain**
 (`kind=cold-storage`). **Roadside equipment types** only has device types, for message signs, vehicle detectors, traffic counters, ramp meters, street lighting, roadside units, signals, field masters, beacons and cameras. A pack works on every device in the workspace with its label. Install from the
 web app or `smctl packs install cold-chain my-site`.
 
@@ -2101,6 +2104,7 @@ smctl sync push ./config --dry-run  # exit code 2 when there are changes
 smctl truck-sim --path "44.65,-63.57 44.70,-63.60"  # plays the GPS tracker of a plow truck
 smctl farm-sim hangar-7 --at 45.10,-64.40  # sets up a small farm and plays its weather station through a frost night
 smctl city-sim hangar-7                    # sets up a small ice arena with its relationships and plays a pump that stops
+smctl barn-sim hangar-7                    # sets up a small dairy barn on a hot day and plays a fan that stops
 smctl import-thingsboard --url https://tb.example.com --workspace acme --history 720h
 ```
 
@@ -2460,6 +2464,7 @@ Water quality and Met-ocean use them, see the [guide](docs/air-water-sea.md).
 | `icing(wind, air, water, freezes)` | Overland's index for ice from spray on vessels: above 0 light, from 22.4 moderate, 53.3 heavy, 83 extreme. Water freezes at -1.7 °C if left out |
 | `dewPoint(air, humidity)` | Dew point in °C from °C and % |
 | `wetBulb(air, humidity, pressure)` | Wet bulb temperature in °C, as in FAO-56; 1013 hPa if left out |
+| `thi(air, humidity)` | Temperature humidity index for the heat stress of cattle and pigs, from °C and %: above 68 mild for dairy cattle |
 | `vpd(air, humidity)` | Vapour pressure deficit in kPa |
 | `degreeDays(low, high, base, cap)` | Growing degree days of a day, from its lowest and highest temperature. With a cap, both are first brought within base and cap, as is usual for corn |
 | `cornHeatUnits(low, high)` | Corn heat units of a day, as in Ontario |

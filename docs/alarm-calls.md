@@ -36,6 +36,8 @@ Phone companies filter texts from numbers they do not know. Twilio recommends a 
 Canada, and the rules for numbers change, so ask Twilio what your number needs before you rely on texts. With both a text and a call, one of
 the two still gets through if the other is held back.
 
+The starter pack for [livestock barns](barns.md) comes with rules that call a list named Barn.
+
 ## Make a call list
 
 You need the role editor.

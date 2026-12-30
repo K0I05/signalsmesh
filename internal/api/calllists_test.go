@@ -43,11 +43,22 @@ func TestCallLists(t *testing.T) {
 	}
 
 	// Lists.
+	early := editor.must(201, "POST", "/api/v1/workspaces/"+ws+"/alarm-rules", map[string]any{"name": "Early", "spec": map[string]any{"source": map[string]any{"labels": map[string]any{"kind": "none"}, "stream": "x"},
+		"condition": map[string]any{"op": "gt", "value": 1}, "severity": "major"}})
+	if _, err := e.db.Pool().Exec(t.Context(), `UPDATE alarm_rules SET spec = spec || '{"notify": {"callList": "Barn"}}' WHERE id = $1`, early["id"]); err != nil { // as a starter pack does
+		t.Fatal(err)
+	}
+	if s := stringify(editor.must(200, "GET", lists, nil)["missing"]); s != `{"Barn":["Early"]}` {
+		t.Error(s)
+	}
 	jo, sam := "+19025550101", "+19025550102"
 	body := map[string]any{"name": "Barn", "spec": map[string]any{"people": []any{map[string]any{"name": "Jo", "phone": jo, "text": true, "call": true}, map[string]any{"name": "Sam", "phone": sam, "text": true}}}}
 	viewer.must(403, "POST", lists, body)
 	list := editor.must(201, "POST", lists, body)
 	editor.must(409, "POST", lists, body)
+	if s := stringify(editor.must(200, "GET", lists, nil)["missing"]); s != "{}" {
+		t.Error(s)
+	}
 	one := "/api/v1/call-lists/" + list["id"].(string)
 	if s := stringify(viewer.must(200, "GET", lists, nil)); strings.Contains(s, jo) || !strings.Contains(s, "…0101") {
 		t.Error(s)
@@ -57,6 +68,7 @@ func TestCallLists(t *testing.T) {
 	viewer.must(403, "PUT", one, body)
 
 	// A rule of a workspace inside uses it.
+	editor.must(204, "DELETE", "/api/v1/alarm-rules/"+early["id"].(string), nil)
 	fan, _ := e.device(barn, "Fan 1", map[string]string{"kind": "fan"}, "")
 	tenant.must(201, "POST", "/api/v1/workspaces/"+barn+"/alarm-rules", map[string]any{"name": "Fan stopped", "spec": map[string]any{
 		"source": map[string]any{"labels": map[string]any{"kind": "fan"}, "stream": "on"}, "condition": map[string]any{"op": "lt", "value": 1}, "severity": "critical", "notify": map[string]any{"callList": "Barn"}}})

@@ -58,3 +58,5 @@ export const percent = (part: number, whole: number) => {
   return p > 0 && p < 1 ? '<1 %' : p > 99 && p < 100 ? '>99 %' : `${Math.round(p)} %`
 }
 export const readingName = (s: string) => s.replace(/^attr:/, '')
+/** What a tile calls a reading. */
+export const namedIn = (w: Widget, s: string) => w.options?.names?.[s] || readingName(s)

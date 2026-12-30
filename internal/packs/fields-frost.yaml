@@ -51,6 +51,6 @@ dashboards:
     - {id: map, type: map, title: Frost in the next 24 hours, x: 0, y: 0, w: 7, h: 5, source: {labels: {kind: field}}, streams: [frost.level],
       options: {assets: true, staleAfter: 1h, rules: '>= 3 #c4252b "Severe", = 2 #e8701a "Warning", = 1 #f2c200 "Advisory", = 0 #2e9e5b "No frost"'}}
     - {id: alarms, type: alarms, title: Open alarms, x: 7, y: 0, w: 5, h: 5, source: {}}
-    - {id: fields, type: table, title: Fields, x: 0, y: 5, w: 12, h: 4, source: {labels: {kind: field}}, streams: [frost.level_name, frost.low, frost.limit, frost.hours, frost.now, gdd.total], options: {assets: true}}
+    - {id: fields, type: table, title: Fields, x: 0, y: 5, w: 12, h: 4, source: {labels: {kind: field}}, streams: [frost.level_name, frost.low, frost.limit, frost.hours, frost.now, gdd.total], options: {assets: true, names: {frost.level_name: Frost tonight, frost.low: "Expected low, °C", frost.limit: "Harm below, °C", frost.hours: Hours below, frost.now: "Now, °C", gdd.total: Growing degree days}}}
     - {id: air, type: chart, title: Air at the station, x: 0, y: 9, w: 6, h: 3, source: {variable: station}, streams: [temperature]}
     - {id: damp, type: chart, title: Humidity, x: 6, y: 9, w: 6, h: 3, source: {variable: station}, streams: [humidity]}

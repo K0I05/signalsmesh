@@ -47,6 +47,8 @@ func TestWidgetOptions(t *testing.T) {
 		"output without mode":    dash(WidgetLoop, loop(opts{"value": "level", "setpoint": "sp", "output": "valve", "change": []any{"output"}})),
 		"two modes":              dash(WidgetLoop, loop(opts{"value": "level", "setpoint": "sp", "auto": "a", "manual": "m"})),
 		"loop on an attribute":   dash(WidgetLoop, loop(opts{"value": "attr:level", "setpoint": "sp"})),
+		"name not a text":        dash(WidgetTable, opts{"names": opts{"a": 1}}),
+		"names not by reading":   dash(WidgetValue, opts{"names": []any{"a"}}),
 		"no controls":            dash(WidgetControl, nil),
 		"command name":           dash(WidgetControl, control(opts{"kind": "button", "name": "a b"})),
 		"params not object":      dash(WidgetControl, control(opts{"kind": "button", "name": "go", "params": []any{1}})),

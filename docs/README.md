@@ -72,6 +72,7 @@ tried with [simulators](https://github.com/K0I05/its-simulators) only, not with 
 | [Weather radar](weather-radar.md)<br>Rain and snow on maps, warnings before they reach a road | [<img src="images/radar-map.png" width="420" alt="The Overview map with the weather radar">](weather-radar.md) |
 | [Weather alerts](weather-alerts.md)<br>Official alerts of Canada and the US on your roads: alarms, emails, sign messages | [<img src="images/weather-alerts-map.png" width="420" alt="The Overview map with the areas of two weather alerts over a road">](weather-alerts.md) |
 | [Fields and frost](fields-and-frost.md)<br>Which field gets a harmful frost tonight, by crop and growth stage | [<img src="images/fields-map.png" width="420" alt="Four fields on the map, coloured by tonight's frost">](fields-and-frost.md) |
+| [Livestock barns](barns.md)<br>Heat stress, stale air, fans, power and water, with a call when a fan stops | [<img src="images/barn-dashboard.png" width="420" alt="The dashboard of a dairy barn in which a fan stands still">](barns.md) |
 | [Air, water and sea](air-water-sea.md)<br>Air quality indexes, river and lake probes, buoys and tide gauges | [<img src="images/air-dashboard.png" width="420" alt="The air quality of a town while smoke arrives">](air-water-sea.md) |
 
 ## For developers

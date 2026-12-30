@@ -98,7 +98,12 @@ func (s *Server) listCallLists(w http.ResponseWriter, r *http.Request, c *caller
 		}
 		items = append(items, v)
 	}
-	out := map[string]any{"items": items, "canEdit": c.can(ws, "editor"), "canSetUp": c.can(ws, "admin"), "secrets": s.opts.Sealer.Enabled(), "publicUrl": s.opts.PublicURL}
+	missing, err := s.db.MissingCallLists(r.Context(), ws)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	out := map[string]any{"items": items, "missing": missing, "canEdit": c.can(ws, "editor"), "canSetUp": c.can(ws, "admin"), "secrets": s.opts.Sealer.Enabled(), "publicUrl": s.opts.PublicURL}
 	svc, err := s.db.PhoneService(r.Context(), ws)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		s.fail(w, r, err)

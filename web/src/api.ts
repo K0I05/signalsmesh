@@ -1101,6 +1101,7 @@ export interface WidgetOptions {
   alerts?: boolean // map: official weather alerts
   overview?: boolean // map: also on the Overview page of the workspace
   staleAfter?: string // older readings are shown as old
+  names?: Record<string, string> // table, value: what to call the readings
   controls?: Control[]
   groupBy?: string
   live?: boolean
@@ -1222,6 +1223,8 @@ export interface PhoneService {
 }
 export interface CallLists {
   items: CallList[]
+  /** Lists that alarm rules ask for and that do not exist, with those rules. */
+  missing: Record<string, string[]>
   canEdit: boolean
   canSetUp: boolean
   secrets: boolean

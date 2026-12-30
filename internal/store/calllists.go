@@ -120,6 +120,36 @@ func (s *Store) DeleteCallList(ctx context.Context, id string) error {
 	return err
 }
 
+// MissingCallLists names the lists that alarm rules of a workspace ask for and
+// that it cannot use, each with the names of those rules.
+func (s *Store) MissingCallLists(ctx context.Context, workspaceID string) (map[string][]string, error) {
+	lists, err := s.CallLists(ctx, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	have := map[string]bool{}
+	for _, l := range lists {
+		have[l.Name] = true
+	}
+	rows, err := s.db.Query(ctx, `SELECT spec->'notify'->>'callList', name FROM alarm_rules
+		WHERE workspace_id = $1 AND COALESCE(spec->'notify'->>'callList', '') <> '' ORDER BY name`, uid(workspaceID))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string][]string{}
+	for rows.Next() {
+		var list, rule string
+		if err := rows.Scan(&list, &rule); err != nil {
+			return nil, err
+		}
+		if !have[list] {
+			out[list] = append(out[list], rule)
+		}
+	}
+	return out, rows.Err()
+}
+
 // CallListRules names the alarm rules that use a list, by workspace.
 func (s *Store) CallListRules(ctx context.Context, l CallList) (map[string][]string, error) {
 	rows, err := s.db.Query(ctx, `WITH RECURSIVE tree AS (

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { type LatestRow, type LatestRows, type Point, type Widget } from '../api'
-import { ago, fmt, readingName } from './format'
+import { ago, fmt, namedIn } from './format'
 import { reading, timeCells, timeHead, type Csv } from './csv'
 import { doubt, doubtful, MARK } from '../quality'
 import { useReader } from '../reader'
@@ -97,9 +97,11 @@ function marked(r: Line, s: string) {
 }
 const pick = (r: Line) => (by.value ? emit('group', by.value, r.key) : emit('pick', r.key))
 
+const first = computed(() => (props.widget.options?.assets ? 'Name' : 'Device'))
+
 defineExpose({
   csv: (): Csv => [
-    [...(by.value ? [by.value, 'Devices'] : ['Device']), ...streams.value.map(readingName), ...timeHead(props.timezone)],
+    [...(by.value ? [by.value, 'Devices'] : [first.value]), ...streams.value.map((s) => namedIn(props.widget, s)), ...timeHead(props.timezone)],
     ...shown.value.map((r) => [r.name, ...(by.value ? [r.count] : []), ...streams.value.map((s) => reading(r.streams[s]?.value)), ...timeCells(seen(r), props.timezone)]),
   ],
 })
@@ -112,9 +114,9 @@ defineExpose({
     <table>
       <thead>
         <tr>
-          <th>{{ by || 'Device' }}</th>
+          <th>{{ by || first }}</th>
           <th v-if="by">Devices</th>
-          <th v-for="s in streams" :key="s" class="sortable" @click="sortBy = sortBy === s ? '' : s">{{ readingName(s) }}{{ sortBy === s ? ' ↓' : '' }}</th>
+          <th v-for="s in streams" :key="s" class="sortable" @click="sortBy = sortBy === s ? '' : s">{{ namedIn(widget, s) }}{{ sortBy === s ? ' ↓' : '' }}</th>
           <th>Seen</th>
         </tr>
       </thead>
