@@ -1,0 +1,86 @@
+apiVersion: signalsmesh/v1
+# Places are set up on the page Parking. The server works out how full they are; see docs/parking.md.
+deviceTypes:
+- name: Parking space sensor
+  description: Says whether one space is taken. Give all sensors of a street or lot the same label, such as parking=church-street, and those of special spaces space=accessible, space=charging or space=loading too.
+  spec:
+    strict: false
+    streams:
+    - {name: occupied, type: number}
+    - {name: battery, type: number, unit: "%"}
+- name: Parking gate counter
+  description: Counts the cars that go in and out. Both counters only go up.
+  spec:
+    strict: false
+    streams:
+    - {name: cars_in, type: number}
+    - {name: cars_out, type: number}
+alarmRules:
+# parking.level: 0 free spaces, 1 almost full, 2 full.
+- name: Parking is full
+  spec:
+    source: {labels: {kind: parking}, stream: parking.level}
+    assets: true
+    condition: {op: gte, value: 2}
+    for: 5m
+    severity: info
+- name: Cars stay longer than they may
+  spec:
+    source: {labels: {kind: parking}, stream: parking.over}
+    assets: true
+    condition: {op: gte, value: 1}
+    for: 10m
+    severity: info
+- name: Parking sensors are silent
+  spec:
+    # Many sensors only send once a day while nothing changes, so the server waits 26 hours.
+    source: {labels: {kind: parking}, stream: parking.silent}
+    assets: true
+    condition: {op: gte, value: 1}
+    severity: minor
+- name: Parking is not counted
+  spec:
+    source: {labels: {kind: parking}, stream: parking.used}
+    assets: true
+    condition: {op: silent}
+    for: 1h
+    severity: minor
+systemTemplates:
+- name: Parking guide
+  design:
+    type: Parking guide
+    about: Tells drivers on signs that a place is almost full or full, before they look for a space. Give the place and its signs the same guide label. Switch the warning on for each system on its page. Set up the place on the page Parking first.
+    by: guide
+    parts:
+    - {key: place, name: Parking, labels: {kind: parking}, streams: [parking.level_name, parking.free, parking.used]}
+    - {key: signs, name: Message signs, labels: {kind: message-sign}, streams: [message, minutes_left], open: sign}
+    warning:
+      inputs:
+      - {key: used, name: How full, part: place, stream: parking.level, combine: max, maxAge: 20m}
+      - {key: free, name: Free spaces, part: place, stream: parking.free, combine: min, maxAge: 20m}
+      levels:
+      - key: almost
+        name: Almost full
+        severity: advisory
+        clearAfter: 5m
+        any:
+        - of: [{input: used, op: eq, value: 1}]
+      - key: full
+        name: Full
+        severity: advisory
+        clearAfter: 5m
+        any:
+        - of: [{input: used, op: gte, value: 2}]
+      responses:
+      - {key: almost_signs, levels: [almost], action: message, part: signs, text: "PARKING\nALMOST FULL"}
+      - {key: full_signs, levels: [full], action: message, part: signs, text: "PARKING FULL\nUSE OTHER\nLOT"}
+dashboards:
+- name: Parking
+  spec:
+    range: 24h
+    widgets:
+    - {id: map, type: map, title: Parking, x: 0, y: 0, w: 7, h: 5, source: {labels: {kind: parking}}, streams: [parking.level],
+      options: {assets: true, staleAfter: 1h, rules: '>= 2 #c4252b "Full", = 1 #e8a01a "Almost full", = 0 #2e9e5b "Free spaces"'}}
+    - {id: alarms, type: alarms, title: Open alarms, x: 7, y: 0, w: 5, h: 5, source: {}}
+    - {id: places, type: table, title: Places, x: 0, y: 5, w: 12, h: 3, source: {labels: {kind: parking}}, streams: [parking.level_name, parking.free, parking.used, parking.over, parking.silent], options: {assets: true, names: {parking.level_name: Now, parking.free: Free, parking.used: "Taken, %", parking.over: Too long, parking.silent: Silent sensors}}}
+    - {id: used, type: chart, title: Taken (%), x: 0, y: 8, w: 12, h: 3, source: {labels: {kind: parking}}, streams: [parking.used], options: {assets: true}}

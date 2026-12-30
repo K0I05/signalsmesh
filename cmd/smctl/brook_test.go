@@ -35,7 +35,7 @@ func TestBrook(t *testing.T) {
 	if road := began[flood.OnRoad]; road < 45 || road > 60 || road-began[flood.AtRisk] < 12 || state.Level != flood.Normal {
 		t.Fatal(began, state)
 	}
-	if err := b.show("message", json.RawMessage(`{"text": "WATER\nON ROAD", "minutes": 30, "priority": 90}`), now); err != nil {
+	if err := b.sign.show("message", json.RawMessage(`{"text": "WATER\nON ROAD", "minutes": 30, "priority": 90}`), now); err != nil {
 		t.Fatal(err)
 	}
 	if v := b.at(now)[brookSign]; v["message"] != "WATER\nON ROAD" || v["minutes_left"] != 30.0 {
