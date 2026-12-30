@@ -23,6 +23,7 @@ A pack brings the device types, calculations, alarm rules and dashboard for one 
 | Ice arena: brine pumps, chillers and the ice | `kind=brine-pump`, `kind=chiller`, `kind=ice-sensor`, `kind=switchboard` | [Relationships](relationships.md) |
 | Weather station | `kind=weather-station` | |
 | Fields and frost | `kind=field` | [Fields and frost](fields-and-frost.md) |
+| Livestock barn | `kind=barn-climate`, `kind=barn-fan`, `kind=barn-power`, `kind=barn-water` | [Livestock barns](barns.md) |
 | Air quality, Water quality, Met-ocean | `kind=air-quality`, `kind=water-quality`, `kind=met-ocean` | [Air, water and sea](air-water-sea.md) |
 | Road weather | `kind=road-weather` | [Data quality](data-quality.md) |
 | Highway corridor | the same `corridor` for all equipment of a road | [A highway corridor](highway-corridor.md) |

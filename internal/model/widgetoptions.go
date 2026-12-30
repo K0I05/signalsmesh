@@ -147,6 +147,17 @@ func validateOptions(kind string, opts map[string]any) error {
 			return errors.New("staleAfter looks like 90s, 15m or 24h")
 		}
 	}
+	if v, set := opts["names"]; set && v != nil {
+		names, ok := v.(map[string]any)
+		for _, n := range names {
+			if s, is := n.(string); !is || len(s) > 60 {
+				ok = false
+			}
+		}
+		if !ok {
+			return errors.New("names gives the readings names, of at most 60 characters each")
+		}
+	}
 	switch kind {
 	case WidgetChart, WidgetGauge, WidgetStatus, WidgetMap, WidgetControl, WidgetLoop, WidgetTable, WidgetCamera:
 	default:

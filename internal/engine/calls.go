@@ -369,7 +369,7 @@ func callText(alarms []store.Alarm, now time.Time) string {
 	}
 	out := fmt.Sprintf("%s at %s: %s", what, alarms[0].WorkspaceName, callAbout(alarms))
 	if age := now.Sub(alarms[0].RaisedAt); age >= 2*time.Minute {
-		out += fmt.Sprintf(" Since %s.", spoken(age))
+		out += fmt.Sprintf(" It has lasted %s.", spoken(age))
 	}
 	return out
 }

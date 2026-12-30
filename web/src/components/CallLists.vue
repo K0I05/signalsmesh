@@ -37,7 +37,7 @@ async function attempt(fn: () => Promise<unknown>, done = '') {
 // ---- Lists ----
 const editing = ref<{ id: string; name: string; spec: CallListSpec; rules: string[] }>()
 const blankPerson = () => ({ name: '', phone: '', text: true, call: true })
-const add = () => (editing.value = { id: '', name: '', rules: [], spec: { people: [blankPerson()], wait: '5m', rounds: 3, perHour: 40 } })
+const add = (name = '') => (editing.value = { id: '', name, rules: [], spec: { people: [blankPerson()], wait: '5m', rounds: 3, perHour: 40 } })
 const edit = (l: CallList) => (editing.value = JSON.parse(JSON.stringify({ id: l.id, name: l.name, spec: l.spec, rules: l.rules })))
 function move(i: number, by: number) {
   const p = editing.value!.spec.people
@@ -123,7 +123,11 @@ async function dropAccount() {
       <span v-else-if="!all.service" class="hint">An admin of this workspace can set it up.</span>
     </div>
 
-    <div v-if="all.canEdit" class="toolbar"><button class="push" @click="add">New call list</button></div>
+    <p v-for="(rules, name) in all.missing" :key="name" class="warnline">
+      {{ rules.length === 1 ? `The alarm rule ${rules[0]} calls` : `${rules.length} alarm rules call` }} the list <strong>{{ name }}</strong>, which does not exist yet, so nobody is told.
+      <button v-if="all.canEdit" class="small" :title="rules.join(', ')" @click="add(String(name))">Make it</button>
+    </p>
+    <div v-if="all.canEdit" class="toolbar"><button class="push" @click="add()">New call list</button></div>
     <table class="card">
       <thead><tr><th>Call list</th><th>In this order</th><th>Used by</th><th></th></tr></thead>
       <tbody>

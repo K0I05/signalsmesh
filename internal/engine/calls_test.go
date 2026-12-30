@@ -126,7 +126,7 @@ func TestCallsPassOn(t *testing.T) {
 	c.want("Jo", c.to(jo), "Alarm at Plant: Fan stopped on Fan 1. Reply 1", "call")
 	c.want("Sam", c.to(sam))
 	c.pass(3 * time.Minute)
-	c.want("Sam", c.to(sam), "Since 3 minutes. Reply 1")
+	c.want("Sam", c.to(sam), "lasted 3 minutes. Reply 1")
 
 	c.sim.Write(sam, our, "who is this")
 	c.pass(10 * time.Second)
@@ -144,7 +144,7 @@ func TestCallsPassOn(t *testing.T) {
 	}
 	c.pass(20 * time.Minute)
 	c.want("Jo", c.to(jo), "Alarm", "call", "Sam takes care of it: Fan stopped on Fan 1.")
-	c.want("Sam", c.to(sam), "Since", "Thank you")
+	c.want("Sam", c.to(sam), "lasted", "Thank you")
 
 	c.fan(0, 1)
 	c.pass(time.Minute)
@@ -169,8 +169,8 @@ func TestCallsNobody(t *testing.T) {
 	if r.State != store.RunNobody || r.EndedAt != nil {
 		t.Fatalf("%+v", r)
 	}
-	c.want("Jo", c.to(jo), "Alarm", "call", "Since 6 minutes", "call")
-	c.want("Sam", c.to(sam), "Since 3 minutes", "Since 9 minutes")
+	c.want("Jo", c.to(jo), "Alarm", "call", "lasted 6 minutes", "call")
+	c.want("Sam", c.to(sam), "lasted 3 minutes", "lasted 9 minutes")
 	// Late is better than never.
 	c.pass(time.Hour)
 	c.sim.Write(jo, our, "OK, going")

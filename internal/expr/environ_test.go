@@ -62,6 +62,8 @@ func TestAirAndWater(t *testing.T) {
 		{"wetBulb(20, 50)", 13.7, 0.2}, // Stull (2011)
 		{"wetBulb(-3, 100)", -3, 0.01}, {"wetBulb(0, 40)", -3.43, 0.01}, {"wetBulb(20, 0)", math.NaN(), 0},
 		{"dewPoint(20, 50)", 9.27, 0.02}, {"dewPoint(10, 100)", 10, 0.001}, {"dewPoint(10, 0)", math.NaN(), 0},
+		// The two examples of Progressive Dairy: 80 °F with 20 and 90 % give 70.32 and 78.79.
+		{"thi(80/1.8 - 32/1.8, 20)", 70.32, 0.001}, {"thi(80/1.8 - 32/1.8, 90)", 78.79, 0.011}, {"thi(30, 101)", math.NaN(), 0},
 		{"vpd(25, 50)", 1.584, 0.001}, {"vpd(25, 100)", 0, 0.001},
 		// The Ontario ministry's example for the European corn borer, and its formula for heat units.
 		{"degreeDays(15, 28, 10)", 11.5, 0.001}, {"degreeDays(2, 9, 10)", 0, 0}, {"degreeDays(15, 40, 10, 30)", 12.5, 0.001},

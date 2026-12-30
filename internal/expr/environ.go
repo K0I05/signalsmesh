@@ -67,6 +67,7 @@ func environ() map[string]function {
 			}
 			return farm.WetBulb(a[0], dew, a[2]/10)
 		}),
+		"thi": maybe(2, 2, nil, func(a []float64) (float64, bool) { return farm.HeatStress(a[0], a[1]) }),
 		"vpd": maybe(2, 2, nil, func(a []float64) (float64, bool) { return farm.Deficit(a[0], a[1]) }),
 		"degreeDays": maybe(3, 4, []float64{0, 0, 0, 1e6}, func(a []float64) (float64, bool) {
 			v, err := farm.Degrees(farm.Average, a[0], a[1], a[2], &a[3])
