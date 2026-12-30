@@ -76,6 +76,7 @@ tried with [simulators](https://github.com/K0I05/its-simulators) only, not with 
 | [Livestock barns](barns.md)<br>Heat stress, stale air, fans, power and water, with a call when a fan stops | [<img src="images/barn-dashboard.png" width="420" alt="The dashboard of a dairy barn in which a fan stands still">](barns.md) |
 | [Floods](floods.md)<br>When a stream or culvert gets onto the road, signs before it does, and every high water before | [<img src="images/flood.png" width="420" alt="A brook that rises towards the road in heavy rain">](floods.md) |
 | [Parking](parking.md)<br>Free spaces now, how full each street and lot usually is, and cars that stay too long | [<img src="images/parking.png" width="420" alt="A street with its spaces, some free and some taken">](parking.md) |
+| [Waste bins](waste-bins.md)<br>When each bin will be full, and a short round of those that need it | [<img src="images/waste.png" width="420" alt="A round of waste bins on a map, with the stops in order">](waste-bins.md) |
 | [Air, water and sea](air-water-sea.md)<br>Air quality indexes, river and lake probes, buoys and tide gauges | [<img src="images/air-dashboard.png" width="420" alt="The air quality of a town while smoke arrives">](air-water-sea.md) |
 
 ## Buildings

@@ -1582,6 +1582,20 @@ td > .pill { white-space: nowrap; }
 .link.danger { background: none; color: var(--bad); margin: 0 0 0 8px; }
 .year-file { margin-right: 14px; }
 
+/* Waste bins */
+.leaflet-marker-icon.waste-pin { display: grid; place-items: center; border: 2px solid #fff; border-radius: 50%; color: #fff; font-size: 13px; font-weight: 700; line-height: 1; box-shadow: 0 1px 4px rgb(0 0 0 / 45%); }
+.leaflet-marker-icon.waste-start { border-radius: 4px; background: #102a43; }
+.waste-map { height: 420px; border-radius: 8px; }
+.waste-round { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 14px; }
+.waste-stops { max-height: 420px; overflow-y: auto; margin: 0; padding: 0; list-style: none; font-size: 14px; }
+.waste-stops li { display: flex; gap: 10px; align-items: baseline; padding: 7px 2px; border-bottom: 1px solid var(--line-soft); }
+.waste-stops b { min-width: 1.6em; text-align: right; font-variant-numeric: tabular-nums; }
+.waste-stops a { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.waste-bar { display: inline-block; position: relative; width: 90px; height: 8px; margin-right: 8px; border-radius: 2px; background: var(--track); vertical-align: middle; overflow: hidden; }
+.waste-bar i { display: block; height: 100%; }
+@media (max-width: 900px) { .waste-round { grid-template-columns: minmax(0, 1fr); } .waste-map { height: 320px; } }
+@media print { .waste-bar i { print-color-adjust: exact; } }
+
 /* Parking */
 .leaflet-marker-icon.park-pin { display: grid; place-items: center; border: 2px solid #fff; border-radius: 8px; color: #fff; font-size: 14px; font-weight: 700; line-height: 1; box-shadow: 0 1px 4px rgb(0 0 0 / 45%); }
 .park-spaces { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }

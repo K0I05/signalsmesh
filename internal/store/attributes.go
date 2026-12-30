@@ -19,6 +19,7 @@ import (
 	"github.com/K0I05/signalsmesh/internal/signalperf"
 	"github.com/K0I05/signalsmesh/internal/stretch"
 	"github.com/K0I05/signalsmesh/internal/vehicle"
+	"github.com/K0I05/signalsmesh/internal/waste"
 	"github.com/K0I05/signalsmesh/internal/winter"
 )
 
@@ -155,6 +156,11 @@ func (s *Store) SetAttributes(ctx context.Context, deviceID, scope string, value
 		_, outlined := values[farm.AreaKey]
 		if _, ok := values[farm.SetupKey]; (ok || outlined) && scope == ScopeServer {
 			if _, err := tx.Exec(ctx, `UPDATE fields SET due = 'epoch', hour = NULL, filled = NULL WHERE resource_id = $1::uuid`, uid(deviceID)); err != nil {
+				return mapErr(err)
+			}
+		}
+		if _, ok := values[waste.SetupKey]; ok && scope == ScopeServer {
+			if _, err := tx.Exec(ctx, `UPDATE waste_areas SET due = 'epoch', state = NULL, bins = NULL WHERE resource_id = $1::uuid`, uid(deviceID)); err != nil {
 				return mapErr(err)
 			}
 		}

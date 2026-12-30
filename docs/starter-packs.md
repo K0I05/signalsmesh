@@ -26,6 +26,7 @@ A pack brings the device types, calculations, alarm rules and dashboard for one 
 | Weather station | `kind=weather-station` | |
 | Flood warning | `kind=flood-point`, `kind=water-level`, and the same `site` for the signs | [Floods](floods.md) |
 | Parking | `kind=parking`, and the same `guide` for a place and its signs | [Parking](parking.md) |
+| Waste bins | `kind=waste-bin`, `kind=waste-area` | [Waste bins](waste-bins.md) |
 | Fields and frost | `kind=field` | [Fields and frost](fields-and-frost.md) |
 | Irrigation | `kind=field`, `kind=irrigation-valve`, `kind=irrigation-meter`, `kind=soil-probe` | [Irrigation](irrigation.md) |
 | Livestock barn | `kind=barn-climate`, `kind=barn-fan`, `kind=barn-power`, `kind=barn-water` | [Livestock barns](barns.md) |
