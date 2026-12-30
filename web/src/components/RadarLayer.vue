@@ -14,6 +14,7 @@ const KEY = 'signalsmesh.radar'
 const on = ref(props.always || localStorage.getItem(KEY) === 'on')
 const info = ref<RadarInfo>()
 const problem = ref('')
+const gaps = ref(new Map<string, string>()) // pictures with squares that did not come, and why
 const picture = ref<RadarPicture>('rain')
 const at = ref('') // time of the picture shown; empty is the newest one
 const playing = ref(false)
@@ -27,6 +28,7 @@ const index = computed(() => {
 })
 const shown = computed(() => frames.value[index.value])
 const clock = (t: string) => new Date(t).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+const gap = computed(() => shown.value && gaps.value.get(keyOf(shown.value)))
 const words = computed(() => {
   const f = shown.value
   if (!f) return ''
@@ -54,7 +56,7 @@ function layerOf(f: RadarFrame) {
   const key = keyOf(f)
   let l = layers.get(key)
   if (!l) {
-    l = radarLayer(props.lib, picture.value, f, info.value!, reader.radarTile, (e) => (problem.value = e.message)).addTo(props.map)
+    l = radarLayer(props.lib, picture.value, f, info.value!, reader.radarTile, (missing, why) => (missing ? why && gaps.value.set(key, why) : gaps.value.delete(key))).addTo(props.map)
     layers.set(key, l)
   }
   return l
@@ -146,6 +148,6 @@ const kinds = computed(() => [...new Set(steps.value.map((s) => s.kind!))].map((
       </div>
     </template>
     <span v-else-if="on && info && !info.enabled" class="hint">{{ info.source === 'off' ? 'The radar is switched off in this workspace.' : 'This server does not use the weather radar.' }}</span>
-    <span v-if="on && problem" class="radar-problem" role="status">{{ problem }}</span>
+    <span v-if="on && (problem || gap)" class="radar-problem" role="status">{{ problem || `Parts of this picture are missing: ${gap}` }}</span>
   </div>
 </template>

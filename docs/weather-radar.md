@@ -38,6 +38,9 @@ their own.
 | **US radars (NEXRAD)**, put together by Iowa State University | the mainland United States, about half a kilometre, only how strong the echo is | an hour back, every 5 minutes |
 | **None** | nothing, and there are no warnings from the radar either | |
 
+The US service does not always answer at once. The server tries again, and the map fills in what is still missing. While it says **Parts of
+this picture are missing**, an empty spot does not mean dry weather.
+
 The US pictures are for maps only. Warnings for roads always come from Environment Canada, because only it says where the rain is going.
 There you also choose how far around and from which strength on places are warned that do not say so themselves.
 
