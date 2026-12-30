@@ -9,7 +9,8 @@ The roads in these pictures are made up. The radar is real.
 
 ## What you need
 
-- A way out from the server to Environment Canada (`geo.weather.gc.ca`). Browsers need none: they get the radar from your server.
+- A way out from the server to Environment Canada (`geo.weather.gc.ca`), and to Iowa State University
+  (`mesonet.agron.iastate.edu`) for the US radars. Browsers need none: they get the radar from your server.
 - Places in Canada or the mainland United States, and roughly up to 200 km around. In the far north there are no radars.
 
 ## On maps
@@ -26,12 +27,26 @@ A new picture comes every 6 minutes, and shows here some 5 to 10 minutes after i
 1 km wide, and nothing finer is published. The map draws them smoothly, which makes it easier to read but adds no detail, and evens out
 the strongest single dots a little. The warnings below go by the dots themselves.
 
+### Another source, or none
+
+Under **Weather alerts**, tab **Settings**, each workspace chooses its radar. Workspaces inside go by the same choice, unless they have
+their own.
+
+| Source | Shows | Time |
+| --- | --- | --- |
+| **Environment and Climate Change Canada**, the usual one | Canada and the mainland United States, 1 km, rain and snow | an hour back, about an hour ahead |
+| **US radars (NEXRAD)**, put together by Iowa State University | the mainland United States, about half a kilometre, only how strong the echo is | an hour back, every 5 minutes |
+| **None** | nothing, and there are no warnings from the radar either | |
+
+The US pictures are for maps only. Warnings for roads always come from Environment Canada, because only it says where the rain is going.
+There you also choose how far around and from which strength on places are warned that do not say so themselves.
+
 ## Warnings for a road
 
 1. Open the road under **Assets**, or a station under **Devices**, and choose the tab **Radar**. A road needs a line
    ([how to draw one](highway-corridor.md)), a station a position.
-2. Tick **Watch the radar for this place**, and choose from which strength on it matters and how far around it counts. 5 km is a good
-   start.
+2. Tick **Watch the radar for this place**, and choose from which strength on it matters and how far around it counts. Left
+   empty, the choice of the workspace counts: 5 km and light, unless changed.
 3. Install the starter pack **Weather radar** for the alarms. It looks after assets with the label `kind=road-segment` and devices with
    `kind=road-weather`.
 

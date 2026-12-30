@@ -9,6 +9,7 @@ import { OPS, SEVERITIES, SILENT, describeAlarm } from '../flows/alarm'
 import { debounce, useLive } from '../live'
 import { ago } from '../widgets/format'
 import { hasChildren, hasRole, scope } from '../workspace'
+import AlertDialog from '../components/AlertDialog.vue'
 import AlarmDoubt from '../components/AlarmDoubt.vue'
 import InsideHint from '../components/InsideHint.vue'
 import Modal from '../components/Modal.vue'
@@ -80,6 +81,7 @@ async function shelve() {
 async function unshelve(s: Shelf) {
   if (await attempt(() => api.unshelve(s.id), `${s.ruleName} is off the shelf`)) countAlarms()
 }
+const reading = ref<Alarm['about']>() // the official weather alert behind an alarm
 const waiting = computed(() => found.value.filter((a) => !a.ackedAt && hasRole(a.workspaceId, 'editor')))
 async function ackAll() {
   const todo = waiting.value
@@ -167,7 +169,10 @@ async function remove(r: AlarmRule) {
         <tr v-for="a in found.slice(page * SIZE, (page + 1) * SIZE)" :key="a.id">
           <td><span class="pill" :class="'sev-' + a.severity">{{ a.severity }}</span></td>
           <td><RouterLink class="name" :to="{ path: '/devices', query: { device: a.resourceId } }">{{ a.resourceName }}</RouterLink></td>
-          <td>{{ a.ruleName }}<AlarmDoubt :alarm="a" /></td>
+          <td>
+            {{ a.ruleName }}<AlarmDoubt :alarm="a" />
+            <div v-if="a.about" class="hint">{{ a.about.issuer }} · <button type="button" class="link" @click="reading = a.about">Official text</button></div>
+          </td>
           <td v-if="hasChildren" class="opt">{{ a.workspaceName }}</td>
           <td class="nowrap"><span :title="when(a.raisedAt)">{{ ago(a.raisedAt) }}</span><div v-if="a.clearedAt" class="hint" :title="when(a.clearedAt)">cleared {{ ago(a.clearedAt) }}</div></td>
           <td class="n opt">{{ a.raiseValue ?? '' }}</td>
@@ -217,6 +222,7 @@ async function remove(r: AlarmRule) {
     <InsideHint v-if="ready && !rules.length" />
   </template>
 
+  <AlertDialog v-if="reading" :source="reading.source" :id="reading.alertId" @close="reading = undefined" />
   <Modal v-if="shelving" v-model:error="error" :title="`Shelve ${shelving.ruleName} on ${shelving.resourceName}`" @close="shelving = null">
     <form class="form" @submit.prevent="shelve">
       <p class="hint full">Until then it is not counted and nobody is told, also when it goes off and comes back. If it is still on when the time is up, people are told again.</p>

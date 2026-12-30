@@ -1173,7 +1173,8 @@ server also looks whether rain or snow is about to reach it. The tab **Radar** s
 {"enabled": true, "within": 5, "from": "light"}
 ```
 
-`within` is how many km around count too (1 to 50), `from` the weakest that counts:
+`within` is how many km around count too (1 to 50), `from` the weakest that counts. What is left out comes from the
+[weather settings](#weather-alerts) of the workspace, or else is 5 and `light`:
 
 | | Rain | Snow |
 | --- | --- | --- |
@@ -1190,6 +1191,51 @@ to go on. `GET /api/v1/resources/{id}/radar` has the details. The starter pack *
 All servers together make at most 80,000 requests a day to the weather service, below the 86,400 from which it wants to be told. Radar
 maps stop at 50,000 and warnings at 70,000, so that road forecasts go on. With places in more than about 6 areas of 5 degrees, warnings
 look at every second or third picture. The credit of [Road forecasts](#road-forecasts) applies to the radar too.
+
+Maps show the pictures of the source that the workspace chose: `eccc`, or `nexrad` for the mosaic of US radars that the Iowa Environmental
+Mesonet makes (every 5 minutes, strength of the echo in dBZ, nothing ahead). `GET /api/v1/radar?workspace={id}` lists them.
+
+### Weather alerts
+
+Workspaces can show the official weather alerts of Environment and Climate Change Canada and of the US National Weather Service, find the
+roads and devices that they touch, and raise alarms or send emails for them. The [guide](docs/weather-alerts.md) shows it. Settings are made
+on the page **Weather alerts**, or with the API:
+
+```json
+{"alerts": {"enabled": true, "sources": ["eccc"], "regions": ["CA-NS"], "skip": ["heat"], "from": 1, "within": 0, "language": "en",
+   "places": {"assets": true, "devices": false, "labels": {"kind": "road-segment"}}, "begun": false,
+   "alarm": {"from": 2}, "notify": {"from": 3, "emails": ["roads@example.com"], "ended": true}},
+ "radar": {"source": "eccc", "within": 5, "from": "light"}}
+```
+
+A workspace without settings goes by the nearest one above it that has some. Levels are 1 minor, 2 moderate, 3 severe and 4 extreme. In
+Canada they come from the colour (red 4, orange 3, yellow 2; without one, a warning is 2 and anything else 1), in the US from the severity
+(unknown is 1). `places` are those that alerts act for: they get alarms, emails and these streams, on every change and about every 10
+minutes.
+
+| Stream | |
+| --- | --- |
+| `weather_alert.level` | of the worst alert, `0` for none |
+| `weather_alert.count` | how many |
+| `weather_alert.name`, `weather_alert.issuer` | of the worst one, in the words of the issuer, or `none` |
+| `weather_alert.hazards` | what they are about, like `ice, wind` |
+| `weather_alert.warned_hazards` | the same, of alerts from level 2 on |
+
+A device gets them at the time of its last reading; one that never sent anything gets none. The hazards are `ice`, `tornado`, `tropical`,
+`snow`, `fog`, `coast`, `sea`, `wind`, `flood`, `fire`, `heat`, `cold`, `air` and `other`, found by the words in the name of an alert.
+
+| | |
+| --- | --- |
+| `GET`, `PUT`, `DELETE /api/v1/workspaces/{id}/weather` | the settings; changing them needs the role editor |
+| `POST /api/v1/workspaces/{id}/weather/preview` | what settings would do now |
+| `GET /api/v1/workspaces/{id}/weather-alerts?below=true` | the alerts in force with the places they touch |
+| `GET /api/v1/workspaces/{id}/weather-alerts/map?bbox=…&zoom=…` | their areas |
+| `GET /api/v1/resources/{id}/weather-alerts` | those at one device or asset |
+| `GET /api/v1/weather-alerts/{source}/{id}` | one with its full text, up to 30 days after it is over |
+
+The server asks each service that a workspace chose once a minute, and the US one only for the states chosen. US alerts name forecast areas
+that are read one by one the first time, which takes some minutes for the whole country; pages say so meanwhile. While a service does not answer, its
+last alerts stay until their own end, and after 10 minutes pages say that some may be missing.
 
 ### Public stations
 
@@ -1334,6 +1380,9 @@ and regions other than US915 and EU868.
 | `SIGNALSMESH_IMAGE_KEEP_DAYS` | `30` (days camera pictures are kept; `0` keeps them for good) |
 | `SIGNALSMESH_SIGNAL_LOG_DAYS` | `90` (days the event logs of traffic signals are kept; `0` keeps them for good) |
 | `SIGNALSMESH_WEATHER_URL` | `https://geo.weather.gc.ca/geomet`, the public weather service for [road forecasts](#road-forecasts) and the [radar](#weather-radar); `off` for none |
+| `SIGNALSMESH_NEXRAD_URL` | `https://mesonet.agron.iastate.edu`, the pictures of US [radars](#weather-radar) for workspaces that choose them; `off` for none |
+| `SIGNALSMESH_WEATHER_ALERTS` | `true`; `false` to leave out official [weather alerts](#weather-alerts) |
+| `SIGNALSMESH_ECCC_ALERTS_URL`, `SIGNALSMESH_NWS_ALERTS_URL` | `https://api.weather.gc.ca` and `https://api.weather.gov`; your own copies of these services, if you have any |
 | `SIGNALSMESH_TERRAIN_URL` | `https://elevation-tiles-prod.s3.amazonaws.com/terrarium`, heights of the land for [roads](#road-forecasts-for-a-network), as terrarium tiles; `off` for none |
 | `SIGNALSMESH_STATION_FEEDS` | `true`; `false` to leave out [public stations](#public-stations), and the American and airport forecasts for [road forecasts](#road-forecasts) |
 | `SIGNALSMESH_MAP_TILES` | `https://tile.openstreetmap.org/{z}/{x}/{y}.png`; your own tile server for private or offline sites, `off` for no background |

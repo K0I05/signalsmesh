@@ -39,6 +39,10 @@ type Config struct {
 	KeepImages     int           // SIGNALSMESH_IMAGE_KEEP_DAYS, days camera pictures are kept unless a camera says otherwise, default 30; 0 keeps them
 	MailPerHour    int           // SIGNALSMESH_MAIL_PER_HOUR, most emails of automations and reports a workspace sends in an hour, default 1000; 0 is any number
 	WeatherURL     string        // SIGNALSMESH_WEATHER_URL, public weather forecast and radar; default Environment Canada, "off" for none
+	WeatherAlerts  bool          // SIGNALSMESH_WEATHER_ALERTS, whether workspaces can have official weather alerts, default true
+	ECCCAlertsURL  string        // SIGNALSMESH_ECCC_ALERTS_URL, where Canadian alerts are read; default the service itself
+	NWSAlertsURL   string        // SIGNALSMESH_NWS_ALERTS_URL, the same for the United States
+	NexradURL      string        // SIGNALSMESH_NEXRAD_URL, radar pictures of the United States; default Iowa State University, "off" for none
 	TerrainURL     string        // SIGNALSMESH_TERRAIN_URL, heights of the land for road forecasts; default Terrain Tiles on AWS, "off" for none
 	StationFeeds   bool          // SIGNALSMESH_STATION_FEEDS, whether public weather, road and tide stations can be added as devices, default true
 	LoRaWANSubBand int           // SIGNALSMESH_LORAWAN_SUBBAND, US915 sub-band 1-8 for Basic Station gateways (default 2)
@@ -78,6 +82,10 @@ func FromEnv() Config {
 		KeepImages:     max(0, envInt("SIGNALSMESH_IMAGE_KEEP_DAYS", 30)),
 		MailPerHour:    max(0, envInt("SIGNALSMESH_MAIL_PER_HOUR", 1000)),
 		WeatherURL:     env("SIGNALSMESH_WEATHER_URL", "https://geo.weather.gc.ca/geomet"),
+		WeatherAlerts:  env("SIGNALSMESH_WEATHER_ALERTS", "true") != "false",
+		ECCCAlertsURL:  env("SIGNALSMESH_ECCC_ALERTS_URL", "https://api.weather.gc.ca"),
+		NWSAlertsURL:   env("SIGNALSMESH_NWS_ALERTS_URL", "https://api.weather.gov"),
+		NexradURL:      env("SIGNALSMESH_NEXRAD_URL", "https://mesonet.agron.iastate.edu"),
 		TerrainURL:     env("SIGNALSMESH_TERRAIN_URL", "https://elevation-tiles-prod.s3.amazonaws.com/terrarium"),
 		StationFeeds:   env("SIGNALSMESH_STATION_FEEDS", "true") != "false",
 		LoRaWANSubBand: envInt("SIGNALSMESH_LORAWAN_SUBBAND", 2),

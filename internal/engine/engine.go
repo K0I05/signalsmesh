@@ -16,9 +16,11 @@ import (
 	"github.com/K0I05/signalsmesh/internal/feeds"
 	"github.com/K0I05/signalsmesh/internal/geomet"
 	"github.com/K0I05/signalsmesh/internal/model"
+	"github.com/K0I05/signalsmesh/internal/nexrad"
 	"github.com/K0I05/signalsmesh/internal/secrets"
 	"github.com/K0I05/signalsmesh/internal/store"
 	"github.com/K0I05/signalsmesh/internal/terrain"
+	"github.com/K0I05/signalsmesh/internal/wxalert"
 )
 
 // Engine runs flows and alarm rules on a schedule.
@@ -32,6 +34,8 @@ type Engine struct {
 	AI          AI              // answers the AI step of automations; nil fails those steps
 	Weather     *geomet.Client  // the public weather forecast and radar; nil for none
 	Feeds       *feeds.Client   // public weather, road and tide stations; nil for none
+	Alerts      *wxalert.Client // official weather alerts; nil for none
+	Nexrad      *nexrad.Client  // radar pictures of the United States for maps; nil for none
 	Terrain     *terrain.Client // how high places are, for road forecasts; nil for none
 	HTTP        *http.Client    // sends webhooks of automations and reads feeds of work zones; nil uses a client with a 15s timeout
 	KeepImages  int             // days pictures of cameras without their own setting are kept; 0 is for good
@@ -84,6 +88,9 @@ func (e *Engine) RunOnce(ctx context.Context) error {
 		return err
 	}
 	if err := e.RunRadar(ctx); err != nil {
+		return err
+	}
+	if err := e.RunWeatherAlerts(ctx); err != nil {
 		return err
 	}
 	if err := e.EndShelves(ctx); err != nil {

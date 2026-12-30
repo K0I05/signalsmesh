@@ -196,7 +196,7 @@ func pause(ctx context.Context, d time.Duration) {
 
 // jobs are what the install needs done besides flows, rules and the queue.
 func jobs() []string {
-	out := []string{"rollouts", "incidents", "shelves", "cleanup", "roadweather", "radar", "feeds", "fetches", "roadservice", "workzones"}
+	out := []string{"rollouts", "incidents", "shelves", "cleanup", "roadweather", "radar", "weatheralerts", "feeds", "fetches", "roadservice", "workzones"}
 	for i := range signalParts {
 		out = append(out, "signals/"+strconv.Itoa(i))
 	}
@@ -358,6 +358,8 @@ func (e *Engine) job(ctx context.Context, name string) error {
 		return e.RunFetches(ctx)
 	case "radar":
 		return e.RunRadar(ctx)
+	case "weatheralerts":
+		return e.RunWeatherAlerts(ctx)
 	case "workzones":
 		return e.RunWorkZones(ctx)
 	}
@@ -398,6 +400,12 @@ func (e *Engine) cleanUp(ctx context.Context) error {
 		return err
 	} else if n > 0 {
 		slog.Info("old pictures deleted", "count", n)
+	}
+	if err := e.db.PruneAlerts(ctx, now.Add(-alertKeep)); err != nil {
+		return err
+	}
+	if err := e.db.DropOldZones(ctx, now.Add(-zoneAge), now.Add(-24*time.Hour)); err != nil {
+		return err
 	}
 	if err := e.db.PruneRoadForecasts(ctx, now); err != nil {
 		return err

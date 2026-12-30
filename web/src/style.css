@@ -1270,3 +1270,56 @@ td > .pill { white-space: nowrap; }
 .road-legend .l.wet { border-top: 2px dashed #00a3a3; }
 .road-legend .b.harm { background: var(--bad-fill); }
 .field-legend i { height: 12px; }
+
+/* Official weather alerts */
+:root {
+  --wx-1: light-dark(#5b7c99, #8fb0cc);
+  --wx-2: light-dark(#b58900, #f2cc3d);
+  --wx-3: light-dark(#d9660d, #ff9440);
+  --wx-4: light-dark(#c01f1f, #ff5d5d);
+}
+.wx-area { stroke: var(--wx-1); fill: var(--wx-1); fill-opacity: 0.18; stroke-opacity: 0.8; }
+.wx-area.wx-2 { stroke: var(--wx-2); fill: var(--wx-2); }
+.wx-area.wx-3 { stroke: var(--wx-3); fill: var(--wx-3); fill-opacity: 0.24; }
+.wx-area.wx-4 { stroke: var(--wx-4); fill: var(--wx-4); fill-opacity: 0.28; }
+.wx-pill-1 { background: var(--info-bg); color: var(--info-text); }
+.wx-pill-2 { background: var(--warn-bg); color: var(--warn-text); }
+.wx-pill-3 { background: var(--bad-bg); color: var(--bad-text); }
+.wx-pill-4 { background: var(--bad-fill); color: #fff; }
+.pill[class*=wx-pill] { margin: 0 6px 0 0; }
+.wx-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 8px; background: var(--wx-1); }
+.wx-dot-2 { background: var(--wx-2); }
+.wx-dot-3 { background: var(--wx-3); }
+.wx-dot-4 { background: var(--wx-4); }
+.wx-one { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; margin: 10px 0; }
+.wx-one summary, .wx-form summary { cursor: pointer; }
+.wx-one summary { font-weight: 600; }
+.wx-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.wx-head .segmented { margin-left: auto; }
+.wx-where { font-weight: 600; overflow-wrap: anywhere; }
+.wx-text { background: var(--soft); border-radius: 8px; padding: 4px 14px; }
+.wx-text p { white-space: pre-line; overflow-wrap: anywhere; line-height: 1.5; }
+.wx-setup { font-size: 13px; }
+.radar:has(.wx-setup) { background: var(--surface); border-radius: 8px; padding-right: 8px; }
+.wx-note { position: absolute; left: 6px; right: 6px; top: 6px; z-index: 1; padding: 4px 8px; border-radius: 6px; background: var(--surface); font-size: 12px; }
+.wx-form fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.wx-form .card, .wx-empty { padding: 14px 18px; margin-bottom: 14px; max-width: 900px; width: 100%; box-sizing: border-box; }
+.wx-form h2 { margin: 0 0 8px; font-size: 18px; }
+.wx-form h3 { margin: 16px 0 6px; font-size: 15px; }
+.wx-form .check { display: flex; align-items: baseline; gap: 8px; margin: 6px 0; }
+.wx-form .form { margin: 8px 0; padding: 0; border: 0; }
+.wx-line small { display: block; }
+.wx-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 0 14px; }
+.wx-kinds { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.wx-regions { margin: 6px 0; }
+.wx-preview ul { list-style: none; padding: 0; }
+.wx-preview li { margin: 6px 0; }
+.wx-foot { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.wx-table td { vertical-align: top; }
+.wx-table td:nth-child(1) { min-width: 170px; }
+.wx-table td:nth-child(3) { min-width: 150px; }
+.wx-table td:nth-child(4) { min-width: 120px; }
+.wx-caution { margin-bottom: 12px; }
+.map-layers .radar:has(.radar-problem) { background: var(--surface); border-radius: 8px; padding: 4px 8px; }
+.wx-area-pick { display: flex; align-items: center; gap: 8px; }
+.wx-area-pick select { max-width: 100%; min-width: 0; }

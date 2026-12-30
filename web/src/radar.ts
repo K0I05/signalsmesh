@@ -7,6 +7,7 @@ export const PICTURES: Record<RadarPicture, { name: string; unit: string }> = {
   rain: { name: 'Rain', unit: 'mm/h' },
   snow: { name: 'Snow', unit: 'cm/h' },
   type: { name: 'Rain or snow?', unit: '' },
+  reflectivity: { name: 'Strength of the echo', unit: 'dBZ' },
 }
 
 // Where the radar has anything, so that maps of other places ask for nothing.
@@ -46,7 +47,7 @@ export function radarLayer(lib: typeof Leaflet, picture: RadarPicture, frame: Ra
   const credit = document.createElement('a')
   credit.href = info.creditUrl
   credit.title = info.credit
-  credit.textContent = 'Radar: Environment and Climate Change Canada'
+  credit.textContent = info.source === 'nexrad' ? 'Radar: Iowa Environmental Mesonet, NWS' : 'Radar: Environment and Climate Change Canada'
   const layer = new Layer({ attribution: credit.outerHTML, tileSize: TILE, minZoom: 2, maxZoom: 22, maxNativeZoom: info.maxZoom, bounds: SIDES, opacity: 0, zIndex: 5, className: 'radar-tiles', updateWhenZooming: false })
   layer.on('tileunload', (e) => (e.tile as unknown as { stop?: AbortController }).stop?.abort())
   return layer

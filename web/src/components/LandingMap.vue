@@ -4,6 +4,7 @@ import type * as Leaflet from 'leaflet'
 import { api, type MapFilter, type MapPart, type Marker, type Need, type Status } from '../api'
 import { onEarth, startMap } from '../map'
 import { STATUS, STATUSES } from '../systems'
+import AlertLayer from './AlertLayer.vue'
 import RadarLayer from './RadarLayer.vue'
 import WorkZoneLayer from './WorkZoneLayer.vue'
 
@@ -196,7 +197,8 @@ watch(() => [JSON.stringify(props.filter), props.workspace, props.tick, props.pi
     <div ref="el" class="landing-map-box"></div>
     <div v-if="started" class="map-layers">
       <div class="radar"><WorkZoneLayer :lib="started.lib" :map="started.map" :workspace="workspace" @pick="(id) => emit('work', id)" /></div>
-      <RadarLayer :lib="started.lib" :map="started.map" />
+      <div class="radar"><AlertLayer :lib="started.lib" :map="started.map" :workspace="workspace" /></div>
+      <RadarLayer :lib="started.lib" :map="started.map" :workspace="workspace" />
     </div>
     <p v-if="more" class="w-map-note">There is more here than the map can show. Zoom in, or filter.</p>
   </div>

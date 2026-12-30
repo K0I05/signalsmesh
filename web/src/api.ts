@@ -845,7 +845,7 @@ export interface DeviceFeed {
 }
 
 // The weather radar on maps.
-export type RadarPicture = 'rain' | 'snow' | 'type'
+export type RadarPicture = 'rain' | 'snow' | 'type' | 'reflectivity'
 export interface RadarFrame {
   id: string
   time: string
@@ -854,6 +854,8 @@ export interface RadarFrame {
 }
 export interface RadarInfo {
   enabled: boolean
+  source: '' | 'eccc' | 'nexrad' | 'off' // what the workspace chose
+  pictures: RadarPicture[] | null
   problem?: string
   frames: RadarFrame[]
   scales: Record<RadarPicture, { color: string; from?: number; kind?: string }[]>
@@ -869,6 +871,8 @@ export interface RadarSetup {
 // What the radar has for one device or road.
 export interface RadarWatch {
   available: boolean
+  off?: boolean // by the workspace
+  usual: { within?: number; from?: string } // limits of the workspace
   enabled: boolean
   setup?: RadarSetup
   at?: string
@@ -878,6 +882,109 @@ export interface RadarWatch {
   outlook?: { kind: string; unit: string; moments: { time: string; rate: number; strength: number }[]; when?: string; now: boolean; freezing: boolean }
   credit: string
   creditUrl: string
+}
+
+// Official weather alerts.
+export interface AlertWords {
+  name: string
+  headline?: string
+  text: string
+  instruction?: string
+  area: string
+  severity?: string
+  issuer: string
+}
+export interface AlertPlace {
+  id: string
+  name: string
+  kind: 'device' | 'asset'
+  workspaceId: string
+  acts: boolean
+}
+export interface WeatherAlert {
+  id: string
+  source: string
+  level: number // 1 minor to 4 extreme
+  hazard: string
+  certainty?: string
+  words: Record<string, AlertWords>
+  url?: string
+  sent: string
+  begins?: string
+  until?: string
+  gone?: boolean
+  places?: AlertPlace[]
+}
+export interface MapAlert {
+  id: string
+  source: string
+  level: number
+  hazard: string
+  words: AlertWords
+  begins?: string
+  until?: string
+  places: number
+  shape: [number, number][][][] // longitude first
+}
+export interface AlertSource {
+  id: string
+  name: string
+  covers: string
+  languages: string
+  credit: string
+  creditUrl: string
+  page: string
+  readAt?: string
+  problem?: string
+  late?: boolean
+  pending?: number // alerts whose area is not read yet
+}
+export interface WeatherAlerts {
+  available: boolean
+  enabled: boolean
+  chosen?: boolean // of one place: alerts act for it
+  language: string
+  items: WeatherAlert[]
+  sources: AlertSource[]
+}
+export interface WeatherSettings {
+  alerts: {
+    enabled: boolean
+    sources?: string[]
+    regions?: string[]
+    skip?: string[]
+    from?: number
+    within?: number
+    language?: string
+    places: { assets: boolean; devices: boolean; labels?: Record<string, string> }
+    begun?: boolean
+    alarm: { from?: number }
+    notify: { from?: number; emails?: string[]; ended?: boolean }
+  }
+  radar: { source?: string; within?: number; from?: string }
+}
+export interface WeatherSetup {
+  alertsAvailable: boolean
+  radarAvailable: boolean
+  usRadarAvailable: boolean
+  mail: boolean
+  own: boolean
+  from?: { id: string; name?: string } // the workspace above that these come from
+  canEdit: boolean
+  settings: WeatherSettings
+  mailProblem?: string
+  sources: AlertSource[]
+  regions: { id: string; name: string; source: string }[]
+  hazards: { id: string; name: string }[]
+}
+export interface WeatherPreview {
+  unread: string[]
+  alerts: number
+  sites: number
+  chosen: number
+  alarms: number
+  mails: number
+  rows: { name: string; level: number; places: number }[]
 }
 export interface SignalDetector {
   detector: number
@@ -991,6 +1098,7 @@ export interface WidgetOptions {
   assets?: boolean // map: assets with the labels too
   incidents?: boolean // map: also show open incidents
   radar?: boolean // map: the weather radar on top
+  alerts?: boolean // map: official weather alerts
   overview?: boolean // map: also on the Overview page of the workspace
   staleAfter?: string // older readings are shown as old
   controls?: Control[]
@@ -1107,6 +1215,7 @@ export interface Alarm {
   ackedByName?: string
   ackNote?: string
   shelved?: { id: string; until: string; reason: string; setBy: string }
+  about?: { source: string; alertId: string; issuer: string; headline?: string; text: string; area: string; until?: string; url?: string } // the official weather alert behind it
 }
 
 export interface Member {
@@ -2560,7 +2669,16 @@ export const api = {
     for (const [k, v] of Object.entries(q)) if (v) p.set(k, String(v))
     return request<{ items: CameraImage[]; next: string }>(`${base}/devices/${device}/images?${p}`)
   },
-  radar: (base = '/api/v1') => request<RadarInfo>(`${base}/radar`),
+  radar: (workspace = '', base = '/api/v1') => request<RadarInfo>(`${base}/radar${workspace && `?workspace=${workspace}`}`),
+  weather: (ws: string) => request<WeatherSetup>(`/api/v1/workspaces/${ws}/weather`),
+  putWeather: (ws: string, s: WeatherSettings) => put<WeatherSetup>(`/api/v1/workspaces/${ws}/weather`, s),
+  dropWeather: (ws: string) => request<WeatherSetup>(`/api/v1/workspaces/${ws}/weather`, { method: 'DELETE' }),
+  previewWeather: (ws: string, s: WeatherSettings) => post<WeatherPreview>(`/api/v1/workspaces/${ws}/weather/preview`, s),
+  weatherAlerts: (ws: string) => request<WeatherAlerts>(`/api/v1/workspaces/${ws}/weather-alerts?below=true`),
+  weatherAlert: (source: string, id: string) => request<WeatherAlert>(`/api/v1/weather-alerts/${encodeURIComponent(source)}/${encodeURIComponent(id)}`),
+  resourceAlerts: (id: string) => request<WeatherAlerts>(`/api/v1/resources/${id}/weather-alerts`),
+  weatherMap: (ws: string, bbox: number[], zoom: number, shared = '') =>
+    request<{ enabled: boolean; items: MapAlert[]; more: boolean; sources: AlertSource[] }>(`${shared || `/api/v1/workspaces/${ws}`}/weather-alerts/map?below=true&zoom=${zoom}&bbox=${bbox.map((n) => n.toFixed(5)).join(',')}`),
   radarTile: async (picture: RadarPicture, frame: string, z: number, x: number, y: number, signal: AbortSignal, base = '/api/v1') => {
     const res = await fetch(`${base}/radar/${picture}/${frame}/${z}/${x}/${y}`, { signal, headers: auth.token ? { Authorization: `Bearer ${auth.token}` } : {} })
     if (!res.ok) throw new ApiError((await res.json().catch(() => ({}))).error ?? `Request failed (${res.status})`, res.status)
