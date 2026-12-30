@@ -81,6 +81,18 @@ func TestFloors(t *testing.T) {
 		t.Fatal(r)
 	}
 
+	// And as it was two hours ago, before the setpoint was ever reported.
+	if err := e.db.WriteMany(t.Context(), []store.ResourceValues{{ResourceID: stat, TS: now.Add(-3 * time.Hour), Values: map[string]any{"temperature": 15.5}}}); err != nil {
+		t.Fatal(err)
+	}
+	then := viewer.must(200, "GET", floors+"?at="+now.Add(-2*time.Hour).Format(time.RFC3339), nil)
+	if r := then["items"].([]any)[0].(map[string]any)["rooms"].([]any)[0].(map[string]any); r["temperature"] != 15.5 || r["set"] != nil {
+		t.Fatal(r)
+	}
+	if r := look(); r["temperature"] != 18.4 {
+		t.Fatal(r)
+	}
+
 	// Anybody of the workspace asks, and somebody else approves.
 	ask := "/api/v1/buildings/" + id + "/setpoints"
 	want := func(value float64, more ...any) map[string]any {

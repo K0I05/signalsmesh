@@ -11,12 +11,14 @@ export function fmt(v: unknown, w: Widget): string {
   return typeof v === 'string' ? v : JSON.stringify(v)
 }
 
-export const ago = (ts?: string) => {
+// ago says how long ago something was, or how long before a past moment.
+export const ago = (ts?: string, moment?: string | number | null) => {
   if (!ts) return ''
-  const s = Math.round((Date.now() - new Date(ts).getTime()) / 1000)
-  if (s < 60) return `${Math.max(s, 0)}s ago`
-  if (s < 3600) return `${Math.round(s / 60)}m ago`
-  if (s < 86400) return `${Math.round(s / 3600)}h ago`
+  const s = Math.round(((moment ? new Date(moment).getTime() : Date.now()) - new Date(ts).getTime()) / 1000)
+  const word = moment ? 'before' : 'ago'
+  if (s < 60) return `${Math.max(s, 0)}s ${word}`
+  if (s < 3600) return `${Math.round(s / 60)}m ${word}`
+  if (s < 86400) return `${Math.round(s / 3600)}h ${word}`
   return new Date(ts).toLocaleDateString()
 }
 

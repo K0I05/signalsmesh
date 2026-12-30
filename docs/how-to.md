@@ -23,6 +23,7 @@ them, and **?** on a page opens the guide about that page.
 | I want to | Do this |
 | --- | --- |
 | see where something is wrong | the [map](systems.md#read-the-map) on **Overview** |
+| see what it was like last night | [Replay](replay.md) |
 | put a device on the map | give it the server attributes `latitude` and `longitude`. [Attributes](devices.md#attributes) |
 | have one page for many devices | a dashboard with a [picker](dashboards.md#make-one) |
 | see how often it was icy, or how strong the wind was | [category bars](dashboards.md#see-how-long-each-category-lasted) |

@@ -203,12 +203,13 @@ const undone = computed(() => (it.value?.tasks ?? []).filter((t) => !t.doneAt).l
           <span v-if="it.closedAt" class="pill done">{{ OUTCOMES.find(([k]) => k === it!.outcome)?.[1] }}, closed {{ clock(it.closedAt) }}{{ it.closedBy ? ` by ${it.closedBy}` : '' }}</span>
         </p>
       </div>
-      <div v-if="it.canEdit" class="page-actions">
-        <template v-if="open">
+      <div v-if="it.canEdit || !it.shared" class="page-actions">
+        <RouterLink v-if="!it.shared" class="button secondary" :to="{ path: '/replay', query: { at: it.createdAt } }">Replay</RouterLink>
+        <template v-if="it.canEdit && open">
           <button type="button" class="secondary" @click="correcting = true">Correct the details</button>
           <button type="button" @click="((end = { outcome: 'resolved', note: '' }), (closing = true))">Close incident</button>
         </template>
-        <button v-else type="button" class="secondary" @click="reopen">Open again</button>
+        <button v-else-if="it.canEdit" type="button" class="secondary" @click="reopen">Open again</button>
       </div>
     </header>
     <p v-if="it.shared" class="incident-shared" role="note">

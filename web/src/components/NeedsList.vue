@@ -6,7 +6,7 @@ import { ago } from '../widgets/format'
 import StatusDot from './StatusDot.vue'
 
 // What needs someone, the most urgent first. A system stands for its devices.
-defineProps<{ needs: Need[]; count: number; ready: boolean; filtered: boolean }>()
+defineProps<{ needs: Need[]; count: number; ready: boolean; filtered: boolean; at?: string }>()
 const emit = defineEmits<{ pick: [n: Need] }>()
 
 const plural = (n: number, one: string) => `${n.toLocaleString()} ${one}${n === 1 ? '' : 's'}`
@@ -36,10 +36,10 @@ function what(n: Need): string {
           <span>{{ what(n) }}</span>
           <small v-if="hasChildren || n.count">{{ nameOf(n.workspaceId) || 'shared with you' }}</small>
         </span>
-        <small v-if="n.since" class="nowrap" :title="when(n.since)">{{ ago(n.since) }}</small>
+        <small v-if="n.since" class="nowrap" :title="when(n.since)">{{ ago(n.since, at) }}</small>
       </button>
     </li>
     <li v-if="count > needs.length" class="empty pad">and {{ (count - needs.length).toLocaleString() }} more. Filter to see them.</li>
-    <li v-if="!needs.length" class="empty pad">{{ !ready ? 'Loading…' : filtered ? 'Nothing that fits the filter needs anyone.' : 'Nothing needs anyone now.' }}</li>
+    <li v-if="!needs.length" class="empty pad">{{ !ready ? 'Loading…' : filtered ? 'Nothing that fits the filter needs anyone.' : at ? 'Nothing needed anyone then.' : 'Nothing needs anyone now.' }}</li>
   </ul>
 </template>

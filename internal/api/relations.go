@@ -92,15 +92,16 @@ func (s *Server) things(ctx context.Context, c *caller, ids []string) (map[strin
 	return all, nil
 }
 
-// thingViews adds the worst open alarm of each that the caller is a member for.
-func (s *Server) thingViews(ctx context.Context, c *caller, by map[string]model.Resource) (map[string]*thingView, error) {
+// thingViews adds the worst open alarm of each that the caller is a member for,
+// now or at a time.
+func (s *Server) thingViews(ctx context.Context, c *caller, by map[string]model.Resource, at time.Time) (map[string]*thingView, error) {
 	out := make(map[string]*thingView, len(by))
 	ids := make([]string, 0, len(by))
 	for id, d := range by {
 		out[id] = &thingView{ID: id, Name: d.Name, Kind: d.Kind, Type: d.Labels["kind"], WorkspaceID: d.OwnerWorkspace}
 		ids = append(ids, id)
 	}
-	alarms, err := s.db.OpenAlarmsOn(ctx, ids)
+	alarms, err := s.alarmsOn(ctx, ids, at)
 	if err != nil {
 		return nil, err
 	}
@@ -116,9 +117,14 @@ func severityRank(s string) int {
 	return slices.Index([]string{"", "info", "warning", "minor", "major", "critical"}, s)
 }
 
-// writeRelations answers with relations and the things at their ends.
-func (s *Server) writeRelations(w http.ResponseWriter, r *http.Request, c *caller, list []store.Relation, more map[string]any) {
+// writeRelations answers with relations and the things at their ends, now or
+// at a time.
+func (s *Server) writeRelations(w http.ResponseWriter, r *http.Request, c *caller, list []store.Relation, at time.Time, more map[string]any) {
 	ctx := r.Context()
+	cut := len(list) == store.MaxRelations
+	if !at.IsZero() {
+		list = slices.DeleteFunc(list, func(x store.Relation) bool { return x.StartsAt.After(at) })
+	}
 	ids := make([]string, 0, 2*len(list))
 	for _, x := range list {
 		ids = append(ids, x.From, x.To)
@@ -129,7 +135,7 @@ func (s *Server) writeRelations(w http.ResponseWriter, r *http.Request, c *calle
 		s.fail(w, r, err)
 		return
 	}
-	views, err := s.thingViews(ctx, c, seen)
+	views, err := s.thingViews(ctx, c, seen, at)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -138,7 +144,7 @@ func (s *Server) writeRelations(w http.ResponseWriter, r *http.Request, c *calle
 	for i, x := range list {
 		items[i] = relationViewOf(c, x, seen)
 	}
-	out := map[string]any{"items": items, "things": views, "cut": len(list) == store.MaxRelations}
+	out := map[string]any{"items": items, "things": views, "cut": cut}
 	for k, v := range more {
 		out[k] = v
 	}
@@ -163,18 +169,22 @@ func relationViewOf(c *caller, x store.Relation, seen map[string]model.Resource)
 }
 
 // listRelations returns the relations of ?workspace= and those inside it;
-// ?ended=true with those that are over.
+// ?ended=true with those that are over, ?at= as they were then.
 func (s *Server) listRelations(w http.ResponseWriter, r *http.Request, c *caller) {
 	wss, ok := s.within(w, r, c)
 	if !ok {
 		return
 	}
-	list, err := s.db.RelationsIn(r.Context(), nonNil(wss), s.now(), r.URL.Query().Get("ended") == "true")
+	at, ok := s.moment(w, r)
+	if !ok {
+		return
+	}
+	list, err := s.db.RelationsIn(r.Context(), nonNil(wss), s.orNow(at), r.URL.Query().Get("ended") == "true")
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	s.writeRelations(w, r, c, list, nil)
+	s.writeRelations(w, r, c, list, at, nil)
 }
 
 // relationsOf returns the relations of one device or asset.
@@ -183,12 +193,16 @@ func (s *Server) relationsOf(w http.ResponseWriter, r *http.Request, c *caller) 
 	if !ok {
 		return
 	}
-	list, err := s.db.RelationsOf(r.Context(), d.ID, s.now(), r.URL.Query().Get("ended") == "true")
+	at, ok := s.moment(w, r)
+	if !ok {
+		return
+	}
+	list, err := s.db.RelationsOf(r.Context(), d.ID, s.orNow(at), r.URL.Query().Get("ended") == "true")
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	s.writeRelations(w, r, c, list, nil)
+	s.writeRelations(w, r, c, list, at, nil)
 }
 
 // checkRelation says what is wrong with a relation, if anything.
@@ -397,7 +411,11 @@ func (s *Server) affects(w http.ResponseWriter, r *http.Request, c *caller) {
 	if !ok {
 		return
 	}
-	down, err := twin.Load(ctx, s.db, []string{d.ID}, s.now(), twin.Down)
+	at, ok := s.moment(w, r)
+	if !ok {
+		return
+	}
+	down, err := twin.Load(ctx, s.db, []string{d.ID}, s.orNow(at), twin.Down)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -412,7 +430,7 @@ func (s *Server) affects(w http.ResponseWriter, r *http.Request, c *caller) {
 		s.fail(w, r, err)
 		return
 	}
-	views, err := s.thingViews(ctx, c, seen)
+	views, err := s.thingViews(ctx, c, seen, at)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -428,7 +446,7 @@ func (s *Server) affects(w http.ResponseWriter, r *http.Request, c *caller) {
 			hidden++
 		}
 	}
-	causes, err := s.causesOf(ctx, c, d.ID)
+	causes, err := s.causesOf(ctx, c, d.ID, at)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -437,13 +455,13 @@ func (s *Server) affects(w http.ResponseWriter, r *http.Request, c *caller) {
 }
 
 // causesOf returns the alarms that likely explain the open ones on a thing.
-func (s *Server) causesOf(ctx context.Context, c *caller, id string) ([]store.Alarm, error) {
+func (s *Server) causesOf(ctx context.Context, c *caller, id string, at time.Time) ([]store.Alarm, error) {
 	out := []store.Alarm{}
-	open, err := s.db.OpenAlarmsOn(ctx, []string{id})
+	open, err := s.alarmsOn(ctx, []string{id}, at)
 	if err != nil || len(open) == 0 {
 		return out, err
 	}
-	by, err := s.eng.Causes(ctx, s.db, open, c.visibleWorkspace)
+	by, err := s.eng.Causes(ctx, s.db, open, at, c.visibleWorkspace)
 	if err != nil {
 		return nil, err
 	}
@@ -491,7 +509,7 @@ func (s *Server) explained(ctx context.Context, c *caller, list []store.Alarm) (
 	if len(open) == 0 {
 		return out, nil
 	}
-	causes, err := s.eng.Causes(ctx, s.db, open, c.visibleWorkspace)
+	causes, err := s.eng.Causes(ctx, s.db, open, time.Time{}, c.visibleWorkspace)
 	if err != nil {
 		return nil, err
 	}

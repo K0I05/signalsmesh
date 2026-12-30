@@ -14,8 +14,8 @@ import WarningPanel from './WarningPanel.vue'
 
 // One system: its state, its equipment, limits, alarms and what happened.
 // The landing page shows it beside the map, and its own page in full.
-const props = defineProps<{ id: string; full?: boolean }>()
-const emit = defineEmits<{ loaded: [y: SystemDetail]; changed: [] }>()
+const props = defineProps<{ id: string; full?: boolean; at?: string }>() // at: a past moment, only to look at
+const emit = defineEmits<{ loaded: [y: SystemDetail]; changed: []; open: [id: string] }>()
 
 const y = ref<SystemDetail>()
 const events = ref<LogLine[]>([])
@@ -24,7 +24,7 @@ let run = 0
 async function load() {
   const mine = ++run
   try {
-    const [d, e] = await Promise.all([api.system(props.id), api.systemEvents(props.id).catch(() => [])])
+    const [d, e] = await Promise.all([api.system(props.id, props.at), props.at ? [] : api.systemEvents(props.id).catch(() => [])])
     if (mine !== run) return
     ;[y.value, events.value, error.value] = [d, e, '']
     emit('loaded', d)
@@ -32,7 +32,7 @@ async function load() {
     if (mine === run) error.value = (e as Error).message
   }
 }
-const timer = setInterval(() => !document.hidden && load(), 10000)
+const timer = setInterval(() => !document.hidden && !props.at && load(), 10000)
 onUnmounted(() => ((run = -1), clearInterval(timer)))
 defineExpose({ load })
 
@@ -50,6 +50,7 @@ const summary = (p: SystemDetail['parts'][number]) =>
 const opened = ref<Device | null>(null)
 const tab = ref<string>()
 async function open(id: string, at?: string) {
+  if (props.at) return emit('open', id)
   error.value = ''
   try {
     opened.value = await api.getResource(id)
@@ -77,7 +78,7 @@ async function ack(id: string) {
 }
 
 // ---- limits ----
-const settings = computed(() => settingsOf(y.value?.design, y.value?.parts ?? []))
+const settings = computed(() => props.at ? [] : settingsOf(y.value?.design, y.value?.parts ?? []))
 const typed = ref<Record<string, number | ''>>({})
 const mayChange = (row: SettingRow) => row.items.length > 0 && row.items.every((i) => hasRole(i.workspaceId, 'editor'))
 const isNew = (row: SettingRow) => typeof typed.value[row.set.key] === 'number' && typed.value[row.set.key] !== row.value
@@ -103,6 +104,7 @@ async function save(row: SettingRow) {
     busy.value = false
   }
 }
+watch(() => props.at, load)
 watch(() => props.id, () => ((y.value = undefined), (typed.value = {}), load()), { immediate: true })
 </script>
 
@@ -115,22 +117,22 @@ watch(() => props.id, () => ((y.value = undefined), (typed.value = {}), load()),
       <div>
         <strong>{{ y.label || STATUS[y.status].name }}</strong>
         <span>{{ [y.type, y.alarms ? `${y.alarms} open alarm${y.alarms === 1 ? '' : 's'}` : '', y.silent ? `${y.silent} quiet` : ''].filter(Boolean).join(' · ') }}</span>
-        <small v-if="y.stateAt" :title="when(y.stateAt)">state of {{ ago(y.stateAt) }}</small>
+        <small v-if="y.stateAt" :title="when(y.stateAt)">state of {{ ago(y.stateAt, at) }}</small>
       </div>
     </div>
     <p v-if="y.access === 'shared'" class="hint">Shared with you: its state and place, not its devices.</p>
     <p v-if="full && y.design?.about" class="hint">{{ y.design.about }}</p>
 
-    <WarningPanel v-if="y.access === 'owner'" :key="y.id" :system="y" :full="full" @changed="changed" />
+    <WarningPanel v-if="!at && y.access === 'owner'" :key="y.id" :system="y" :full="full" @changed="changed" />
 
     <section v-if="y.openAlarms.length">
       <h3>Open alarms</h3>
       <ul class="system-list">
         <li v-for="a in y.openAlarms.slice(0, full ? 50 : 6)" :key="a.id">
           <span class="pill" :class="'sev-' + a.severity">{{ a.severity }}</span>
-          <button type="button" class="grow-name plain" @click="open(a.deviceId)"><strong>{{ a.rule }}</strong><small>{{ a.deviceName }}, {{ ago(a.raisedAt) }}</small></button>
+          <button type="button" class="grow-name plain" @click="open(a.deviceId)"><strong>{{ a.rule }}</strong><small>{{ a.deviceName }}, {{ ago(a.raisedAt, at) }}</small></button>
           <small v-if="a.acked" class="muted">acknowledged</small>
-          <button v-else-if="hasRole(a.workspaceId, 'editor')" class="secondary small" @click="ack(a.id)">Acknowledge</button>
+          <button v-else-if="!at && hasRole(a.workspaceId, 'editor')" class="secondary small" @click="ack(a.id)">Acknowledge</button>
         </li>
       </ul>
     </section>
@@ -159,9 +161,9 @@ watch(() => props.id, () => ((y.value = undefined), (typed.value = {}), load()),
           <button type="button" class="grow-name plain" :title="p.open ? `Open ${i.name}: ${OPENS[p.open] ?? p.open}` : `Open ${i.name}`" @click="open(i.id, p.open)">
             <strong>{{ i.name }}<span v-if="i.level && i.level !== 'normal'" class="level">{{ i.label }}</span></strong>
             <span v-if="readings(p, i).length" class="system-readings"><span v-for="s in readings(p, i)" :key="s" :title="when(i.streams[s]!.ts)"><small>{{ readingLabel(s) }}</small> {{ text(i.streams[s]) }}</span></span>
-            <small v-else-if="i.kind === 'device'">{{ i.lastSeen ? `last data ${ago(i.lastSeen)}` : 'never sent data' }}</small>
+            <small v-else-if="i.kind === 'device'">{{ i.lastSeen ? `last data ${ago(i.lastSeen, at)}` : 'never sent data' }}</small>
           </button>
-          <small v-if="i.status === 'quiet'" class="nowrap" :title="when(i.lastSeen)">{{ ago(i.lastSeen) }}</small>
+          <small v-if="i.status === 'quiet'" class="nowrap" :title="when(i.lastSeen)">{{ ago(i.lastSeen, at) }}</small>
         </li>
         <li v-if="p.items.length < p.count" class="empty">and {{ p.count - p.items.length }} more</li>
       </ul>

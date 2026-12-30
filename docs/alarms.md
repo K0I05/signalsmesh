@@ -41,6 +41,8 @@ label says when an alarm rests on a reading that is suspect, or when its sensor 
 **Shelving** is for a fault that you know about or a sensor that is being replaced. While it lasts, nothing is counted, emailed or
 sent. When the time is up and the fault is still there, people are told after all. Always give a reason: the next shift reads it.
 
+Click on the time of an alarm to see [what everything was like at that moment](replay.md).
+
 ![Shelving an alarm](images/shelve.png)
 
 If you say how your equipment hangs together, an alarm names what it affects, and those that it explains stand below it. See

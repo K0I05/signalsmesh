@@ -144,7 +144,7 @@ async function csv() {
       <thead><tr><th>Began</th><th class="n">Highest</th><th class="n opt">Against the road</th><th class="n">On the road for</th><th class="n opt">Said before</th></tr></thead>
       <tbody>
         <tr v-for="e in all ? events : events.slice(0, 8)" :key="e.began">
-          <td>{{ moment(e.began) }}<small v-if="!e.ended" class="sub">not over yet</small></td>
+          <td>{{ moment(e.began) }} <RouterLink class="hint" :to="{ path: '/replay', query: { at: e.reached ?? e.began } }">Replay</RouterLink><small v-if="!e.ended" class="sub">not over yet</small></td>
           <td class="n">{{ e.peak.toFixed(2) }} m<small class="sub">{{ time(e.peakAt) }}</small></td>
           <td class="n opt">{{ metres(Math.abs(e.peak - e.road)) }} {{ e.peak < e.road ? 'below' : 'over' }}</td>
           <td class="n">{{ e.reached ? minutes(e.minutes) : '' }}</td>

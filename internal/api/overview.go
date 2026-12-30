@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -12,6 +13,7 @@ import (
 	"github.com/K0I05/signalsmesh/internal/access"
 	"github.com/K0I05/signalsmesh/internal/model"
 	"github.com/K0I05/signalsmesh/internal/overview"
+	"github.com/K0I05/signalsmesh/internal/store"
 )
 
 // lookout keeps how everything is doing, for all who look at the map. It is
@@ -20,9 +22,10 @@ import (
 type lookout struct {
 	mu    sync.Mutex
 	index *overview.Index
-	read  time.Time     // when it was read
-	keep  time.Duration // for how long it is good
-	every time.Duration // at least
+	read  time.Time           // when it was read
+	keep  time.Duration       // for how long it is good
+	every time.Duration       // at least
+	past  map[string]*rewound // moments of the past, see replay.go
 }
 
 const lookEvery = 3 * time.Second
@@ -53,7 +56,7 @@ func (l *lookout) get(ctx context.Context, s *Server) (*overview.Index, error) {
 // forget makes the next one who asks see what was just changed.
 func (l *lookout) forget() {
 	l.mu.Lock()
-	l.index = nil
+	l.index, l.past = nil, nil
 	l.mu.Unlock()
 }
 
@@ -99,8 +102,9 @@ func (s *Server) rights(ctx context.Context, c *caller, ws string) (overview.Rig
 
 // look makes the caller's view of ?workspace= and the filters: label=key=value
 // and status, both repeatable, deviceType, systemType and q. It returns the
-// view without the filters too.
-func (s *Server) look(w http.ResponseWriter, r *http.Request, c *caller) (view, all *overview.View, scope []string, ok bool) {
+// view without the filters too. With ?at= it is that of a past moment, which
+// is returned as well.
+func (s *Server) look(w http.ResponseWriter, r *http.Request, c *caller) (view, all *overview.View, scope []string, at time.Time, ok bool) {
 	q := r.URL.Query()
 	labels, fine := parseLabelQuery(r)
 	if !fine {
@@ -115,6 +119,10 @@ func (s *Server) look(w http.ResponseWriter, r *http.Request, c *caller) (view, 
 		}
 		f.Statuses = append(f.Statuses, overview.Status(st))
 	}
+	at, fine = s.moment(w, r)
+	if !fine {
+		return
+	}
 	ws := q.Get("workspace")
 	if ws != "" && !c.visibleWorkspace(ws) {
 		writeError(w, http.StatusNotFound, "workspace not found")
@@ -125,13 +133,19 @@ func (s *Server) look(w http.ResponseWriter, r *http.Request, c *caller) (view, 
 		s.fail(w, r, err)
 		return
 	}
-	index, err := s.lookout.get(r.Context(), s)
+	var index *overview.Index
+	if at.IsZero() {
+		index, err = s.lookout.get(r.Context(), s)
+	} else {
+		index, err = s.lookBack(r.Context(), c, at, append(slices.Collect(maps.Keys(rights.Shared)), scope...))
+		rights = rights.At(at)
+	}
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	all = index.See(rights)
-	return all.Only(f), all, scope, true
+	return all.Only(f), all, scope, at, true
 }
 
 func (s *Server) overviewRoutes(auth func(string, func(http.ResponseWriter, *http.Request, *caller))) {
@@ -145,19 +159,19 @@ const maxNeeds = 100
 // overview counts everything by status, says what it can be narrowed by and
 // lists what needs someone.
 func (s *Server) overview(w http.ResponseWriter, r *http.Request, c *caller) {
-	view, all, scope, ok := s.look(w, r, c)
+	view, all, scope, at, ok := s.look(w, r, c)
 	if !ok {
 		return
 	}
 	needs := view.Needs()
 	q := r.URL.Query()
 	if len(q["label"]) == 0 && len(q["status"]) == 0 && q.Get("deviceType") == "" && q.Get("systemType") == "" && q.Get("q") == "" {
-		more, err := s.peopleNeeds(r.Context(), scope)
+		more, err := s.peopleNeeds(r.Context(), scope, at)
 		if err != nil {
 			s.fail(w, r, err)
 			return
 		}
-		needs = append(more, needs...)
+		needs = append(needs, more...)
 		overview.SortNeeds(needs)
 	}
 	n := len(needs)
@@ -168,9 +182,16 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request, c *caller) {
 
 // peopleNeeds are the commands that wait for a person, the open incidents and
 // the instruments whose calibration is overdue.
-func (s *Server) peopleNeeds(ctx context.Context, scope []string) ([]overview.Need, error) {
+func (s *Server) peopleNeeds(ctx context.Context, scope []string, at time.Time) ([]overview.Need, error) {
 	var out []overview.Need
-	waiting, err := s.db.Approvals(ctx, scope, true, s.now(), maxNeeds)
+	var waiting []store.Approval
+	var err error
+	past := !at.IsZero()
+	if past {
+		waiting, err = s.db.ApprovalsThen(ctx, scope, at, maxNeeds)
+	} else {
+		waiting, err = s.db.Approvals(ctx, scope, true, s.now(), maxNeeds)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -178,11 +199,13 @@ func (s *Server) peopleNeeds(ctx context.Context, scope []string) ([]overview.Ne
 		n := overview.Need{Kind: "approval", ID: a.ID, Name: a.AutomationName, WorkspaceID: a.WorkspaceID, Status: overview.Urgent, Label: a.ResourceName, Since: &a.CreatedAt}
 		out = append(out, n)
 	}
-	open, err := s.db.Incidents(ctx, scope, true, maxNeeds)
-	if err != nil {
-		return nil, err
+	var open []store.Incident
+	var shared []incidentRow
+	if past {
+		open, err = s.db.IncidentsIn(ctx, scope, at, at, maxNeeds)
+	} else if open, err = s.db.Incidents(ctx, scope, true, maxNeeds); err == nil {
+		shared, err = s.sharedIncidents(ctx, scope, true, maxNeeds)
 	}
-	shared, err := s.sharedIncidents(ctx, scope, true, maxNeeds)
 	if err != nil {
 		return nil, err
 	}
@@ -198,6 +221,9 @@ func (s *Server) peopleNeeds(ctx context.Context, scope []string) ([]overview.Ne
 			n.Status = overview.Urgent
 		}
 		out = append(out, n)
+	}
+	if past {
+		return out, nil
 	}
 	due, err := s.db.CalibrationsDue(ctx, scope, s.now())
 	if err != nil {
@@ -223,7 +249,7 @@ func (s *Server) overviewMap(w http.ResponseWriter, r *http.Request, c *caller) 
 		writeError(w, http.StatusBadRequest, "bbox is south,west,north,east in degrees, and zoom 0 to 22")
 		return
 	}
-	view, _, _, ok := s.look(w, r, c)
+	view, _, _, _, ok := s.look(w, r, c)
 	if !ok {
 		return
 	}
