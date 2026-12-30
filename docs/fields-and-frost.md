@@ -2,7 +2,7 @@
 
 Draw your fields, say what grows on them and at which growth stage it is. Every hour the server works out how cold the next 24 hours
 get at the lowest spot of each field, compares that with what the crop stands, and warns. The next morning it writes down how good it
-was. It also counts growing degree days.
+was. It also counts growing degree days, and [when to water](irrigation.md).
 
 It only advises. Nothing here starts a pump, a fan or a heater, and nothing here ever stops one.
 
@@ -92,11 +92,12 @@ on it.
 - **How hard the buds are.** After warm days they stand 2 °C less or worse, after cold ones more. The limits are averages.
 - **How long it lasts.** The limits of fruit trees are for half an hour. A few minutes harm less, a whole night more.
 - **Frost on the ground.** Leaves under a clear sky get colder than the air, and flowers near the ground colder than a station at 2 m.
-- **Potatoes and other crops that are not in the list.** We found no limit that we could name a source for. Use your own.
+- **When potatoes and other vegetables freeze.** We found no limit that we could name a source for, so they are in the list for their
+  [water](irrigation.md) only. Use your own limits.
 
 ## Try it without a farm
 
-`smctl farm-sim` sets up a small farm with an orchard, strawberries, a vineyard and corn, and plays its weather station through a frost
+`smctl farm-sim` sets up a small farm with an orchard, strawberries, a vineyard, corn and [potatoes](irrigation.md#try-it-without-a-field), and plays its weather station through a frost
 night:
 
 ```sh
@@ -104,6 +105,6 @@ smctl farm-sim my-workspace --at 45.10,-64.40
 ```
 
 The coldest moment comes at 5 in the morning. With `--low-in 9h` it is evening now, and with `--low-in 2h` the frost has begun. Leave the
-program running, or the station goes silent. It adds five things labelled `farm=simulated`, so use a workspace of its own.
+program running, or the station goes silent. It adds nine things labelled `farm=simulated`, so use a workspace of its own.
 
 The settings, streams and requests are in the [reference](../README.md#fields-and-frost).

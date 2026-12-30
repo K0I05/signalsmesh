@@ -200,3 +200,39 @@ func TestRadarUnknownColours(t *testing.T) {
 		}
 	}
 }
+
+func TestGlobal(t *testing.T) {
+	run := time.Date(2026, 7, 10, 0, 0, 0, 0, time.UTC)
+	s := &geomettest.Service{Run: func() time.Time { return run }, At: func(lat, _ float64, at time.Time) roadcast.Weather {
+		sun := 200.0
+		w := roadcast.Weather{Air: lat - 25, Dew: 9, Wind: 3, Cloud: 0.4, Solar: &sun}
+		if at.After(run.Add(24*time.Hour)) && at.Before(run.Add(48*time.Hour)) {
+			w.Precip = 1
+		}
+		return w
+	}}
+	srv := httptest.NewServer(s)
+	defer srv.Close()
+	c := &Client{HTTP: srv.Client(), URL: srv.URL}
+	if got, err := c.LatestGlobal(t.Context()); err != nil || !got.Equal(run) {
+		t.Fatal(got, err)
+	}
+	list, err := c.FetchGlobal(t.Context(), []Point{{45, -64}, {44.5, -63.5}}, run)
+	if err != nil || len(list) != 2 {
+		t.Fatal(err)
+	}
+	if n := s.Requests.Load(); int(n) != GlobalRequests()+1 {
+		t.Errorf("%d requests, not %d", n, GlobalRequests()+1)
+	}
+	w := list[0]
+	rain := 0.0
+	for i, x := range w {
+		if math.Abs(x.Air-20) > 0.2 || x.Dew != 9 || math.Abs(*x.Solar-200) > 0.1 || i > 0 && x.Time.Sub(w[i-1].Time) != 3*time.Hour {
+			t.Fatalf("%+v", x)
+		}
+		rain += x.Precip * 3
+	}
+	if math.Abs(rain-24) > 0.01 || !w[len(w)-1].Time.Equal(run.Add(192*time.Hour)) {
+		t.Error(rain, w[len(w)-1].Time)
+	}
+}

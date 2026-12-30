@@ -29,7 +29,7 @@ watch(() => form.value.crop, () => {
   form.value.own = !crop.value
   Object.assign(form.value, { method: '', base: '', cap: '' }) // what is usual for the new one
 })
-if (crop.value && !form.value.stage) form.value.stage = crop.value.stages[0]!.id
+if (crop.value && !form.value.stage) form.value.stage = crop.value.stages[0]?.id ?? ''
 
 const error = ref('')
 const devices = ref<Device[]>([])
@@ -66,7 +66,7 @@ async function save() {
       enabled: f.enabled, crop: f.crop, cropName: f.crop === 'other' ? f.cropName.trim() || undefined : undefined, stage: crop.value ? f.stage || undefined : undefined,
       stageOn: f.stage && f.stage === s?.stage ? s.stageOn : localDay(), some: f.own ? num(f.some) : undefined, most: f.own ? num(f.most) : undefined,
       station: f.station || undefined, stream: f.stream.trim() || undefined, low: f.low || undefined, weather: f.weather || undefined, tz: f.tz, since: f.since || undefined,
-      method: f.method || undefined, base: num(f.base), cap: num(f.cap),
+      method: f.method || undefined, base: num(f.base), cap: num(f.cap), water: f.crop === s?.crop ? s?.water : s?.water && { ...s.water, kc: undefined, root: undefined, share: undefined, days: undefined, enabled: s.water.enabled && !!crop.value },
     }
     await api.putAttributes(made, 'server', { field: setup, ...(area.value.length ? { [AREA]: area.value } : {}) })
     say(f.enabled ? 'Saved. The outlook comes within a few minutes.' : 'Saved. This field is not watched.')
@@ -84,7 +84,7 @@ const limit = (v?: number) => (v === undefined ? 'not known' : deg(v))
   <Modal help="fields-and-frost#add-a-field" v-model:error="error" :title="field ? `${field.name}: settings` : 'Add a field'" wide @close="emit('close')">
     <form class="form" @submit.prevent="save">
       <label v-if="!field" class="full">Name <input v-model="name" required maxlength="200" placeholder="North block" /></label>
-      <label v-else class="check wide"><input v-model="form.enabled" type="checkbox" /> Watch this field for frost and count its warmth</label>
+      <label v-else class="check wide"><input v-model="form.enabled" type="checkbox" /> Look after this field: its frost, its warmth and its water</label>
       <div class="full">
         <div class="section-head"><span>Where it is</span>
           <span class="position-undo"><button type="button" class="link" :disabled="!area.length" @click="area = area.slice(0, -1)">Remove last corner</button> <button type="button" class="link" :disabled="!area.length" @click="area = []">Start over</button></span></div>
@@ -94,9 +94,9 @@ const limit = (v?: number) => (v === undefined ? 'not known' : deg(v))
       <label>Crop
         <select v-model="form.crop"><optgroup v-for="x in groups" :key="x.g" :label="x.g"><option v-for="c in x.crops" :key="c.id" :value="c.id">{{ c.name }}</option></optgroup><option value="other">Another crop, with my own limits</option></select>
       </label>
-      <label v-if="crop">Growth stage <select v-model="form.stage"><option v-for="x in crop.stages" :key="x.id" :value="x.id">{{ x.name }}</option></select></label>
-      <label v-else>Its name <input v-model="form.cropName" maxlength="100" placeholder="Haskap" /></label>
-      <p v-if="crop && !form.own" class="hint full">{{ stage?.some === undefined ? 'This stage needs no frost watch.' : `The first damage comes at ${limit(stage.some)}, heavy damage at ${limit(stage.most)}.` }} {{ crop.note }} From <a :href="crop.url" target="_blank" rel="noopener">{{ crop.source }}</a>.</p>
+      <label v-if="crop?.stages.length">Growth stage <select v-model="form.stage"><option v-for="x in crop.stages" :key="x.id" :value="x.id">{{ x.name }}</option></select></label>
+      <label v-else-if="!crop">Its name <input v-model="form.cropName" maxlength="100" placeholder="Haskap" /></label>
+      <p v-if="crop && !form.own" class="hint full">{{ !crop.stages.length ? '' : stage?.some === undefined ? 'This stage needs no frost watch.' : `The first damage comes at ${limit(stage.some)}, heavy damage at ${limit(stage.most)}.` }} {{ crop.note }} From <a :href="crop.url" target="_blank" rel="noopener">{{ crop.source }}</a>.</p>
       <label v-if="crop" class="check wide"><input v-model="form.own" type="checkbox" /> Use my own limits</label>
       <template v-if="form.own">
         <label>First damage at (°C) <input v-model.number="form.some" type="number" min="-40" max="10" step="any" :required="!!crop" /></label>

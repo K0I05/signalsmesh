@@ -23,11 +23,12 @@ func (s *Server) fieldRoutes(auth func(string, func(http.ResponseWriter, *http.R
 	auth("GET /api/v1/fields", s.listFields)
 	auth("GET /api/v1/fields/{id}", s.field)
 	auth("GET /api/v1/fields/{id}/days.csv", s.fieldDaysCSV)
+	s.wateringRoutes(auth)
 }
 
 // listCrops returns the crops with the frost that they stand at each stage.
 func (s *Server) listCrops(w http.ResponseWriter, _ *http.Request, _ *caller) {
-	writeJSON(w, http.StatusOK, map[string]any{"items": farm.Crops})
+	writeJSON(w, http.StatusOK, map[string]any{"items": farm.Crops, "soils": farm.Soils})
 }
 
 type fieldView struct {
@@ -43,6 +44,7 @@ type fieldView struct {
 	Now         *farm.Now     `json:"now,omitempty"`
 	Problem     string        `json:"problem,omitempty"`
 	Note        string        `json:"note,omitempty"`
+	Water       *farm.Advice  `json:"water,omitempty"`
 }
 
 func (s *Server) fieldView(d model.Resource, x store.Field) fieldView {
@@ -59,6 +61,9 @@ func (s *Server) fieldView(d model.Resource, x store.Field) fieldView {
 	if !setup.Enabled {
 		v.Problem, v.Note = "", ""
 		return v
+	}
+	if setup.Water != nil && setup.Water.Enabled {
+		v.Water = x.Water
 	}
 	now := s.now()
 	if x.Outlook != nil {
@@ -109,6 +114,8 @@ func (s *Server) fieldHistory(r *http.Request, x store.Field, setup farm.Setup) 
 	if days, err = s.db.FieldHistory(r.Context(), x.ID, from); err != nil {
 		return nil, "", 0, err
 	}
+	// Of the days to come there is only what the water needs.
+	days = slices.DeleteFunc(days, func(d farm.Day) bool { return d.Day > today && d.Said == nil })
 	return days, today, farm.Sum(days, setup, today), nil
 }
 
@@ -142,7 +149,13 @@ func (s *Server) listFields(w http.ResponseWriter, r *http.Request, c *caller) {
 	}
 	type item struct {
 		fieldView
-		Degrees *float64 `json:"degrees,omitempty"` // since the start
+		Degrees  *float64        `json:"degrees,omitempty"`  // since the start
+		Watering *store.Watering `json:"watering,omitempty"` // that is to come or under way
+	}
+	open, err := s.db.OpenWaterings(ctx)
+	if err != nil {
+		s.fail(w, r, err)
+		return
 	}
 	out := make([]item, len(fields))
 	for i, x := range fields {
@@ -151,6 +164,11 @@ func (s *Server) listFields(w http.ResponseWriter, r *http.Request, c *caller) {
 			o := *v.Outlook // the list needs no hours
 			o.Hours = nil
 			v.Outlook = &o
+		}
+		for j := range open {
+			if open[j].FieldID == x.ID {
+				out[i].Watering = &open[j]
+			}
 		}
 		if p, ok := latest[x.ID]["gdd.total"]; ok && out[i].Setup != nil && out[i].Setup.Since != "" {
 			out[i].Degrees = p.Num
@@ -177,6 +195,7 @@ func (s *Server) field(w http.ResponseWriter, r *http.Request, c *caller) {
 		Missing int                 `json:"missing"` // days since the start without enough readings
 		Score   *farm.Score         `json:"score,omitempty"`
 		CanEdit bool                `json:"canEdit"`
+		Soil    *irrigation         `json:"soil,omitempty"`
 		Credits []map[string]string `json:"credits"`
 	}{fieldView: s.fieldView(d, x), Days: []farm.Day{}, CanEdit: c.can(d.OwnerWorkspace, "editor"), Credits: lineCredits[:len(lineCredits)-1]}
 	if out.Setup != nil {
@@ -186,6 +205,10 @@ func (s *Server) field(w http.ResponseWriter, r *http.Request, c *caller) {
 			return
 		}
 		out.Days, out.Day, out.Missing = nonNil(days), today, missing
+		if out.Soil, err = s.irrigation(r, c, d, x, *out.Setup); err != nil {
+			s.fail(w, r, err)
+			return
+		}
 		recent := days[max(0, len(days)-31):]
 		out.Score = farm.ScoreOf(recent, today)
 		if out.Setup.Station != "" {

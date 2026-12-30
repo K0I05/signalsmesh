@@ -61,6 +61,7 @@ them, and **?** on a page opens the guide about that page.
 | know which road freezes first | the [road forecast for a network](road-network.md) |
 | know when to plow and salt | [Winter maintenance](winter-maintenance.md) |
 | know which field gets frost tonight | [Fields and frost](fields-and-frost.md) |
+| know when to water a field, and do it | [Irrigation](irrigation.md) |
 | be called when a fan in the barn stops | [Livestock barns](barns.md) |
 | see rain and snow coming | the [weather radar](weather-radar.md) |
 | act on official warnings | [Weather alerts](weather-alerts.md) |

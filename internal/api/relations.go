@@ -567,7 +567,7 @@ func (s *Server) relationSuggestions(w http.ResponseWriter, r *http.Request, c *
 		s.fail(w, r, err)
 		return
 	}
-	stations, err := s.db.FieldStations(ctx, wss)
+	links, err := s.db.LinksOfFields(ctx, wss)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -582,7 +582,7 @@ func (s *Server) relationSuggestions(w http.ResponseWriter, r *http.Request, c *
 	things := make([]twin.Thing, len(list))
 	by := map[string]model.Resource{}
 	for i, d := range list {
-		things[i] = twin.Thing{ID: d.ID, Name: d.Name, Workspace: d.OwnerWorkspace, Asset: d.Kind == model.KindAsset, Labels: d.Labels, Station: stations[d.ID]}
+		things[i] = twin.Thing{ID: d.ID, Name: d.Name, Workspace: d.OwnerWorkspace, Asset: d.Kind == model.KindAsset, Labels: d.Labels, Station: links[d.ID].Station, Valve: links[d.ID].Valve, Probe: links[d.ID].Probe}
 		by[d.ID] = d
 	}
 	got := twin.Suggest(things, placed, func(from, to, kind string) bool { return refused[[3]string{from, to, kind}] })

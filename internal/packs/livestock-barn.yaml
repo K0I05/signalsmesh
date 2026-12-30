@@ -36,6 +36,7 @@ deviceTypes:
     streams:
     - {name: water_total, type: number, unit: L}
     - {name: water_1h, type: number, unit: L}
+    - {name: water_60min, type: number, unit: L}
     - {name: water_24h, type: number, unit: L}
     - {name: water_change, type: number, unit: "%"}
 calculations:
@@ -86,6 +87,20 @@ calculations:
     - {stream: water_24h, expr: "round(24 * sum(day) / count(day))"}
     - {stream: water_usual, expr: "round(24 * (sum(all) - sum(day)) / (count(all) - count(day)))"}
     - {stream: water_change, expr: "round(100 * (water_24h / water_usual - 1))"}
+- name: Water in the last hour against the same time of day
+  spec:
+    # The last 60 minutes, worked out with every reading, against the hours around this time on the 3 days before.
+    # Too much is half more than the highest of those, and a tenth of an average hour on top. It needs 2 of the days.
+    kind: expression
+    source: {labels: {kind: barn-water}}
+    inputs:
+      now: {stream: water_total, window: 1h}
+      days: {stream: water_1h, window: 75h}
+    when: count(sameTime(days, ts - 3600000)) >= 4 and increase(now) >= 0
+    outputs:
+    - {stream: water_60min, expr: "round(increase(now))"}
+    - {stream: water_60min_limit, expr: "round(1.5 * max(sameTime(days, ts - 3600000)) + 0.1 * avg(days))"}
+    - {stream: water_fast, expr: "water_60min > water_60min_limit ? 1 : 0"}
 flows:
 - name: Barn water per hour
   spec:
@@ -179,6 +194,12 @@ alarmRules:
     source: {labels: {kind: barn-water}, stream: water_change}
     condition: {op: lte, value: -30}
     severity: major
+- name: Water runs much faster than usual, perhaps a leak
+  spec:
+    source: {labels: {kind: barn-water}, stream: water_fast}
+    condition: {op: gt, value: 0}
+    for: 10m
+    severity: major
 - name: Water use is far higher, perhaps a leak
   spec:
     source: {labels: {kind: barn-water}, stream: water_change}
@@ -199,4 +220,4 @@ dashboards:
     - {id: ammonia, type: chart, title: "Ammonia, ppm", x: 0, y: 8, w: 6, h: 3, source: {variable: sensor}, streams: [ammonia]}
     - {id: power, type: chart, title: "Power, kW", x: 6, y: 8, w: 6, h: 3, source: {labels: {kind: barn-power}}, streams: [power]}
     - {id: water, type: chart, title: "Water per hour, L", x: 0, y: 11, w: 6, h: 3, source: {labels: {kind: barn-water}}, streams: [water_1h]}
-    - {id: waterday, type: table, title: Water in 24 hours, x: 6, y: 11, w: 6, h: 3, source: {labels: {kind: barn-water}}, streams: [water_24h, water_usual, water_change], options: {names: {water_24h: "Litres", water_usual: "Usual, L", water_change: "Change, %"}}}
+    - {id: waterday, type: table, title: Water in 24 hours, x: 6, y: 11, w: 6, h: 3, source: {labels: {kind: barn-water}}, streams: [water_60min, water_60min_limit, water_24h, water_usual, water_change], options: {names: {water_60min: "Last hour, L", water_60min_limit: "Too much above, L", water_24h: "Litres", water_usual: "Usual, L", water_change: "Change, %"}}}

@@ -152,6 +152,11 @@ type Day struct {
 	Degrees *float64 `json:"degrees,omitempty"` // warmth of the day
 	Total   *float64 `json:"total,omitempty"`   // since the start
 	Missing bool     `json:"missing,omitempty"` // too few readings, so its warmth is not in the total
+	// For the water in the soil.
+	Seen  *Air     `json:"seen,omitempty"`  // the rest that the station measured
+	Ahead *Air     `json:"ahead,omitempty"` // what the last forecast for the whole day had
+	Hand  *float64 `json:"hand,omitempty"`  // rain that somebody read by hand, mm
+	Water *float64 `json:"water,omitempty"` // water that was given, mm
 }
 
 // Score is how far off the outlooks of some nights were, on average.

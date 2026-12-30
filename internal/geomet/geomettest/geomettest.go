@@ -50,20 +50,25 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	sub := q["SUBSET"]
 	at, err := time.Parse(time.RFC3339, q.Get("TIME"))
 	ref, err2 := time.Parse(time.RFC3339, q.Get("DIM_REFERENCE_TIME"))
-	if len(sub) != 2 || err != nil || err2 != nil || !ref.Equal(run) || !at.After(run) || at.Sub(run) > 48*time.Hour {
+	name, global := strings.CutPrefix(q.Get("COVERAGEID"), "GDPS_15km_")
+	name = strings.TrimPrefix(name, "HRDPS.CONTINENTAL_")
+	longest := 48 * time.Hour
+	dx, dy := 0.03, 0.0225
+	if global {
+		longest, dx, dy = 240*time.Hour, 0.15, 0.15
+	}
+	if len(sub) != 2 || err != nil || err2 != nil || !ref.Equal(run) || !at.After(run) || at.Sub(run) > longest {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
 	_, _ = fmt.Sscanf(sub[0], "x(%f,%f)", &west, &east)
 	_, _ = fmt.Sscanf(sub[1], "y(%f,%f)", &south, &north)
-	if south < 20 {
+	if south < 20 && !global {
 		w.Header().Set("Content-Type", "text/xml")
 		_, _ = fmt.Fprint(w, `<ows:Exception exceptionCode="ExtentError"/>`)
 		return
 	}
-	const dx, dy = 0.03, 0.0225
 	nx, ny := int(math.Round((east-west)/dx)), int(math.Round((north-south)/dy))
-	name := strings.TrimPrefix(q.Get("COVERAGEID"), "HRDPS.CONTINENTAL_")
 	var values []float32
 	for y := range ny {
 		for x := range nx {
@@ -77,24 +82,24 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (s *Service) value(name string, lat, lon float64, run, at time.Time) float64 {
 	now := s.At(lat, lon, at)
 	switch name {
-	case "TT":
+	case "TT", "AirTemp_2m":
 		return now.Air
-	case "TD":
+	case "TD", "DewPoint_2m":
 		return now.Dew
-	case "WSPD":
+	case "WSPD", "WindSpeed_10m":
 		return now.Wind
-	case "NT":
+	case "NT", "TotalCloudCover":
 		return now.Cloud * 100
 	}
 	sum := 0.0
 	for t := run.Add(30 * time.Minute); t.Before(at); t = t.Add(time.Hour) {
 		w := s.At(lat, lon, t)
 		switch name {
-		case "N4":
+		case "N4", "DownwardShortwaveRadiationFlux-Accum":
 			sum += *w.Solar * 3600
 		case "AD":
 			sum += *w.Longwave * 3600
-		case "PR":
+		case "PR", "Precip-Accum":
 			sum += w.Precip
 		case "SN":
 			if w.Snow != nil {

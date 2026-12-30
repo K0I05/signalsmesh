@@ -57,6 +57,7 @@ Those marked with a phone call the list **Barn**. Change any limit under **Alarm
 | Carbon dioxide above 3000 ppm | 15 minutes | 15 minutes | 15 minutes | ☎ |
 | Ammonia above 25 ppm | 15 minutes | 15 minutes | 15 minutes | |
 | Ammonia above the target | 10 ppm for an hour | | 20 ppm for an hour | |
+| Water runs far faster than usual at this time of day | 10 minutes | 10 minutes | 10 minutes | |
 | Water use in 24 hours | 30 % less or 60 % more than in the three days before | the same | the same | |
 
 **The heat stress index** puts temperature and humidity together, because animals that cannot sweat much lose less heat in damp air. At 26 °C
@@ -66,8 +67,16 @@ and 60 % it is 74, at 32 °C and 75 % it is 85. The levels:
 - Pigs: alert from 74, danger from 79, emergency from 84.
 - Poultry: no index. Young birds want it warmer than old ones, so set the temperature to a few degrees above what your flock needs at its age.
 
-**Water** is compared with the three days before, so it takes about three days to start. Animals that drink less are often the first sign of
-an illness or of a blocked line. Much more may be a leak, or just a hot day.
+**Water** is compared with the three days before, in two ways:
+
+- **The last 60 minutes against the same time of day.** It is worked out with every reading, so a broken pipe that doubles the use is
+  noticed within about an hour. Too much is half more than in the busiest of the hours around this time on the days before, plus a tenth of an average hour.
+  It starts after two days. A small leak shows at night, when the animals drink little.
+- **The last 24 hours against the days before.** It starts after about three days. Animals that drink less are often the first sign of an illness
+  or of a blocked line. A slow leak shows here as well, but only after many hours, and a hot day can look the same.
+
+"Water per hour" in the chart carries the time at which the hour **began**, and is written five minutes after it ended. So its newest
+value looks one to two hours old, and that is right. "Last hour" in the table is up to date.
 
 ## Where the limits come from
 
@@ -83,7 +92,7 @@ an illness or of a blocked line. Much more may be a leak, or just a hot day.
   [Alberta](https://www1.agric.gov.ab.ca/$Department/deptdocs.nsf/all/agdex8271) draws the line for people who work there for eight hours.
 - Water down by 30 %: [Minnesota, for pigs](https://extension.umn.edu/swine-nutrition/using-water-intake-monitor-pig-performance). We use it
   for all animals.
-- **Our own choices**, to be set to your barn: 34 °C for poultry, 60 % more water, 90 V, and how long each one has to last.
+- **Our own choices**, to be set to your barn: 34 °C for poultry, 60 % more water in a day and half more in an hour, 90 V, and how long each one has to last.
 
 Ask your veterinarian or ventilation adviser which limits fit your animals. The rules of your country may ask for more.
 

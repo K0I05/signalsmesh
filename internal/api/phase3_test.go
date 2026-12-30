@@ -264,7 +264,7 @@ func TestReportsAndPacks(t *testing.T) {
 
 	// Packs: list, dry run, install, install again changes nothing.
 	ps := items(e.root.must(200, "GET", "/api/v1/packs", nil))
-	if len(ps) != 19 {
+	if len(ps) != 20 {
 		t.Fatal(ps)
 	}
 	for _, p := range ps {

@@ -145,7 +145,7 @@ func TestSuggest(t *testing.T) {
 		d("co2", "CO2", "room=council-room", "floor=2", "building=town hall"),
 		d("door", "Town hall door"),
 		d("lost", "Meter", "room=attic"),
-		{ID: "field", Name: "Field", Asset: true, Station: "temp"},
+		{ID: "field", Name: "Field", Asset: true, Station: "temp", Valve: "pump", Probe: "co2"},
 		{ID: "else", Name: "AHU 1 fan", Workspace: "other"},
 	}
 	list := func(placed map[string]bool, skip func(from, to, kind string) bool) string {
@@ -160,10 +160,10 @@ func TestSuggest(t *testing.T) {
 		return strings.Join(got, "; ")
 	}
 	none := func(string, string, string) bool { return false }
-	if got, want := list(nil, none), "n2 contains ahu; north contains n2; pump feeds room; room contains co2; t2 contains room; temp measures ahu; temp measures field; town contains door; town contains t2"; got != want {
+	if got, want := list(nil, none), "co2 measures field; n2 contains ahu; north contains n2; pump feeds field; pump feeds room; room contains co2; t2 contains room; temp measures ahu; temp measures field; town contains door; town contains t2"; got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
-	if got, want := list(map[string]bool{"ahu": true, "co2": true, "door": true, "n2": true, "t2": true}, func(_, to, kind string) bool { return to == "room" || kind == Measures }), ""; got != want {
+	if got, want := list(map[string]bool{"ahu": true, "co2": true, "door": true, "n2": true, "t2": true}, func(_, to, kind string) bool { return to == "room" || to == "field" || kind == Measures }), ""; got != want {
 		t.Errorf("got %s", got)
 	}
 }
