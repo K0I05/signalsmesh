@@ -192,26 +192,45 @@ type OpenAlarm struct {
 // LookAround reads a Glance. positions and notes name the streams and
 // attributes that say where something is.
 func (s *Store) LookAround(ctx context.Context, positions, notes []string) (*Glance, error) {
+	return s.look(ctx, nil, nil, positions, notes)
+}
+
+// look reads a Glance of some workspaces, or of all, now or as it was at a
+// time.
+func (s *Store) look(ctx context.Context, workspaces []string, at *time.Time, positions, notes []string) (*Glance, error) {
 	g := &Glance{Seen: map[string]time.Time{}, Notes: map[string]map[string]Attribute{}, Templates: map[string]model.SystemDesign{}, Types: map[string]string{}}
-	rows, err := s.db.Query(ctx, `SELECT `+resourceCols+` FROM resources WHERE kind IN ('device', 'asset') ORDER BY id`)
+	rows, err := s.db.Query(ctx, `SELECT `+resourceCols+` FROM resources
+		WHERE kind IN ('device', 'asset') AND ($1::uuid[] IS NULL OR owner_workspace = ANY($1::uuid[])) ORDER BY id`, uids(workspaces))
 	if err != nil {
 		return nil, err
 	}
 	if g.Resources, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (model.Resource, error) { return scanResource(r) }); err != nil {
 		return nil, err
 	}
-	if rows, err = s.db.Query(ctx, `SELECT resource_id::text, max(ts) FROM stream_latest GROUP BY resource_id`); err != nil {
+	if at == nil {
+		rows, err = s.db.Query(ctx, `SELECT resource_id::text, max(ts) FROM stream_latest GROUP BY resource_id`)
+	} else {
+		rows, err = s.db.Query(ctx, `SELECT x.id::text, max(x.ts) FROM (`+lastBefore("l.resource_id AS id, p.ts AS ts", `l.resource_id IN (SELECT id FROM resources WHERE owner_workspace = ANY($2::uuid[]))`)+`) x GROUP BY x.id`, *at, uids(workspaces))
+	}
+	if err != nil {
 		return nil, err
 	}
 	var id string
-	var at time.Time
-	if _, err = pgx.ForEachRow(rows, []any{&id, &at}, func() error { g.Seen[id] = at; return nil }); err != nil {
+	var seen time.Time
+	if _, err = pgx.ForEachRow(rows, []any{&id, &seen}, func() error { g.Seen[id] = seen; return nil }); err != nil {
 		return nil, err
 	}
-	if g.Positions, err = s.latestOf(ctx, positions); err != nil {
+	latest := func(streams []string) (map[string]map[string]Point, error) {
+		if at == nil {
+			return s.latestOf(ctx, streams)
+		}
+		return s.latestBefore(ctx, *at, workspaces, streams)
+	}
+	if g.Positions, err = latest(positions); err != nil {
 		return nil, err
 	}
-	if rows, err = s.db.Query(ctx, `SELECT resource_id::text, scope, key, value, updated_at FROM device_attributes WHERE key = ANY($1)`, notes); err != nil {
+	if rows, err = s.db.Query(ctx, `SELECT resource_id::text, scope, key, value, updated_at FROM device_attributes
+		WHERE key = ANY($1) AND ($2::uuid[] IS NULL OR resource_id IN (SELECT id FROM resources WHERE owner_workspace = ANY($2::uuid[])))`, notes, uids(workspaces)); err != nil {
 		return nil, err
 	}
 	var a Attribute
@@ -225,10 +244,17 @@ func (s *Store) LookAround(ctx context.Context, positions, notes []string) (*Gla
 	}); err != nil {
 		return nil, err
 	}
-	if rows, err = s.db.Query(ctx, `SELECT a.id::text, a.resource_id::text, a.workspace_id::text, r.name, a.severity, a.raised_at, a.acked_at IS NOT NULL
-		FROM alarms a JOIN alarm_rules r ON r.id = a.rule_id WHERE a.cleared_at IS NULL
-		AND NOT EXISTS (SELECT 1 FROM alarm_shelves s WHERE s.rule_id = a.rule_id AND s.resource_id = a.resource_id AND s.until > now())
-		ORDER BY a.raised_at DESC, a.id`); err != nil {
+	if at == nil {
+		rows, err = s.db.Query(ctx, `SELECT a.id::text, a.resource_id::text, a.workspace_id::text, r.name, a.severity, a.raised_at, a.acked_at IS NOT NULL
+			FROM alarms a JOIN alarm_rules r ON r.id = a.rule_id WHERE a.cleared_at IS NULL
+			AND NOT EXISTS (SELECT 1 FROM alarm_shelves s WHERE s.rule_id = a.rule_id AND s.resource_id = a.resource_id AND s.until > now())
+			ORDER BY a.raised_at DESC, a.id`)
+	} else {
+		rows, err = s.db.Query(ctx, `SELECT a.id::text, a.resource_id::text, a.workspace_id::text, r.name, a.severity, a.raised_at, COALESCE(a.acked_at <= $1, false)
+			FROM alarms a JOIN alarm_rules r ON r.id = a.rule_id WHERE a.workspace_id = ANY($2::uuid[]) AND `+openThen+`
+			ORDER BY a.raised_at DESC, a.id`, *at, uids(workspaces))
+	}
+	if err != nil {
 		return nil, err
 	}
 	var o OpenAlarm
@@ -238,7 +264,7 @@ func (s *Store) LookAround(ctx context.Context, positions, notes []string) (*Gla
 	}); err != nil {
 		return nil, err
 	}
-	if g.Systems, err = s.Systems(ctx, nil); err != nil {
+	if g.Systems, err = s.Systems(ctx, workspaces); err != nil {
 		return nil, err
 	}
 	if rows, err = s.db.Query(ctx, `SELECT id::text, name FROM device_types`); err != nil {
@@ -261,7 +287,7 @@ func (s *Store) LookAround(ctx context.Context, positions, notes []string) (*Gla
 			telling = append(telling, d.State.Stream)
 		}
 	}
-	if g.States, err = s.latestOf(ctx, telling); err != nil {
+	if g.States, err = latest(telling); err != nil {
 		return nil, err
 	}
 	g.Parents, err = s.WorkspaceParents(ctx)
@@ -282,19 +308,23 @@ func (g *Glance) DesignOf(y model.System) model.SystemDesign {
 // latestOf returns the last values of some streams, of every resource, without
 // bad ones.
 func (s *Store) latestOf(ctx context.Context, streams []string) (map[string]map[string]Point, error) {
-	out := map[string]map[string]Point{}
 	if len(streams) == 0 {
-		return out, nil
+		return map[string]map[string]Point{}, nil
 	}
 	rows, err := s.db.Query(ctx, `SELECT resource_id::text, stream, ts, num, txt FROM stream_latest WHERE stream = ANY($1) AND `+notBad, streams)
 	if err != nil {
 		return nil, err
 	}
+	return collectPoints(rows)
+}
+
+func collectPoints(rows pgx.Rows) (map[string]map[string]Point, error) {
+	out := map[string]map[string]Point{}
 	var id, stream string
 	var p Point
 	var num *float64
 	var txt *string
-	_, err = pgx.ForEachRow(rows, []any{&id, &stream, &p.TS, &num, &txt}, func() error {
+	_, err := pgx.ForEachRow(rows, []any{&id, &stream, &p.TS, &num, &txt}, func() error {
 		if out[id] == nil {
 			out[id] = map[string]Point{}
 		}

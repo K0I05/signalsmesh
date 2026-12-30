@@ -60,6 +60,7 @@ only way to a village. The page of the place and its alarms then name them.
 **High water before** lists each one: how high it was, how long the road was under water, and **how many minutes before it was said**. Look
 at that column after each storm. If the minutes were too few, raise them in the settings. **Download as CSV** gives the
 list for a report or for the engineer who sizes the next culvert.
+**Replay** beside each one [plays that night again](replay.md), with the map, the alarms and what people did.
 
 ## Alarms and signs
 

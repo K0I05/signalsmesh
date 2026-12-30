@@ -2,6 +2,7 @@ import { createApp } from 'vue'
 import { createRouter, createWebHistory } from 'vue-router'
 import App from './App.vue'
 import Home from './views/Home.vue'
+import Replay from './views/Replay.vue'
 import SignIn from './views/SignIn.vue'
 import Workspaces from './views/Workspaces.vue'
 import Devices from './views/Devices.vue'
@@ -56,6 +57,7 @@ const router = createRouter({
   history: createWebHistory(),
   routes: [
     { path: '/', component: Home },
+    { path: '/replay', component: Replay },
     { path: '/sign-in', component: SignIn, meta: { public: true } },
     { path: '/shared/:token', component: SharedLink, meta: { public: true } },
     { path: '/invite/:token', component: AcceptInvite, meta: { public: true } },

@@ -193,6 +193,7 @@ const mayAdd = computed(() => [...scope.value].some((id) => hasRole(id, 'editor'
         <input v-model="words" type="search" placeholder="Name" aria-label="Only with this in the name" @change="setFilter({ ...filter, q: words.trim() || undefined })" />
         <button v-if="filtered" type="button" class="link" @click="setFilter({})">Clear</button>
       </div>
+      <RouterLink class="link" to="/replay" title="Go back to any moment">Replay</RouterLink>
       <ViewsMenu :workspace="current" :now="viewNow" @show="showView" />
       <span class="segmented" role="group" aria-label="Show"><button type="button" aria-pressed="true">Map</button><button type="button" aria-pressed="false" @click="choose('summary')">Summary</button></span>
     </header>

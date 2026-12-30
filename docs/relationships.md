@@ -86,7 +86,7 @@ workspace of its own.
 ## What it does not do yet
 
 - It knows what hangs together, not how strongly. A pump that feeds two pads puts both at risk, whatever their size.
-- It does not look back: the list of old alarms does not say what explained them then.
+- The list of old alarms does not say what explained them then. [Replay](replay.md) shows how things hung together at any moment.
 - It cannot try out "what if I switch this off" with numbers.
 - It does not read models from other programs, such as Brick, Haystack or IFC files. The kinds are close to those of Brick, so that
   this can come.

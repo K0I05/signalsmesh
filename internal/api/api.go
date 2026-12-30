@@ -316,6 +316,7 @@ func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options
 	s.incidentRoutes(auth)
 	s.incidentShareRoutes(auth)
 	s.overviewRoutes(auth)
+	s.replayRoutes(auth)
 	s.vehicleRoutes(auth)
 	s.winterRoutes(auth)
 	s.fieldRoutes(auth)

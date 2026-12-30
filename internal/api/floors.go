@@ -59,7 +59,8 @@ type floorView struct {
 	Rooms []roomView `json:"rooms"`
 }
 
-// listFloors returns the floors of a building with their rooms as they are now.
+// listFloors returns the floors of a building with their rooms as they are now,
+// or as they were ?at= a time.
 func (s *Server) listFloors(w http.ResponseWriter, r *http.Request, c *caller) {
 	d, x, ok := s.ownBuilding(w, r, c)
 	if !ok {
@@ -93,20 +94,32 @@ func (s *Server) listFloors(w http.ResponseWriter, r *http.Request, c *caller) {
 			}
 		}
 	}
-	latest, err := s.db.LatestOf(ctx, nonNil(ids), nonNil(streams))
+	at, ok := s.moment(w, r)
+	if !ok {
+		return
+	}
+	past := !at.IsZero()
+	var latest map[string]map[string]store.Point
+	if past {
+		latest, err = s.db.LatestThen(ctx, nonNil(ids), nonNil(streams), at)
+	} else {
+		latest, err = s.db.LatestMany(ctx, nonNil(ids), nonNil(streams))
+	}
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	alarms, err := s.db.OpenAlarmsOn(ctx, ids)
+	alarms, err := s.alarmsOn(ctx, ids, at)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	asked, err := s.db.AskedAbout(ctx, nonNil(ids), s.now())
-	if err != nil {
-		s.fail(w, r, err)
-		return
+	var asked []store.Approval
+	if !past {
+		if asked, err = s.db.AskedAbout(ctx, nonNil(ids), s.now()); err != nil {
+			s.fail(w, r, err)
+			return
+		}
 	}
 	worst := map[string]string{}
 	for _, a := range alarms {
@@ -115,7 +128,7 @@ func (s *Server) listFloors(w http.ResponseWriter, r *http.Request, c *caller) {
 		}
 	}
 	seen := map[string]bool{}
-	now := s.now()
+	now := s.orNow(at)
 	out := make([]floorView, len(floors))
 	for i, f := range floors {
 		out[i] = floorView{Floor: f, Rooms: []roomView{}}
@@ -125,24 +138,24 @@ func (s *Server) listFloors(w http.ResponseWriter, r *http.Request, c *caller) {
 				if _, ok := devices[p.Device]; ok {
 					v.Alarm = worst[p.Device]
 				}
-				if t, ok := latest[p.Device][p.Stream]; ok && t.Num != nil && (t.Mark == nil || *t.Mark != quality.Bad) {
-					v.Temperature, v.At, v.Old = t.Num, &t.TS, now.Sub(t.TS) > roomFresh
+				if t := latest[p.Device][p.Stream]; numOf(t) != nil && (t.Mark == nil || *t.Mark != quality.Bad) {
+					v.Temperature, v.At, v.Old = numOf(t), &t.TS, now.Sub(t.TS) > roomFresh
 				}
 			}
 			if p := q.AirFrom(); p != nil {
 				if severityRank(worst[p.Device]) > severityRank(v.Alarm) {
 					v.Alarm = worst[p.Device]
 				}
-				if t, ok := latest[p.Device][p.Stream]; ok && t.Num != nil && (t.Mark == nil || *t.Mark != quality.Bad) && now.Sub(t.TS) <= roomFresh {
-					v.CO2 = t.Num
+				if t := latest[p.Device][p.Stream]; numOf(t) != nil && (t.Mark == nil || *t.Mark != quality.Bad) && now.Sub(t.TS) <= roomFresh {
+					v.CO2 = numOf(t)
 				}
 			}
 			if p := q.Setpoint; p != nil {
 				if severityRank(worst[p.Device]) > severityRank(v.Alarm) {
 					v.Alarm = worst[p.Device]
 				}
-				if t, ok := latest[p.Device][p.Stream]; ok && t.Num != nil {
-					v.Set = t.Num
+				if t := latest[p.Device][p.Stream]; numOf(t) != nil {
+					v.Set = numOf(t)
 				}
 				for _, a := range asked {
 					if a.WorkspaceID != d.OwnerWorkspace || !about(a, p.Point) {
@@ -168,7 +181,15 @@ func (s *Server) listFloors(w http.ResponseWriter, r *http.Request, c *caller) {
 	if setup, err := building.ParseSetup(x.Setup); err == nil {
 		_, inUse, _, _ = setup.Now(now)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": out, "inUse": inUse, "canEdit": c.can(d.OwnerWorkspace, "editor")})
+	writeJSON(w, http.StatusOK, map[string]any{"items": out, "inUse": inUse, "canEdit": !past && c.can(d.OwnerWorkspace, "editor")})
+}
+
+// numOf is the number in a reading, nil if it is none.
+func numOf(p store.Point) *float64 {
+	if v, ok := p.Value.(float64); ok {
+		return &v
+	}
+	return nil
 }
 
 // about reports whether an approval changes a stream of a device.

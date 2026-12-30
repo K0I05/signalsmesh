@@ -14,20 +14,22 @@ import Modal from './Modal.vue'
 
 // The floors of a building with their rooms as they are now, and asking for
 // another temperature.
-const props = defineProps<{ building: string; tz: string }>()
+const props = defineProps<{ building: string; tz: string; at?: string }>() // at: a past moment to show instead of now
 const got = ref<Floors>()
 const error = ref('')
 let gone = false
 async function load() {
+  const at = props.at
   try {
-    const f = await api.floors(props.building)
-    if (!gone) (got.value = f), (error.value = '')
+    const f = await api.floors(props.building, at)
+    if (!gone && at === props.at) (got.value = f), (error.value = '')
   } catch (e) {
     error.value = (e as Error).message
   }
 }
 load()
-const timer = setInterval(() => !document.hidden && load(), 10_000)
+watch(() => props.at, load)
+const timer = setInterval(() => !document.hidden && !props.at && load(), 10_000)
 onUnmounted(() => ((gone = true), clearInterval(timer)))
 
 const floorId = ref('')
@@ -102,26 +104,26 @@ async function saved(id?: string) {
             <span v-if="p.r.alarm || p.r.asked || stuffy(p.r)" class="floor-flags"><i v-if="stuffy(p.r)" class="pill waiting">stuffy</i><i v-if="p.r.alarm" class="pill" :class="`sev-${p.r.alarm}`">alarm</i><i v-if="p.r.asked" class="pill waiting">asked</i></span>
           </button>
         </FloorPlan>
-        <p class="road-legend"><template v-if="got.inUse"><span><i class="b full floor-cold"></i> Too cold</span><span><i class="b full floor-good"></i> Comfortable</span><span><i class="b full floor-warm"></i> Too warm</span></template><span v-else><i class="b full floor-rest"></i> The building is not in use now, so its rooms are not judged</span></p>
+        <p class="road-legend"><template v-if="got.inUse"><span><i class="b full floor-cold"></i> Too cold</span><span><i class="b full floor-good"></i> Comfortable</span><span><i class="b full floor-warm"></i> Too warm</span></template><span v-else><i class="b full floor-rest"></i> The building {{ at ? 'was not in use then' : 'is not in use now' }}, so its rooms are not judged</span></p>
       </div>
       <div class="floor-side">
         <template v-if="room">
           <p class="winter-back"><button type="button" class="link" @click="picked = ''">‹ All rooms</button></p>
           <h3>{{ room.name }}</h3>
           <dl class="floor-facts">
-            <dt>Now</dt><dd v-if="room.inside"><RouterLink :to="`/devices/${room.inside.device}`">{{ deg(room.temperature) }}</RouterLink> <small v-if="room.at">{{ room.old ? 'old, ' : '' }}{{ ago(room.at) }}</small></dd><dd v-else>not measured</dd>
+            <dt>{{ at ? 'Then' : 'Now' }}</dt><dd v-if="room.inside"><RouterLink :to="`/devices/${room.inside.device}`">{{ deg(room.temperature) }}</RouterLink> <small v-if="room.at">{{ room.old ? 'old, ' : '' }}{{ ago(room.at, at) }}</small></dd><dd v-else>not measured</dd>
             <template v-if="room.setpoint"><dt>Set to</dt><dd><RouterLink :to="`/devices/${room.setpoint.device}`">{{ deg(room.set) }}</RouterLink> <small v-if="room.setpoint.usual !== undefined && room.setpoint.usual !== room.set">usually {{ deg(room.setpoint.usual) }}</small></dd></template>
             <template v-if="room.inside"><dt>Comfortable</dt><dd>{{ room.low ?? COOL }} to {{ room.high ?? WARM }} °C</dd></template>
             <template v-if="room.co2 !== undefined"><dt>CO₂</dt><dd><RouterLink :to="`/devices/${(room.air ?? room.inside)!.device}`">{{ amount(room.co2) }} ppm</RouterLink> <small>{{ stuffy(room) ? 'needs fresh air, ' : '' }}up to {{ amount(room.airMax ?? STUFFY) }} is good</small></dd></template>
           </dl>
-          <p v-if="room.alarm"><RouterLink :to="`/devices/${(room.inside ?? room.setpoint)!.device}`"><span class="pill floor-alarm" :class="`sev-${room.alarm}`">{{ room.alarm }}</span> It has an open alarm</RouterLink></p>
+          <p v-if="room.alarm"><RouterLink :to="`/devices/${(room.inside ?? room.setpoint)!.device}`"><span class="pill floor-alarm" :class="`sev-${room.alarm}`">{{ room.alarm }}</span> It {{ at ? 'had' : 'has' }} an open alarm</RouterLink></p>
           <ApprovalCard v-if="room.asked" :approval="room.asked" @done="load" />
           <LiveCard v-if="room.changed" :approval="room.changed" @done="load" />
-          <button v-if="room.setpoint && !room.asked" type="button" @click="ask">Ask for another temperature</button>
-          <p v-if="!room.setpoint" class="hint">Its temperature cannot be changed from here.</p>
+          <button v-if="room.setpoint && !room.asked && !at" type="button" @click="ask">Ask for another temperature</button>
+          <p v-if="!room.setpoint && !at" class="hint">Its temperature cannot be changed from here.</p>
         </template>
         <table v-else>
-          <thead><tr><th>Room</th><th class="n">Now</th><th class="n">Set to</th></tr></thead>
+          <thead><tr><th>Room</th><th class="n">{{ at ? 'Then' : 'Now' }}</th><th class="n">Set to</th></tr></thead>
           <tbody>
             <tr v-for="r in floor.rooms" :key="r.name" class="clickable" @click="picked = r.name">
               <td><button type="button" class="link" @click.stop="picked = r.name">{{ r.name }}</button><small v-if="r.asked" class="sub">{{ r.asked.params?.value }} °C asked for</small><small v-else-if="r.changed?.backAt" class="sub">until {{ clock(r.changed.backAt) }}</small></td>
@@ -134,8 +136,9 @@ async function saved(id?: string) {
       </div>
     </div>
   </template>
+  <p v-else-if="got" class="empty">No floor of this building has been set up.</p>
 
-  <Modal v-if="asking && room" v-model:error="failed" help="buildings#ask-for-another-temperature" :title="`${room.name}: another temperature`" @close="asking = false">
+  <Modal v-if="asking && room && floor" v-model:error="failed" help="buildings#ask-for-another-temperature" :title="`${room.name}: another temperature`" @close="asking = false">
     <form class="form" @submit.prevent="send">
       <label>Temperature (°C) <input v-model.number="form.value" type="number" :min="room.setpoint!.min" :max="room.setpoint!.max" step="0.5" required /><span class="hint">From {{ room.setpoint!.min }} to {{ room.setpoint!.max }}. It is set to {{ deg(room.set) }} now.</span></label>
       <label>For how long <select v-model="form.ends"><option :value="true">Until a time, then back</option><option :value="false">For good</option></select></label>

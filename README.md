@@ -31,6 +31,7 @@ every setting. Both are in the app as well, under **Help and guides**, and work 
 | [The ideas behind it](docs/ideas.md) | what the words mean, which tool is for which job, good habits |
 | [When something does not work](docs/troubleshooting.md) | no data, no alarm, no message on the sign: what to look at first |
 | [The map and systems](docs/systems.md) | hundreds of devices on one map, equipment that does one job as one item, templates |
+| [Replay](docs/replay.md) | go back to any moment and see the map, alarms and equipment as they were |
 | [Dashboards](docs/dashboards.md) | tiles, pickers, drawings, public links |
 | [Alarms](docs/alarms.md) | rules, acknowledging, shelving, the operator log |
 | [Alarms by text and phone call](docs/alarm-calls.md) | call people one after the other until somebody answers |
@@ -1712,6 +1713,8 @@ token or a sign-in session).
 | GET | `/api/v1/map` | Where the web app gets map tiles, and their credit |
 | GET | `/api/v1/overview?workspace=` | Counts by state, what needs attention, and the values to filter by. Filters: `label=key=value` and `status=` (both repeatable), `deviceType`, `systemType`, `q` |
 | GET | `/api/v1/overview/map?workspace=&bbox=south,west,north,east&zoom=` | What the map shows there, grouped, with the same filters |
+| GET | `/api/v1/replay?workspace=&from=&to=` | The alarms and incidents of a time, for a line to [replay](#replay) |
+| GET | `/api/v1/resources/{id}/replay?at=` | A device or asset as it was: readings, open alarms, last seen |
 | GET, POST | `/api/v1/systems` | List systems with their state (same filters), create one |
 | GET, PUT, DELETE | `/api/v1/systems/{id}` | A system with its equipment, readings, limits and alarms; change or delete it |
 | GET | `/api/v1/systems/{id}/events` | What happened with its equipment |
@@ -2068,6 +2071,24 @@ systems:
   instead, and `shown` is the attribute that reports the present value. The person needs the permission to do that on each device.
 - **Equipment** may be in the system's workspace or in one inside it. A template can be used in its workspace and all inside it.
 - **Sharing** a system by its labels shows others its state, but not its equipment: share those devices as well for that.
+
+### Replay
+
+What the map, the systems and the equipment were like at any moment in the past. The [guide](docs/replay.md) shows how to use it, and says what is
+as it was and what is as it is today. Nothing is recorded for it: the server works it out from the readings, the alarms and the dates of the
+relationships that it keeps anyway.
+
+These take **`at`**, a time such as `2026-12-30T14:50:00Z`, and answer as of then. Without it, or with one in the future, they answer as of now:
+
+| Path | |
+| --- | --- |
+| `GET /api/v1/overview`, `/api/v1/overview/map` | counts, what needed attention, and the map |
+| `GET /api/v1/systems`, `/api/v1/systems/{id}` | systems with the state and the readings they had |
+| `GET /api/v1/relations`, `/api/v1/resources/{id}/relations`, `/api/v1/resources/{id}/affects` | what held then, and what a failure would have affected |
+| `GET /api/v1/buildings/{id}/floors` | rooms with their temperatures then |
+
+`GET /api/v1/replay` takes at most 31 days, and answers with at most 1,000 alarms, the worst first. A share counts from the time its data starts.
+With 10,000 devices and 4 million readings, a moment took less than one second to work out, and the server keeps it for a minute.
 
 ### Warnings of a system
 

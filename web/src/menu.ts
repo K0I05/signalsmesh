@@ -13,6 +13,7 @@ export const MENU: { title: string; pages: Page[] }[] = [
     pages: [
       { to: '/', name: 'Overview', icon: 'overview', help: 'finding-your-way#overview', also: 'home start map attention' },
       { to: '/systems', name: 'Systems', icon: 'systems', help: 'systems', also: 'high wind warning corridor templates sites groups equipment' },
+      { to: '/replay', name: 'Replay', icon: 'replay', help: 'replay', also: 'history past back in time playback timeline slider rewind night before review what happened digital twin' },
       { to: '/dashboards', name: 'Dashboards', icon: 'dashboards', help: 'dashboards', also: 'charts tiles maps' },
       { to: '/devices', name: 'Devices', icon: 'devices', help: 'devices', also: 'sensors streams attributes commands' },
       { to: '/assets', name: 'Assets', icon: 'assets', help: 'devices#device-types-and-assets', also: 'sites roads segments buildings map position' },

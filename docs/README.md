@@ -32,6 +32,7 @@ tried with [simulators](https://github.com/K0I05/its-simulators) only, not with 
 | Guide | What it shows |
 | --- | --- |
 | [The map and systems](systems.md)<br>Hundreds of devices on one map, equipment that does one job as one item, templates | [<img src="images/system.png" width="420" alt="A wind warning with its state, limit and equipment">](systems.md) |
+| [Replay](replay.md)<br>Any moment of the past on the map, with its alarms, equipment and what people did | [<img src="images/replay.png" width="420" alt="The map at the moment when a brook reached a road, with a line of the alarms">](replay.md) |
 | [Dashboards](dashboards.md)<br>Tiles, pickers, drawings, public links | [<img src="images/dashboard-edit.png" width="420" alt="A dashboard being edited">](dashboards.md) |
 | [Alarms](alarms.md)<br>Rules, acknowledging, shelving, the operator log | [<img src="images/alarms.png" width="420" alt="The Alarms page with open alarms">](alarms.md) |
 | [Alarms by text and phone call](alarm-calls.md)<br>Call people one after the other until somebody answers | [<img src="images/calls-phones.png" width="420" alt="An alarm on two phones, one of them in a call">](alarm-calls.md) |

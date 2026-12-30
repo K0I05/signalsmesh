@@ -13,7 +13,8 @@ import WorkZoneLayer from './WorkZoneLayer.vue'
 const props = defineProps<{
   workspace: string
   filter: MapFilter
-  tick: number // a change reads it again
+  tick?: number // a change reads it again
+  at?: string // a past moment to show instead of now
   picked?: string // of a system, to mark it
   incidents?: Need[] // that are open, to mark where they are
   view?: { center?: number[]; zoom?: number; bounds?: number[] | null } // where to look; a change moves the map
@@ -128,7 +129,9 @@ function click(m: Marker) {
   map!.fitBounds([[s, w], [n, e]], { padding: [60, 60], maxZoom: 18 })
 }
 
-async function read() {
+let last: Promise<void> = Promise.resolve()
+const read = () => (last = readNow())
+async function readNow() {
   if (!map || !props.workspace) return
   const mine = ++run
   const b = map.getBounds()
@@ -136,7 +139,7 @@ async function read() {
   const lon = (n: number) => Math.max(-180, Math.min(180, n))
   const box = [Math.max(-90, b.getSouth()), wide ? -180 : lon(b.getWest()), Math.min(90, b.getNorth()), wide ? 180 : lon(b.getEast())]
   try {
-    const part = await api.overviewMap(props.workspace, props.filter, box, Math.max(0, Math.min(22, Math.floor(map.getZoom()))))
+    const part = await api.overviewMap(props.workspace, props.filter, box, Math.max(0, Math.min(22, Math.floor(map.getZoom()))), props.at)
     if (mine === run && alive) draw(part)
   } catch (e) {
     if (mine === run && alive) emit('error', (e as Error).message)
@@ -160,7 +163,7 @@ function where() {
 function go(lat?: number, lon?: number) {
   if (map && onEarth(lat, lon)) map.setView([lat!, lon!], Math.max(map.getZoom(), 13))
 }
-defineExpose({ where, go })
+defineExpose({ where, go, settled: () => last })
 
 onMounted(async () => {
   try {
@@ -189,13 +192,13 @@ onUnmounted(() => {
 })
 watch(() => props.incidents, drawIncidents)
 watch(() => props.view, () => (look(), read()))
-watch(() => [JSON.stringify(props.filter), props.workspace, props.tick, props.picked], read)
+watch(() => [JSON.stringify(props.filter), props.workspace, props.tick, props.at, props.picked], read)
 </script>
 
 <template>
   <div class="landing-map">
     <div ref="el" class="landing-map-box"></div>
-    <div v-if="started" class="map-layers">
+    <div v-if="started && !at" class="map-layers">
       <div class="radar"><WorkZoneLayer :lib="started.lib" :map="started.map" :workspace="workspace" @pick="(id) => emit('work', id)" /></div>
       <div class="radar"><AlertLayer :lib="started.lib" :map="started.map" :workspace="workspace" /></div>
       <RadarLayer :lib="started.lib" :map="started.map" :workspace="workspace" />

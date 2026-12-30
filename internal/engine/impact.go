@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"slices"
+	"time"
 
 	"github.com/K0I05/signalsmesh/internal/store"
 	"github.com/K0I05/signalsmesh/internal/twin"
@@ -13,20 +14,30 @@ const maxAffected = 10
 
 // Causes returns, for each of some open alarms that another open one likely
 // explains, that other one. see says of which workspaces alarms may be told;
-// the way from one to the other may lead through things of others.
-func (e *Engine) Causes(ctx context.Context, db *store.Store, open []store.Alarm, see func(workspace string) bool) (map[string]store.Alarm, error) {
+// the way from one to the other may lead through things of others. The alarms
+// are those open now, or at a past time if at is set.
+func (e *Engine) Causes(ctx context.Context, db *store.Store, open []store.Alarm, at time.Time, see func(workspace string) bool) (map[string]store.Alarm, error) {
 	ids := make([]string, len(open))
 	for i, a := range open {
 		ids[i] = a.ResourceID
 	}
-	g, err := twin.Load(ctx, db, ids, e.Now(), twin.Up)
+	past := !at.IsZero()
+	if !past {
+		at = e.Now()
+	}
+	g, err := twin.Load(ctx, db, ids, at, twin.Up)
 	if err != nil {
 		return nil, err
 	}
 	if !g.Any() {
 		return nil, nil
 	}
-	others, err := db.OpenAlarmsOn(ctx, g.Nodes)
+	var others []store.Alarm
+	if past {
+		others, err = db.AlarmsThen(ctx, g.Nodes, at)
+	} else {
+		others, err = db.OpenAlarmsOn(ctx, g.Nodes)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -77,7 +88,7 @@ func (e *Engine) explain(ctx context.Context, tx *store.Store, ev *Event) error 
 			ev.AffectsMore++
 		}
 	}
-	causes, err := e.Causes(ctx, tx, []store.Alarm{ev.Alarm}, func(ws string) bool { return slices.Contains(tree, ws) })
+	causes, err := e.Causes(ctx, tx, []store.Alarm{ev.Alarm}, time.Time{}, func(ws string) bool { return slices.Contains(tree, ws) })
 	if a, ok := causes[ev.Alarm.ID]; ok {
 		ev.Cause = &EventCause{AlarmID: a.ID, Rule: a.RuleName, Resource: a.ResourceName, RaisedAt: a.RaisedAt}
 	}

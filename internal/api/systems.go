@@ -171,7 +171,7 @@ func rowOf(y overview.ShownSystem) systemRow {
 
 // listSystems lists systems with how they do, with the filters of the map.
 func (s *Server) listSystems(w http.ResponseWriter, r *http.Request, c *caller) {
-	view, _, _, ok := s.look(w, r, c)
+	view, _, _, _, ok := s.look(w, r, c)
 	if !ok {
 		return
 	}
@@ -328,12 +328,17 @@ type systemAlarm struct {
 const maxInPart = 100
 
 // getSystem returns a system with its equipment, their readings and open
-// alarms.
+// alarms, with ?at= as they were at that time.
 func (s *Server) getSystem(w http.ResponseWriter, r *http.Request, c *caller) {
 	y, ok := s.loadSystem(w, r, c, false)
 	if !ok {
 		return
 	}
+	at, ok := s.moment(w, r)
+	if !ok {
+		return
+	}
+	past := !at.IsZero()
 	ctx := r.Context()
 	rights, _, err := s.rights(ctx, c, "")
 	if err != nil {
@@ -343,7 +348,12 @@ func (s *Server) getSystem(w http.ResponseWriter, r *http.Request, c *caller) {
 	var seen *overview.System
 	var index *overview.Index
 	for range 2 { // another server may just have made it
-		if index, err = s.lookout.get(ctx, s); err != nil {
+		if past {
+			index, err = s.lookBack(ctx, c, at, []string{y.OwnerWorkspace})
+		} else {
+			index, err = s.lookout.get(ctx, s)
+		}
+		if err != nil {
 			s.fail(w, r, err)
 			return
 		}
@@ -351,6 +361,9 @@ func (s *Server) getSystem(w http.ResponseWriter, r *http.Request, c *caller) {
 			break
 		}
 		s.lookout.forget()
+	}
+	if past {
+		rights = rights.At(at)
 	}
 	var shown overview.ShownSystem
 	if seen != nil {
@@ -368,7 +381,7 @@ func (s *Server) getSystem(w http.ResponseWriter, r *http.Request, c *caller) {
 		CanEdit      bool                `json:"canEdit"`
 		Parts        []systemPart        `json:"parts"`
 		Open         []systemAlarm       `json:"openAlarms"`
-	}{systemRow: rowOf(shown), CanEdit: c.can(y.OwnerWorkspace, "editor"), Parts: []systemPart{}, Open: []systemAlarm{}}
+	}{systemRow: rowOf(shown), CanEdit: !past && c.can(y.OwnerWorkspace, "editor"), Parts: []systemPart{}, Open: []systemAlarm{}}
 	if !shown.Told {
 		writeJSON(w, http.StatusOK, out)
 		return
@@ -435,7 +448,12 @@ func (s *Server) getSystem(w http.ResponseWriter, r *http.Request, c *caller) {
 	}
 	latest := map[string]map[string]store.Point{}
 	if len(streams) > 0 {
-		if latest, err = s.db.LatestMany(ctx, ids, streams); err != nil {
+		if past {
+			latest, err = s.db.LatestThen(ctx, ids, streams, at)
+		} else {
+			latest, err = s.db.LatestMany(ctx, ids, streams)
+		}
+		if err != nil {
 			s.fail(w, r, err)
 			return
 		}

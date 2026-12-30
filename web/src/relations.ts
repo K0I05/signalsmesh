@@ -103,8 +103,8 @@ interface Link {
 
 // links are the relationships that a diagram draws: all that hold now but
 // contains, which is the tree of places. What is hidden has a box for each.
-export const links = (items: Relation[]): Link[] =>
-  items.filter((r) => r.kind !== 'contains' && holds(r)).map((r) => ({ r, from: r.from ?? `?${r.id}`, to: r.to ?? `?${r.id}` }))
+export const links = (items: Relation[], at?: number): Link[] =>
+  items.filter((r) => r.kind !== 'contains' && holds(r, at)).map((r) => ({ r, from: r.from ?? `?${r.id}`, to: r.to ?? `?${r.id}` }))
 
 // around keeps the links on the way to and from one thing.
 export function around(all: Link[], id: string): Link[] {

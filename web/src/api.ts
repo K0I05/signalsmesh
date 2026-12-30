@@ -1001,6 +1001,7 @@ export interface Building {
   change?: { days: number; used: number; usual: number; clear: boolean }
   problem?: string
   pending?: boolean
+  floors?: boolean
 }
 export interface BuildingFinding {
   kind: 'always' | 'closed' | 'holidays' | 'early' | 'late'
@@ -2750,6 +2751,25 @@ export interface MapPart {
   lines: { id: string; name: string; status: Status; level?: Level; label?: string; points: [number, number][]; area?: boolean }[]
   more?: boolean
 }
+// ---- replay ----
+export interface ReplaySpan { id: string; resourceId: string; name: string; rule: string; severity: string; raisedAt: string; clearedAt?: string }
+export interface ReplayIncident { id: string; title: string; severity: string; openedAt: string; closedAt?: string }
+export interface ReplayLine { alarms: ReplaySpan[]; more: boolean; incidents: ReplayIncident[] }
+export interface ReplayThing {
+  id: string
+  kind: 'device' | 'asset'
+  name: string
+  workspaceId: string
+  labels?: Record<string, string>
+  at: string
+  lastSeen: string | null
+  quiet: boolean
+  streams: Record<string, Point>
+  alarms: { id: string; rule: string; severity: string; raisedAt: string; acked?: boolean }[]
+}
+// then adds a past moment to an address.
+const then = (path: string, at?: string) => (at ? `${path}${path.includes('?') ? '&' : '?'}at=${encodeURIComponent(at)}` : path)
+
 const filterQuery = (ws: string, f: MapFilter) => {
   const q = new URLSearchParams({ workspace: ws })
   for (const [k, v] of Object.entries(f.labels ?? {})) q.append('label', `${k}=${v}`)
@@ -2761,15 +2781,18 @@ const filterQuery = (ws: string, f: MapFilter) => {
 }
 
 export const api = {
-  overview: (ws: string, f: MapFilter = {}) => request<Overview>(`/api/v1/overview?${filterQuery(ws, f)}`),
-  overviewMap: (ws: string, f: MapFilter, bbox: number[], zoom: number) => {
+  replay: (ws: string, from: number, to: number) => request<ReplayLine>(`/api/v1/replay?${new URLSearchParams({ workspace: ws, from: new Date(from).toISOString(), to: new Date(to).toISOString() })}`),
+  replayThing: (id: string, at: string) => request<ReplayThing>(then(`/api/v1/resources/${id}/replay`, at)),
+  // With at, all as it was at that moment.
+  overview: (ws: string, f: MapFilter = {}, at?: string) => request<Overview>(then(`/api/v1/overview?${filterQuery(ws, f)}`, at)),
+  overviewMap: (ws: string, f: MapFilter, bbox: number[], zoom: number, at?: string) => {
     const q = filterQuery(ws, f)
     q.set('bbox', bbox.map((n) => n.toFixed(5)).join(','))
     q.set('zoom', String(zoom))
-    return request<MapPart>(`/api/v1/overview/map?${q}`)
+    return request<MapPart>(then(`/api/v1/overview/map?${q}`, at))
   },
-  systems: (ws: string, f: MapFilter = {}) => items<SystemRow>(`/api/v1/systems?${filterQuery(ws, f)}`),
-  system: (id: string) => request<SystemDetail>(`/api/v1/systems/${id}`),
+  systems: (ws: string, f: MapFilter = {}, at?: string) => items<SystemRow>(then(`/api/v1/systems?${filterQuery(ws, f)}`, at)),
+  system: (id: string, at?: string) => request<SystemDetail>(then(`/api/v1/systems/${id}`, at)),
   systemEvents: (id: string) => items<LogLine>(`/api/v1/systems/${id}/events`),
   createSystem: (y: SystemInput) => post<{ id: string }>('/api/v1/systems', y),
   updateSystem: (id: string, y: SystemInput) => put<{ id: string }>(`/api/v1/systems/${id}`, y),
@@ -2950,9 +2973,9 @@ export const api = {
     items<Device>(`/api/v1/assets?${new URLSearchParams(Object.entries(labels).map(([k, v]) => ['label', `${k}=${v}`]))}`),
   createAsset: (a: { workspaceId: string; name: string; labels?: Record<string, string> }) => post<Device>('/api/v1/assets', a),
 
-  relations: (ws: string, ended = false) => request<Relations>(`/api/v1/relations?workspace=${ws}&ended=${ended}`),
+  relations: (ws: string, ended = false, at?: string) => request<Relations>(then(`/api/v1/relations?workspace=${ws}&ended=${ended}`, at)),
   relationsOf: (id: string) => request<Relations>(`/api/v1/resources/${id}/relations`),
-  affects: (id: string) => request<Affects>(`/api/v1/resources/${id}/affects`),
+  affects: (id: string, at?: string) => request<Affects>(then(`/api/v1/resources/${id}/affects`, at)),
   addRelation: (r: { from: string; to: string; kind: RelationKind; medium?: string; startsAt?: string; endsAt?: string; note?: string }) => post<Relation>('/api/v1/relations', r),
   updateRelation: (id: string, r: { medium?: string; startsAt?: string; endsAt?: string; note?: string }) =>
     request<Relation>(`/api/v1/relations/${id}`, { method: 'PATCH', body: JSON.stringify(r) }),
@@ -3232,7 +3255,7 @@ export const api = {
   wasteEmptiedCsv: (id: string) => requestText(`/api/v1/waste-areas/${id}/emptied.csv`),
   buildings: (ws: string) => request<{ items: Building[]; span: number }>(`/api/v1/buildings?workspace=${ws}`),
   building: (id: string) => request<BuildingReport>(`/api/v1/buildings/${id}`),
-  floors: (id: string) => request<Floors>(`/api/v1/buildings/${id}/floors`),
+  floors: (id: string, at?: string) => request<Floors>(then(`/api/v1/buildings/${id}/floors`, at)),
   saveFloor: (id: string, floor: string, f: { name: string; rooms: Room[] }) =>
     floor ? put<{ id: string }>(`/api/v1/buildings/${id}/floors/${floor}`, f) : post<{ id: string }>(`/api/v1/buildings/${id}/floors`, f),
   deleteFloor: (id: string, floor: string) => del(`/api/v1/buildings/${id}/floors/${floor}`),

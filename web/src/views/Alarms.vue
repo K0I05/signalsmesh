@@ -200,7 +200,7 @@ async function remove(r: AlarmRule) {
             <div v-if="a.about" class="hint">{{ a.about.issuer }} · <button type="button" class="link" @click="reading = a.about">Official text</button></div>
           </td>
           <td v-if="hasChildren" class="opt">{{ a.workspaceName }}</td>
-          <td class="nowrap"><span :title="when(a.raisedAt)">{{ ago(a.raisedAt) }}</span><div v-if="a.clearedAt" class="hint" :title="when(a.clearedAt)">cleared {{ ago(a.clearedAt) }}</div></td>
+          <td class="nowrap"><RouterLink :to="{ path: '/replay', query: { at: a.raisedAt, thing: a.resourceId } }" :title="`${when(a.raisedAt)}. Look at that moment in replay.`">{{ ago(a.raisedAt) }}</RouterLink><div v-if="a.clearedAt" class="hint" :title="when(a.clearedAt)">cleared {{ ago(a.clearedAt) }}</div></td>
           <td class="n opt">{{ a.raiseValue ?? '' }}</td>
           <td class="actions">
             <span v-if="a.ackedAt" class="muted" :title="when(a.ackedAt)">acknowledged<template v-if="a.ackedByName"> by {{ a.ackedByName }}</template><span v-if="a.ackNote" class="hint alarm-note">{{ a.ackNote }}</span></span>

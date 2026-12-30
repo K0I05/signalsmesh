@@ -72,6 +72,20 @@ func (s *Store) DeleteFloor(ctx context.Context, buildingID, id string) error {
 	return s.oneFloor(ctx, `DELETE FROM building_floors WHERE resource_id::text = $1 AND id::text = $2`, buildingID, id)
 }
 
+// WithFloors says which of some buildings have floors.
+func (s *Store) WithFloors(ctx context.Context, buildingIDs []string) (map[string]bool, error) {
+	rows, err := s.db.Query(ctx, `SELECT DISTINCT resource_id::text FROM building_floors WHERE resource_id = ANY($1::uuid[])`, uids(buildingIDs))
+	if err != nil {
+		return nil, err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	out := map[string]bool{}
+	for _, id := range ids {
+		out[id] = true
+	}
+	return out, err
+}
+
 func (s *Store) oneFloor(ctx context.Context, sql string, args ...any) error {
 	tag, err := s.db.Exec(ctx, sql, args...)
 	if err != nil {

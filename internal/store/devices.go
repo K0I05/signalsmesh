@@ -340,6 +340,10 @@ func (s *Store) LatestMany(ctx context.Context, resourceIDs, streams []string) (
 	if err != nil {
 		return nil, err
 	}
+	return collectMarked(rows)
+}
+
+func collectMarked(rows pgx.Rows) (map[string]map[string]Point, error) {
 	defer rows.Close()
 	out := map[string]map[string]Point{}
 	for rows.Next() {

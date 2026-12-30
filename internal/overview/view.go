@@ -25,6 +25,19 @@ type Rights struct {
 	Read func(r model.Resource, stream string, at time.Time) bool
 }
 
+// At are the rights to what was at a time: what is shared from a later time on
+// is left out.
+func (r Rights) At(t time.Time) Rights {
+	read := r.Read
+	r.Read = func(res model.Resource, stream string, at time.Time) bool {
+		if at.IsZero() || at.After(t) {
+			at = t
+		}
+		return read(res, stream, at)
+	}
+	return r
+}
+
 // Filter narrows a view. Empty parts do not count.
 type Filter struct {
 	Labels     map[string]string

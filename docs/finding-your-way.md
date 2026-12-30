@@ -35,7 +35,8 @@ If a page looks empty, look there first: you may be in another workspace.
 ## Overview
 
 The first page is a map with everything that has a position, and beside it what needs someone, the most urgent first. Click a
-system, a device or a line in the list to open it. **Summary** shows counts, open alarms and dashboards instead.
+system, a device or a line in the list to open it. **Summary** shows counts, open alarms and dashboards instead, and
+**Replay** takes you [back to any moment](replay.md).
 
 [The map and systems](systems.md) says what the marks mean, and how to filter and save a view.
 

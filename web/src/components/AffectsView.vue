@@ -4,18 +4,18 @@ import { api, type Affects } from '../api'
 import { HIDDEN } from '../relations'
 
 // What trouble with one thing reaches, in the order in which it comes.
-const props = defineProps<{ thing: string; name: string; bump?: number }>()
+const props = defineProps<{ thing: string; name: string; bump?: number; at?: string }>()
 const emit = defineEmits<{ loaded: [ids: string[]]; pick: [id: string] }>()
 const got = ref<Affects>()
 const error = ref('')
 watch(
-  () => [props.thing, props.bump] as const,
-  async ([id], old) => {
+  () => [props.thing, props.bump, props.at] as const,
+  async ([id, , at], old) => {
     if (old && old[0] !== id) got.value = undefined
     error.value = ''
     try {
-      const a = await api.affects(id)
-      if (id !== props.thing) return
+      const a = await api.affects(id, props.at)
+      if (id !== props.thing || at !== props.at) return
       got.value = a
       emit('loaded', a.items.flatMap((x) => (x.id ? [x.id] : [])))
     } catch (e) {
@@ -47,8 +47,8 @@ const source = (id: string | null) => (id === props.thing ? props.name : id ? (n
 <template>
   <p v-if="error" class="error">{{ error }}</p>
   <template v-if="got">
-    <p v-for="c in got.causes" :key="c.id" class="card notice rel-cause">Its alarm is likely because of <b>{{ c.ruleName }}</b> on <button type="button" class="link" @click="emit('pick', c.resourceId)">{{ c.resourceName }}</button>.</p>
-    <p v-if="!got.items.length" class="hint">Nothing depends on it, as far as the relationships say.</p>
+    <p v-for="c in got.causes" :key="c.id" class="card notice rel-cause">Its alarm {{ at ? 'was' : 'is' }} likely because of <b>{{ c.ruleName }}</b> on <button type="button" class="link" @click="emit('pick', c.resourceId)">{{ c.resourceName }}</button>.</p>
+    <p v-if="!got.items.length" class="hint">Nothing {{ at ? 'depended' : 'depends' }} on it, as far as the relationships say.</p>
     <ol v-else class="rel-affects">
       <li v-for="(x, i) in rows" :key="i" :style="{ marginLeft: `${Math.min(x.depth - 1, 6) * 14}px` }">
         <button v-if="x.id" type="button" class="link name" @click="emit('pick', x.id)">{{ x.name }}</button><span v-else class="muted">{{ HIDDEN }}</span>
