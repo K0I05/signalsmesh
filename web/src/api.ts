@@ -720,6 +720,34 @@ export interface FieldReport extends Field {
   credits: Credit[]
 }
 
+// Floods: places where water may reach a road. Heights are in metres.
+export interface FloodSettings {
+  enabled: boolean
+  device: string
+  stream: string
+  reads?: 'level' | 'distance'
+  unit?: string
+  zero?: number
+  road: number
+  watch?: number
+  lead?: number // minutes
+  rain?: { device: string; stream: string; counts?: 'rate' | 'amount' | 'counter' }
+}
+export interface FloodState { time: string; height: number; below: number; rise: number; until?: string; level: number; since: string; better?: string }
+export interface Flood {
+  id: string
+  name: string
+  workspaceId: string
+  setup?: FloodSettings
+  state?: FloodState
+  lost?: boolean
+  rain?: { time: string; h1: number; h6: number; h24: number }
+  problem?: string
+  position?: [number, number]
+}
+export interface FloodEvent { began: string; last: string; ended: boolean; peak: number; peakAt: string; reached?: string; minutes: number; road: number; warned?: string }
+export interface FloodReport extends Flood { names: Record<string, string>; events: FloodEvent[]; pending?: boolean; canEdit: boolean }
+
 // Buildings: when they are open, what runs although they are closed, and their
 // energy.
 export interface BuildingPoint { device: string; stream: string }
@@ -3019,6 +3047,9 @@ export const api = {
   field: (id: string) => request<FieldReport>(`/api/v1/fields/${id}`),
   fieldDaysCsv: (id: string) => requestText(`/api/v1/fields/${id}/days.csv`),
   buildingOptions: () => request<BuildingOptions>('/api/v1/building-options'),
+  floods: (ws: string) => items<Flood>(`/api/v1/floods?workspace=${ws}`),
+  flood: (id: string) => request<FloodReport>(`/api/v1/floods/${id}`),
+  floodEventsCsv: (id: string) => requestText(`/api/v1/floods/${id}/events.csv`),
   buildings: (ws: string) => request<{ items: Building[]; span: number }>(`/api/v1/buildings?workspace=${ws}`),
   building: (id: string) => request<BuildingReport>(`/api/v1/buildings/${id}`),
   floors: (id: string) => request<Floors>(`/api/v1/buildings/${id}/floors`),

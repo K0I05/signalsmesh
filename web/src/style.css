@@ -1562,3 +1562,10 @@ td > .pill { white-space: nowrap; }
 .tenant-who { margin-top: 10px; }
 .link.danger { background: none; color: var(--bad); margin: 0 0 0 8px; }
 .year-file { margin-right: 14px; }
+
+/* Floods */
+.flood-water { fill: none; stroke: #257de0; stroke-width: 2.5; }
+.flood-goes { fill: none; stroke: #257de0; stroke-width: 2.5; stroke-dasharray: 6 5; }
+.flood-high { stroke: var(--warn-line); stroke-dasharray: 3 4; }
+.road-legend .l.goes { border-top-style: dashed; }
+.road-legend .l.high { border-top: 1.5px dashed var(--warn-line); }

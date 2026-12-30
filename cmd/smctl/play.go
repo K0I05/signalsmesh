@@ -39,9 +39,9 @@ type stage struct {
 	floors func(ids map[string]string) map[string][]playFloor
 	// tenants are those of buildings that have none.
 	tenants func(ids map[string]string) map[string][]building.Tenant
-	// Devices in takes get write commands for a number, which set carries out.
+	// Devices in takes get write commands, which set carries out.
 	takes []string
-	set   func(name, stream string, value float64, t time.Time) error
+	set   func(name, stream string, value json.RawMessage, t time.Time) error
 }
 
 func with(m map[string]string, k, v string) map[string]string {
@@ -254,7 +254,7 @@ func playPlace(c *client, slug string, s stage, place map[string]any, every time
 				Name   string
 				Params struct {
 					Stream string
-					Value  *float64
+					Value  json.RawMessage
 				}
 			}
 		}
@@ -267,11 +267,11 @@ func playPlace(c *client, slug string, s stage, place map[string]any, every time
 		for _, x := range got.Items {
 			answer := map[string]any{"ok": true}
 			if x.Name != "write" || x.Params.Value == nil {
-				answer = map[string]any{"ok": false, "error": "it only takes numbers to write"}
-			} else if err := s.set(name, x.Params.Stream, *x.Params.Value, t); err != nil {
+				answer = map[string]any{"ok": false, "error": "it only takes values to write"}
+			} else if err := s.set(name, x.Params.Stream, x.Params.Value, t); err != nil {
 				answer = map[string]any{"ok": false, "error": err.Error()}
 			} else {
-				fmt.Fprintf(stdout, "%s: %s is set to %g\n", name, x.Params.Stream, *x.Params.Value)
+				fmt.Fprintf(stdout, "%s: %s is set to %s\n", name, x.Params.Stream, x.Params.Value)
 			}
 			if err := send("POST", "/api/v1/device/commands/"+x.ID, auth, answer, nil); err != nil {
 				return err

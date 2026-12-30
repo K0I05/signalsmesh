@@ -3,7 +3,7 @@ import type { Alarm, Incident, IncidentAction, IncidentSeverity, IncidentTime } 
 
 export const KINDS: [string, string][] = [
   ['crash', 'Crash'], ['stopped-vehicle', 'Stopped vehicle'], ['wrong-way', 'Wrong-way driver'], ['debris', 'Debris on the road'], ['fire', 'Fire'],
-  ['spill', 'Spill'], ['weather', 'Weather'], ['roadwork', 'Road work'], ['event', 'Planned event'], ['other', 'Other'],
+  ['spill', 'Spill'], ['weather', 'Weather'], ['flooding', 'Flooding'], ['roadwork', 'Road work'], ['event', 'Planned event'], ['other', 'Other'],
 ]
 export const kindName = (k: string) => KINDS.find(([v]) => v === k)?.[1] ?? k.charAt(0).toUpperCase() + k.slice(1).replace(/-/g, ' ')
 
@@ -30,7 +30,7 @@ export function lasted(from: string, to: string | number) {
 // fromAlarm guesses the kind of incident from the alarm it is opened from.
 export function fromAlarm(a: Pick<Alarm, 'ruleName'>) {
   const name = a.ruleName.toLowerCase()
-  const found = ([['wrong-way', /wrong.?way/], ['stopped-vehicle', /stopped/], ['debris', /debris/], ['fire', /fire|smoke/], ['crash', /crash|collision|accident/], ['weather', /ice|snow|fog|wind|flood/]] as const).find(([, re]) => re.test(name))
+  const found = ([['wrong-way', /wrong.?way/], ['stopped-vehicle', /stopped/], ['debris', /debris/], ['fire', /fire|smoke/], ['crash', /crash|collision|accident/], ['flooding', /flood|water/], ['weather', /ice|snow|fog|wind/]] as const).find(([, re]) => re.test(name))
   return found?.[0] ?? 'other'
 }
 

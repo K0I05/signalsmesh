@@ -55,6 +55,7 @@ every setting. Both are in the app as well, under **Help and guides**, and work 
 | [Vehicles](docs/vehicles.md) | trucks on the map, their trips, and when each road was last plowed and salted |
 | [Weather radar](docs/weather-radar.md) | rain and snow on maps, warnings before they reach a road |
 | [Weather alerts](docs/weather-alerts.md) | official alerts of Canada and the US on your roads: alarms, emails, sign messages |
+| [Floods](docs/floods.md) | when water gets onto a road, signs before it does |
 | [Fields and frost](docs/fields-and-frost.md) | which field gets a harmful frost tonight, by crop and growth stage |
 | [Livestock barns](docs/barns.md) | heat stress, stale air, fans, power and water, with a call when a fan stops |
 | [Buildings](docs/buildings.md) | what runs although nobody is there, since when and at what cost, how buildings compare, a page for each tenant, rooms on a drawing, and other temperatures that a second person approves |
@@ -1174,6 +1175,40 @@ The field gets the streams `frost.level` (0 none, 1 advisory, 2 warning, 3 sever
 
 Reading needs membership of the field's workspace. A share of a field shows its streams, not its setup or nights.
 
+### Floods
+
+When water reaches a road, and how high it was before. The [guide](docs/floods.md) says how to use it. A place is an asset with the
+server attribute `flood`. All heights are in metres over one mark, such as the bed of the stream:
+
+```json
+{"enabled": true, "device": "<device>", "stream": "distance", "reads": "distance", "unit": "cm", "zero": 3.5, "road": 2.0,
+ "watch": 1.5, "lead": 30, "rain": {"device": "<device>", "stream": "rain_rate", "counts": "rate"}}
+```
+
+| Setting | |
+| --- | --- |
+| `device`, `stream` | what measures the water, of the same workspace or one inside it |
+| `reads` | `level`, the height of the water, or `distance`, from the sensor down to it |
+| `unit` | `m`, `cm`, `mm`, `ft` or `in` |
+| `zero` | the height at which the sensor hangs, or from which a level counts (0) |
+| `road` | the height at which water reaches the road |
+| `watch` | the height that counts as high water, 0.5 m below the road if left out |
+| `lead` | minutes to warn before the water reaches the road, 5 to 360 (30) |
+| `rain` | a rain gauge; it `counts` as `rate` (mm/h), `amount` (mm since the last reading) or `counter` (mm in all) |
+
+The place gets the streams `flood.level` (0 normal, 1 high water, 2 road at risk, 3 water on the road), `flood.level_name`,
+`flood.height`, `flood.below_road` (negative once over it), `flood.depth` (over the road), `flood.rise` (m/h), `flood.rain_1h` and
+`flood.rain_24h`. Alarm rules, warnings, automations and dashboards can use them.
+
+| | |
+| --- | --- |
+| `GET /api/v1/floods?workspace=` | all places with their state |
+| `GET /api/v1/floods/{id}` | one place with every high water, the newest first |
+| `GET /api/v1/floods/{id}/events.csv` | the high waters for a spreadsheet |
+
+Reading needs membership of the place's workspace. A share of a place shows its streams, not its settings or events. Events are kept for
+ten years.
+
 ### Buildings
 
 What runs although a building is closed, and what its energy costs. The [guide](docs/buildings.md) says how to use it. A building is an
@@ -2085,7 +2120,7 @@ SignalsMesh mark; the logo files (app tile, mark, favicon, maskable icon) are in
 ## Starter packs
 
 Ready-made device types, flows, alarm rules and dashboards ([guide](docs/starter-packs.md)): **environment monitoring**
-(`kind=environment`), **weather station** (`kind=weather-station`), **air quality** (`kind=air-quality`), **water quality** (`kind=water-quality`), **met-ocean** (`kind=met-ocean`, for all three see the [guide](docs/air-water-sea.md)), **road weather** (`kind=road-weather`, with [quality checks](#quality-checks), and a warning before ice where [road forecasts](#road-forecasts) are on), **fields and frost** (`kind=field`, see its [guide](docs/fields-and-frost.md)), **livestock barns** (`kind=barn-climate`, `kind=barn-fan`, `kind=barn-power` and `kind=barn-water`, see its [guide](docs/barns.md)), **highway corridor** (`corridor=...`, see below), **road condition warning** (`kind=message-sign`, `kind=road-weather` and more, see its [guide](docs/warnings.md)), **high wind warning** (`kind=wind-warning`, see [High wind warnings](#high-wind-warnings)), **energy metering** (`kind=energy-meter`, with `grid=north-america` for 120 V), **weather radar** (`kind=road-segment`, see its [guide](docs/weather-radar.md)), **weather alert signs** (the same `site` for a road and its signs, see [Weather alerts](docs/weather-alerts.md#messages-on-signs)), **ice arena** (`kind=brine-pump`, `kind=chiller`, `kind=ice-sensor` and `kind=switchboard`, see [Relationships](docs/relationships.md)), **municipal building** (`kind=building`, see [Buildings](docs/buildings.md)), **heating and ventilation faults** (`kind=air-handler`, `kind=boiler` and `kind=thermostat`, see [Buildings](docs/buildings.md#find-what-is-broken)) and **cold chain**
+(`kind=environment`), **weather station** (`kind=weather-station`), **air quality** (`kind=air-quality`), **water quality** (`kind=water-quality`), **met-ocean** (`kind=met-ocean`, for all three see the [guide](docs/air-water-sea.md)), **road weather** (`kind=road-weather`, with [quality checks](#quality-checks), and a warning before ice where [road forecasts](#road-forecasts) are on), **fields and frost** (`kind=field`, see its [guide](docs/fields-and-frost.md)), **flood warning** (`kind=flood-point` and `kind=water-level`, see its [guide](docs/floods.md)), **livestock barns** (`kind=barn-climate`, `kind=barn-fan`, `kind=barn-power` and `kind=barn-water`, see its [guide](docs/barns.md)), **highway corridor** (`corridor=...`, see below), **road condition warning** (`kind=message-sign`, `kind=road-weather` and more, see its [guide](docs/warnings.md)), **high wind warning** (`kind=wind-warning`, see [High wind warnings](#high-wind-warnings)), **energy metering** (`kind=energy-meter`, with `grid=north-america` for 120 V), **weather radar** (`kind=road-segment`, see its [guide](docs/weather-radar.md)), **weather alert signs** (the same `site` for a road and its signs, see [Weather alerts](docs/weather-alerts.md#messages-on-signs)), **ice arena** (`kind=brine-pump`, `kind=chiller`, `kind=ice-sensor` and `kind=switchboard`, see [Relationships](docs/relationships.md)), **municipal building** (`kind=building`, see [Buildings](docs/buildings.md)), **heating and ventilation faults** (`kind=air-handler`, `kind=boiler` and `kind=thermostat`, see [Buildings](docs/buildings.md#find-what-is-broken)) and **cold chain**
 (`kind=cold-storage`). **Roadside equipment types** only has device types, for message signs, vehicle detectors, traffic counters, ramp meters, street lighting, roadside units, signals, field masters, beacons and cameras. A pack works on every device in the workspace with its label. Install from the
 web app or `smctl packs install cold-chain my-site`.
 
@@ -2180,7 +2215,7 @@ smctl sync pull ./config            # one <slug>.yaml per workspace, ready for G
 smctl sync push ./config --dry-run  # exit code 2 when there are changes
 smctl truck-sim --path "44.65,-63.57 44.70,-63.60"  # plays the GPS tracker of a plow truck
 smctl farm-sim hangar-7 --at 45.10,-64.40  # sets up a small farm and plays its weather station through a frost night
-smctl city-sim hangar-7                    # sets up an ice arena, a town hall and an office tower, and plays a pump that stops and heating that runs all weekend
+smctl city-sim hangar-7                    # sets up a small town and plays a pump that stops, heating that runs all weekend and a flood
 smctl barn-sim hangar-7                    # sets up a small dairy barn on a hot day and plays a fan that stops
 smctl import-thingsboard --url https://tb.example.com --workspace acme --history 720h
 ```
