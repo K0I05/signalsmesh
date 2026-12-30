@@ -13,12 +13,13 @@ import AttributesPanel from './AttributesPanel.vue'
 import Modal from './Modal.vue'
 import PositionEditor from './PositionEditor.vue'
 import RadarPanel from './RadarPanel.vue'
+import RelationPanel from './RelationPanel.vue'
 import StretchPanel from './StretchPanel.vue'
 
 // Everything about one asset: a site, a building, a stretch of road.
 const props = defineProps<{ asset: Device; start?: Tab }>()
 const emit = defineEmits<{ close: []; changed: [] }>()
-const TABS = { readings: 'Readings', position: 'Position', road: 'Road forecast', radar: 'Radar', alerts: 'Weather alerts', attributes: 'Attributes', settings: 'Settings' }
+const TABS = { readings: 'Readings', relations: 'Relationships', position: 'Position', road: 'Road forecast', radar: 'Radar', alerts: 'Weather alerts', attributes: 'Attributes', settings: 'Settings' }
 type Tab = keyof typeof TABS
 const tab = ref<Tab>(props.start ?? 'readings')
 const canEdit = computed(() => hasRole(props.asset.ownerWorkspace, 'editor'))
@@ -116,6 +117,7 @@ async function remove() {
         </tbody>
       </table>
     </template>
+    <RelationPanel v-else-if="tab === 'relations'" :thing="asset" :can-edit="canEdit" :bump="tick" />
     <PositionEditor v-else-if="tab === 'position'" :key="String(canEdit)" :resource-id="asset.id" :labels="asset.labels" :can-edit="canEdit" @saved="emit('changed')" />
     <StretchPanel v-else-if="tab === 'road'" :resource="asset.id" :can-edit="canEdit" :bump="bump + tick" />
     <RadarPanel v-else-if="tab === 'radar'" :resource="asset.id" :can-edit="canEdit" :bump="bump + tick" />

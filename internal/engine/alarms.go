@@ -376,6 +376,14 @@ func (e *Engine) EndShelves(ctx context.Context) error {
 // notifies.
 func (e *Engine) tellPeople(ctx context.Context, tx *store.Store, spec AlarmSpec, ev Event) error {
 	now := e.Now().UTC()
+	if spec.Notify.Webhook == "" && len(spec.Notify.Emails) == 0 {
+		return nil
+	}
+	if ev.Kind == "raised" {
+		if err := e.explain(ctx, tx, &ev); err != nil {
+			return err
+		}
+	}
 	event, err := json.Marshal(ev)
 	if err != nil {
 		return err

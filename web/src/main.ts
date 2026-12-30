@@ -11,6 +11,7 @@ import Flows from './views/Flows.vue'
 import Calculations from './views/Calculations.vue'
 import Automations from './views/Automations.vue'
 import Assets from './views/Assets.vue'
+import Relationships from './views/Relationships.vue'
 import Cameras from './views/Cameras.vue'
 import SignalPage from './views/Signal.vue'
 import Roads from './views/Roads.vue'
@@ -58,6 +59,7 @@ const router = createRouter({
     { path: '/workspaces', component: Workspaces },
     { path: '/devices', component: Devices },
     { path: '/assets', component: Assets },
+    { path: '/relationships', component: Relationships },
     { path: '/cameras', component: Cameras },
     { path: '/roads', component: Roads },
     { path: '/winter', component: Winter },

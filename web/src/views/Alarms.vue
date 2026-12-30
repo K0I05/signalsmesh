@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { api, parseLabels, formatLabels, type Alarm, type AlarmRule, type AlarmSpec, type Incident, type Shelf } from '../api'
-import { SHELF_TIMES, byUrgency } from '../alarm'
+import { SHELF_TIMES, byCause, byUrgency } from '../alarm'
 import { countAlarms } from '../attention'
 import { useWorkspace, when } from '../composables'
 import { ask, confirm, say } from '../dialogs'
 import { OPS, SEVERITIES, SILENT, describeAlarm } from '../flows/alarm'
 import { debounce, useLive } from '../live'
+import { affected } from '../relations'
 import { ago } from '../widgets/format'
 import { hasChildren, hasRole, scope } from '../workspace'
 import AlertDialog from '../components/AlertDialog.vue'
@@ -51,7 +52,12 @@ const found = computed(() => {
       (!unacked.value || !a.ackedAt) &&
       (!q || `${a.ruleName} ${a.resourceName} ${a.workspaceName}`.toLowerCase().includes(q)),
   )
-  return view.value === 'open' ? byUrgency(hits) : hits
+  return view.value === 'open' ? byCause(byUrgency(hits)) : hits
+})
+// The alarms that another one in the list explains, which stand below it.
+const under = computed(() => {
+  const heads = new Set(found.value.map((a) => a.id))
+  return new Set(view.value === 'open' ? found.value.filter((a) => a.cause && heads.has(a.cause.id)).map((a) => a.id) : [])
 })
 const SIZE = 50
 const page = ref(0)
@@ -166,11 +172,13 @@ async function remove(r: AlarmRule) {
     <table class="card">
       <thead><tr><th>Severity</th><th>Device</th><th>Rule</th><th v-if="hasChildren" class="opt">Workspace</th><th>Raised</th><th class="n opt">Value</th><th></th></tr></thead>
       <tbody>
-        <tr v-for="a in found.slice(page * SIZE, (page + 1) * SIZE)" :key="a.id">
+        <tr v-for="a in found.slice(page * SIZE, (page + 1) * SIZE)" :key="a.id" :class="{ 'alarm-under': under.has(a.id) }">
           <td><span class="pill" :class="'sev-' + a.severity">{{ a.severity }}</span></td>
           <td><RouterLink class="name" :to="{ path: '/devices', query: { device: a.resourceId } }">{{ a.resourceName }}</RouterLink></td>
           <td>
             {{ a.ruleName }}<AlarmDoubt :alarm="a" />
+            <div v-if="a.cause" class="hint">Likely because of {{ a.cause.ruleName }} on {{ a.cause.resourceName }}</div>
+            <div v-if="affected(a.affects)" class="hint">Affects <RouterLink :to="{ path: '/relationships', query: { thing: a.resourceId } }" title="Show how they hang together">{{ affected(a.affects) }}</RouterLink></div>
             <div v-if="a.about" class="hint">{{ a.about.issuer }} · <button type="button" class="link" @click="reading = a.about">Official text</button></div>
           </td>
           <td v-if="hasChildren" class="opt">{{ a.workspaceName }}</td>

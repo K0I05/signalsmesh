@@ -19,6 +19,19 @@ type Event struct {
 	Kind  string      `json:"kind"` // raised, cleared
 	Alarm store.Alarm `json:"alarm"`
 	Key   string      `json:"-"` // the same when it is sent again
+	// What the relationships say when it is raised: what it affects, how many
+	// more things there are, and the open alarm that likely explains it.
+	Affects     []string    `json:"affects,omitempty"`
+	AffectsMore int         `json:"affectsMore,omitempty"`
+	Cause       *EventCause `json:"cause,omitempty"`
+}
+
+// EventCause is the open alarm that likely explains another.
+type EventCause struct {
+	AlarmID  string    `json:"alarmId"`
+	Rule     string    `json:"rule"`
+	Resource string    `json:"resource"`
+	RaisedAt time.Time `json:"raisedAt"`
 }
 
 // Notifier delivers alarm events.
@@ -83,6 +96,11 @@ func (n *DefaultNotifier) webhook(ctx context.Context, target string, headers ma
 
 func (n *DefaultNotifier) email(to []string, ev Event) error {
 	subject := fmt.Sprintf("[%s] %s %s on %s", ev.Alarm.Severity, ev.Alarm.RuleName, ev.Kind, ev.Alarm.ResourceName)
+	return SMTPMailer{URL: n.SMTPURL}.Send(Mail{To: to, Subject: subject, Text: ev.text()})
+}
+
+// text is the body of the email about an event.
+func (ev Event) text() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Alarm %s at %s.\nRule: %s\nResource: %s\nSeverity: %s\n",
 		ev.Kind, ev.Alarm.RaisedAt.Format(time.RFC3339), ev.Alarm.RuleName, ev.Alarm.ResourceName, ev.Alarm.Severity)
@@ -92,5 +110,18 @@ func (n *DefaultNotifier) email(to []string, ev Event) error {
 	if ev.Alarm.Suspect {
 		b.WriteString("The quality checks marked this value as suspect.\n")
 	}
-	return SMTPMailer{URL: n.SMTPURL}.Send(Mail{To: to, Subject: subject, Text: b.String()})
+	if ev.Cause != nil {
+		fmt.Fprintf(&b, "Likely because of: %s on %s, since %s\n", ev.Cause.Rule, ev.Cause.Resource, ev.Cause.RaisedAt.Format(time.RFC3339))
+	}
+	if len(ev.Affects) > 0 || ev.AffectsMore > 0 {
+		list := strings.Join(ev.Affects, ", ")
+		switch {
+		case list == "":
+			list = fmt.Sprintf("%d of other workspaces", ev.AffectsMore)
+		case ev.AffectsMore > 0:
+			list += fmt.Sprintf(" and %d more", ev.AffectsMore)
+		}
+		fmt.Fprintf(&b, "Affects: %s\n", list)
+	}
+	return b.String()
 }

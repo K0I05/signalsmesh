@@ -1215,7 +1215,59 @@ export interface Alarm {
   ackedByName?: string
   ackNote?: string
   shelved?: { id: string; until: string; reason: string; setBy: string }
+  silent?: boolean // it says that nothing comes
+  // While it is open: the alarm that likely explains it, and what it affects.
+  cause?: { id: string; ruleName: string; resourceId: string; resourceName: string; severity: string; raisedAt: string }
+  affects?: { names: string[]; more?: number; hidden?: number }
   about?: { source: string; alertId: string; issuer: string; headline?: string; text: string; area: string; until?: string; url?: string } // the official weather alert behind it
+}
+
+// How devices and assets hang together. An end that is not shared with the
+// caller is null.
+export type RelationKind = 'contains' | 'feeds' | 'measures' | 'controls' | 'serves'
+export interface Relation {
+  id: string
+  from: string | null
+  to: string | null
+  kind: RelationKind
+  medium?: string
+  startsAt: string
+  endsAt?: string
+  note?: string
+  canEdit: boolean
+}
+export interface Thing {
+  id: string
+  name: string
+  kind: 'device' | 'asset'
+  type?: string
+  workspaceId: string
+  alarm?: string // the severity of its worst open alarm
+}
+export interface Relations {
+  items: Relation[]
+  things: Record<string, Thing>
+  cut?: boolean
+}
+export interface Affected extends Partial<Omit<Thing, 'kind'>> {
+  via: RelationKind
+  medium?: string
+  from: string | null
+  depth: number
+  partly?: boolean
+}
+export interface Affects {
+  items: Affected[]
+  hidden: number
+  cut: boolean
+  causes: Alarm[]
+}
+export interface RelationSuggestion {
+  from: Thing
+  to: Thing
+  kind: RelationKind
+  medium?: string
+  why: string
 }
 
 export interface Member {
@@ -2453,6 +2505,19 @@ export const api = {
   assets: (labels: Record<string, string> = {}) =>
     items<Device>(`/api/v1/assets?${new URLSearchParams(Object.entries(labels).map(([k, v]) => ['label', `${k}=${v}`]))}`),
   createAsset: (a: { workspaceId: string; name: string; labels?: Record<string, string> }) => post<Device>('/api/v1/assets', a),
+
+  relations: (ws: string, ended = false) => request<Relations>(`/api/v1/relations?workspace=${ws}&ended=${ended}`),
+  relationsOf: (id: string) => request<Relations>(`/api/v1/resources/${id}/relations`),
+  affects: (id: string) => request<Affects>(`/api/v1/resources/${id}/affects`),
+  addRelation: (r: { from: string; to: string; kind: RelationKind; medium?: string; startsAt?: string; endsAt?: string; note?: string }) => post<Relation>('/api/v1/relations', r),
+  updateRelation: (id: string, r: { medium?: string; startsAt?: string; endsAt?: string; note?: string }) =>
+    request<Relation>(`/api/v1/relations/${id}`, { method: 'PATCH', body: JSON.stringify(r) }),
+  deleteRelation: (id: string) => del(`/api/v1/relations/${id}`),
+  relationSuggestions: (ws: string) => request<{ items: RelationSuggestion[]; total: number }>(`/api/v1/relations/suggestions?workspace=${ws}`),
+  refuseRelation: (r: { from: string; to: string; kind: RelationKind }) => post<void>('/api/v1/relations/suggestions/refuse', r),
+  relationsCsv: (ws: string) => requestText(`/api/v1/relations/export.csv?ended=true&workspace=${ws}`),
+  importRelations: (ws: string, csv: string, dryRun: boolean) =>
+    post<{ added: number; same: number; problems: { line: number; text: string }[] }>(`/api/v1/relations/import?workspace=${ws}`, { csv, dryRun }),
 
   deviceTypes: (ws: string) => items<DeviceType>(`/api/v1/workspaces/${ws}/device-types`),
   deviceType: (id: string) => request<DeviceType>(`/api/v1/device-types/${id}`),

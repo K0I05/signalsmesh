@@ -41,6 +41,7 @@ every setting.
 | [Road forecast for a network](docs/road-network.md) | which kilometre freezes first, on a map by the hour |
 | [Winter maintenance](docs/winter-maintenance.md) | when to plow and salt each route, why, and what was done |
 | [Fields and frost](docs/fields-and-frost.md) | which field gets a harmful frost tonight, by crop and growth stage |
+| [Relationships](docs/relationships.md) | what feeds, measures, controls and serves what, what a failure affects, and which alarm explains others |
 | [Air, water and sea](docs/air-water-sea.md) | air quality indexes, river and lake probes, buoys and tide gauges |
 | [Data quality](docs/data-quality.md) | which readings to trust, and what happens with the others |
 | [Data delivery and uptime](docs/data-delivery.md) | monthly figures for a contract: expected and received, feed, outages |
@@ -1160,6 +1161,42 @@ The field gets the streams `frost.level` (0 none, 1 advisory, 2 warning, 3 sever
 
 Reading needs membership of the field's workspace. A share of a field shows its streams, not its setup or nights.
 
+### Relationships
+
+What contains, feeds, measures, controls or serves what. The [guide](docs/relationships.md) says how to use it. A relationship leads from
+one device or asset to another:
+
+```json
+{"from": "<brine pump>", "kind": "feeds", "to": "<ice pad>", "medium": "cooling", "startsAt": "2026-01-05T00:00:00Z"}
+```
+
+| Field | |
+| --- | --- |
+| `kind` | `contains`, `feeds`, `measures`, `controls` or `serves` |
+| `medium` | for `feeds`: `power`, `water`, `air`, `cooling`, `heat`, `gas`, `fuel` or `data`; may be left out |
+| `startsAt`, `endsAt` | when it holds, to the second; from now on if left out |
+| `note` | up to 500 characters |
+
+| | |
+| --- | --- |
+| `GET /api/v1/relations?workspace=` | those with an end in the workspace or inside it, and the things at their ends; `ended=true` with those that are over |
+| `GET /api/v1/resources/{id}/relations` | those of one device or asset |
+| `GET /api/v1/resources/{id}/affects` | what depends on it, in the order in which trouble comes, and the open alarms that likely explain its own |
+| `POST /api/v1/relations` | add one; needs the role editor for both ends |
+| `PATCH`, `DELETE /api/v1/relations/{id}` | change its dates, `medium` or note (`"endsAt": ""` lets it go on), or delete it; needs the role editor for either end |
+| `GET /api/v1/relations/suggestions?workspace=` | guesses from labels and names; `POST .../refuse` keeps one (`from`, `to`, `kind`) from coming back |
+| `GET /api/v1/relations/export.csv?workspace=` | a table with the columns `from,kind,to,medium,starts,ends,note` |
+| `POST /api/v1/relations/import?workspace=` | such a table as `{"csv": "...", "dryRun": true}`, up to 5000 rows and 1 MB, all or none |
+
+An end that is not shared with the caller is `null`. A thing cannot contain itself, also not through others; loops of the other kinds
+are fine. A question follows at most 5000 things. Suggestions read the labels `contains`, `feeds`, `measures`, `controls`, `serves`
+and `in`, `fed_by`, `measured_by`, `controlled_by`, `served_by` with names of other things, and `room`, `zone`, `floor`, `building`, `site`,
+`campus`, `district` and `city` where an asset has that `kind`.
+
+Open alarms in `GET /api/v1/workspaces/{id}/alarms` have `cause` (the open alarm that likely explains it) and `affects`
+(`names`, how many `more`, and how many `hidden` from the caller). Webhooks and emails of a raised alarm have the same as `cause`, `affects`
+and `affectsMore`, with names only from the rule's workspace and those inside it.
+
 ### Weather radar
 
 Maps can show the weather radar of North America, a picture every 6 minutes of the last hour and of about the next one: with the button
@@ -1946,7 +1983,7 @@ SignalsMesh mark; the logo files (app tile, mark, favicon, maskable icon) are in
 ## Starter packs
 
 Ready-made device types, flows, alarm rules and dashboards: **environment monitoring**
-(`kind=environment`), **weather station** (`kind=weather-station`), **air quality** (`kind=air-quality`), **water quality** (`kind=water-quality`), **met-ocean** (`kind=met-ocean`, for all three see the [guide](docs/air-water-sea.md)), **road weather** (`kind=road-weather`, with [quality checks](#quality-checks), and a warning before ice where [road forecasts](#road-forecasts) are on), **fields and frost** (`kind=field`, see its [guide](docs/fields-and-frost.md)), **highway corridor** (`corridor=...`, see below), **road condition warning** (`kind=message-sign`, `kind=road-weather` and more, see its [guide](docs/warnings.md)), **high wind warning** (`kind=wind-warning`, see [High wind warnings](#high-wind-warnings)), **energy metering** (`kind=energy-meter`) and **cold chain**
+(`kind=environment`), **weather station** (`kind=weather-station`), **air quality** (`kind=air-quality`), **water quality** (`kind=water-quality`), **met-ocean** (`kind=met-ocean`, for all three see the [guide](docs/air-water-sea.md)), **road weather** (`kind=road-weather`, with [quality checks](#quality-checks), and a warning before ice where [road forecasts](#road-forecasts) are on), **fields and frost** (`kind=field`, see its [guide](docs/fields-and-frost.md)), **highway corridor** (`corridor=...`, see below), **road condition warning** (`kind=message-sign`, `kind=road-weather` and more, see its [guide](docs/warnings.md)), **high wind warning** (`kind=wind-warning`, see [High wind warnings](#high-wind-warnings)), **energy metering** (`kind=energy-meter`), **ice arena** (`kind=brine-pump`, `kind=chiller`, `kind=ice-sensor` and `kind=switchboard`, see [Relationships](docs/relationships.md)) and **cold chain**
 (`kind=cold-storage`). **Roadside equipment types** only has device types, for message signs, vehicle detectors, traffic counters, ramp meters, street lighting, roadside units, signals, field masters, beacons and cameras. A pack works on every device in the workspace with its label. Install from the
 web app or `smctl packs install cold-chain my-site`.
 
@@ -2041,6 +2078,7 @@ smctl sync pull ./config            # one <slug>.yaml per workspace, ready for G
 smctl sync push ./config --dry-run  # exit code 2 when there are changes
 smctl truck-sim --path "44.65,-63.57 44.70,-63.60"  # plays the GPS tracker of a plow truck
 smctl farm-sim hangar-7 --at 45.10,-64.40  # sets up a small farm and plays its weather station through a frost night
+smctl city-sim hangar-7                    # sets up a small ice arena with its relationships and plays a pump that stops
 smctl import-thingsboard --url https://tb.example.com --workspace acme --history 720h
 ```
 
@@ -2178,6 +2216,9 @@ an alarm, with a note if that helps, or **shelve** it for up to a week with a re
 replaced. A shelf holds for that rule on that device. While it lasts its alarms are not counted, no webhook or email goes out,
 also when it clears and comes back, and they are listed under **Shelved**. When the time is up, or somebody takes it off the
 shelf, an alarm that came up meanwhile and is still on is sent to people after all. Automations that run on alarms run as always.
+
+Where [relationships](#relationships) are known, an open alarm says what it affects, and one that another explains stands right below that
+one. Each still counts and is sent.
 
 ### Wind
 
@@ -2697,6 +2738,7 @@ internal/bacnet      BACnet/IP client (Who-Is, ReadProperty(Multiple), WriteProp
 internal/ntcip       NTCIP client for signs, detectors, counters, ramp meters, weather stations, lighting and roadside units, and test device
 internal/vehicle     trips of vehicles, and their passes over roads
 internal/farm        crops and their limits, frost outlook, wet bulb, degree days
+internal/twin        how devices and assets hang together: what a failure affects, which alarm explains others, suggestions
 internal/tracker     GPS trackers that connect themselves (Teltonika Codec 8 and 8 Extended)
 internal/signalperf  event logs of traffic signals and the measures worked out from them
 internal/onvif       ONVIF client: finding cameras, their pictures and streams, pan, tilt and zoom

@@ -407,7 +407,12 @@ func (s *Server) listAlarms(w http.ResponseWriter, r *http.Request, c *caller) {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": nonNil(as)})
+	out, err := s.explained(r.Context(), c, as)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": out})
 }
 
 // usesSecrets reports whether a rule's notification names a secret. Only

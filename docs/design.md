@@ -106,7 +106,7 @@ Summary of decisions so far (2026-12-20):
    are rows claimed with `SKIP LOCKED` by any server; their state is saved after every step, so retries
    and waits survive restarts. Delivery is at least once: a crash between an action and its save can
    repeat that action. Expressions are a small language of our own, with no loops and no access outside
-   its inputs, instead of embedded JavaScript. Labels stand in for a relation graph. Flows gained calendar
+   its inputs, instead of embedded JavaScript. Labels say what they read; relations came later, see 14. Flows gained calendar
    windows in a time zone and results for the window in progress.)* Left out: direct Kafka, SQS or MQTT
    outputs (use a webhook), using a webhook's reply in later steps, and starting from changes on a device
    that is only read with `from`.
@@ -212,3 +212,10 @@ Summary of decisions so far (2026-12-20):
    move equipment that its owner did not open. A device signs in as `<token of the edge node>~<its ID>`.)*
    Next: exchange between centers (ngTMDD). Signal timing
    stays in the signal controllers.
+14. Relations *(done: five kinds, contains, feeds, measures, controls and serves, between devices and assets, each with a start
+   and an end, so that a later replay knows how things hung together then. Labels stay the way to pick devices; relations are for what
+   follows from what. A question reads the part of the graph that it needs from the database level by level, each thing once, so loops
+   end and the size of the install does not matter. What explains an alarm is worked out when somebody looks and never stored, and it
+   changes neither what is raised nor who is told. Both ends need an editor, and an end that is not shared is there without a name.
+   Suggestions wait for a person. The kinds are close to Brick's, to read and write its models later.)*
+   Next: replay, building templates.
