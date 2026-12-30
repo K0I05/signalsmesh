@@ -1554,3 +1554,10 @@ td > .pill { white-space: nowrap; }
 @media (max-width: 900px) { .floor { grid-template-columns: minmax(0, 1fr); } .floor-side { order: 2; } }
 @media (max-width: 600px) { .floor-room { padding: 1px; } .floor-room small { font-size: 10px; } .floor-room strong { font-size: 13px; } .floor-flags { display: none; } }
 @media print { .floor-plan polygon { print-color-adjust: exact; } }
+.tenant-line { fill: none; stroke-width: 2; }
+.road-legend .tenant-open { border-color: var(--build-on); }
+.road-legend .tenant-closed { border-color: var(--build-off); }
+.tenants-former { font-size: 14px; }
+.tenants-former li { padding: 3px 0; }
+.tenant-who { margin-top: 10px; }
+.link.danger { background: none; color: var(--bad); margin: 0 0 0 8px; }

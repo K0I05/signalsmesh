@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { api, type Building, type BuildingException, type BuildingOptions, type BuildingSettings, type Device } from '../api'
-import { DAYS, KIND } from '../building'
+import { DAYS, FOOT, inBuilding, KIND, meterRow, metersOf, pickStream } from '../building'
 import { say } from '../dialogs'
 import { browserZone } from '../widgets/timerange'
 import { scope } from '../workspace'
+import MeterRows from './MeterRows.vue'
 import Modal from './Modal.vue'
 
 // A new building, or the settings of one.
@@ -12,7 +13,6 @@ const props = defineProps<{ workspace: string; building?: Building; options: Bui
 const emit = defineEmits<{ close: []; saved: [id: string] }>()
 const s = props.building?.setup
 type Num = number | ''
-const FOOT = 0.09290304 // m² in ft²
 
 const name = ref(props.building?.name ?? '')
 const asset = ref('') // one that is there already, instead of a new one
@@ -26,7 +26,7 @@ const hours = ref((s ? (s.hours ?? []) : [{ days: [1, 2, 3, 4, 5], from: '08:30'
 const holidays = ref<string[]>([...(s?.holidays ?? [])])
 const exceptions = ref((s?.exceptions ?? []).map((x) => keyed({ from: x.from, to: x.to, closed: !x.open, open: x.open ?? '09:00', till: x.till ?? '12:00', note: x.note ?? '' })))
 const equipment = ref((s?.equipment ?? []).map((x) => keyed({ device: x.device, stream: x.stream, over: (x.over ?? 0) as Num, kind: x.kind, fuel: x.fuel ?? 'electricity', power: x.power ?? '', unit: x.unit ?? 'kW', rating: (x.rating || '') as Num })))
-const meters = ref((s?.meters ?? []).map((x) => keyed({ device: x.device, stream: x.stream, fuel: x.fuel, unit: x.unit, now: x.now ?? false })))
+const meters = ref((s?.meters ?? []).map(meterRow))
 const room = ref({ device: s?.room?.device ?? '', stream: s?.room?.stream ?? '' })
 const outside = ref({ device: s?.outside?.device ?? '', stream: s?.outside?.stream ?? '' })
 const tariffs = ref<Record<string, { price: Num; unit: string; carbon: Num }>>({})
@@ -66,14 +66,11 @@ watch(asset, async () => {
   const id = props.building?.id || asset.value
   inside.value = new Set(id ? await api.contents(id).catch(() => []) : [])
 }, { immediate: true })
-const groups = computed(() => {
-  const mine = devices.value.filter((d) => inside.value.has(d.id))
-  return mine.length ? [{ name: 'In this building', list: mine }, { name: 'Other devices', list: devices.value.filter((d) => !inside.value.has(d.id)) }] : [{ name: 'Devices', list: devices.value }]
-})
+const groups = computed(() => inBuilding(devices.value, inside.value))
 
 // The streams that a device has, to choose from.
 const streams = ref<Record<string, string[]>>({})
-watch(() => [...equipment.value, ...meters.value, room.value, outside.value].map((x) => x.device).filter(Boolean).join(), async (ids) => {
+watch(() => [...equipment.value, room.value, outside.value].map((x) => x.device).filter(Boolean).join(), async (ids) => {
   const missing = [...new Set(ids.split(','))].filter((id) => id && !streams.value[id])
   if (!missing.length) return
   const rows = await api.latestMany({ devices: missing }).catch(() => [])
@@ -83,14 +80,7 @@ watch(() => [...equipment.value, ...meters.value, room.value, outside.value].map
   guess()
 }, { immediate: true })
 // guess fills in the stream that is meant most likely.
-const pick = (device: string, like: RegExp[]) => {
-  const all = streams.value[device] ?? []
-  for (const r of like) {
-    const hit = all.find((x) => r.test(x))
-    if (hit) return hit
-  }
-  return ''
-}
+const pick = (device: string, like: RegExp[]) => pickStream(streams.value[device] ?? [], like)
 function guess() {
   for (const x of equipment.value) {
     if (!x.device || x.stream) continue
@@ -98,20 +88,12 @@ function guess() {
     x.power ||= pick(x.device, [/^power(_kw)?$/i, /^input$/i])
     if (!x.power && (x.power = pick(x.device, [/^power_w$/i]))) x.unit = 'W'
   }
-  for (const x of meters.value) {
-    if (!x.device || x.stream) continue
-    x.stream = pick(x.device, x.fuel === 'electricity' ? [/kwh|energy/i] : [/volume|total|energy|kwh/i])
-    if (!x.stream && (x.stream = pick(x.device, [/^power/i]))) Object.assign(x, { now: true, unit: /_w$/i.test(x.stream) ? 'W' : 'kW' })
-  }
   for (const x of [room.value, outside.value]) if (x.device && !x.stream) x.stream = pick(x.device, [/^(air_)?temperature$/i, /temp|dry_?bulb/i])
 }
 function moved(x: { device: string; stream: string; power?: string }) {
   x.stream = ''
   if ('power' in x) x.power = ''
   guess()
-}
-function burns(m: { fuel: string; unit: string; now: boolean }) {
-  if (!m.now) m.unit = fuel(m.fuel).units[0]!.id
 }
 const toggle = (days: number[], d: number) => (days.includes(d) ? days.splice(days.indexOf(d), 1) : days.push(d))
 
@@ -132,7 +114,7 @@ async function save() {
       before: f.before, after: f.after, alone: !f.second || undefined,
       equipment: equipment.value.map((x) => ({ device: x.device, stream: x.stream.trim(), over: num(x.over) || undefined, kind: x.kind, fuel: x.fuel, ...(x.power ? { power: x.power, unit: x.unit } : { rating: num(x.rating) }) })),
       room: point(room.value), heatTo: room.value.device ? num(f.heatTo) : undefined, coolTo: room.value.device ? num(f.coolTo) : undefined, outside: point(outside.value),
-      meters: meters.value.map((x) => ({ device: x.device, stream: x.stream.trim(), fuel: x.fuel, unit: x.unit, now: x.now || undefined })),
+      meters: metersOf(meters.value),
       tariffs: Object.fromEntries(Object.entries(tariffs.value).filter(([, t]) => t.price !== '' || t.carbon !== '').map(([id, t]) => [id, { price: num(t.price), unit: t.unit, carbon: num(t.carbon) }])),
     }
     if (!made) {
@@ -227,15 +209,7 @@ async function save() {
 
       <fieldset class="work-part">
         <legend>Meters</legend>
-        <div v-for="(x, i) in meters" :key="x.key" class="build-row">
-          <label>Device <select v-model="x.device" required @change="moved(x)"><option value="" disabled>Choose</option><optgroup v-for="g in groups" :key="g.name" :label="g.name"><option v-for="d in g.list" :key="d.id" :value="d.id">{{ d.name }}</option></optgroup></select></label>
-          <label>Counts <select v-model="x.fuel" @change="burns(x)"><option v-for="f in options.fuels" :key="f.id" :value="f.id">{{ f.name.toLowerCase() }}</option></select></label>
-          <label>Stream <input v-model="x.stream" required :list="`streams-${x.device}`" size="14" /></label>
-          <label>It is <select v-model="x.now" @change="x.unit = x.now ? 'kW' : fuel(x.fuel).units[0]!.id"><option :value="false">a counter that goes up</option><option :value="true">the power at the moment</option></select></label>
-          <label>in <select v-model="x.unit"><template v-if="x.now"><option>kW</option><option>W</option></template><template v-else><option v-for="u in fuel(x.fuel).units" :key="u.id">{{ u.id }}</option></template></select></label>
-          <button type="button" class="link" @click="meters.splice(i, 1)">Remove</button>
-        </div>
-        <p><button type="button" class="link" @click="meters.push(keyed({ device: '', stream: '', fuel: 'electricity', unit: 'kWh', now: false }))">Add meter</button></p>
+        <MeterRows v-model="meters" :groups="groups" :fuels="options.fuels" />
         <label>Temperature outside <select v-model="outside.device" @change="moved(outside)"><option value="">Not measured</option><option v-for="d in devices" :key="d.id" :value="d.id">{{ d.name }}</option></select></label>
         <label v-if="outside.device">Stream <input v-model="outside.stream" required :list="`streams-${outside.device}`" size="14" /></label>
         <p class="hint">Add only the meters where energy comes into the building, not those behind them. With the temperature outside, the server learns what the building usually uses in each weather.</p>

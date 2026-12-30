@@ -37,6 +37,8 @@ type stage struct {
 	setups func(ids map[string]string) map[string]map[string]any
 	// floors are those of buildings that have none.
 	floors func(ids map[string]string) map[string][]playFloor
+	// tenants are those of buildings that have none.
+	tenants func(ids map[string]string) map[string][]building.Tenant
 	// Devices in takes get write commands for a number, which set carries out.
 	takes []string
 	set   func(name, stream string, value float64, t time.Time) error
@@ -202,6 +204,30 @@ func playPlace(c *client, slug string, s stage, place map[string]any, every time
 				}
 				if _, err := c.call("PUT", path+"/"+made.ID+"/picture", "", bytes.NewReader(f.drawing), "image/png"); err != nil {
 					return fmt.Errorf("%s: %w", name, err)
+				}
+			}
+		}
+	}
+	if s.tenants != nil {
+		for name, tenants := range s.tenants(ids) {
+			var have struct {
+				Items   []any
+				CanEdit bool
+			}
+			path := "/api/v1/buildings/" + ids[name] + "/tenants"
+			if err := c.getJSON(path, &have); err != nil {
+				return err
+			}
+			if len(have.Items) > 0 {
+				continue
+			}
+			if !have.CanEdit {
+				fmt.Fprintln(stdout, name+" gets no tenants: only an admin of the workspace can add them.")
+				continue
+			}
+			for _, t := range tenants {
+				if err := send("POST", path, "", t, nil); err != nil {
+					return fmt.Errorf("%s: %w", t.Name, err)
 				}
 			}
 		}

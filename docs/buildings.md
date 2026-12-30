@@ -134,6 +134,43 @@ fan. The 5 % for valves, the durations and the last three rules are our own star
 The list shows for the last 30 whole days what each building lost while closed, its energy per square metre, cost and carbon. Choose what to
 **sort by**. Compare energy per square metre only between buildings of the same **kind**: an arena makes ice, an office does not.
 
+## Tenants
+
+In an office tower most of the energy is used by companies who rent a floor. They rarely see how much, because the bill for the whole tower
+goes to its owner. If a tenant has a **meter of its own**, give it a page that shows its energy and nobody else's.
+
+![The tenants of an office tower with what each of them used, and what is left for lifts, corridors and heating](images/building-tenants.png)
+
+1. Open the building and press **Add a tenant** under **Tenants**. Only an **admin** of the building's workspace can do this, because it lets
+   other people see something.
+2. Enter its **name**, **where** it is, its **floor area** and its **first day**.
+3. Add **its own meters**: only those that count nothing but this tenant.
+4. Choose **who sees its page**: the people of a workspace that belongs to the tenant. If it is not one of yours, find it by its slug. Left
+   out, only the people of the building see the page.
+
+When a tenant moves out, enter its **last day** and add the next one from the day after with the same meter. Each sees its own days only.
+
+**Everything else** in the list is what the building's meters count without those of the tenants: lifts, corridors, shared heating and
+cooling, and floors that have no meter here. It is worked out from days on which all meters have readings.
+
+### What a tenant sees
+
+People of the tenant's workspace open **Buildings** and find it under **What you rent**.
+
+![The page of a design studio: something uses 6 kW all night since the middle of the month](images/building-tenant.png)
+
+- What it used in the last 30 days, the cost at the building's prices, and how much of that was while the building was closed.
+- Whether that is more than usual in the same weather, with the same rules as [for a building](#is-it-more-than-usual).
+- Its usual power **over the day**. What is left at night never rests: servers, fridges, or something that somebody forgot.
+- Each month, and all days or months as a CSV file.
+
+A tenant does **not** see other tenants, what the whole building uses, devices, equipment, rooms, or days before its first and after its last.
+It can change nothing. A viewer role in its own workspace is enough.
+
+The figures are **not a bill**. A share of the lifts and the shared heating is not in them, nor are fixed fees. Whether you may charge
+tenants by such a meter depends on the law where you are. In Canada a meter that decides what a tenant pays has to be of an approved type,
+verified and sealed ([Measurement Canada](https://ised-isde.canada.ca/site/measurement-canada/en/laws-and-requirements/information-attribution-and-use-revenue-meters-under-electricity-and-gas-inspection-act)).
+
 ## Is it more than usual?
 
 ![Energy of the town hall for each day of three months, with the line of what is usual](images/building-energy.png)
@@ -176,10 +213,14 @@ smctl packs install hvac-faults my-workspace
 smctl city-sim my-workspace
 ```
 
-[`smctl city-sim`](relationships.md#try-it-without-an-arena) sets up the arena and the town hall of these pictures with 100 days of readings.
+[`smctl city-sim`](relationships.md#try-it-without-an-arena) sets up the arena, the town hall and the office tower of these pictures with 100
+days of readings.
 The heating and the ventilation of the town hall have been running through the weekends for three weeks. Its ventilation heats and cools at the
 same time, and the heater of the clerk's office is broken. Its thermostats take setpoints: ask for 21 °C in the council chamber, have a second
 user approve it, and watch the room get warm in half an hour.
+
+The tower has five tenants and one who moved out. To see the page as a tenant does, make a workspace for it, invite a second user there, and
+choose that workspace under **Who sees its page**.
 
 ## Where the figures come from
 
@@ -200,4 +241,6 @@ user approve it, and watch the room get warm in half an hour.
 - A meter reading that arrives more than two days late is only counted after you save the settings again.
 - In a time zone with a half hour, like Newfoundland, hours are sorted into open and closed exactly, but the picture of the week is half an
   hour off.
-- People outside the workspace of a building do not see its energy, also when the building is shared with them.
+- People outside the workspace of a building do not see its energy, also when the building is shared with them. Tenants see
+  [their own](#tenants).
+- It does not split the energy of lifts, corridors and shared heating between tenants, and writes no bills.

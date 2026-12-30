@@ -1,25 +1,28 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { api, type Building, type BuildingOptions } from '../api'
-import { against, amount, carbon, kwh, money, says, signed } from '../building'
+import { api, type Building, type BuildingOptions, type TenancyItem } from '../api'
+import { against, amount, carbon, dayName, kwh, money, says, signed } from '../building'
 import { useWorkspace } from '../composables'
 import { hasChildren, hasRole, nameOf } from '../workspace'
 import BuildingPanel from '../components/BuildingPanel.vue'
 import BuildingSetup from '../components/BuildingSetup.vue'
 import PageHead from '../components/PageHead.vue'
+import TenancyPanel from '../components/TenancyPanel.vue'
 
-// All buildings side by side, and one of them.
+// All buildings side by side, one of them, or what somebody rents in one.
 const route = useRoute()
 const router = useRouter()
 const list = ref<Building[]>()
+const rented = ref<TenancyItem[]>([])
 const span = ref(30)
 const options = ref<BuildingOptions>()
 let run = 0
 const { current, error, ready, canEdit, reload } = useWorkspace(async (ws) => {
   const mine = ++run
-  const got = await api.buildings(ws)
+  const [got, rents] = await Promise.all([api.buildings(ws), api.tenancies(ws)])
   if (mine !== run) return
+  rented.value = rents
   list.value = got.items
   span.value = got.span
 })
@@ -59,6 +62,7 @@ const total = computed(() => {
 })
 
 const id = computed(() => (typeof route.query.building === 'string' ? route.query.building : ''))
+const tenancy = computed(() => (typeof route.query.tenancy === 'string' ? route.query.tenancy : ''))
 const one = computed(() => list.value?.find((b) => b.id === id.value))
 const adding = ref(false)
 const editing = ref(false)
@@ -72,7 +76,12 @@ function saved(building: string) {
 </script>
 
 <template>
-  <template v-if="id">
+  <template v-if="tenancy">
+    <p class="winter-back"><RouterLink to="/buildings">‹ All buildings</RouterLink></p>
+    <p v-if="error" class="error" role="alert">{{ error }}</p>
+    <TenancyPanel v-if="options" :key="tenancy" :tenancy="tenancy" :fuels="options.fuels" />
+  </template>
+  <template v-else-if="id">
     <p class="winter-back"><RouterLink to="/buildings">‹ All buildings</RouterLink></p>
     <PageHead :title="one?.name ?? 'Building'">
       <template v-if="one">{{ typeName(one) }}{{ one.setup?.area ? `, ${amount(one.setup.area)} m²` : '' }}</template>
@@ -120,13 +129,26 @@ function saved(building: string) {
       <p class="hint">Figures are for the last {{ span }} whole days. Lost is what equipment used while its building was closed, except when it kept the building from getting too cold or too warm.</p>
     </template>
     <p v-else-if="!ready" class="empty">Loading…</p>
-    <section v-else class="card start">
+    <section v-else-if="!rented.length" class="card start">
       <h2>Find the heating that runs all weekend</h2>
       <p>Say when a town hall, an arena or a library is open, and which equipment should rest when it is not. The server compares both all the time: it says what runs although nobody is there, since when, what that costs and which schedule is wrong.</p>
       <p>With the meters added, it compares your buildings by floor area, cost and carbon, and each one with its own past in the same weather. It only watches: it switches nothing off.</p>
       <button v-if="canEdit" type="button" :disabled="!options" @click="adding = true">Add the first building</button>
       <p v-else class="hint">An editor of this workspace can add buildings.</p>
     </section>
+    <template v-if="rented.length">
+      <h2>{{ list?.length ? 'Rented in other buildings' : 'What you rent' }}</h2>
+      <table class="card">
+        <thead><tr><th>Tenant</th><th>Building</th><th class="opt">Where</th><th class="opt">Since</th></tr></thead>
+        <tbody>
+          <tr v-for="t in rented" :key="t.id" class="clickable" @click="router.push({ query: { tenancy: t.id } })">
+            <td><RouterLink class="name" :to="{ query: { tenancy: t.id } }" @click.stop>{{ t.name }}</RouterLink></td><td>{{ t.building }}</td><td class="opt">{{ t.place }}</td>
+            <td class="opt">{{ dayName(t.starts, { year: 'numeric', month: 'short', day: 'numeric' }) }}<small v-if="t.ends" class="sub">until {{ dayName(t.ends, { year: 'numeric', month: 'short', day: 'numeric' }) }}</small></td>
+          </tr>
+        </tbody>
+      </table>
+      <p class="hint">What you used on your own days. The rest of the building stays with the people who run it.</p>
+    </template>
     <BuildingSetup v-if="adding && options" :workspace="current" :options="options" @close="adding = false" @saved="saved" />
   </template>
 </template>

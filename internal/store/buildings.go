@@ -142,7 +142,7 @@ func (s *Store) BuildingUse(ctx context.Context, id string, from, to time.Time) 
 // SetBuilding keeps how far a building is worked out, and some of its days.
 // seen is Due as it was read: if someone changed the settings meanwhile, it
 // stays due and begins again.
-func (s *Store) SetBuilding(ctx context.Context, x Building, days []building.DayUse, seen time.Time) error {
+func (s *Store) SetBuilding(ctx context.Context, x Building, days []building.DayUse, tenants map[string][]building.DayUse, seen time.Time) error {
 	return s.InTx(ctx, func(tx *Store) error {
 		if err := holds(ctx, tx.db); err != nil {
 			return err
@@ -153,11 +153,13 @@ func (s *Store) SetBuilding(ctx context.Context, x Building, days []building.Day
 			}
 			return &t
 		}
-		if _, err := tx.db.Exec(ctx, `INSERT INTO buildings AS b (resource_id, due, filled, checked, said, note)
+		var still bool
+		if err := tx.db.QueryRow(ctx, `INSERT INTO buildings AS b (resource_id, due, filled, checked, said, note)
 			VALUES ($1::uuid, $2, $3, nullif($4, '')::date, $5, $6)
 			ON CONFLICT (resource_id) DO UPDATE SET due = CASE WHEN b.due = $7 THEN EXCLUDED.due ELSE b.due END,
-				filled = CASE WHEN b.due = $7 THEN EXCLUDED.filled END, checked = EXCLUDED.checked, said = EXCLUDED.said, note = EXCLUDED.note`,
-			uid(x.ID), x.Due, some(x.Filled), x.Checked, some(x.Said), x.Note, seen); err != nil {
+				filled = CASE WHEN b.due = $7 THEN EXCLUDED.filled END, checked = EXCLUDED.checked, said = EXCLUDED.said, note = EXCLUDED.note
+			RETURNING b.due = $2`,
+			uid(x.ID), x.Due, some(x.Filled), x.Checked, some(x.Said), x.Note, seen).Scan(&still); err != nil {
 			return mapErr(err)
 		}
 		for _, d := range days {
@@ -168,7 +170,10 @@ func (s *Store) SetBuilding(ctx context.Context, x Building, days []building.Day
 				return mapErr(err)
 			}
 		}
-		return nil
+		if !still {
+			return nil // a tenant may have other meters now
+		}
+		return tx.setTenantDays(ctx, x.ID, tenants)
 	})
 }
 
@@ -247,6 +252,9 @@ func (s *Store) DayMeans(ctx context.Context, p building.Point, tz string, from,
 // PruneBuildings deletes days and hours that are too old.
 func (s *Store) PruneBuildings(ctx context.Context, now time.Time) error {
 	if _, err := s.db.Exec(ctx, `DELETE FROM building_hours WHERE hour < $1`, now.AddDate(0, 0, -BuildingHours)); err != nil {
+		return err
+	}
+	if _, err := s.db.Exec(ctx, `DELETE FROM tenant_days WHERE day < $1`, now.AddDate(0, 0, -BuildingDays)); err != nil {
 		return err
 	}
 	_, err := s.db.Exec(ctx, `DELETE FROM building_days WHERE day < $1`, now.AddDate(0, 0, -BuildingDays))
