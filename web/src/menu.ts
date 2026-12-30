@@ -15,6 +15,7 @@ export const MENU: { title: string; pages: Page[] }[] = [
       { to: '/dashboards', name: 'Dashboards', icon: 'dashboards', also: 'charts tiles maps' },
       { to: '/devices', name: 'Devices', icon: 'devices', also: 'sensors streams attributes commands' },
       { to: '/assets', name: 'Assets', icon: 'assets', also: 'sites roads segments buildings map position' },
+      { to: '/relationships', name: 'Relationships', icon: 'relations', also: 'digital twin contains feeds measures controls serves affects cause topology dependencies building floor room graph diagram import export' },
       { to: '/cameras', name: 'Cameras', icon: 'cameras', also: 'pictures images photos snapshots' },
       { to: '/roads', name: 'Road forecast', icon: 'road', also: 'ice snow winter weather temperature highway stretches salt import geojson' },
       { to: '/weather', name: 'Weather alerts', icon: 'weather', also: 'warnings watches advisories official environment canada nws storm freezing rain snow wind radar settings source' },

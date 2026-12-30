@@ -42,6 +42,9 @@ sent. When the time is up and the fault is still there, people are told after al
 
 ![Shelving an alarm](images/shelve.png)
 
+If you say how your equipment hangs together, an alarm names what it affects, and those that it explains stand below it. See
+[Relationships](relationships.md).
+
 ## The operator log
 
 **Operator log** keeps what happened in order: alarms, commands with who sent them and why, tags, and what people write.

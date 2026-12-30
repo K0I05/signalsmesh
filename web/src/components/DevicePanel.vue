@@ -19,6 +19,7 @@ import CameraPanel from './CameraPanel.vue'
 import ForecastPanel from './ForecastPanel.vue'
 import AlertPanel from './AlertPanel.vue'
 import RadarPanel from './RadarPanel.vue'
+import RelationPanel from './RelationPanel.vue'
 import LightingPanel from './LightingPanel.vue'
 import PicturesPanel from './PicturesPanel.vue'
 import QualityPanel from './QualityPanel.vue'
@@ -40,7 +41,7 @@ const error = ref('')
 const loading = ref(true)
 // Kinds of devices that stand outside, where rain matters.
 const OUTSIDE = ['road-weather', 'weather-station', 'message-sign', 'camera', 'beacon', 'vehicle-detector']
-const TABS = { readings: 'Readings', connection: 'Connection', quality: 'Quality', calibration: 'Calibration', pictures: 'Pictures', attributes: 'Attributes', commands: 'Commands', sign: 'Sign', beacon: 'Beacon', wind: 'Wind warning', ramp: 'Ramp meter', station: 'Station', forecast: 'Road forecast', radar: 'Radar', alerts: 'Weather alerts', lighting: 'Lighting', roadside: 'Roadside unit', signal: 'Signal', master: 'Signals', settings: 'Settings' }
+const TABS = { readings: 'Readings', connection: 'Connection', relations: 'Relationships', quality: 'Quality', calibration: 'Calibration', pictures: 'Pictures', attributes: 'Attributes', commands: 'Commands', sign: 'Sign', beacon: 'Beacon', wind: 'Wind warning', ramp: 'Ramp meter', station: 'Station', forecast: 'Road forecast', radar: 'Radar', alerts: 'Weather alerts', lighting: 'Lighting', roadside: 'Roadside unit', signal: 'Signal', master: 'Signals', settings: 'Settings' }
 type Tab = keyof typeof TABS
 const tab = ref<Tab>(props.start ?? 'readings')
 // Tabs that only some devices have.
@@ -260,6 +261,7 @@ async function remove() {
       </table>
     </template>
 
+    <RelationPanel v-else-if="tab === 'relations'" :thing="device" :can-edit="canEdit" :bump="tick" />
     <QualityPanel v-else-if="tab === 'quality'" :device="device.id" :bump="attrBump + tick" :unit-of="unitOf" />
     <CalibrationPanel v-else-if="tab === 'calibration'" :device="device.id" :streams="streams" :unit-of="unitOf" />
     <template v-else-if="tab === 'pictures'">

@@ -131,6 +131,8 @@ type Alarm struct {
 	// Unsure is set while the newest reading of an open alarm is bad, so that
 	// nobody can tell whether it is over.
 	Unsure bool `json:"unsure,omitempty"`
+	// Silent is set for alarms that say that a device sends nothing.
+	Silent bool `json:"silent,omitempty"`
 	// About is set for alarms of official weather alerts.
 	About *AlarmAbout `json:"about,omitempty"`
 }
@@ -158,7 +160,7 @@ type AlarmShelf struct {
 const alarmSelect = `SELECT a.id::text, a.rule_id::text, r.name, a.workspace_id::text, w.name, a.resource_id::text, res.name,
 	a.severity, a.raised_at, a.raise_value, a.suspect, a.cleared_at, a.acked_at, a.acked_by::text, COALESCE(au.email, ''), a.ack_note,
 	sh.id::text, sh.until, sh.reason, sh.set_by_name,
-	a.cleared_at IS NULL AND r.spec->'condition'->>'op' <> 'silent' AND COALESCE(l.mark = 2, false), a.about
+	a.cleared_at IS NULL AND r.spec->'condition'->>'op' <> 'silent' AND COALESCE(l.mark = 2, false), COALESCE(r.spec->'condition'->>'op' = 'silent', false), a.about
 	FROM alarms a JOIN alarm_rules r ON r.id = a.rule_id JOIN resources res ON res.id = a.resource_id JOIN workspaces w ON w.id = a.workspace_id
 	LEFT JOIN users au ON au.id = a.acked_by
 	LEFT JOIN alarm_shelves sh ON sh.rule_id = a.rule_id AND sh.resource_id = a.resource_id AND sh.until > now() AND a.cleared_at IS NULL
@@ -170,7 +172,7 @@ func scanAlarm(r pgx.Row) (Alarm, error) {
 	var until *time.Time
 	err := r.Scan(&a.ID, &a.RuleID, &a.RuleName, &a.WorkspaceID, &a.WorkspaceName, &a.ResourceID, &a.ResourceName,
 		&a.Severity, &a.RaisedAt, &a.RaiseValue, &a.Suspect, &a.ClearedAt, &a.AckedAt, &a.AckedBy, &a.AckedByName, &a.AckNote,
-		&id, &until, &reason, &by, &a.Unsure, &a.About)
+		&id, &until, &reason, &by, &a.Unsure, &a.Silent, &a.About)
 	if err == nil && id != nil {
 		a.Shelved = &AlarmShelf{ID: *id, Until: *until, Reason: *reason, SetBy: *by}
 	}
@@ -189,6 +191,15 @@ func (s *Store) OpenAlarms(ctx context.Context, ruleID string) (map[string]Alarm
 		out[a.ResourceID] = a
 	}
 	return out, err
+}
+
+// OpenAlarmsOn returns the uncleared alarms on some devices and assets.
+func (s *Store) OpenAlarmsOn(ctx context.Context, ids []string) ([]Alarm, error) {
+	rows, err := s.db.Query(ctx, alarmSelect+`WHERE a.resource_id = ANY($1::uuid[]) AND a.cleared_at IS NULL ORDER BY a.raised_at, a.id`, uids(ids))
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Alarm, error) { return scanAlarm(r) })
 }
 
 // RaiseAlarm opens an alarm, which suspect says a suspect reading raised;

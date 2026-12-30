@@ -1,0 +1,64 @@
+apiVersion: signalsmesh/v1
+# How the equipment hangs together is on the page Relationships; see docs/relationships.md.
+# The limits are a start. Set them to what your ice maker keeps.
+deviceTypes:
+- name: Brine pump
+  description: Pump that sends cold brine under the ice.
+  spec:
+    strict: false
+    streams:
+    - {name: running, type: number}
+    - {name: power, type: number, unit: kW}
+    - {name: flow, type: number, unit: L/s}
+- name: Chiller
+  description: Refrigeration plant that cools the brine.
+  spec:
+    strict: false
+    streams:
+    - {name: running, type: number}
+    - {name: power, type: number, unit: kW}
+    - {name: brine_temperature, type: number, unit: "°C"}
+- name: Ice sensor
+  description: Temperature of the ice surface, from a probe or an infrared sensor above it.
+  spec:
+    strict: false
+    streams:
+    - {name: ice_temperature, type: number, unit: "°C"}
+alarmRules:
+- name: Brine pump has stopped
+  spec:
+    source: {labels: {kind: brine-pump}, stream: running}
+    condition: {op: eq, value: 0}
+    severity: critical
+- name: Chiller has stopped
+  spec:
+    source: {labels: {kind: chiller}, stream: running}
+    condition: {op: eq, value: 0}
+    severity: critical
+- name: Ice is too warm
+  spec:
+    source: {labels: {kind: ice-sensor}, stream: ice_temperature}
+    condition: {op: gt, value: -3.5}
+    for: 1m
+    severity: major
+- name: Power is out
+  spec:
+    source: {labels: {kind: switchboard}, stream: voltage}
+    condition: {op: lt, value: 90}
+    severity: critical
+- name: Refrigeration does not report
+  spec:
+    source: {labels: {plant: refrigeration}, stream: running}
+    condition: {op: silent}
+    for: 10m
+    severity: major
+dashboards:
+- name: Ice arena
+  spec:
+    range: 6h
+    widgets:
+    - {id: ice, type: chart, title: Ice surface, x: 0, y: 0, w: 8, h: 4, source: {labels: {kind: ice-sensor}}, streams: [ice_temperature]}
+    - {id: alarms, type: alarms, title: Open alarms, x: 8, y: 0, w: 4, h: 4, source: {}}
+    - {id: brine, type: chart, title: Brine, x: 0, y: 4, w: 6, h: 3, source: {labels: {kind: chiller}}, streams: [brine_temperature]}
+    - {id: flow, type: chart, title: Brine flow, x: 6, y: 4, w: 6, h: 3, source: {labels: {kind: brine-pump}}, streams: [flow]}
+    - {id: plant, type: table, title: Refrigeration, x: 0, y: 7, w: 12, h: 3, source: {labels: {plant: refrigeration}}, streams: [running, power, flow, brine_temperature]}
