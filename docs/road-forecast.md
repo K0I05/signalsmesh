@@ -3,7 +3,7 @@
 A road weather station tells how the road is now. With this, the server also works out every hour how it will be: how cold the
 road gets, whether water, ice, snow or frost lies on it, how much grip that leaves, and how sure that is.
 
-![The road forecast of a station: ice is likely from the afternoon on](images/forecast.png)
+![The road forecast of a station: ice is likely in about an hour](images/forecast.png)
 
 The places and readings in these pictures are made up.
 
