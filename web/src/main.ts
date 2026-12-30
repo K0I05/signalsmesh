@@ -19,6 +19,7 @@ import Winter from './views/Winter.vue'
 import Buildings from './views/Buildings.vue'
 import Fields from './views/Fields.vue'
 import Floods from './views/Floods.vue'
+import Parking from './views/Parking.vue'
 import Signals from './views/Signals.vue'
 import Alarms from './views/Alarms.vue'
 import Calibrations from './views/Calibrations.vue'
@@ -68,6 +69,7 @@ const router = createRouter({
     { path: '/winter', component: Winter },
     { path: '/fields', component: Fields },
     { path: '/floods', component: Floods },
+    { path: '/parking', component: Parking },
     { path: '/buildings', component: Buildings },
     { path: '/signals', component: Signals },
     { path: '/signals/:id', component: SignalPage },

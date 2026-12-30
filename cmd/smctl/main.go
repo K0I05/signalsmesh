@@ -50,7 +50,7 @@ Usage:
   smctl farm-sim WORKSPACE --at lat,lon [--low-in 9h] [--low -0.5] [--days 30] [--tz ZONE]
                                             set up a small farm with four fields and play its weather station through a frost night
   smctl city-sim WORKSPACE [--at lat,lon] [--stop-in 3m] [--stop-for 20m] [--storm-in 10m]
-                                            set up a small town with an arena, buildings and a brook, and play a pump that stops and a flood
+                                            set up a small town with an arena, buildings, a brook and parking, and play a pump that stops and a flood
   smctl barn-sim WORKSPACE [--at lat,lon] [--stop-in 3m] [--stop-for 25m]
                                             set up a small dairy barn and play a hot day on which a fan stops
   smctl phone-sim [--listen 127.0.0.1:8290] [--absent +19025550101,...]

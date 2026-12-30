@@ -853,6 +853,46 @@ export interface Flood {
 export interface FloodEvent { began: string; last: string; ended: boolean; peak: number; peakAt: string; reached?: string; minutes: number; road: number; warned?: string }
 export interface FloodReport extends Flood { names: Record<string, string>; events: FloodEvent[]; pending?: boolean; canEdit: boolean }
 
+// Parking: streets and lots, how full they are and usually are.
+export interface ParkingSettings {
+  enabled: boolean
+  spaces: number
+  counts: 'spaces' | 'gates' | 'taken' | 'free'
+  sensors?: Record<string, string> // labels
+  device?: string
+  stream?: string
+  gates?: { device: string; stream: string; out?: boolean }[]
+  counted?: { at: string; taken: number }
+  almost?: number // % taken
+  full?: number
+  limit?: number // minutes
+  from?: string
+  to?: string
+  days?: number[] // 1 is Monday
+  tz?: string
+}
+export interface ParkingState { time: string; taken: number; known: number; free: number; used: number; level: number; since: string; silent?: number; over?: number; kinds?: Record<string, { free: number; known: number }> }
+export interface Parking {
+  id: string
+  name: string
+  workspaceId: string
+  setup?: ParkingSettings
+  state?: ParkingState
+  problem?: string
+  position?: [number, number]
+}
+export interface ParkingSpace { id: string; name: string; kind?: string; taken?: boolean; since?: string; seen?: string; until?: string; position?: [number, number] }
+export interface ParkingUsual { used: number; full: number; days: number } // % taken, and % of the time full
+export interface ParkingHour { hour: string; used: number; full: number; known: number; came: number }
+export interface ParkingReport extends Parking {
+  names: Record<string, string>
+  spaces: ParkingSpace[]
+  week: (ParkingUsual | null)[][] // from Monday, by hour
+  hours: ParkingHour[]
+  pending?: boolean
+  canEdit: boolean
+}
+
 // Buildings: when they are open, what runs although they are closed, and their
 // energy.
 export interface BuildingPoint { device: string; stream: string }
@@ -3160,6 +3200,9 @@ export const api = {
   floods: (ws: string) => items<Flood>(`/api/v1/floods?workspace=${ws}`),
   flood: (id: string) => request<FloodReport>(`/api/v1/floods/${id}`),
   floodEventsCsv: (id: string) => requestText(`/api/v1/floods/${id}/events.csv`),
+  parkings: (ws: string) => items<Parking>(`/api/v1/parkings?workspace=${ws}`),
+  parking: (id: string) => request<ParkingReport>(`/api/v1/parkings/${id}`),
+  parkingHoursCsv: (id: string) => requestText(`/api/v1/parkings/${id}/hours.csv`),
   buildings: (ws: string) => request<{ items: Building[]; span: number }>(`/api/v1/buildings?workspace=${ws}`),
   building: (id: string) => request<BuildingReport>(`/api/v1/buildings/${id}`),
   floors: (id: string) => request<Floors>(`/api/v1/buildings/${id}/floors`),

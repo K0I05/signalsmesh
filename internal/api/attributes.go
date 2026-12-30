@@ -13,6 +13,7 @@ import (
 	"github.com/K0I05/signalsmesh/internal/farm"
 	"github.com/K0I05/signalsmesh/internal/flood"
 	"github.com/K0I05/signalsmesh/internal/model"
+	"github.com/K0I05/signalsmesh/internal/parking"
 	"github.com/K0I05/signalsmesh/internal/store"
 	"github.com/K0I05/signalsmesh/internal/vehicle"
 	"github.com/K0I05/signalsmesh/internal/winter"
@@ -130,6 +131,12 @@ func (s *Server) saveAttributes(w http.ResponseWriter, r *http.Request, id, scop
 	if scope == store.ScopeServer {
 		if raw, ok := values[building.SetupKey]; ok {
 			if _, err := building.ParseSetup(raw); err != nil {
+				writeError(w, http.StatusBadRequest, err.Error())
+				return false
+			}
+		}
+		if raw, ok := values[parking.SetupKey]; ok {
+			if _, err := parking.ParseSetup(raw); err != nil {
 				writeError(w, http.StatusBadRequest, err.Error())
 				return false
 			}

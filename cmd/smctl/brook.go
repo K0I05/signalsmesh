@@ -41,8 +41,7 @@ type storm struct {
 
 type brookPlay struct {
 	storms []storm // the one that is played first
-	shown  string  // on the sign
-	until  time.Time
+	sign   simSign
 }
 
 func newBrook(now, from time.Time) *brookPlay {
@@ -93,20 +92,29 @@ func (b *brookPlay) at(t time.Time) map[string]map[string]any {
 	h, rain := b.height(t)
 	wave := 0.006 * math.Sin(float64(t.Unix())/47)
 	round := func(v float64, p float64) float64 { return math.Round(v*p) / p }
-	text, left := "", 0.0
-	if t.Before(b.until) {
-		text, left = b.shown, math.Ceil(b.until.Sub(t).Minutes())
-	}
 	return map[string]map[string]any{
 		"Mill Brook level":      {"distance": round((brookHangs-h-wave)*100, 10), "battery": 91},
 		"Mill Brook rain gauge": {"rain_rate": round(rain, 10), "battery": 88},
 		"Station Street level":  {"level": round(0.08+(h-brookCalm)*0.16+wave/3, 1000), "battery": 95},
-		brookSign:               {"message": text, "minutes_left": left},
+		brookSign:               b.sign.at(t),
 	}
 }
 
+// simSign is a message sign.
+type simSign struct {
+	shown string
+	until time.Time
+}
+
+func (b *simSign) at(t time.Time) map[string]any {
+	if !t.Before(b.until) {
+		return map[string]any{"message": "", "minutes_left": 0.0}
+	}
+	return map[string]any{"message": b.shown, "minutes_left": math.Ceil(b.until.Sub(t).Minutes())}
+}
+
 // show puts a message on the sign, or takes it down.
-func (b *brookPlay) show(stream string, value json.RawMessage, t time.Time) error {
+func (b *simSign) show(stream string, value json.RawMessage, t time.Time) error {
 	var m struct {
 		Text    string
 		Minutes float64

@@ -876,6 +876,7 @@ td > .pill { white-space: nowrap; }
 .lanes .narrow { width: 16px; font-size: 11px; }
 .form .work-part { display: block; flex: 1 1 100%; min-width: 0; border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px 14px; margin: 0; }
 .work-part > .hint { margin: 0 0 6px; }
+.work-part > label + .hint { margin-top: 6px; }
 .form .work-part > label { margin-top: 10px; }
 .work-part > .lanes { display: inline-flex; }
 .work-part select { font-size: 14px; }
@@ -1580,6 +1581,23 @@ td > .pill { white-space: nowrap; }
 .tenant-who { margin-top: 10px; }
 .link.danger { background: none; color: var(--bad); margin: 0 0 0 8px; }
 .year-file { margin-right: 14px; }
+
+/* Parking */
+.leaflet-marker-icon.park-pin { display: grid; place-items: center; border: 2px solid #fff; border-radius: 8px; color: #fff; font-size: 14px; font-weight: 700; line-height: 1; box-shadow: 0 1px 4px rgb(0 0 0 / 45%); }
+.park-spaces { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.park-spaces li { padding: 8px 10px; border: 1px solid var(--line); border-left: 5px solid var(--line-strong); border-radius: 6px; background: var(--surface); font-size: 14px; min-width: 0; }
+.park-spaces li.free { border-left-color: #2e9e5b; }
+.park-spaces li.taken { border-left-color: #257de0; }
+.park-spaces li.over { border-left-color: var(--bad); background: var(--bad-soft); }
+.park-spaces :is(a, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.park-spaces small { color: var(--muted); }
+.park-used { fill: #257de0; }
+.park-usual { fill: none; stroke: var(--strong); stroke-width: 1.5; }
+.road-legend .b.park-is { background: #257de0; opacity: 1; }
+.road-legend .b.park-full { background: var(--build-off); opacity: 1; }
+.park-days { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+
+.row-fields { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: end; margin-top: 10px; }
 
 /* Floods */
 .flood-water { fill: none; stroke: #257de0; stroke-width: 2.5; }
