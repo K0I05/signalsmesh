@@ -64,7 +64,7 @@ async function save() {
 </script>
 
 <template>
-  <Modal :title="i ? 'Correct the details' : 'New incident'" wide v-model:error="error" @close="emit('close')">
+  <Modal help="highway-corridor#work-on-an-incident" :title="i ? 'Correct the details' : 'New incident'" wide v-model:error="error" @close="emit('close')">
     <form class="form" @submit.prevent="save">
       <label class="full">What happened <input v-model="form.title" required maxlength="200" placeholder="Two cars, one on its side" /></label>
       <label>Kind <select v-model="form.kind"><option v-for="[k, t] in kinds" :key="k" :value="k">{{ t }}</option></select></label>

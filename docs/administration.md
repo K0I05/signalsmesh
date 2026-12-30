@@ -42,7 +42,7 @@ The **Admin** page is for install admins only.
 
 ![The Admin page with users, quotas, self-registration and branding](images/admin.png)
 
-- **Users:** add people, set a new password, or disable an account. What they may see comes from their role in a
+- **Users:** add people, reset a password with **Set password**, or disable an account. What they may see comes from their role in a
   [workspace](sharing.md#people-and-what-they-may-do), not from here. An install admin sees everything.
 - **Quotas and usage:** limit the devices, dashboards, flows, points per day and pictures of each top-level workspace. Past the
   daily limit, readings are refused and not kept.
@@ -114,5 +114,7 @@ The log has the rest: `docker compose -f deploy/docker-compose.yml logs -f signa
 | Pages do not update by themselves | whether the web server in front holds back `text/event-stream` answers |
 | No map behind the devices | whether browsers can reach the map server; you can set [your own](../README.md#configuration) |
 | Somebody is locked out | ten wrong passwords lock an account for 15 minutes |
+
+More, for the people who use the server, is under [When something does not work](troubleshooting.md).
 
 To report a security problem, see [SECURITY.md](../SECURITY.md).

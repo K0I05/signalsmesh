@@ -171,7 +171,7 @@ const schedule = (s: ReportSpec) =>
   </PageHead>
   <p v-if="error" class="error">{{ error }}</p>
 
-  <Modal v-if="adding" title="New report" wide v-model:error="error" @close="adding = false">
+  <Modal help="processing#send-reports" v-if="adding" title="New report" wide v-model:error="error" @close="adding = false">
   <form class="form" @submit.prevent="create">
     <label>Name <input v-model="form.name" required placeholder="Daily cold chain" /></label>
     <label>

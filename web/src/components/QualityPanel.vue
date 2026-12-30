@@ -166,7 +166,7 @@ function saveLimits(clear = false) {
   </template>
   <p v-else-if="!error" class="hint">Loading…</p>
 
-  <Modal v-if="holding" v-model:error="problem" :title="holding.mark === 'good' ? `Trust ${holding.stream}` : `Take ${holding.stream} out of use`" @close="holding = undefined">
+  <Modal help="data-quality#when-you-know-better" v-if="holding" v-model:error="problem" :title="holding.mark === 'good' ? `Trust ${holding.stream}` : `Take ${holding.stream} out of use`" @close="holding = undefined">
     <form class="form" @submit.prevent="hold">
       <p class="hint full">{{ holding.mark === 'good'
         ? 'Every reading counts as good, whatever the checks say. Use it when you know that the value is right.'

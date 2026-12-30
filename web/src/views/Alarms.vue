@@ -249,7 +249,7 @@ async function remove(r: AlarmRule) {
   </template>
 
   <AlertDialog v-if="reading" :source="reading.source" :id="reading.alertId" @close="reading = undefined" />
-  <Modal v-if="shelving" v-model:error="error" :title="`Shelve ${shelving.ruleName} on ${shelving.resourceName}`" @close="shelving = null">
+  <Modal help="alarms#work-with-an-alarm" v-if="shelving" v-model:error="error" :title="`Shelve ${shelving.ruleName} on ${shelving.resourceName}`" @close="shelving = null">
     <form class="form" @submit.prevent="shelve">
       <p class="hint full">Until then it is not counted and nobody is told, also when it goes off and comes back. If it is still on when the time is up, people are told again.</p>
       <label>For <select v-model="shelf.for"><option v-for="[d, n] in SHELF_TIMES" :key="d" :value="d">{{ n }}</option></select></label>
@@ -258,7 +258,7 @@ async function remove(r: AlarmRule) {
     </form>
   </Modal>
 
-  <Modal v-if="adding" title="New alarm rule" wide v-model:error="error" @close="adding = false">
+  <Modal help="alarms#make-a-rule" v-if="adding" title="New alarm rule" wide v-model:error="error" @close="adding = false">
     <p class="hint">
       Want to see when it would have gone off? <RouterLink :to="{ path: '/flows', query: { workspace: current, new: 'alarm' } }">Build it on the flow map</RouterLink> with a chart.
     </p>

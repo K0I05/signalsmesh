@@ -11,6 +11,7 @@ import { debounce, useLive } from '../live'
 import { loadWorkspaces, nameOf } from '../workspace'
 import type { LatLon } from '../map'
 import CameraWidget from '../widgets/CameraWidget.vue'
+import HelpButton from '../components/HelpButton.vue'
 import IncidentForm from '../components/IncidentForm.vue'
 import IncidentMap from '../components/IncidentMap.vue'
 import IncidentShares from '../components/IncidentShares.vue'
@@ -193,7 +194,7 @@ const undone = computed(() => (it.value?.tasks ?? []).filter((t) => !t.doneAt).l
     <header class="page-head">
       <div>
         <p class="page-scope"><RouterLink to="/incidents">Incidents</RouterLink> · {{ it.shared?.by ?? nameOf(it.workspaceId) }}</p>
-        <h1>{{ it.number }}. {{ it.title }}</h1>
+        <h1>{{ it.number }}. {{ it.title }} <HelpButton /></h1>
         <p class="incident-facts">
           <span class="pill" :class="severityClass(it.severity)">{{ it.severity }}</span>
           <span>{{ kindName(it.kind) }}</span>

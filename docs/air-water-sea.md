@@ -92,4 +92,4 @@ harbour to harbour, so set your own limits. Wind counts at the height of the sen
 - An hour counts as soon as it has one good reading, also when the others are missing.
 - Do not use the met-ocean results alone to decide whether a vessel may go out.
 
-The functions behind all this work in any formula: see [Air, water and sea](../README.md#air-water-and-sea) in the README.
+The functions behind all this work in any formula: see [Air, water and sea](../README.md#air-water-and-sea) in the reference.

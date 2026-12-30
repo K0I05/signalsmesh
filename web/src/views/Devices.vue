@@ -278,7 +278,7 @@ onMounted(async () => {
 
   <StationFinder v-if="finding" :workspace="form.workspaceId" @close="finding = false" @added="load" />
 
-  <Modal v-if="adding" :title="newToken ? `${newToken.name} was added` : 'Add a device'" v-model:error="error" @close="adding = false">
+  <Modal help="devices#labels-do-the-work" v-if="adding" :title="newToken ? `${newToken.name} was added` : 'Add a device'" v-model:error="error" @close="adding = false">
     <template v-if="newToken">
       <p>Copy its access token now. It is not shown again.</p>
       <code class="token">{{ newToken.token }}</code>
@@ -311,7 +311,7 @@ onMounted(async () => {
     </form>
   </Modal>
 
-  <Modal v-if="importing" :title="`Import devices into ${nameOf(form.workspaceId)}`" wide v-model:error="error" @close="importing = false">
+  <Modal help="devices#many-devices-at-once" v-if="importing" :title="`Import devices into ${nameOf(form.workspaceId)}`" wide v-model:error="error" @close="importing = false">
     <div class="form">
     <p class="hint wide">
       A CSV with a <code>name</code> column, an optional <code>type</code> column (a device type name) and

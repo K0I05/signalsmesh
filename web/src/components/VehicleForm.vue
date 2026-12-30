@@ -109,7 +109,7 @@ const port = (addr?: string) => addr?.split(':').at(-1)
 </script>
 
 <template>
-  <Modal v-model:error="error" :title="vehicle ? `Edit ${vehicle.device.name}` : 'Add vehicle'" wide @close="finished ? emit('saved', made) : emit('close')">
+  <Modal help="vehicles#add-a-vehicle" v-model:error="error" :title="vehicle ? `Edit ${vehicle.device.name}` : 'Add vehicle'" wide @close="finished ? emit('saved', made) : emit('close')">
     <template v-if="finished">
       <p>{{ name }} is added. Send its positions with this token, which is not shown again:</p>
       <code class="token">{{ token }}</code>

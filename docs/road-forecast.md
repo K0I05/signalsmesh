@@ -172,4 +172,4 @@ If your station names its streams differently, say so in the server attribute `r
 | `condition`, `depth`, `freezePoint`, `grip` | a word such as `dry`, `moist`, `wet`, `slush`, `snow`, `frost` or `ice`; mm; °C; 0 to 1 or % |
 | `below` | temperature below the road in °C; `belowDepth` beside `streams` says how deep, in m |
 
-All settings are under [Road forecasts](../README.md#road-forecasts) in the README.
+All settings are under [Road forecasts](../README.md#road-forecasts) in the reference.

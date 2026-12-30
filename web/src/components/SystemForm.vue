@@ -80,7 +80,7 @@ async function save() {
 </script>
 
 <template>
-  <Modal :title="old ? `Edit ${old.name}` : 'Add a system'" v-model:error="error" wide @close="emit('close')">
+  <Modal help="systems#set-up-systems" :title="old ? `Edit ${old.name}` : 'Add a system'" v-model:error="error" wide @close="emit('close')">
     <form class="form" @submit.prevent="save">
       <label class="grow">Name <input v-model="name" required maxlength="200" placeholder="Kestrel Flats wind warning" autofocus /></label>
       <label v-if="!old && editable.length > 1">Workspace

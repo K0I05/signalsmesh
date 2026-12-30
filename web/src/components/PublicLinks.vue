@@ -50,7 +50,7 @@ async function copy(g: Grant) {
 </script>
 
 <template>
-  <Modal title="Public links" wide v-model:error="error" @close="emit('close')">
+  <Modal help="dashboards#show-it-to-others" title="Public links" wide v-model:error="error" @close="emit('close')">
     <p class="hint">
       Anyone with a link sees every page of this dashboard without signing in: its notes, and the names, readings and alarms of the
       devices its tiles show, and nothing else. Controls are left out, and so are devices other workspaces share with you. While a link works,

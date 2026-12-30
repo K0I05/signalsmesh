@@ -35,7 +35,7 @@ Open <http://localhost:8080> and sign in.
 **Started without a password?** The log of the first start has a one-time token. Press **Use an API token** on the sign-in
 page and paste it. Setting the password in `deploy/.env` afterwards changes nothing, because the account exists by then.
 
-**Without Docker for the server:** with Go 1.25 or newer, Node 22 or newer and Docker for the database only, run `make db`,
+**Without Docker for the server:** with Go 1.26 or newer, Node 22 or newer and Docker for the database only, run `make db`,
 `make web` and `make run`.
 
 This is fine on your own computer. Before others can reach it, go through [Running a server](administration.md).
@@ -66,7 +66,7 @@ A pack finds its devices by a label. For the cold chain that is `kind=cold-stora
 ![The form that adds a device](images/add-device.png)
 
 The next window shows the **token** of the device, which is its password. It is shown only once, so copy it now. If it gets
-lost, make a new one under **Settings** on the page of the device.
+lost, make a new one on the tab **Connection** of the device.
 
 ## 5. Send a reading
 

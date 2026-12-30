@@ -80,7 +80,7 @@ onMounted(() =>
 </script>
 
 <template>
-  <Modal :title="`Members of ${workspace.name}`" side v-model:error="error" @close="emit('close')">
+  <Modal help="sharing#people-and-what-they-may-do" :title="`Members of ${workspace.name}`" side v-model:error="error" @close="emit('close')">
     <p v-if="workspace.parentId" class="hint">People with a role on a parent workspace also have it here, and are not listed.</p>
     <form v-if="isAdmin" class="form" @submit.prevent="send(email.trim(), role)">
       <label class="wide">Email <input v-model="email" type="email" required placeholder="name@example.com" /></label>

@@ -6,12 +6,24 @@
 
 | Part | Pages |
 | --- | --- |
-| **Monitor** | Overview, Systems, Dashboards, Devices, Assets, Cameras, Signals, Alarms, Operator log, Calibrations, Incidents, Work zones, Approvals, Ask |
+| **Monitor** | Overview, Systems, Dashboards, Devices, Assets, Relationships, Cameras, Road forecast, Weather alerts, Winter maintenance, Fields, Signals, Vehicles, Alarms, Operator log, Calibrations, Incidents, Work zones, Approvals, Ask |
 | **Process** | Flows, Calculations, Automations, Reports |
-| **Connect** | Device types, Integrations, LoRaWAN, Firmware |
+| **Connect** | Edge nodes, Device types, Integrations, LoRaWAN, Firmware |
 | **Manage** | Workspaces, Sharing, Starter packs, Admin |
 
 A red number next to Alarms or Incidents counts the open ones. Admin is there for install admins only.
+
+## Help
+
+These guides are part of the app and work without the internet.
+
+- **?** next to the title of a page or a form opens the guide about it beside your work, at the right place. The key **?** does the same.
+- **Help and guides** at the top of the menu has all guides, the reference, and a search over every word of them.
+- **Ctrl K** finds guides too, by their headings.
+
+![A guide beside the page that it is about](images/help-panel.png)
+
+New here? [How do I …?](how-to.md) has short answers, and [The ideas behind it](ideas.md) says what the words mean.
 
 ## The workspace list
 
@@ -32,7 +44,7 @@ such as `quiet_after=26h`.
 
 ## Find anything
 
-Press **Ctrl K** (or click **Find**) and type part of a name. Devices, systems, dashboards, workspaces and pages come up; the arrow keys
+Press **Ctrl K** (or click **Find**) and type part of a name. Devices, systems, dashboards, workspaces, pages and guides come up; the arrow keys
 and Enter open one.
 
 ![Searching for everything with km-4 in its name](images/find.png)

@@ -22,7 +22,9 @@ say so in your pull request so a reviewer can check the change.
 
 1. Open an issue for anything bigger than a small fix.
 2. Branch from `main`, keep pull requests focused, and add tests.
-3. `make test` must pass. The web app must build (`make web`).
+3. Bring the documentation up to date in the same pull request: the guide in `docs/` and settings, fields and addresses in the
+   README. The help inside the app is made from both; see [Changing these pages](docs/README.md#changing-these-pages).
+4. `make test` must pass. The web app must build (`make web`).
 
 ## Code style
 

@@ -81,7 +81,7 @@ const limit = (v?: number) => (v === undefined ? 'not known' : deg(v))
 </script>
 
 <template>
-  <Modal v-model:error="error" :title="field ? `${field.name}: settings` : 'Add a field'" wide @close="emit('close')">
+  <Modal help="fields-and-frost#add-a-field" v-model:error="error" :title="field ? `${field.name}: settings` : 'Add a field'" wide @close="emit('close')">
     <form class="form" @submit.prevent="save">
       <label v-if="!field" class="full">Name <input v-model="name" required maxlength="200" placeholder="North block" /></label>
       <label v-else class="check wide"><input v-model="form.enabled" type="checkbox" /> Watch this field for frost and count its warmth</label>

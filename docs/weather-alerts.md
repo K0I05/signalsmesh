@@ -88,4 +88,4 @@ other [warnings](warnings.md) use the same signs, look at which one should win.
 - The kind, such as ice or wind, is found by the words in the name of the alert. Anything not recognized is under **Anything else**.
 - Outlines are kept to about 200 m. Add a kilometre or more under **Also up to** if a road runs along a border.
 
-All settings are under [Weather alerts](../README.md#weather-alerts) in the README.
+All settings are under [Weather alerts](../README.md#weather-alerts) in the reference.

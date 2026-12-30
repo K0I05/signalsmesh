@@ -42,7 +42,7 @@ const reset = async () =>
 </script>
 
 <template>
-  <Modal v-model:error="error" title="Salt guide" wide @close="emit('close')">
+  <Modal help="winter-maintenance#set-your-own-amounts" v-model:error="error" title="Salt guide" wide @close="emit('close')">
     <p>How much salt to spread on a km of lane, by the weather and the temperature of the road. The advice stays between the least and the most. Where no line fits, it is too cold for salt.</p>
     <p class="hint">{{ from }} Rates for snow, rain and frost follow the anti-icing manual of the US Federal Highway Administration (FHWA-RD-95-202). Those for ice, and the values for sand and plowing, are our own starting values. Set what your agency has approved.</p>
     <form v-if="form && report" class="form winter-guide" @submit.prevent="run(() => api.setWinterGuide(workspace, form!), 'Saved. New plans come within a few minutes.')">

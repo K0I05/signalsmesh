@@ -62,7 +62,7 @@ async function save() {
 </script>
 
 <template>
-  <Modal :title="`Make systems: ${template.name}`" v-model:error="error" wide @close="emit('close')">
+  <Modal help="systems#set-up-systems" :title="`Make systems: ${template.name}`" v-model:error="error" wide @close="emit('close')">
     <form class="form" @submit.prevent="save">
       <label v-if="editable.length > 1" class="full">Workspace
         <select v-model="ws"><option v-for="t in editable" :key="t.ws.id" :value="t.ws.id">{{ '\u00a0\u00a0\u00a0'.repeat(t.depth) }}{{ t.ws.name }}</option></select>

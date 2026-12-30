@@ -80,4 +80,4 @@ log, so they can be checked against it. A month of 8 stations that send every 10
   reason is *Nothing came from the device*.
 - How late data was is recorded from the update that brought this report on. The report says so when it covers a time before that.
 
-The [README](../README.md#data-delivery-and-uptime) has every detail of how it counts.
+The [reference](../README.md#data-delivery-and-uptime) has every detail of how it counts.

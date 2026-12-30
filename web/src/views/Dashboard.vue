@@ -25,6 +25,7 @@ import TileOptions from '../widgets/TileOptions.vue'
 import LinkOptions from '../widgets/LinkOptions.vue'
 import { labelsFor, usedVariables, valuesOf } from '../widgets/pickers'
 import { download, type CsvTile } from '../widgets/csv'
+import HelpButton from '../components/HelpButton.vue'
 import AssetPanel from '../components/AssetPanel.vue'
 import DevicePanel from '../components/DevicePanel.vue'
 import PublicLinks from '../components/PublicLinks.vue'
@@ -646,6 +647,7 @@ async function cancel() {
         <template v-else>{{ dash.name }}</template>
         <span v-if="dash.access === 'shared' && !shared" class="pill shared">shared with you</span>
         <span v-if="dash.public" class="pill shared" title="A public link shows this dashboard">public</span>
+        <HelpButton v-if="!shared" />
       </h1>
       <div class="dash-tools">
         <label v-for="v in pickers" :key="v.name" class="inline">

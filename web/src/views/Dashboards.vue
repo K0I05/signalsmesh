@@ -133,7 +133,7 @@ onMounted(load)
   </table>
   <Pager v-model="page" :total="found.length" :size="SIZE" />
 
-  <Modal v-if="adding" title="New dashboard" v-model:error="error" @close="adding = false">
+  <Modal help="dashboards#make-one" v-if="adding" title="New dashboard" v-model:error="error" @close="adding = false">
     <form class="form" @submit.prevent="create">
       <label class="full">Name <input v-model="form.name" required maxlength="200" placeholder="Trucks" autofocus /></label>
       <label class="full">

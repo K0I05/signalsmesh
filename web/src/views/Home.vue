@@ -5,6 +5,7 @@ import { api, type Device, type MapFilter, type MapView, type Marker, type Need,
 import { useWorkspace } from '../composables'
 import { STATUS, STATUSES, filterOf, isFiltered, queryOf, type Query } from '../systems'
 import { currentWorkspace, hasRole, nameOf, pick, scope } from '../workspace'
+import HelpButton from '../components/HelpButton.vue'
 import AssetPanel from '../components/AssetPanel.vue'
 import DevicePanel from '../components/DevicePanel.vue'
 import LandingMap from '../components/LandingMap.vue'
@@ -161,7 +162,7 @@ const mayAdd = computed(() => [...scope.value].some((id) => hasRole(id, 'editor'
     <header class="page-head">
       <div>
         <p v-if="currentWorkspace" class="page-scope">{{ currentWorkspace.name }}</p>
-        <h1>Overview</h1>
+        <h1>Overview <HelpButton /></h1>
       </div>
       <div v-if="anything" class="page-actions">
         <span class="segmented" role="group" aria-label="Show"><button type="button" aria-pressed="false" @click="choose('map')">Map</button><button type="button" aria-pressed="true">Summary</button></span>
@@ -173,7 +174,7 @@ const mayAdd = computed(() => [...scope.value].some((id) => hasRole(id, 'editor'
 
   <div v-else class="landing">
     <header class="landing-bar">
-      <h1>Overview</h1>
+      <h1>Overview <HelpButton /></h1>
       <div class="landing-filters">
         <select :value="type" aria-label="What to show" @change="setType(($event.target as HTMLSelectElement).value)">
           <option value="">Systems and devices</option>

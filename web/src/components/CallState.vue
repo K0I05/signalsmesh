@@ -14,6 +14,6 @@ const open = ref(false)
   <div class="hint call-state" :class="run.state">
     {{ standing(run) }} <button type="button" class="link" @click="open = true">Texts and calls</button>
     <div v-if="run.note" class="warn">{{ run.note }}</div>
-    <Modal v-if="open" :title="`Call list ${run.listName}`" wide @close="open = false"><CallLog :run="run" /></Modal>
+    <Modal help="alarm-calls#what-happens-when-an-alarm-is-raised" v-if="open" :title="`Call list ${run.listName}`" wide @close="open = false"><CallLog :run="run" /></Modal>
   </div>
 </template>

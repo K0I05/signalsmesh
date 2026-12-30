@@ -1,6 +1,6 @@
 # Flows, calculations, automations and reports
 
-Four tools work on readings after they arrive:
+Five tools work on readings after they arrive:
 
 | You want | Use |
 | --- | --- |
@@ -17,7 +17,7 @@ follow its lines. **List** shows the same as a table.
 
 ![The map of flows, from devices to alarms and dashboards](images/flows-map.png)
 
-Press **New…** to add any of the four.
+Press **New…** to add a flow, a calculation, an automation or an alarm rule.
 
 ## Build a flow
 
@@ -37,7 +37,7 @@ The preview runs on readings you already have. The result is a stream like any o
 ![A calculation](images/calculation-form.png)
 
 A calculation is one formula that runs on each new value and writes a stream. Test it on a device before you save. The
-[README](../README.md#calculations) lists the functions and the ready-made kinds, such as levels and geofences.
+[reference](../README.md#calculations) lists the functions and the ready-made kinds, such as levels and geofences.
 One kind checks whether readings can be trusted; see [Data quality](data-quality.md).
 
 ## Let something happen

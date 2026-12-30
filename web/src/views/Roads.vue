@@ -5,6 +5,7 @@ import { api, type StretchMap as Report } from '../api'
 import { useWorkspace } from '../composables'
 import { CONDITION, dayTime, mapColor, roadSays } from '../road'
 import { hasRole, scope } from '../workspace'
+import HelpButton from '../components/HelpButton.vue'
 import RoadImport from '../components/RoadImport.vue'
 import StretchMap from '../components/StretchMap.vue'
 import StretchPanel from '../components/StretchPanel.vue'
@@ -59,7 +60,7 @@ const adding = ref(false)
 <template>
   <div class="landing">
     <header class="landing-bar">
-      <h1>Road forecast</h1>
+      <h1>Road forecast <HelpButton /></h1>
       <div v-if="first" class="landing-filters stretch-time">
         <button type="button" class="secondary small" :aria-label="playing ? 'Pause' : 'Play the next 24 hours'" @click="playing = !playing">{{ playing ? '❚❚' : '▶' }}</button>
         <input v-model.number="ahead" type="range" min="0" max="24" aria-label="Hour of the forecast" :aria-valuetext="`${dayTime(time)}, ${words}`" @input="playing = false" />

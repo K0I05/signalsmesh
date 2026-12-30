@@ -125,4 +125,4 @@ It helps to decide where to look first. It does not replace a look at the road.
 ## For programs
 
 `GET /api/v1/resources/{id}/stretches` gives a road with all its stretches, and `GET /api/v1/stretches?workspace=` all roads in short. See
-[Road forecasts for a network](../README.md#road-forecasts-for-a-network) in the README.
+[Road forecasts for a network](../README.md#road-forecasts-for-a-network) in the reference.

@@ -10,7 +10,7 @@ Open **Dashboards** and press **New dashboard**. There are two ways to start:
   dashboard for each device.
 - **An empty page:** add the tiles yourself.
 
-The [starter packs](../README.md#starter-packs) bring finished ones that you can change.
+The [starter packs](starter-packs.md) bring finished ones that you can change.
 
 ## Edit it
 

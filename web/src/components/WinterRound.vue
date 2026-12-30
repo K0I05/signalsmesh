@@ -28,7 +28,7 @@ async function save() {
 </script>
 
 <template>
-  <Modal v-model:error="error" title="Record a round" @close="emit('close')">
+  <Modal help="winter-maintenance#keep-the-record" v-model:error="error" title="Record a round" @close="emit('close')">
     <p class="hint">For a round over the whole route that no vehicle on the page Vehicles reported.</p>
     <form class="form" @submit.prevent="save">
       <label>It began at <input v-model="form.at" type="datetime-local" required /></label>

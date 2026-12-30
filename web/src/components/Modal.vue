@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, onUnmounted, ref, useId } from 'vue'
+import HelpButton from './HelpButton.vue'
 
 // A dialog over the page. The ×, Escape and a click outside all close it.
 // Pages hold the fields of a form for something new, so closing it by
 // accident does not lose what was typed. side puts it
 // against the right edge, for looking at one item of a list.
-defineProps<{ title: string; side?: boolean; wide?: boolean }>()
+// help is the guide that its ? opens.
+defineProps<{ title: string; side?: boolean; wide?: boolean; help?: string }>()
 // What went wrong in here. It starts and ends empty, so one dialog's error
 // does not show in the next one or on the page.
 const error = defineModel<string>('error')
@@ -43,6 +45,7 @@ const own = (e: Event) => {
   >
     <header class="modal-head">
       <h2 :id="id">{{ title }}</h2>
+      <HelpButton v-if="help" :topic="help" />
       <slot name="head" />
       <button type="button" class="modal-x" aria-label="Close" title="Close (Esc)" @click="emit('close')">×</button>
     </header>

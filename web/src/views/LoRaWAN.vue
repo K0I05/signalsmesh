@@ -55,7 +55,7 @@ const port = computed(() => info.value?.addr?.split(':').pop() || '1700')
   </template>
   <p v-if="error" class="error">{{ error }}</p>
 
-  <Modal v-if="adding" title="Add a gateway" v-model:error="error" @close="adding = false">
+  <Modal help="lorawan#add-a-gateway" v-if="adding" title="Add a gateway" v-model:error="error" @close="adding = false">
   <form class="form" @submit.prevent="add">
     <label>Gateway EUI <input v-model="form.eui" required placeholder="AA555A0000000001" size="20" /></label>
     <label>Name <input v-model="form.name" placeholder="Barn roof" /></label>

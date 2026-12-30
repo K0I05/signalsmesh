@@ -3,6 +3,10 @@ WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
 COPY web/ ./
+# The help inside the app is made from these.
+COPY README.md SECURITY.md CONTRIBUTING.md /src/
+COPY docs /src/docs
+COPY deploy /src/deploy
 RUN npm run build
 
 FROM golang:1.27-alpine AS server

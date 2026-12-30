@@ -18,8 +18,15 @@ const devices = ref<Device[]>([])
 const dashboards = ref<Dashboard[]>([])
 const systems = ref<SystemRow[]>([])
 const loading = ref(true)
+const guides = ref<{ to: string; name: string; hint: string }[]>([])
 onMounted(async () => {
   el.value!.showModal()
+  import('virtual:help-index').then(({ groups, headings }) => {
+    guides.value = groups.flatMap((g) => g.pages).flatMap((p) => [
+      { to: `/help/${p.slug}`, name: p.title, hint: 'Help' },
+      ...headings[p.slug]!.map((h) => ({ to: `/help/${p.slug}#${h.id}`, name: h.text, hint: `Help, ${p.title}` })),
+    ])
+  }).catch(() => {})
   await Promise.all([
     api.dashboards().then((d) => (dashboards.value = d)).catch(() => {}),
     current.value && api.systems(current.value).then((d) => (systems.value = d)).catch(() => {}),
@@ -56,8 +63,10 @@ const all = computed<Hit[]>(() => [
     key: d.id, icon: 'devices', name: d.name, hint: `Device, ${nameOf(d.ownerWorkspace) || 'shared with you'}`, words: formatLabels(d.labels),
     first: false, go: () => router.push({ path: '/devices', query: { device: d.id } }),
   })),
+  ...guides.value.map((g) => ({ key: g.to, icon: 'help', name: g.name, hint: g.hint, words: '', first: false, go: () => router.push(g.to) })),
 ])
 // Names that start with the text come first, then names that hold it, then other words.
+// Headings of the help come after everything of the workspace itself, and the last line searches all its text.
 const hits = computed(() => {
   const q = text.value.trim().toLowerCase()
   if (!q) return all.value.filter((h) => h.first)
@@ -68,9 +77,10 @@ const hits = computed(() => {
   return all.value
     .map((h) => ({ h, s: score(h) }))
     .filter((x) => x.s < 3)
-    .sort((a, b) => a.s - b.s)
+    .sort((a, b) => a.s + (a.h.icon === 'help' ? 3 : 0) - b.s - (b.h.icon === 'help' ? 3 : 0))
     .slice(0, 40)
     .map((x) => x.h)
+    .concat({ key: 'search-help', icon: 'help', name: `Search the help for “${text.value.trim()}”`, hint: 'Help', words: '', first: false, go: () => router.push({ path: '/help', query: { q: text.value.trim() } }) })
 })
 watch(text, () => (at.value = 0))
 function move(by: number) {
@@ -90,7 +100,7 @@ function go(h?: Hit) {
       <label class="finder-box">
         <Icon name="search" />
         <input
-          v-model="text" autofocus placeholder="Find a page, dashboard, system, device or workspace" aria-label="Find a page, dashboard, system, device or workspace" role="combobox" aria-expanded="true"
+          v-model="text" autofocus placeholder="Find a page, dashboard, system, device, workspace or guide" aria-label="Find a page, dashboard, system, device, workspace or guide" role="combobox" aria-expanded="true"
           aria-controls="finder-list" :aria-activedescendant="hits[at] && 'hit-' + at"
           @keydown.down.prevent="move(1)" @keydown.up.prevent="move(-1)" @keydown.enter.prevent="go(hits[at])"
         />

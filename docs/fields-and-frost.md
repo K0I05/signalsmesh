@@ -106,4 +106,4 @@ smctl farm-sim my-workspace --at 45.10,-64.40
 The coldest moment comes at 5 in the morning. With `--low-in 9h` it is evening now, and with `--low-in 2h` the frost has begun. Leave the
 program running, or the station goes silent. It adds five things labelled `farm=simulated`, so use a workspace of its own.
 
-The settings, streams and requests are in the [README](../README.md#fields-and-frost).
+The settings, streams and requests are in the [reference](../README.md#fields-and-frost).

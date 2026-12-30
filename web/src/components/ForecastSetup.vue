@@ -48,7 +48,7 @@ async function save() {
 </script>
 
 <template>
-  <Modal v-model:error="error" title="Road forecast" @close="emit('close')">
+  <Modal help="road-forecast#switch-it-on" v-model:error="error" title="Road forecast" @close="emit('close')">
     <form class="form" @submit.prevent="save">
       <label class="check full"><input v-model="form.enabled" type="checkbox" /> Forecast the road at this station every hour</label>
       <label class="full">Weather

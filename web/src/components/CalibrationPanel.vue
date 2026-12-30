@@ -110,7 +110,7 @@ async function remove(c: Calibration) {
   </template>
   <p v-else-if="!error" class="hint">Loading…</p>
 
-  <Modal v-if="form" v-model:error="problem" title="Record a calibration" @close="form = undefined">
+  <Modal help="measurement#keep-track-of-calibrations" v-if="form" v-model:error="problem" title="Record a calibration" @close="form = undefined">
     <form class="form" @submit.prevent="save">
       <label>Stream
         <input v-model="form.stream" required list="cal-streams" placeholder="level" />

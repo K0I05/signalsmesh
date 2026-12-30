@@ -147,7 +147,7 @@ async function dropAccount() {
     </table>
   </template>
 
-  <Modal v-if="editing" v-model:error="error" :title="editing.id ? `Call list ${editing.name}` : 'New call list'" wide @close="editing = undefined">
+  <Modal help="alarm-calls#make-a-call-list" v-if="editing" v-model:error="error" :title="editing.id ? `Call list ${editing.name}` : 'New call list'" wide @close="editing = undefined">
     <form class="form" @submit.prevent="save">
       <label class="wide">Name <input v-model="editing.name" required maxlength="60" placeholder="Barn, at night" :disabled="!!editing.rules.length" :title="editing.rules.length ? 'Alarm rules use it by this name' : ''" /></label>
       <table class="full call-edit">
@@ -176,7 +176,7 @@ async function dropAccount() {
     </form>
   </Modal>
 
-  <Modal v-if="looking" v-model:error="error" :title="`Call list ${looking.name}`" wide @close="stop">
+  <Modal help="alarm-calls#make-a-call-list" v-if="looking" v-model:error="error" :title="`Call list ${looking.name}`" wide @close="stop">
     <p>Try it: <template v-for="p in looking.spec.people" :key="p.phone"><button class="small secondary" @click="test(p.phone)">{{ ways(p) === 'text' ? 'Text' : ways(p) === 'call' ? 'Call' : 'Text and call' }} {{ p.name }}</button>{{ ' ' }}</template></p>
     <p v-if="!runs" class="hint">Loading…</p>
     <p v-else-if="!runs.length" class="empty">This list has not told anybody yet.</p>
@@ -186,7 +186,7 @@ async function dropAccount() {
     </details>
   </Modal>
 
-  <Modal v-if="account" v-model:error="error" title="Phone service" @close="account = undefined">
+  <Modal help="alarm-calls#set-up-the-phone-service" v-if="account" v-model:error="error" title="Phone service" @close="account = undefined">
     <form class="form" @submit.prevent="saveAccount">
       <p class="hint full">Use your own account at <a href="https://www.twilio.com" target="_blank" rel="noopener">Twilio</a>, or a service that takes the same requests. You find these on the first page of its console.</p>
       <p v-if="all && !all.secrets" class="error full">This server cannot keep a token yet: it needs SIGNALSMESH_SECRET_KEY.</p>

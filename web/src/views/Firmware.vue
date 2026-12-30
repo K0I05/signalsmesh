@@ -119,7 +119,7 @@ onUnmounted(() => clearInterval(timer))
   </table>
 
   <h2>Rollouts</h2>
-  <Modal v-if="starting" title="New rollout" wide v-model:error="error" @close="starting = false">
+  <Modal help="devices#firmware" v-if="starting" title="New rollout" wide v-model:error="error" @close="starting = false">
   <form class="form" @submit.prevent="start" @input="plan = null">
     <label>Name <input v-model="form.name" required placeholder="th-200 1.4.2 to hangar 7" /></label>
     <label>
