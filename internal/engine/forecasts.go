@@ -39,7 +39,11 @@ func (e *Engine) runForecasts(ctx context.Context) error {
 		return nil
 	}
 	list, err := e.db.RoadStations(ctx)
-	if err != nil || len(list) == 0 {
+	if err != nil {
+		return err
+	}
+	fields, err := e.db.FieldCells(ctx)
+	if err != nil || len(list)+len(fields) == 0 {
 		return err
 	}
 	now := e.Now().UTC()
@@ -58,6 +62,15 @@ func (e *Engine) runForecasts(ctx context.Context) error {
 			continue // it moves; see runRoadWeather
 		}
 		if _, ok := points[cell]; !ok {
+			points[cell] = p
+			cells = append(cells, cell)
+		}
+	}
+	for _, cell := range fields {
+		if _, ok := points[cell]; ok {
+			continue
+		}
+		if p, ok := cellPoint(cell); ok {
 			points[cell] = p
 			cells = append(cells, cell)
 		}

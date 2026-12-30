@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"math"
 	"time"
+
+	"github.com/K0I05/signalsmesh/internal/farm"
 )
 
-// Functions for the air, water and sea. Each follows a published method and
+// Functions for the air, water, sea and fields. Each follows a published method and
 // gives nothing, rather than a guess, where that method does not apply.
 
 // environ lists them.
@@ -56,6 +58,24 @@ func environ() map[string]function {
 		"salinity":         maybe(2, 3, []float64{0, 0, 0}, func(a []float64) (float64, bool) { return Salinity(a[0], a[1], a[2]) }),
 		"freeAmmonia":      maybe(3, 3, nil, func(a []float64) (float64, bool) { return FreeAmmonia(a[0], a[1], a[2]) }),
 		"waterQuality":     {3, 60, waterQuality},
+
+		"dewPoint": maybe(2, 2, nil, func(a []float64) (float64, bool) { return farm.DewPoint(a[0], a[1]) }),
+		"wetBulb": maybe(2, 3, []float64{0, 0, 1013}, func(a []float64) (float64, bool) {
+			dew, ok := farm.DewPoint(a[0], a[1])
+			if !ok {
+				return 0, false
+			}
+			return farm.WetBulb(a[0], dew, a[2]/10)
+		}),
+		"vpd": maybe(2, 2, nil, func(a []float64) (float64, bool) { return farm.Deficit(a[0], a[1]) }),
+		"degreeDays": maybe(3, 4, []float64{0, 0, 0, 1e6}, func(a []float64) (float64, bool) {
+			v, err := farm.Degrees(farm.Average, a[0], a[1], a[2], &a[3])
+			return v, err == nil
+		}),
+		"cornHeatUnits": maybe(2, 2, nil, func(a []float64) (float64, bool) {
+			v, err := farm.Degrees(farm.CHU, a[0], a[1], 0, nil)
+			return v, err == nil
+		}),
 
 		"seaState":      maybe(1, 1, nil, func(a []float64) (float64, bool) { return SeaState(a[0]) }),
 		"waveSteepness": maybe(2, 2, nil, func(a []float64) (float64, bool) { return WaveSteepness(a[0], a[1]) }),

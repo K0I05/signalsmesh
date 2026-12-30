@@ -37,6 +37,7 @@ type Line struct {
 	Level  string       `json:"level,omitempty"`
 	Label  string       `json:"label,omitempty"`
 	Points [][2]float64 `json:"points"`
+	Area   bool         `json:"area,omitempty"` // the points go around it
 }
 
 // Map is a part of the map.
@@ -94,7 +95,7 @@ func (v *View) Map(part Box, zoom int) Map {
 		if it.path != nil {
 			if box := around(it.path); box.span(zoom) >= 6 {
 				if box.meets(part) {
-					m.Lines = append(m.Lines, Line{ID: it.ID, Name: it.Name, Status: it.Status, Level: it.Level, Label: it.Label, Points: thin(it.path, zoom)})
+					m.Lines = append(m.Lines, Line{ID: it.ID, Name: it.Name, Status: it.Status, Level: it.Level, Label: it.Label, Points: thin(it.path, zoom), Area: it.area})
 				}
 				continue
 			}

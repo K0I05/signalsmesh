@@ -316,6 +316,7 @@ func NewWithOptions(db *store.Store, eng *engine.Engine, web fs.FS, opts Options
 	s.overviewRoutes(auth)
 	s.vehicleRoutes(auth)
 	s.winterRoutes(auth)
+	s.fieldRoutes(auth)
 	s.systemRoutes(auth)
 	s.workZoneRoutes(auth)
 	mux.HandleFunc("GET /api/v1/wzdx/{token}", s.publishedWorkZones)
